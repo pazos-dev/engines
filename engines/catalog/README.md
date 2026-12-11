@@ -284,6 +284,23 @@ beside the name and filters and orders by that column, so search agrees with the
 in-memory adapter exactly and does not depend on `unaccent` or the installation's
 dictionary.
 
+`createSchema` installs the `pg_trgm` extension when it is missing, in `public` — which
+the reset never drops, so parallel catalogs share it — and the article DDL then creates
+the GIN index `articles_name_folded_trgm` over `(name_folded gin_trgm_ops)`. The opclass
+is named with the extension's **real** schema, read from `pg_extension.extnamespace`,
+instead of unqualified: `pg_trgm` may live in a schema that is not in the connection's
+`search_path` — on this machine it lives in another one — and the unqualified
+`create index` fails with `42704` there. When the extension is already installed
+anywhere, `if not exists` leaves it where it is. The index is speed only: without it the
+token search is still correct, and dropping it changes nothing but the plan.
+
+The keyset comparison carries `COLLATE "C"` on its parameters
+(`(name_folded, id) > ($1 collate "C", $2 collate "C")`). It is not decoration: without
+it the planner stops using `articles_name_folded` as a range and compares every row —
+`Index Cond` in `EXPLAIN` against a plain `Filter` — which is the difference the
+measurements in `odd/tasks/search-tokens-cursor.md` record between 3,5 ms and 93 ms per
+page at a million articles.
+
 Ids are stored and indexed as `text`, not `uuid`, and that is a deliberate
 decision with a price: at 100k rows a `uuid` column inserts about 2,8 times cheaper
 and its index is roughly 3,5 times smaller (2,2 MB against 7,9 MB). The engine
@@ -604,6 +621,83 @@ that it does not fit.
 
 > The item shape is a package contract change: `items` used to be
 > `readonly Article[]` and is now `readonly { article, compatibilities? }[]`.
+
+### Tokens, cursor and counts
+
+The text of a search is folded with `foldText` and split by spaces: the empties are
+dropped, the repeats are dropped and the order is kept, up to eight tokens — the rest
+is ignored. A blank text is a search without text, not an empty token.
+
+An article enters when **any** of those tokens appears as a substring of the folded
+name (`name_folded LIKE '%' || token || '%'`), so a single token behaves exactly as it
+always did: a substring of the name, not anchored. With tokens the page is ordered by
+`match_score DESC, name_folded COLLATE "C", id COLLATE "C"`, where `match_score` is how
+many tokens appear in the name; without tokens the order is the plain
+`name_folded COLLATE "C", id COLLATE "C"`. Ranking by matches is the honest cost of
+this search: with a token that matches one article in ten, the database has to read
+every match to order the page, and no index avoids it. The caller who asks for tokens
+accepts that (S3, L8).
+
+```ts
+const first = await articles.search({ text: "dis a15", page: { limit: 20 } });
+first.items; // the best matches first: "Disco A15", then "Disco A02" and "Funda A15"
+first.hasMore; // true
+first.nextCursor; // an opaque string; the caller never builds it
+
+const second = await articles.search({
+  text: "dis a15",
+  page: { limit: 20, cursor: first.nextCursor ?? undefined },
+});
+second.nextCursor; // null on the last page
+```
+
+The cursor is keyset, not a displacement: the engine reads `limit + 1` rows, and the
+extra one is what makes `hasMore` true and `nextCursor` the position of the last row it
+delivered. `nextCursor` is `null` on the last page, so it is also the answer to "is
+there more". A cursor carries `(nameFolded, id)` without tokens and
+`(matchScore, nameFolded, id)` with them, so a cursor from the other kind of search — or
+one that cannot be decoded — is rejected with `CURSOR_INVALID` instead of silently
+skipping rows. `page.offset` is still there for the callers that use it, and it costs
+O(offset) over the index; it cannot travel with a cursor, because the cursor _is_ the
+position, so a non-zero offset beside it fails with `PAGE_INVALID`.
+
+Counting is opt-in, because it is the most expensive part of a page: it is one full
+pass over the relation (66–180 ms at a million articles) while the window itself uses
+the index. `counts: "none"` is the default and the two keys do not travel at all; the
+type declares them optional, so a caller that wants the number asks for it with
+`counts: "exact"` and gets exactly the contract it had before.
+
+```ts
+const plain = await articles.search({ text: "dis" });
+plain.items; // the window, unaffected
+plain.total; // undefined: nobody asked to count
+
+const counted = await articles.search({ text: "dis", counts: "exact" });
+counted.total; // the pass happened, once
+counted.catalogTotal;
+```
+
+Counting is cached by default. `ArticleQueries` builds an
+`InMemoryArticleSearchCountCache` with `DEFAULT_COUNT_TTL_SECONDS` (30 s) when the
+caller does not pass a third argument; passing `null` disables it, and passing
+`{ cache, ttlSeconds }` replaces it with any other implementation of the port
+(`catalog/in-memory` re-exports the same class, with an injectable clock).
+
+```ts
+import { InMemoryArticleSearchCountCache } from "catalog/in-memory";
+
+const fresh = new ArticleQueries(articleRepository, compatibilityRepository, null);
+const shared = new ArticleQueries(articleRepository, compatibilityRepository, {
+  cache: new InMemoryArticleSearchCountCache(),
+  ttlSeconds: 60,
+});
+```
+
+The key is the token list sorted alphabetically, because the score does not depend on
+the order in which the tokens arrived: `"dis a15"` and `"a15 dis"` share an entry.
+**There is no invalidation on write.** A new article does not refresh the number until
+the TTL expires, which is the price of counting once instead of once per page; a page
+served from the cache asks the adapter for no counts at all.
 
 ## Compatibility
 
