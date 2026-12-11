@@ -8,3 +8,9 @@
 packages:
   - 'engines/*/packages/*'
   - 'engines/catalog'
+
+# `@parcel/watcher` llega por `skott`, una herramienta de desarrollo del catalogo. Su build es nativo y
+# pnpm 12 lo pide aprobar o rechazar de forma explicita: se aprueba, porque es una dependencia de
+# desarrollo conocida y su build no toca el paquete publicado.
+allowBuilds:
+  '@parcel/watcher': true
