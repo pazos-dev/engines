@@ -206,6 +206,22 @@ importers:
         specifier: 5.9.3
         version: 5.9.3
 
+  engines/inventory/bench:
+    dependencies:
+      '@pazos-dev/inventory-core':
+        specifier: workspace:*
+        version: link:../packages/core
+      '@pazos-dev/inventory-postgres':
+        specifier: workspace:*
+        version: link:../packages/postgres
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
+    devDependencies:
+      tinybench:
+        specifier: 6.0.0
+        version: 6.0.0
+
   engines/inventory/packages/core:
     devDependencies:
       typescript:
@@ -1370,6 +1386,10 @@ packages:
     resolution: {integrity: sha512-ot0WnXS9fgdkgIcePe6RHNk1WA8+muPa6cSjeR3V8K27q9BB1rTE3R1p7Hv0z1ZyAc8s6Vvv8DIyWf681MAt0w==}
     engines: {node: '>= 0.4'}
 
+  tinybench@6.0.0:
+    resolution: {integrity: sha512-BWlWpVbbZXaYjRV0twGLNQO00Zj4HA/sjLOQP2IvzQqGwRGp+2kh7UU3ijyJ3ywFRogYDRbiHDMrUOfaMnN56g==}
+    engines: {node: '>=20.0.0'}
+
   tinybench@6.2.5:
     resolution: {integrity: sha512-b/8GRMdnY4cqkfCLyaFpTGIv1qwfi3oT0mWaepwT++6Z/ZrYehNfZZ2JDKVLKGhNoEkS3IIB1ELtCT0XS5DtOA==}
     engines: {node: '>=20.0.0'}
@@ -2506,6 +2526,8 @@ snapshots:
       ansi-regex: 5.0.1
 
   supports-preserve-symlinks-flag@1.0.0: {}
+
+  tinybench@6.0.0: {}
 
   tinybench@6.2.5: {}
 
