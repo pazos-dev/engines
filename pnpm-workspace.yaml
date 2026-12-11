@@ -1,0 +1,10 @@
+# Un paquete publicable por artefacto, igual que en cada motor: adentro de `engines/<motor>/packages`
+# vive el core del motor y cada adaptador en su propio paquete, para que un host instale solo lo que
+# usa.
+#
+# `engines/catalog` figura aparte porque su motor todavia es un paquete plano en la raiz de su
+# carpeta: mudarlo a `packages/catalog` es el siguiente paso, no algo que se improvise en la mudanza
+# de historial.
+packages:
+  - 'engines/*/packages/*'
+  - 'engines/catalog'
