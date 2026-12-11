@@ -1,0 +1,5 @@
+# testing
+
+Prefer Vitest. TDD for complex logic and bug fixes. Test observable behavior, invariants and failure paths rather than private implementation. Test descriptions in Spanish. Mirror the source tree under the project's test directory (`test/` or `tests/`); keep integration and E2E beside it. No mocks or spies; use real implementations and functional fakes. Use isolated real databases for relevant integration tests. Contract tests mandatory for multiple adapters of a contract. No arbitrary coverage threshold; prioritize critical behavior. Run only affected tests; report scope and unrun checks. Never delete failing tests, weaken assertions, access private fields or use any to bypass typing. Keep tests deterministic and independent.
+
+Test reusable rules with valid, invalid and boundary values where meaningful; verify guards throw the correct custom error, and entity operations reject invalid changes without mutating state. Verify application checks with real adapters or functional fakes; test database constraints and concurrency against an isolated real database where relevant.
