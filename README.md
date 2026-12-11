@@ -32,8 +32,13 @@ carpeta. Mudarlo es un cambio estructural de ese motor y se hace aparte, no en l
 
 ```bash
 pnpm install
-pnpm check          # typecheck, build y test de todos los motores
+pnpm check          # build, typecheck y test de todos los motores
 pnpm -r run test    # solo las pruebas
 ```
+
+**El orden de `check` no es alfabetico, es causal**: cada adaptador typechequea contra las
+declaraciones ya construidas del core de su motor, asi que primero se construye y despues se
+typechequea. En los repos separados esto quedaba escondido por un `dist/` de corridas anteriores; en
+un clon limpio, no.
 
 El repositorio **no tiene CI**: la verificacion es la de esa corrida y la declara quien la hizo.
