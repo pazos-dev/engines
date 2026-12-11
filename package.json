@@ -1,11 +1,11 @@
 {
-  "name": "@pazos-dev/contability-platform",
+  "name": "@pazos-dev/engines",
   "version": "0.0.0",
   "private": true,
   "description": "Los motores de contabilidad en un solo monorepo: inventario, contabilidad y catalogo",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/pazos-dev/contability-platform.git"
+    "url": "git+https://github.com/pazos-dev/engines.git"
   },
   "type": "module",
   "license": "MIT",
