@@ -70,3 +70,14 @@ explicito que cualquier PR tiene que cumplir.
 - **L8** (2026-12-11, revision pendiente): `createSchema` perdio la bandera `opened`, que era de solo
   escritura. `PostgresSession.transaction` si usa una guarda equivalente para el rollback; igualarla
   cambiaria comportamiento, asi que se dejo como estaba y queda anotado para el revisor.
+- **L9** (2026-12-11, verificacion final): `pnpm lint` exit 0, `pnpm format:check` exit 0, actionlint +
+  shellcheck exit 0, `pnpm check` verde cuatro veces sobre este mismo contenido. Una quinta corrida fallo en
+  `a registration of another company does not wait for the rebuild window` (inventory-postgres) y el mismo
+  paquete paso 206/206 al reinstante: flake de timing, no del cambio.
+- **L10** (2026-12-11, revision nativa): el candidato entero (`origin/main..HEAD`, 22.781 lineas) excede lo
+  revisable de una vez porque contiene el reformateo mecanico. Se reviso por partes: el slice de tooling +
+  arreglos de lint quedo `reviewDue: false` (riesgo medio, bajo presupuesto, sin revisar); el slice de CI +
+  estandar + plantilla + blame quedo **aprobado y acknowledgeado** (lineage `review-cf11d39b64fa5054`), con
+  un hallazgo no bloqueante: el gate de CI puede fallar de forma no determinista por las pruebas de timing
+  ya flojas (`tests/postgres/generatedSqlCheck.test.ts` 5s y la carrera de inventory).
+
