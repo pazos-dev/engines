@@ -106,10 +106,7 @@ const catalog = (): readonly Article[] => [
 ];
 
 /** El motor y el adaptador real, con la caché que se le pida. */
-const scenarioWith = async (
-  cache?: ArticleSearchCountCache | null,
-  ttlSeconds = 60,
-) => {
+const scenarioWith = async (cache?: ArticleSearchCountCache | null, ttlSeconds = 60) => {
   const inner = new InMemoryArticleRepository();
 
   for (const article of catalog()) {
@@ -121,11 +118,7 @@ const scenarioWith = async (
     repository,
     new InMemoryCompatibilityRepository(),
     // `undefined` deja la caché por omisión del motor; `null` la apaga (S8).
-    cache === undefined
-      ? undefined
-      : cache === null
-        ? null
-        : { cache, ttlSeconds },
+    cache === undefined ? undefined : cache === null ? null : { cache, ttlSeconds },
   );
 
   return {
@@ -261,10 +254,7 @@ describe("ArticleQueries: caché de conteos (S8)", () => {
 
     // La caché por omisión evita la segunda pasada completa: el puerto cuenta una
     // sola vez y la segunda lectura llega sin pedir conteos (S7, S8).
-    expect(repository.filters.map((filter) => filter.counts)).toEqual([
-      "exact",
-      "none",
-    ]);
+    expect(repository.filters.map((filter) => filter.counts)).toEqual(["exact", "none"]);
   });
 
   it("con null en el constructor no hay caché", async () => {
@@ -274,10 +264,7 @@ describe("ArticleQueries: caché de conteos (S8)", () => {
     await queries.search({ text: "dis", counts: "exact" });
 
     // Sin caché cada búsqueda cuenta: el motor no elige por su cuenta (S8).
-    expect(repository.filters.map((filter) => filter.counts)).toEqual([
-      "exact",
-      "exact",
-    ]);
+    expect(repository.filters.map((filter) => filter.counts)).toEqual(["exact", "exact"]);
   });
 
   it("cachea la ventana y el cursor sin tocarlos", async () => {

@@ -97,17 +97,13 @@ export default class CompatibilityQueries {
     this._articleRepository = articleRepository;
   }
 
-  async search(
-    input: CompatibilitySearchInput,
-  ): Promise<CompatibilitySearchResult> {
+  async search(input: CompatibilitySearchInput): Promise<CompatibilitySearchResult> {
     // Equipo y página se resuelven antes de leer: una entrada inválida no llega
     // al puerto, ni siquiera para contar.
     const equipment = Equipment.from(input.values);
     const page = resolvePage(input.page);
 
-    const found = await this._compatibilityRepository.findMatching(
-      input.values,
-    );
+    const found = await this._compatibilityRepository.findMatching(input.values);
     const verdicts = verdictsOf(found, equipment);
 
     // La ventana se corta acá: el puerto devuelve los enunciados que cubren el
@@ -137,9 +133,7 @@ export default class CompatibilityQueries {
    * enunciado huérfano —el artículo se borró sin limpiar lo suyo— se saltea:
    * la consulta no inventa un artículo que ya no está (S11).
    */
-  private async itemsOf(
-    window: readonly VerdictEntry[],
-  ): Promise<CompatibilityItem[]> {
+  private async itemsOf(window: readonly VerdictEntry[]): Promise<CompatibilityItem[]> {
     const items: CompatibilityItem[] = [];
 
     for (const [articleId, verdict] of window) {

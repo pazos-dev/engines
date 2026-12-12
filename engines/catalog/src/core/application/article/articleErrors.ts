@@ -40,10 +40,7 @@ export class ArticleStaleError extends ApplicationError {
     readonly expectedRevision: number,
     options?: ErrorOptions,
   ) {
-    super(
-      `El artículo ${articleId} cambió: se esperaba la revisión ${expectedRevision}`,
-      options,
-    );
+    super(`El artículo ${articleId} cambió: se esperaba la revisión ${expectedRevision}`, options);
   }
 }
 

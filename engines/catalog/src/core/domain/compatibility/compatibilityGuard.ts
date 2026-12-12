@@ -1,7 +1,4 @@
-import type {
-  CompatibilityEffect,
-  CompatibilityValue,
-} from "./compatibility.js";
+import type { CompatibilityEffect, CompatibilityValue } from "./compatibility.js";
 import { InvalidCompatibilityError } from "./compatibilityErrors.js";
 
 /** Precondiciones del enunciado de compatibilidad y del equipo que lo consulta. */
@@ -15,17 +12,13 @@ export default class CompatibilityGuard {
 
   static validArticleId(articleId: string): void {
     if (typeof articleId !== "string" || articleId.trim() === "") {
-      throw new InvalidCompatibilityError(
-        "el id del artículo no puede estar vacío",
-      );
+      throw new InvalidCompatibilityError("el id del artículo no puede estar vacío");
     }
   }
 
   static validEffect(effect: CompatibilityEffect): void {
     if (effect !== "include" && effect !== "exclude") {
-      throw new InvalidCompatibilityError(
-        `el efecto ${String(effect)} no es incluir ni excluir`,
-      );
+      throw new InvalidCompatibilityError(`el efecto ${String(effect)} no es incluir ni excluir`);
     }
   }
 
@@ -44,19 +37,14 @@ export default class CompatibilityGuard {
     const attributes = new Set<string>();
 
     for (const pair of target) {
-      if (
-        typeof pair?.attributeId !== "string" ||
-        typeof pair.value !== "string"
-      ) {
+      if (typeof pair?.attributeId !== "string" || typeof pair.value !== "string") {
         throw new InvalidCompatibilityError(
           "cada par debe traer el id del atributo y el valor como texto",
         );
       }
 
       if (pair.attributeId.trim() === "") {
-        throw new InvalidCompatibilityError(
-          "el id del atributo no puede estar vacío",
-        );
+        throw new InvalidCompatibilityError("el id del atributo no puede estar vacío");
       }
 
       if (pair.value.trim() === "") {

@@ -67,9 +67,7 @@ const render = async () => {
 
   for (const domain of DOMAINS) {
     const scripts = await scriptsOf(domain);
-    blocks.push(
-      `  ${domain}: [\n${scripts.map((script) => `    ${script},`).join("\n")}\n  ],`,
-    );
+    blocks.push(`  ${domain}: [\n${scripts.map((script) => `    ${script},`).join("\n")}\n  ],`);
   }
 
   return `${HEADER}{\n${blocks.join("\n")}\n} as const;\n`;

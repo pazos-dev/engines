@@ -23,16 +23,12 @@ export default class AttributeGuard {
    */
   static validNames(names: readonly string[]): void {
     if (!Array.isArray(names)) {
-      throw new InvalidAttributeError(
-        "los nombres de atributo deben ser una lista",
-      );
+      throw new InvalidAttributeError("los nombres de atributo deben ser una lista");
     }
 
     for (const name of names) {
       if (typeof name !== "string") {
-        throw new InvalidAttributeError(
-          "los nombres de atributo deben ser texto",
-        );
+        throw new InvalidAttributeError("los nombres de atributo deben ser texto");
       }
     }
   }

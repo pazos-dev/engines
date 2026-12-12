@@ -4,11 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { PostgresTransactionCloseError } from "../../src/postgres/index.js";
 import PostgresSession from "../../src/postgres/session.js";
 import { causeCodeOf, rejectionOf } from "./codeOf.js";
-import {
-  openHarness,
-  pgConnectionString,
-  type PostgresHarness,
-} from "./postgresHarness.js";
+import { openHarness, pgConnectionString, type PostgresHarness } from "./postgresHarness.js";
 
 describe("cierre de la transacción de escritura", () => {
   let harness: PostgresHarness;
@@ -44,9 +40,7 @@ describe("cierre de la transacción de escritura", () => {
 
   it("destruye la conexión cuando el commit no cierra limpio", async () => {
     const pool = openPool();
-    const removed = new Promise<void>((resolve) =>
-      pool.once("remove", resolve),
-    );
+    const removed = new Promise<void>((resolve) => pool.once("remove", resolve));
     const session = new PostgresSession(pool);
     let backend = 0;
 
@@ -55,23 +49,17 @@ describe("cierre de la transacción de escritura", () => {
       // pelado: la conexión se destruye y se conserva el error del commit (S18).
       const error = await rejectionOf(
         session.transaction(async () => {
-          const { rows } = await session.query<{ pid: number }>(
-            "select pg_backend_pid() as pid",
-          );
+          const { rows } = await session.query<{ pid: number }>("select pg_backend_pid() as pid");
           backend = rows[0]?.pid ?? 0;
 
           // El commit es el que choca con la referencia diferida: el error de la
           // sentencia no existe y el cierre queda en un estado incierto.
-          await session.query(
-            "insert into deferred_probe (id, ref) values (1, 999)",
-          );
+          await session.query("insert into deferred_probe (id, ref) values (1, 999)");
         }),
       );
 
       expect(error).toBeInstanceOf(PostgresTransactionCloseError);
-      expect((error as { code?: string }).code).toBe(
-        "POSTGRES_TRANSACTION_CLOSE",
-      );
+      expect((error as { code?: string }).code).toBe("POSTGRES_TRANSACTION_CLOSE");
       expect(causeCodeOf(error)).toBe("23503");
 
       await removed;

@@ -14,8 +14,7 @@ import { rejectionOf } from "./codeOf.js";
 import { pgConnectionString } from "./postgresHarness.js";
 
 /** Un sufijo propio: el catálogo de esta suite no se repite entre corridas. */
-const suffix = (): string =>
-  Math.random().toString(36).slice(2, 8).padEnd(6, "0");
+const suffix = (): string => Math.random().toString(36).slice(2, 8).padEnd(6, "0");
 
 const nameOf = (label: string): string =>
   assertCatalogName(`catalog_test_catalogo_${label}_${suffix()}`);
@@ -35,9 +34,7 @@ const openCatalog = async (label: string): Promise<Catalog> => {
 
 /** Borra los esquemas del catálogo: cada prueba deja la base como la encontró. */
 const dropCatalog = async (catalog: Catalog): Promise<void> => {
-  await catalog.pool.query(
-    `drop schema if exists ${catalog.schemas.join(", ")} cascade`,
-  );
+  await catalog.pool.query(`drop schema if exists ${catalog.schemas.join(", ")} cascade`);
 };
 
 const brand = (): Attribute => new Attribute("a-marca", "Marca");
@@ -123,15 +120,11 @@ describe("Unidad de trabajo del catálogo", () => {
 
       // Cada sentencia nombra el esquema del catálogo, así que el `search_path` del pool
       // no decide dónde cae la escritura ni qué lee la lectura.
-      expect((await borrowed.attributes().findById("a-marca"))?.name).toBe(
-        "Marca",
-      );
+      expect((await borrowed.attributes().findById("a-marca"))?.name).toBe("Marca");
 
       // Control: por el nombre sin calificar no hay tabla, porque no quedó nada en
       // `public`.
-      const error = await rejectionOf(
-        publicPool.query("select * from attributes"),
-      );
+      const error = await rejectionOf(publicPool.query("select * from attributes"));
 
       expect((error as { code?: string }).code).toBe("42P01");
     } finally {

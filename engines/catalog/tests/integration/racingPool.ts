@@ -20,11 +20,7 @@ const CONTROL = /^\s*(?:begin|commit|rollback)\b/i;
  * violación de una restricción única: el pre-chequeo de la escritura ya pasó, así
  * que la que rechaza es la restricción.
  */
-const racingPool = (
-  pool: Pool,
-  write: () => Promise<void>,
-  after?: RegExp,
-): Pool => {
+const racingPool = (pool: Pool, write: () => Promise<void>, after?: RegExp): Pool => {
   let fired = false;
 
   /** Corre una sola vez: lo que se prueba es un hueco, no una carrera larga. */

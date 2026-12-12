@@ -10,35 +10,21 @@ const valores = (): { attributeId: string; value: string }[] => [
 
 describe("ArticleVariant", () => {
   it("expone su id, su nombre, su sku y sus atributos", () => {
-    const variant = new ArticleVariant(
-      "v-1",
-      "iPhone 14 Negro",
-      "SKU-1",
-      valores(),
-    );
+    const variant = new ArticleVariant("v-1", "iPhone 14 Negro", "SKU-1", valores());
 
     expect(variant.id).toBe("v-1");
     expect(variant.name).toBe("iPhone 14 Negro");
     expect(variant.sku).toBe("SKU-1");
-    expect(variant.attributes).toEqual([
-      { attributeId: "a-color", value: "Negro" },
-    ]);
+    expect(variant.attributes).toEqual([{ attributeId: "a-color", value: "Negro" }]);
   });
 
   it("no comparte ni deja mutar el arreglo de atributos", () => {
     const atributos = valores();
-    const variant = new ArticleVariant(
-      "v-1",
-      "iPhone 14 Negro",
-      "SKU-1",
-      atributos,
-    );
+    const variant = new ArticleVariant("v-1", "iPhone 14 Negro", "SKU-1", atributos);
 
     atributos[0]!.value = "Blanco";
 
-    expect(variant.attributes).toEqual([
-      { attributeId: "a-color", value: "Negro" },
-    ]);
+    expect(variant.attributes).toEqual([{ attributeId: "a-color", value: "Negro" }]);
     expect(() => {
       (variant.attributes as { attributeId: string; value: string }[]).push({
         attributeId: "a-talle",

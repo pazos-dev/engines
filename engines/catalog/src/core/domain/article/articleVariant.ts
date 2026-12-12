@@ -28,12 +28,7 @@ export default class ArticleVariant {
   private readonly _sku: string;
   private readonly _attributes: readonly ArticleAttributeValue[];
 
-  constructor(
-    id: string,
-    name: string,
-    sku: string,
-    attributes: readonly ArticleAttributeValue[],
-  ) {
+  constructor(id: string, name: string, sku: string, attributes: readonly ArticleAttributeValue[]) {
     ArticleGuard.validVariant(id, name, sku);
     ArticleGuard.validVariantAttributes(attributes);
 

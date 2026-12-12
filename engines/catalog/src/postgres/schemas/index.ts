@@ -18,9 +18,7 @@ export const catalogDomains: readonly CatalogDomain[] = [
 const MAX_IDENTIFIER_LENGTH = 63;
 
 /** El sufijo más largo que un dominio le agrega al nombre base, con su guión bajo. */
-const longestSuffix = Math.max(
-  ...catalogDomains.map((domain) => domain.length + 1),
-);
+const longestSuffix = Math.max(...catalogDomains.map((domain) => domain.length + 1));
 
 /**
  * Lo que puede medir el nombre base de un catálogo: a cada esquema se le agrega
@@ -30,8 +28,7 @@ const longestSuffix = Math.max(
 export const MAX_CATALOG_NAME_LENGTH = MAX_IDENTIFIER_LENGTH - longestSuffix;
 
 /** El nombre del esquema de un dominio: `<base>_<dominio>` (S2). */
-export const schemaNameOf = (base: string, domain: CatalogDomain): string =>
-  `${base}_${domain}`;
+export const schemaNameOf = (base: string, domain: CatalogDomain): string => `${base}_${domain}`;
 
 /** Los cuatro esquemas de un catálogo, en orden de creación (S5). */
 export const schemaNamesOf = (base: string): readonly string[] =>
@@ -54,8 +51,7 @@ export const catalogSchemasOf = (base: string): CatalogSchemas => ({
 });
 
 /** Los scripts de un dominio, en el orden en que hay que aplicarlos (S3). */
-export const scriptsOf = (domain: CatalogDomain): readonly string[] =>
-  generatedScripts[domain];
+export const scriptsOf = (domain: CatalogDomain): readonly string[] => generatedScripts[domain];
 
 /**
  * El `search_path` de un catálogo: sus cuatro esquemas primero y, después, los extras.

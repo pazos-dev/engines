@@ -57,11 +57,10 @@ describe("DDL generado: la vigencia se comprueba, no se supone", () => {
   /** Corre el generador en la copia, con el resultado crudo de `execFile`. */
   const check = async (): Promise<{ code: number; stderr: string }> => {
     try {
-      const { stdout } = await run(
-        "node",
-        ["scripts/generate-sql.mjs", "--check"],
-        { cwd: sandbox, timeout: 30_000 },
-      );
+      const { stdout } = await run("node", ["scripts/generate-sql.mjs", "--check"], {
+        cwd: sandbox,
+        timeout: 30_000,
+      });
 
       return { code: 0, stderr: stdout };
     } catch (error) {
@@ -79,10 +78,7 @@ describe("DDL generado: la vigencia se comprueba, no se supone", () => {
     const tables = join(sandbox, "src/postgres/schemas/attributes/tables.sql");
     const original = await readFile(tables, "utf8");
 
-    await writeFile(
-      tables,
-      `${original}\ncreate index attributes_probe on attributes (name);\n`,
-    );
+    await writeFile(tables, `${original}\ncreate index attributes_probe on attributes (name);\n`);
 
     const result = await check();
 

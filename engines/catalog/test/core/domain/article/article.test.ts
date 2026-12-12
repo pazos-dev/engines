@@ -12,10 +12,7 @@ const categoria = (attributeIds: readonly string[] = ["a-marca", "a-color"]) =>
   new Category("cat-cel", "Celulares", attributeIds);
 
 /** Los atributos que declara `categoria()`, en su orden: acá ninguno crea variante. */
-const atributosFijos = () => [
-  new Attribute("a-marca", "Marca"),
-  new Attribute("a-color", "Color"),
-];
+const atributosFijos = () => [new Attribute("a-marca", "Marca"), new Attribute("a-color", "Color")];
 
 /** Los mismos atributos, pero `Color` abre una variante por valor. */
 const atributosConVariantes = () => [
@@ -133,27 +130,23 @@ describe("Article", () => {
 
   it("rechaza un id nulo en vez de reventar", () => {
     // Un llamador sin tipos puede mandar `null`: el guard lo mira en runtime.
-    expect(() => simple(null as unknown as string)).toThrow(
-      InvalidArticleError,
-    );
+    expect(() => simple(null as unknown as string)).toThrow(InvalidArticleError);
     expect(() => simple(null as unknown as string)).toThrow(
       expect.objectContaining({ code: "ARTICLE_INVALID" }),
     );
   });
 
   it("rechaza un nombre nulo en vez de reventar", () => {
-    expect(() => simple("p-1", null as unknown as string)).toThrow(
-      InvalidArticleError,
-    );
+    expect(() => simple("p-1", null as unknown as string)).toThrow(InvalidArticleError);
     expect(() => simple("p-1", null as unknown as string)).toThrow(
       expect.objectContaining({ code: "ARTICLE_INVALID" }),
     );
   });
 
   it("rechaza un id de atributo en blanco", () => {
-    expect(() =>
-      simple("p-1", "iPhone 14", [{ attributeId: " ", value: "Apple" }]),
-    ).toThrow("el id del atributo no puede estar vacío");
+    expect(() => simple("p-1", "iPhone 14", [{ attributeId: " ", value: "Apple" }])).toThrow(
+      "el id del atributo no puede estar vacío",
+    );
   });
 
   it("rechaza un valor de atributo en blanco", () => {
@@ -166,14 +159,9 @@ describe("Article", () => {
   });
 
   it("rechaza un atributo que la categoría no declara", () => {
-    const valores = [
-      ...valoresFijos(),
-      { attributeId: "a-peso", value: "200 g" },
-    ];
+    const valores = [...valoresFijos(), { attributeId: "a-peso", value: "200 g" }];
 
-    expect(() => simple("p-1", "iPhone 14", valores)).toThrow(
-      InvalidArticleError,
-    );
+    expect(() => simple("p-1", "iPhone 14", valores)).toThrow(InvalidArticleError);
     expect(() => simple("p-1", "iPhone 14", valores)).toThrow(
       "el atributo a-peso no lo declara la categoría cat-cel",
     );
@@ -182,9 +170,7 @@ describe("Article", () => {
   it("rechaza un atributo declarado sin valor", () => {
     const valores = [{ attributeId: "a-marca", value: "Apple" }];
 
-    expect(() => simple("p-1", "iPhone 14", valores)).toThrow(
-      InvalidArticleError,
-    );
+    expect(() => simple("p-1", "iPhone 14", valores)).toThrow(InvalidArticleError);
     expect(() => simple("p-1", "iPhone 14", valores)).toThrow(
       /^Artículo inválido: falta el valor del atributo a-color$/,
     );
@@ -244,9 +230,7 @@ describe("Article", () => {
   });
 
   it("publica un código de error estable", () => {
-    expect(() => simple("")).toThrow(
-      expect.objectContaining({ code: "ARTICLE_INVALID" }),
-    );
+    expect(() => simple("")).toThrow(expect.objectContaining({ code: "ARTICLE_INVALID" }));
     expect(() =>
       simple("p-1", "iPhone 14", [
         { attributeId: "a-marca", value: "Apple" },
@@ -290,9 +274,7 @@ describe("Article con variantes", () => {
     expect(article.variants[0]!.id).toBe("v-negro");
     expect(article.variants[0]!.name).toBe("iPhone 14 Negro");
     expect(article.variants[0]!.sku).toBe("SKU-NEGRO");
-    expect(article.variants[0]!.attributes).toEqual([
-      { attributeId: "a-color", value: "Negro" },
-    ]);
+    expect(article.variants[0]!.attributes).toEqual([{ attributeId: "a-color", value: "Negro" }]);
   });
 
   it("reparte los valores por createsVariant y ordena cada parte como la categoría", () => {
@@ -317,9 +299,7 @@ describe("Article con variantes", () => {
     });
 
     // El artículo se queda solo con los atributos que no crean variante.
-    expect(article.attributes).toEqual([
-      { attributeId: "a-marca", value: "Apple" },
-    ]);
+    expect(article.attributes).toEqual([{ attributeId: "a-marca", value: "Apple" }]);
     // La variante solo con los que sí, uno por atributo y en el orden de la categoría.
     expect(article.variants[0]!.attributes).toEqual([
       { attributeId: "a-color", value: "Negro" },
@@ -353,14 +333,10 @@ describe("Article con variantes", () => {
       variants: variantes,
     });
     variantes.push({ id: "v-2", name: "Otro", sku: "SKU-2", attributes: [] });
-    (
-      variantes[0]!.attributes as { attributeId: string; value: string }[]
-    )[0]!.value = "Blanco";
+    (variantes[0]!.attributes as { attributeId: string; value: string }[])[0]!.value = "Blanco";
 
     expect(article.variants).toHaveLength(1);
-    expect(article.variants[0]!.attributes).toEqual([
-      { attributeId: "a-color", value: "Negro" },
-    ]);
+    expect(article.variants[0]!.attributes).toEqual([{ attributeId: "a-color", value: "Negro" }]);
   });
 
   it("no deja mutar las variantes que expone", () => {
@@ -435,9 +411,7 @@ describe("Article con variantes", () => {
             },
           ],
         }),
-    ).toThrow(
-      "el atributo a-marca no crea variantes: su valor va en el artículo",
-    );
+    ).toThrow("el atributo a-marca no crea variantes: su valor va en el artículo");
   });
 
   it("rechaza un atributo que la categoría no declara dentro de una variante", () => {
@@ -650,9 +624,7 @@ describe("Article con definiciones de atributo ajenas", () => {
           values: [{ attributeId: "a-marca", value: "Apple" }],
           variants: varianteBase(),
         }),
-    ).toThrow(
-      "la categoría cat-cel declara 2 atributos y el artículo recibió 1",
-    );
+    ).toThrow("la categoría cat-cel declara 2 atributos y el artículo recibió 1");
   });
 
   it("rechaza definiciones en otro orden que el de la categoría", () => {
@@ -662,16 +634,11 @@ describe("Article con definiciones de atributo ajenas", () => {
           id: "p-1",
           name: "iPhone 14",
           category: categoria(),
-          attributes: [
-            new Attribute("a-color", "Color"),
-            new Attribute("a-marca", "Marca"),
-          ],
+          attributes: [new Attribute("a-color", "Color"), new Attribute("a-marca", "Marca")],
           values: valoresFijos(),
           variants: varianteBase(),
         }),
-    ).toThrow(
-      "se esperaba el atributo a-marca en la posición 0 de la categoría cat-cel",
-    );
+    ).toThrow("se esperaba el atributo a-marca en la posición 0 de la categoría cat-cel");
   });
 });
 

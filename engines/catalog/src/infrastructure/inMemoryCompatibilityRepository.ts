@@ -79,9 +79,7 @@ export default class InMemoryCompatibilityRepository implements CompatibilityRep
     return statements;
   }
 
-  async findMatching(
-    values: readonly CompatibilityValue[],
-  ): Promise<readonly Compatibility[]> {
+  async findMatching(values: readonly CompatibilityValue[]): Promise<readonly Compatibility[]> {
     // Cada enunciado arranca con cero pares cubiertos: los del objetivo vacío.
     const counts = new Map<string, number>();
 
@@ -102,10 +100,7 @@ export default class InMemoryCompatibilityRepository implements CompatibilityRep
       const compatibility = this.stored.get(id);
 
       // Cubre cuando están todos los pares del objetivo, ni uno menos (S8).
-      if (
-        compatibility !== undefined &&
-        covered === compatibility.specificity
-      ) {
+      if (compatibility !== undefined && covered === compatibility.specificity) {
         matches.push(compatibility);
       }
     }

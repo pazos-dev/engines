@@ -39,27 +39,18 @@ describe("PostgresAttributeRepository", () => {
 
     const all = await harness.attributes.findAll();
 
-    expect(all.map((attribute) => attribute.id)).toEqual([
-      "a-talle",
-      "a-color",
-      "a-marca",
-    ]);
+    expect(all.map((attribute) => attribute.id)).toEqual(["a-talle", "a-color", "a-marca"]);
   });
 
   it("vuelve a guardar el mismo id con los datos nuevos sin moverlo de lugar", async () => {
     await harness.attributes.save(new Attribute("a-talle", "Talle"));
     await harness.attributes.save(new Attribute("a-color", "Color"));
 
-    await harness.attributes.save(
-      new Attribute("a-talle", "Talle único", true),
-    );
+    await harness.attributes.save(new Attribute("a-talle", "Talle único", true));
 
     const all = await harness.attributes.findAll();
 
-    expect(all.map((attribute) => attribute.id)).toEqual([
-      "a-talle",
-      "a-color",
-    ]);
+    expect(all.map((attribute) => attribute.id)).toEqual(["a-talle", "a-color"]);
     expect(all[0]?.name).toBe("Talle único");
     expect(all[0]?.createsVariant).toBe(true);
   });

@@ -2,9 +2,7 @@ import type Attribute from "../../domain/attribute/attribute.js";
 import type AttributeRepository from "../../domain/attribute/attributeRepository.js";
 import type Category from "../../domain/category/category.js";
 import type CategoryRepository from "../../domain/category/categoryRepository.js";
-import Article, {
-  type ArticleAttributeValue,
-} from "../../domain/article/article.js";
+import Article, { type ArticleAttributeValue } from "../../domain/article/article.js";
 import type ArticleVariant from "../../domain/article/articleVariant.js";
 import type { ArticleVariantData } from "../../domain/article/articleVariant.js";
 import type ArticleRepository from "../../domain/article/articleRepository.js";
@@ -62,9 +60,7 @@ export interface UpdateArticleExpectation {
 }
 
 /** Resuelve los valores pedidos por nombre al id del atributo que existe. */
-type ResolveValues = (
-  requested: readonly ArticleValueInput[],
-) => ArticleAttributeValue[];
+type ResolveValues = (requested: readonly ArticleValueInput[]) => ArticleAttributeValue[];
 
 /** Lo que el constructor del artículo necesita, ya resuelto contra los puertos. */
 interface ResolvedArticle {
@@ -120,13 +116,7 @@ export default class ArticleCommands {
     // los objetos del llamador, que sigue vivo y puede mutarlos (S23).
     const informed = copyInformedInput({ values, variants });
     const category = await this.categoryOf(categoryId);
-    const resolved = await this.resolve(
-      category,
-      name,
-      informed.values,
-      informed.variants,
-      null,
-    );
+    const resolved = await this.resolve(category, name, informed.values, informed.variants, null);
 
     const article = new Article({
       id,
@@ -139,9 +129,7 @@ export default class ArticleCommands {
 
     // Sin id no hay reintento que reconocer: cada llamada es un artículo nuevo.
     const stored =
-      requestedId === undefined
-        ? null
-        : await this._articleRepository.findById(requestedId);
+      requestedId === undefined ? null : await this._articleRepository.findById(requestedId);
 
     if (stored === null) {
       // Un id tomado por un alta simultánea lo rechaza el adaptador, que chequea
@@ -181,10 +169,7 @@ export default class ArticleCommands {
     // La revisión esperada viaja al adaptador, que chequea y escribe en el mismo
     // tick: una foto vieja no escribe nada (S4).
     try {
-      await this._articleRepository.update(
-        article,
-        expectation.expectedRevision,
-      );
+      await this._articleRepository.update(article, expectation.expectedRevision);
     } catch (error) {
       if (!(error instanceof ArticleStaleError)) {
         throw error;
@@ -222,11 +207,7 @@ export default class ArticleCommands {
 
     if (
       candidate === null ||
-      !representsAppliedUpdate(
-        state.article,
-        candidate,
-        informed.variants ?? [],
-      )
+      !representsAppliedUpdate(state.article, candidate, informed.variants ?? [])
     ) {
       throw stale;
     }
@@ -273,9 +254,7 @@ export default class ArticleCommands {
     // La categoría se revalida aunque solo cambie el nombre: si sumó un atributo,
     // el renombre falla con `ARTICLE_INVALID` hasta completar los valores (L22).
     const category = await this.categoryOf(
-      requestedCategoryId === undefined
-        ? current.categoryId
-        : requestedCategoryId,
+      requestedCategoryId === undefined ? current.categoryId : requestedCategoryId,
     );
     const resolved = await this.resolve(
       category,
@@ -356,11 +335,7 @@ export default class ArticleCommands {
 
     const requestedValues = values === undefined ? [] : values;
     const requestedVariants = variants === undefined ? [] : variants;
-    const index = await this.attributeIndex(
-      category,
-      requestedValues,
-      requestedVariants,
-    );
+    const index = await this.attributeIndex(category, requestedValues, requestedVariants);
 
     /** Los valores pedidos por nombre, resueltos al id del atributo que existe. */
     const resolveValues: ResolveValues = (requested) =>
@@ -377,16 +352,11 @@ export default class ArticleCommands {
 
     return {
       attributes: this.declaredAttributes(category, index),
-      values:
-        values === undefined
-          ? (current?.attributes ?? [])
-          : resolveValues(requestedValues),
+      values: values === undefined ? (current?.attributes ?? []) : resolveValues(requestedValues),
       variants:
         variants === undefined
           ? this.keptVariants(current, name)
-          : variants.map((variant) =>
-              this.resolvedVariant(current, name, variant, resolveValues),
-            ),
+          : variants.map((variant) => this.resolvedVariant(current, name, variant, resolveValues)),
     };
   }
 
@@ -412,9 +382,7 @@ export default class ArticleCommands {
       // El sku generado sale del mismo generador opaco que los ids.
       sku: variant.sku ?? stored?.sku ?? newId(),
       attributes:
-        variant.values === undefined
-          ? (stored?.attributes ?? [])
-          : resolveValues(variant.values),
+        variant.values === undefined ? (stored?.attributes ?? []) : resolveValues(variant.values),
     };
   }
 
@@ -425,10 +393,7 @@ export default class ArticleCommands {
    * llamador, porque la actualización mueve la que existe y no inventa
    * identidades (L34). En el alta no hay artículo contra el que comparar.
    */
-  private storedVariant(
-    current: Article | null,
-    id: string | undefined,
-  ): ArticleVariant | null {
+  private storedVariant(current: Article | null, id: string | undefined): ArticleVariant | null {
     if (id === undefined || current === null) {
       return null;
     }
@@ -468,10 +433,7 @@ export default class ArticleCommands {
   }
 
   /** Las definiciones de atributo que la categoría declara, en su orden. */
-  private declaredAttributes(
-    category: Category,
-    index: AttributeIndex,
-  ): readonly Attribute[] {
+  private declaredAttributes(category: Category, index: AttributeIndex): readonly Attribute[] {
     return category.attributeIds.map((attributeId) => {
       const attribute = index.byId.get(attributeId);
 
@@ -507,10 +469,7 @@ export default class ArticleCommands {
    * nombre del artículo. En la actualización se conservan las variantes actuales,
    * con sus ids y sus skus, porque reemplazar el juego es una decisión explícita.
    */
-  private keptVariants(
-    current: Article | null,
-    name: string,
-  ): readonly ArticleVariantData[] {
+  private keptVariants(current: Article | null, name: string): readonly ArticleVariantData[] {
     if (current === null) {
       return [{ id: newId(), name, sku: newId(), attributes: [] }];
     }

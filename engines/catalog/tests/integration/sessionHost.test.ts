@@ -11,8 +11,7 @@ import {
 import { pgConnectionString } from "./postgresHarness.js";
 
 /** Un sufijo propio: los catálogos de esta suite no se repiten entre corridas. */
-const suffix = (): string =>
-  Math.random().toString(36).slice(2, 8).padEnd(6, "0");
+const suffix = (): string => Math.random().toString(36).slice(2, 8).padEnd(6, "0");
 
 const nameOf = (label: string): string =>
   assertCatalogName(`catalog_test_host_${label}_${suffix()}`);
@@ -32,9 +31,7 @@ const openCatalog = async (label: string): Promise<Catalog> => {
 
 /** Borra los esquemas del catálogo: cada prueba deja la base como la encontró. */
 const dropCatalog = async (catalog: Catalog): Promise<void> => {
-  await catalog.pool.query(
-    `drop schema if exists ${catalog.schemas.join(", ")} cascade`,
-  );
+  await catalog.pool.query(`drop schema if exists ${catalog.schemas.join(", ")} cascade`);
 };
 
 describe("La apertura a la base, en un solo lugar", () => {
@@ -52,9 +49,7 @@ describe("La apertura a la base, en un solo lugar", () => {
     await session.close();
 
     // El pool era suyo: después de cerrarlo no hay conexión, y cerrar otra vez no rompe.
-    await expect(session.query("select 1")).rejects.toThrow(
-      /after calling end/,
-    );
+    await expect(session.query("select 1")).rejects.toThrow(/after calling end/);
     await session.close();
   });
 
@@ -67,9 +62,7 @@ describe("La apertura a la base, en un solo lugar", () => {
     try {
       await session.close();
 
-      const { rows } = await owner.pool.query<{ one: number }>(
-        "select 1 as one",
-      );
+      const { rows } = await owner.pool.query<{ one: number }>("select 1 as one");
 
       expect(rows[0]?.one).toBe(1);
     } finally {
@@ -119,9 +112,7 @@ describe("La apertura a la base, en un solo lugar", () => {
         await shared.attributes().save(brand());
       });
 
-      expect((await catalog.attributes().findById("a-marca"))?.name).toBe(
-        "Marca",
-      );
+      expect((await catalog.attributes().findById("a-marca"))?.name).toBe("Marca");
 
       // El resto del sistema sigue alcanzable por la misma sesión.
       const { rows } = await session.query<{ one: number }>("select 1 as one");
@@ -178,12 +169,8 @@ describe("Dos catálogos en una sola sesión", () => {
 
       // Cada catálogo lee lo suyo por su propia conexión: el mismo id guarda el nombre
       // de cada uno, y ninguno pisó la tabla del otro.
-      expect((await left.attributes().findById("a-marca"))?.name).toBe(
-        "Marca de la izquierda",
-      );
-      expect((await right.attributes().findById("a-marca"))?.name).toBe(
-        "Marca de la derecha",
-      );
+      expect((await left.attributes().findById("a-marca"))?.name).toBe("Marca de la izquierda");
+      expect((await right.attributes().findById("a-marca"))?.name).toBe("Marca de la derecha");
     } finally {
       await session.close();
       await dropCatalog(left);

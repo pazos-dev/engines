@@ -33,7 +33,4 @@ export {
   type default as ArticleSearchCountCache,
   type ArticleSearchCountCacheOptions,
 } from "./articleSearchCountCache.js";
-export type {
-  ArticleValueInput,
-  ArticleVariantInput,
-} from "./articleValues.js";
+export type { ArticleValueInput, ArticleVariantInput } from "./articleValues.js";

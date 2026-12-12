@@ -54,9 +54,7 @@ const snapshotOf = (result: ArticleSearchResult) => ({
   ids: idsOf(result),
   // Ausentes cuando nadie los pidió: la ausencia también es parte del contrato (S7).
   ...(result.total === undefined ? {} : { total: result.total }),
-  ...(result.catalogTotal === undefined
-    ? {}
-    : { catalogTotal: result.catalogTotal }),
+  ...(result.catalogTotal === undefined ? {} : { catalogTotal: result.catalogTotal }),
   offset: result.offset,
   limit: result.limit,
   hasMore: result.hasMore,
@@ -80,9 +78,7 @@ const cursorOf = (result: ArticleSearchResult): ArticleCursor => {
 };
 
 /** Captura el rechazo: la regla del cursor se distingue por clase. */
-const rejectionOf = async (
-  operation: () => Promise<unknown>,
-): Promise<Error> => {
+const rejectionOf = async (operation: () => Promise<unknown>): Promise<Error> => {
   try {
     await operation();
   } catch (error) {
@@ -166,14 +162,8 @@ describe("Contrato de la búsqueda: memoria y PostgreSQL contestan igual (S10)",
     }
 
     // El puerto de compatibilidad no se lee: ningún pedido pide equipo (S24).
-    memory = new ArticleQueries(
-      inMemory,
-      new InMemoryCompatibilityRepository(),
-    );
-    postgres = new ArticleQueries(
-      harness.articles,
-      new InMemoryCompatibilityRepository(),
-    );
+    memory = new ArticleQueries(inMemory, new InMemoryCompatibilityRepository());
+    postgres = new ArticleQueries(harness.articles, new InMemoryCompatibilityRepository());
   });
 
   /**
@@ -224,25 +214,14 @@ describe("Contrato de la búsqueda: memoria y PostgreSQL contestan igual (S10)",
   it("sin texto ordena por nombre plegado y desempata por id (S3)", async () => {
     const { fromPostgres } = await both({});
 
-    expect(idsOf(fromPostgres)).toEqual([
-      "p-6",
-      "p-7",
-      "p-4",
-      "p-2",
-      "p-1",
-      "p-5",
-      "p-3",
-      "p-8",
-    ]);
+    expect(idsOf(fromPostgres)).toEqual(["p-6", "p-7", "p-4", "p-2", "p-1", "p-5", "p-3", "p-8"]);
   });
 
   it("un texto en blanco es una búsqueda sin texto, no un token vacío (S1)", async () => {
     const blank = await both({ text: "   ", counts: "exact" });
     const without = await both({ counts: "exact" });
 
-    expect(snapshotOf(blank.fromPostgres)).toEqual(
-      snapshotOf(without.fromPostgres),
-    );
+    expect(snapshotOf(blank.fromPostgres)).toEqual(snapshotOf(without.fromPostgres));
     expect(blank.fromPostgres.total).toBe(seeds.length);
   });
 
@@ -250,9 +229,7 @@ describe("Contrato de la búsqueda: memoria y PostgreSQL contestan igual (S10)",
     const repeated = await both({ text: "DIS dis Dis" });
     const once = await both({ text: "dis" });
 
-    expect(snapshotOf(repeated.fromPostgres)).toEqual(
-      snapshotOf(once.fromPostgres),
-    );
+    expect(snapshotOf(repeated.fromPostgres)).toEqual(snapshotOf(once.fromPostgres));
   });
 
   it("ignora los tokens que pasan del tope de ocho (S1)", async () => {
@@ -309,11 +286,7 @@ describe("Contrato de la búsqueda: memoria y PostgreSQL contestan igual (S10)",
     const fromPostgres = await pagesOf(postgres, "dis a15", 2);
 
     expect(fromPostgres.map(snapshotOf)).toEqual(fromMemory.map(snapshotOf));
-    expect(fromPostgres.map(idsOf)).toEqual([
-      ["p-1", "p-5"],
-      ["p-2", "p-3"],
-      ["p-8"],
-    ]);
+    expect(fromPostgres.map(idsOf)).toEqual([["p-1", "p-5"], ["p-2", "p-3"], ["p-8"]]);
     expect(fromMemory.map(idsOf)).toEqual(fromPostgres.map(idsOf));
     // El cursor lleva la posición de la última fila entregada, score incluido (S4).
     const cursors = fromPostgres.slice(0, -1).map(cursorOf);
@@ -321,11 +294,7 @@ describe("Contrato de la búsqueda: memoria y PostgreSQL contestan igual (S10)",
     expect(cursors.map((cursor) => cursor.matchScore)).toEqual([2, 1]);
     expect(fromMemory.slice(0, -1).map(cursorOf)).toEqual(cursors);
     // La última página no emite cursor (S5).
-    expect(fromPostgres.map((page) => page.hasMore)).toEqual([
-      true,
-      true,
-      false,
-    ]);
+    expect(fromPostgres.map((page) => page.hasMore)).toEqual([true, true, false]);
     expect(fromMemory.map((page) => page.hasMore)).toEqual(
       fromPostgres.map((page) => page.hasMore),
     );
@@ -385,23 +354,19 @@ describe("Contrato de la búsqueda: memoria y PostgreSQL contestan igual (S10)",
       const single = await queries.search({ text: "a15", page: { limit: 2 } });
 
       // Dos tokens ordenan por coincidencias; ni uno ni ninguno las llevan (S3).
-      expect(
-        [scored, plain, single].map((page) => cursorOf(page).matchScore),
-      ).toEqual([2, null, null]);
+      expect([scored, plain, single].map((page) => cursorOf(page).matchScore)).toEqual([
+        2,
+        null,
+        null,
+      ]);
 
       mismatches.push(
         // Un cursor sin score no continúa una búsqueda que ordena por coincidencias.
-        [
-          queries,
-          { text: "dis a15", page: { cursor: plain.nextCursor ?? "" } },
-        ],
+        [queries, { text: "dis a15", page: { cursor: plain.nextCursor ?? "" } }],
         [queries, { text: "a15", page: { cursor: scored.nextCursor ?? "" } }],
         // Y uno con score no continúa una búsqueda que no las lleva.
         [queries, { page: { cursor: scored.nextCursor ?? "" } }],
-        [
-          queries,
-          { text: "dis a15", page: { cursor: single.nextCursor ?? "" } },
-        ],
+        [queries, { text: "dis a15", page: { cursor: single.nextCursor ?? "" } }],
       );
     }
 

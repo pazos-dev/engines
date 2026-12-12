@@ -15,15 +15,11 @@ export interface ArticleCursor {
 }
 
 /** El cursor es un arreglo de tres: score, nombre plegado e id. */
-const isCursorPayload = (
-  value: unknown,
-): value is [number | null, string, string] =>
+const isCursorPayload = (value: unknown): value is [number | null, string, string] =>
   Array.isArray(value) &&
   value.length === 3 &&
   (value[0] === null ||
-    (typeof value[0] === "number" &&
-      Number.isInteger(value[0]) &&
-      value[0] >= 0)) &&
+    (typeof value[0] === "number" && Number.isInteger(value[0]) && value[0] >= 0)) &&
   typeof value[1] === "string" &&
   typeof value[2] === "string";
 
@@ -36,9 +32,7 @@ const isCursorPayload = (
  * un nombre con cualquier carácter sobreviva al viaje.
  */
 export const encodeArticleCursor = (cursor: ArticleCursor): string =>
-  encodeURIComponent(
-    JSON.stringify([cursor.matchScore, cursor.nameFolded, cursor.id]),
-  );
+  encodeURIComponent(JSON.stringify([cursor.matchScore, cursor.nameFolded, cursor.id]));
 
 /**
  * La posición que el cursor lleva adentro, o `null` si no se decodifica (S11).

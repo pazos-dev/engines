@@ -38,22 +38,16 @@ describe("DDL generado desde los .sql de cada dominio", () => {
   it("no publica triggers ni vistas: sólo tablas, índices y claves foráneas", () => {
     // S4: la estructura queda lista, pero nada nuevo se crea en la base.
     for (const script of everyScript) {
-      expect(script).not.toMatch(
-        /create\s+(or\s+replace\s+)?(trigger|view|function)\b/i,
-      );
+      expect(script).not.toMatch(/create\s+(or\s+replace\s+)?(trigger|view|function)\b/i);
     }
   });
 
   it("está al día con los .sql", async () => {
     // Si alguien edita un `.sql` y no regenera, la base quedaría con el DDL viejo.
-    const { stdout } = await run(
-      "node",
-      ["scripts/generate-sql.mjs", "--check"],
-      {
-        cwd: repoRoot,
-        timeout: 30_000,
-      },
-    );
+    const { stdout } = await run("node", ["scripts/generate-sql.mjs", "--check"], {
+      cwd: repoRoot,
+      timeout: 30_000,
+    });
 
     expect(stdout).toMatch(/al día/);
   });

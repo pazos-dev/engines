@@ -18,22 +18,16 @@ describe("Category", () => {
 
   it("rechaza un id en blanco", () => {
     expect(() => new Category("   ", "Carnes")).toThrow(InvalidCategoryError);
-    expect(() => new Category("", "Carnes")).toThrow(
-      "el id no puede estar vacío",
-    );
+    expect(() => new Category("", "Carnes")).toThrow("el id no puede estar vacío");
   });
 
   it("rechaza un nombre en blanco", () => {
     expect(() => new Category("cat-1", "  ")).toThrow(InvalidCategoryError);
-    expect(() => new Category("cat-1", "  ")).toThrow(
-      "el nombre no puede estar vacío",
-    );
+    expect(() => new Category("cat-1", "  ")).toThrow("el nombre no puede estar vacío");
   });
 
   it("rechaza un id de atributo en blanco", () => {
-    expect(() => new Category("cat-1", "Carnes", ["a1", " "])).toThrow(
-      InvalidCategoryError,
-    );
+    expect(() => new Category("cat-1", "Carnes", ["a1", " "])).toThrow(InvalidCategoryError);
     expect(() => new Category("cat-1", "Carnes", ["a1", " "])).toThrow(
       "los ids de atributo no pueden estar vacíos",
     );

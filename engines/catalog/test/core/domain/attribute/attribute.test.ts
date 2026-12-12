@@ -58,16 +58,12 @@ describe("Attribute", () => {
 
   it("rechaza un id en blanco", () => {
     expect(() => new Attribute("   ", "Marca")).toThrow(InvalidAttributeError);
-    expect(() => new Attribute("", "Marca")).toThrow(
-      "el id no puede estar vacío",
-    );
+    expect(() => new Attribute("", "Marca")).toThrow("el id no puede estar vacío");
   });
 
   it("rechaza un nombre en blanco", () => {
     expect(() => new Attribute("at-1", "  ")).toThrow(InvalidAttributeError);
-    expect(() => new Attribute("at-1", "  ")).toThrow(
-      "el nombre no puede estar vacío",
-    );
+    expect(() => new Attribute("at-1", "  ")).toThrow("el nombre no puede estar vacío");
   });
 
   it("publica un código de error estable", () => {

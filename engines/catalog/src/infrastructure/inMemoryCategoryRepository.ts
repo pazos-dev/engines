@@ -1,8 +1,5 @@
 import type Category from "../core/domain/category/category.js";
-import type {
-  CategoryFilter,
-  CategoryPage,
-} from "../core/domain/category/categoryQuery.js";
+import type { CategoryFilter, CategoryPage } from "../core/domain/category/categoryQuery.js";
 import type CategoryRepository from "../core/domain/category/categoryRepository.js";
 import { foldText } from "../core/domain/shared/foldText.js";
 
@@ -45,9 +42,10 @@ export default class InMemoryCategoryRepository implements CategoryRepository {
     const folded = filter.text === undefined ? null : foldText(filter.text);
 
     // Un solo plegado por categoría: el filtro y el orden reusan la misma clave.
-    const entries: FoldedCategory[] = [...this.stored.values()].map(
-      (category) => ({ category, key: foldText(category.name) }),
-    );
+    const entries: FoldedCategory[] = [...this.stored.values()].map((category) => ({
+      category,
+      key: foldText(category.name),
+    }));
 
     // Copia ordenada: el orden guardado no cambia por consultar.
     const matches = entries

@@ -23,10 +23,7 @@ export interface SqlSession {
     text: string,
     values?: readonly unknown[],
   ): Promise<QueryResult<Row>>;
-  transaction<T>(
-    work: () => Promise<T>,
-    options?: TransactionOptions,
-  ): Promise<T>;
+  transaction<T>(work: () => Promise<T>, options?: TransactionOptions): Promise<T>;
 }
 
 /** La transacción abierta en esta pila asíncrona. */
@@ -57,8 +54,7 @@ export interface PostgresOpenOptions {
 const VALID_ENTRY = /^[a-z_][a-z0-9_]{0,62}$/;
 
 /** La foto: todas las consultas ven el mismo instante y no pueden escribir (S14). */
-const SNAPSHOT_BEGIN =
-  "begin transaction isolation level repeatable read read only";
+const SNAPSHOT_BEGIN = "begin transaction isolation level repeatable read read only";
 
 /** La opción de transacción de una lectura que necesita un solo instante (S14). */
 const SNAPSHOT: TransactionOptions = { isolation: "snapshot", readOnly: true };
@@ -70,10 +66,8 @@ const SNAPSHOT: TransactionOptions = { isolation: "snapshot", readOnly: true };
  * deliberadamente de dos miembros, así que una sesión ajena no tiene que ofrecer
  * `snapshot` (S5).
  */
-export const inSnapshot = <T>(
-  session: SqlSession,
-  work: () => Promise<T>,
-): Promise<T> => session.transaction(work, SNAPSHOT);
+export const inSnapshot = <T>(session: SqlSession, work: () => Promise<T>): Promise<T> =>
+  session.transaction(work, SNAPSHOT);
 
 /**
  * Una lectura de diagnóstico hecha justo después de un rechazo (S13).
@@ -151,9 +145,7 @@ export default class PostgresSession implements SqlSession {
     this.connection = pool;
     this.owned = null;
     this.searchPath =
-      options.searchPath === undefined
-        ? null
-        : options.searchPath.map(assertSearchPathEntry);
+      options.searchPath === undefined ? null : options.searchPath.map(assertSearchPathEntry);
   }
 
   /**
@@ -177,9 +169,7 @@ export default class PostgresSession implements SqlSession {
     });
 
     const session = new PostgresSession(pool, {
-      ...(options.searchPath === undefined
-        ? {}
-        : { searchPath: options.searchPath }),
+      ...(options.searchPath === undefined ? {} : { searchPath: options.searchPath }),
     });
 
     session.owned = pool;
@@ -251,10 +241,7 @@ export default class PostgresSession implements SqlSession {
    * destruye con `release(true)` y el error original viaja como causa: quien llama
    * distingue una conexión rota de un rechazo del puerto (S16, S18).
    */
-  async transaction<T>(
-    work: () => Promise<T>,
-    options: TransactionOptions = {},
-  ): Promise<T> {
+  async transaction<T>(work: () => Promise<T>, options: TransactionOptions = {}): Promise<T> {
     if (this.open.getStore() !== undefined) {
       return work();
     }
@@ -272,9 +259,7 @@ export default class PostgresSession implements SqlSession {
       // vuelve al pool. Las entradas ya están validadas, así que interpolarlas no abre
       // una inyección: un identificador no se puede pasar como parámetro.
       if (this.searchPath !== null) {
-        await client.query(
-          `set local search_path to ${this.searchPath.join(", ")}`,
-        );
+        await client.query(`set local search_path to ${this.searchPath.join(", ")}`);
       }
 
       const result = await this.open.run({ client }, work);

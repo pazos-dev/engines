@@ -28,8 +28,7 @@ const articleOf = (id: string, name: string): Article =>
   });
 
 /** Los ids de una página, en el orden en que salieron. */
-const idsOf = (page: ArticlePage): readonly string[] =>
-  page.items.map((article) => article.id);
+const idsOf = (page: ArticlePage): readonly string[] => page.items.map((article) => article.id);
 
 /**
  * Una sesión que recuerda el SQL que la atraviesa.
@@ -54,10 +53,7 @@ class RecordingSession implements SqlSession {
     return this.inner.query<Row>(text, values);
   }
 
-  transaction<T>(
-    work: () => Promise<T>,
-    options?: TransactionOptions,
-  ): Promise<T> {
+  transaction<T>(work: () => Promise<T>, options?: TransactionOptions): Promise<T> {
     return this.inner.transaction(work, options);
   }
 }
@@ -80,9 +76,7 @@ describe("Búsqueda de artículos: lo que sólo PostgreSQL muestra (S1-S5, S7, S
   });
 
   /** Guarda los artículos en el orden en que se leen, no en el que se buscan. */
-  const seed = async (
-    seeds: readonly (readonly [string, string])[],
-  ): Promise<void> => {
+  const seed = async (seeds: readonly (readonly [string, string])[]): Promise<void> => {
     for (const [id, name] of seeds) {
       await harness.articles.insert(articleOf(id, name));
     }
@@ -157,9 +151,7 @@ describe("Búsqueda de artículos: lo que sólo PostgreSQL muestra (S1-S5, S7, S
     expect(page).not.toHaveProperty("total");
     expect(page).not.toHaveProperty("catalogTotal");
     // La consulta de conteo es la pasada completa que `counts: "none"` evita (S7).
-    expect(
-      statements.filter((text) => text.includes("as catalog_total")),
-    ).toEqual([]);
+    expect(statements.filter((text) => text.includes("as catalog_total"))).toEqual([]);
   });
 
   it("con counts exact corre la pasada de conteo y devuelve los dos números (S7)", async () => {
@@ -176,9 +168,7 @@ describe("Búsqueda de artículos: lo que sólo PostgreSQL muestra (S1-S5, S7, S
     expect(idsOf(page)).toEqual(["p-1"]);
     expect(page.total).toBe(3);
     expect(page.catalogTotal).toBe(4);
-    expect(
-      statements.filter((text) => text.includes("as catalog_total")),
-    ).toHaveLength(1);
+    expect(statements.filter((text) => text.includes("as catalog_total"))).toHaveLength(1);
   });
 
   it("el total cuenta a los que entran por algún token, no la ventana (S2)", async () => {
@@ -209,9 +199,7 @@ describe("Búsqueda de artículos: lo que sólo PostgreSQL muestra (S1-S5, S7, S
 
     expect(windows).toHaveLength(3);
     // Con un token el score es constante: ordenar por él sólo cambia el plan (L11).
-    expect(scored).toContain(
-      'order by match_score desc, name_folded collate "C"',
-    );
+    expect(scored).toContain('order by match_score desc, name_folded collate "C"');
     expect(single).toContain('order by name_folded collate "C"');
     expect(single).not.toContain("match_score desc");
     // Un texto en blanco no deja tokens ni patrones: no hay LIKE que aplicar (S1).
@@ -229,16 +217,12 @@ describe("Búsqueda de artículos: lo que sólo PostgreSQL muestra (S1-S5, S7, S
       cursor: { matchScore: null, nameFolded: "disco a02", id: "p-2" },
     });
 
-    const window = calls.find((call) =>
-      call.text.includes("where (name_folded, id) >"),
-    );
+    const window = calls.find((call) => call.text.includes("where (name_folded, id) >"));
 
     expect(window).toBeDefined();
     // El `collate "C"` es obligatorio en la comparación: sin él el planner no usa
     // el índice como rango (S4, L7).
-    expect(window?.text).toContain(
-      '(name_folded, id) > ($1 collate "C", $2 collate "C")',
-    );
+    expect(window?.text).toContain('(name_folded, id) > ($1 collate "C", $2 collate "C")');
     // Con cursor no hay desplazamiento que sumar: el cursor ya es la posición.
     expect(window?.text).not.toContain("offset");
   });
@@ -254,18 +238,12 @@ describe("Búsqueda de artículos: lo que sólo PostgreSQL muestra (S1-S5, S7, S
       cursor: { matchScore: 2, nameFolded: "disco a15", id: "p-1" },
     });
 
-    const window = calls.find((call) =>
-      call.text.includes("where (match_score <"),
-    );
+    const window = calls.find((call) => call.text.includes("where (match_score <"));
 
     expect(window).toBeDefined();
     // Menos coincidencias, o las mismas y después en el nombre y el id (S4).
-    expect(window?.text).toContain(
-      "(match_score < $3 or (match_score = $3 and",
-    );
-    expect(window?.text).toContain(
-      '(name_folded, id) > ($4 collate "C", $5 collate "C")',
-    );
+    expect(window?.text).toContain("(match_score < $3 or (match_score = $3 and");
+    expect(window?.text).toContain('(name_folded, id) > ($4 collate "C", $5 collate "C")');
   });
 
   it("la ventana lee una fila de más, con y sin cursor (S5)", async () => {
@@ -328,9 +306,7 @@ describe("Búsqueda de artículos: lo que sólo PostgreSQL muestra (S1-S5, S7, S
       counts: "exact",
     });
 
-    await harness.pool.query(
-      `drop index ${articles}.articles_name_folded_trgm`,
-    );
+    await harness.pool.query(`drop index ${articles}.articles_name_folded_trgm`);
 
     const withoutIndex = await harness.articles.search({
       text,

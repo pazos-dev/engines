@@ -1,22 +1,14 @@
-import Article, {
-  type ArticleAttributeValue,
-} from "../../core/domain/article/article.js";
+import Article, { type ArticleAttributeValue } from "../../core/domain/article/article.js";
 import {
   encodeArticleCursor,
   type ArticleCursor,
 } from "../../core/domain/article/articleCursor.js";
-import type {
-  ArticleFilter,
-  ArticlePage,
-} from "../../core/domain/article/articleQuery.js";
+import type { ArticleFilter, ArticlePage } from "../../core/domain/article/articleQuery.js";
 import type { ArticleState } from "../../core/domain/article/articleRepository.js";
 import type { ArticleVariantData } from "../../core/domain/article/articleVariant.js";
 import Attribute from "../../core/domain/attribute/attribute.js";
 import Category from "../../core/domain/category/category.js";
-import {
-  ordersByMatchScore,
-  searchTokens,
-} from "../../core/domain/shared/searchTokens.js";
+import { ordersByMatchScore, searchTokens } from "../../core/domain/shared/searchTokens.js";
 import { assertSchemaName } from "../createSchema.js";
 import type { CatalogSchemas } from "../schemas/index.js";
 import { inSnapshot, type SqlSession } from "../session.js";
@@ -170,9 +162,7 @@ export default class PostgresArticleQueries {
     return inSnapshot(this.session, async () => {
       // En serie: la conexión de la foto corre una consulta por vez.
       const window = this.windowOf(tokens, filter);
-      const page = await this.session.query<WindowRow>(window.text, [
-        ...window.params,
-      ]);
+      const page = await this.session.query<WindowRow>(window.text, [...window.params]);
       // Se pidió una fila de más: si vino, hay página siguiente (S5).
       const delivered = page.rows.slice(0, filter.limit);
       const last = delivered[delivered.length - 1];
@@ -188,9 +178,7 @@ export default class PostgresArticleQueries {
           return state === undefined ? [] : [state.article];
         }),
         // Total del filtro completo, no el de la ventana devuelta.
-        ...(counted === null
-          ? {}
-          : { total: counted.total, catalogTotal: counted.catalog_total }),
+        ...(counted === null ? {} : { total: counted.total, catalogTotal: counted.catalog_total }),
         // La última página no emite cursor: no hay nada después (S5).
         nextCursor:
           page.rows.length > filter.limit && last !== undefined
@@ -213,17 +201,12 @@ export default class PostgresArticleQueries {
    * keyset lleva `collate "C"` en los parámetros porque es la colación del índice:
    * sin ella el planificador no lo usa como rango (S4, L7).
    */
-  private windowOf(
-    tokens: readonly string[],
-    filter: ArticleFilter,
-  ): WindowQuery {
+  private windowOf(tokens: readonly string[], filter: ArticleFilter): WindowQuery {
     const patterns = tokens.map(likePatternOf);
     const scored = ordersByMatchScore(tokens);
     const params: unknown[] = [...patterns];
     const keyset =
-      filter.cursor === undefined
-        ? []
-        : [this.keysetOf(filter.cursor, scored, params)];
+      filter.cursor === undefined ? [] : [this.keysetOf(filter.cursor, scored, params)];
     const limitAt = params.length + 1;
     const offsetAt = filter.cursor === undefined ? limitAt + 1 : null;
 
@@ -256,12 +239,8 @@ export default class PostgresArticleQueries {
       return `select id, name_folded, 0::int as match_score from ${this.own}.articles`;
     }
 
-    const score = patterns
-      .map((_, index) => `(name_folded like $${index + 1})::int`)
-      .join(" + ");
-    const any = patterns
-      .map((_, index) => `name_folded like $${index + 1}`)
-      .join(" or ");
+    const score = patterns.map((_, index) => `(name_folded like $${index + 1})::int`).join(" + ");
+    const any = patterns.map((_, index) => `name_folded like $${index + 1}`).join(" or ");
 
     return [
       `select id, name_folded, (${score})::int as match_score from ${this.own}.articles`,
@@ -278,20 +257,12 @@ export default class PostgresArticleQueries {
    * en el nombre y el id". Un cursor que no corresponde a la búsqueda no llega acá: lo
    * rechaza la aplicación (S11), y si llegara no devolvería filas.
    */
-  private keysetOf(
-    cursor: ArticleCursor,
-    scored: boolean,
-    params: unknown[],
-  ): string {
+  private keysetOf(cursor: ArticleCursor, scored: boolean, params: unknown[]): string {
     const scoreAt = scored ? params.length + 1 : null;
     const nameAt = params.length + (scored ? 2 : 1);
     const idAt = nameAt + 1;
 
-    params.push(
-      ...(scoreAt === null ? [] : [cursor.matchScore]),
-      cursor.nameFolded,
-      cursor.id,
-    );
+    params.push(...(scoreAt === null ? [] : [cursor.matchScore]), cursor.nameFolded, cursor.id);
 
     const afterName = `(name_folded, id) > ($${nameAt} collate "C", $${idAt} collate "C")`;
 
@@ -308,9 +279,7 @@ export default class PostgresArticleQueries {
    */
   private async countOf(tokens: readonly string[]): Promise<CountRow> {
     const patterns = tokens.map(likePatternOf);
-    const any = patterns
-      .map((_, index) => `name_folded like $${index + 1}`)
-      .join(" or ");
+    const any = patterns.map((_, index) => `name_folded like $${index + 1}`).join(" or ");
 
     const { rows } = await this.session.query<CountRow>(
       `select count(*)::int as catalog_total,${
@@ -368,9 +337,7 @@ export default class PostgresArticleQueries {
   }
 
   /** Reconstruye los agregados de esas filas con sus listas ordenadas. */
-  private async rebuild(
-    rows: readonly ArticleRow[],
-  ): Promise<Map<string, Article>> {
+  private async rebuild(rows: readonly ArticleRow[]): Promise<Map<string, Article>> {
     const articleIds = rows.map((row) => row.id);
     const categoryIds = [...new Set(rows.map((row) => row.category_id))];
 
@@ -400,11 +367,7 @@ export default class PostgresArticleQueries {
         new Article({
           id: row.id,
           name: row.name,
-          category: new Category(
-            row.category_id,
-            row.category_name,
-            categoryAttributeIds,
-          ),
+          category: new Category(row.category_id, row.category_name, categoryAttributeIds),
           attributes: definitions,
           values: values.get(row.id) ?? [],
           variants: variants.get(row.id) ?? [],
@@ -449,10 +412,7 @@ export default class PostgresArticleQueries {
     );
 
     return new Map(
-      rows.map((row) => [
-        row.id,
-        new Attribute(row.id, row.name, row.creates_variant),
-      ]),
+      rows.map((row) => [row.id, new Attribute(row.id, row.name, row.creates_variant)]),
     );
   }
 

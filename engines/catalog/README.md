@@ -686,7 +686,11 @@ caller does not pass a third argument; passing `null` disables it, and passing
 ```ts
 import { InMemoryArticleSearchCountCache } from "catalog/in-memory";
 
-const fresh = new ArticleQueries(articleRepository, compatibilityRepository, null);
+const fresh = new ArticleQueries(
+  articleRepository,
+  compatibilityRepository,
+  null,
+);
 const shared = new ArticleQueries(articleRepository, compatibilityRepository, {
   cache: new InMemoryArticleSearchCountCache(),
   ttlSeconds: 60,

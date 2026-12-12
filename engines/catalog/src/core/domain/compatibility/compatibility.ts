@@ -17,8 +17,7 @@ export type CompatibilityEffect = "include" | "exclude";
  * equipo, en el motor y en el adaptador: `" Samsung "` y `"samsúng"` quedan
  * `"samsung"`. Sin el recorte, un espacio de más inventaría una incompatibilidad.
  */
-export const comparableValue = (value: string): string =>
-  foldText(value.trim());
+export const comparableValue = (value: string): string => foldText(value.trim());
 
 /** Datos para construir un enunciado, ya resueltos por el motor. */
 export interface CompatibilityData {
@@ -54,9 +53,7 @@ export default class Compatibility {
     this._effect = effect;
     // Copia congelada de los pares: quien construye ya no puede romper el objetivo
     // por atrás, y se copia antes de la primera espera de quien lo declara.
-    this._target = Object.freeze(
-      target.map((pair) => Object.freeze({ ...pair })),
-    );
+    this._target = Object.freeze(target.map((pair) => Object.freeze({ ...pair })));
   }
 
   get id(): string {

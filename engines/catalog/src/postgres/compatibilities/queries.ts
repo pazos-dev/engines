@@ -85,14 +85,10 @@ export default class PostgresCompatibilityQueries {
     });
   }
 
-  async findMatching(
-    values: readonly CompatibilityValue[],
-  ): Promise<readonly Compatibility[]> {
+  async findMatching(values: readonly CompatibilityValue[]): Promise<readonly Compatibility[]> {
     // Un equipo repite pares cuando el llamador los repite: se deduplican antes
     // de contar, porque un par contado dos veces completaría un objetivo ajeno.
-    const equipment = [
-      ...new Map(values.map((pair) => [pairKey(pair), pair])).values(),
-    ];
+    const equipment = [...new Map(values.map((pair) => [pairKey(pair), pair])).values()];
 
     return inSnapshot(this.session, async () => {
       const { rows } = await this.session.query<{ id: string }>(
@@ -129,9 +125,7 @@ export default class PostgresCompatibilityQueries {
   }
 
   /** Los enunciados de esos ids, con su objetivo, en el orden pedido. */
-  private async load(
-    ids: readonly string[],
-  ): Promise<readonly Compatibility[]> {
+  private async load(ids: readonly string[]): Promise<readonly Compatibility[]> {
     if (ids.length === 0) {
       return [];
     }

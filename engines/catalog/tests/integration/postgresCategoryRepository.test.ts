@@ -50,9 +50,7 @@ describe("PostgresCategoryRepository", () => {
   it("reemplaza el nombre y los atributos al volver a guardar", async () => {
     await harness.attributes.save(new Attribute("a-talle", "Talle"));
 
-    await harness.categories.save(
-      new Category("cat-ropa", "Ropa", ["a-talle"]),
-    );
+    await harness.categories.save(new Category("cat-ropa", "Ropa", ["a-talle"]));
 
     await harness.categories.save(new Category("cat-ropa", "Indumentaria", []));
 
@@ -128,17 +126,13 @@ describe("PostgresCategoryRepository", () => {
     await harness.attributes.save(new Attribute("a-talle", "Talle"));
     await harness.attributes.save(new Attribute("a-color", "Color"));
 
-    await harness.categories.save(
-      new Category("cat-ropa", "Ropa", ["a-talle"]),
-    );
+    await harness.categories.save(new Category("cat-ropa", "Ropa", ["a-talle"]));
 
     // La categoría se renombra y cambia sus atributos justo después de la fila:
     // leer suelto devolvería el nombre viejo con los atributos nuevos.
     const categories = Postgres.categories(
       racingPool(harness.pool, () =>
-        harness.categories.save(
-          new Category("cat-ropa", "Indumentaria", ["a-color"]),
-        ),
+        harness.categories.save(new Category("cat-ropa", "Indumentaria", ["a-color"])),
       ),
       harness.catalogName,
     );
@@ -153,15 +147,11 @@ describe("PostgresCategoryRepository", () => {
     await harness.attributes.save(new Attribute("a-talle", "Talle"));
     await harness.attributes.save(new Attribute("a-color", "Color"));
 
-    await harness.categories.save(
-      new Category("cat-ropa", "Ropa", ["a-talle"]),
-    );
+    await harness.categories.save(new Category("cat-ropa", "Ropa", ["a-talle"]));
 
     const categories = Postgres.categories(
       racingPool(harness.pool, () =>
-        harness.categories.save(
-          new Category("cat-ropa", "Indumentaria", ["a-color"]),
-        ),
+        harness.categories.save(new Category("cat-ropa", "Indumentaria", ["a-color"])),
       ),
       harness.catalogName,
     );
@@ -189,16 +179,12 @@ describe("PostgresCategoryRepository", () => {
   it("quita la categoría con sus atributos y deja de encontrarla", async () => {
     await harness.attributes.save(new Attribute("a-talle", "Talle"));
 
-    await harness.categories.save(
-      new Category("cat-ropa", "Ropa", ["a-talle"]),
-    );
+    await harness.categories.save(new Category("cat-ropa", "Ropa", ["a-talle"]));
 
     await harness.categories.remove("cat-ropa");
 
     expect(await harness.categories.findById("cat-ropa")).toBeNull();
-    const leftovers = await harness.pool.query(
-      "select * from category_attributes",
-    );
+    const leftovers = await harness.pool.query("select * from category_attributes");
 
     expect(leftovers.rowCount).toBe(0);
   });

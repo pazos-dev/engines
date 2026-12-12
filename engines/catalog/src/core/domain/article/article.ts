@@ -52,35 +52,18 @@ export default class Article {
   private readonly _attributes: readonly ArticleAttributeValue[];
   private readonly _variants: readonly ArticleVariant[];
 
-  constructor({
-    id,
-    name,
-    category,
-    attributes,
-    values = [],
-    variants,
-  }: ArticleData) {
+  constructor({ id, name, category, attributes, values = [], variants }: ArticleData) {
     ArticleGuard.validId(id);
     ArticleGuard.validName(name);
 
     const declared = ArticleGuard.declaredAttributes(category, attributes);
-    const fixedValues = ArticleGuard.articleValues(
-      category.id,
-      declared,
-      values,
-    );
-    const builtVariants = Article.buildVariants(
-      category.id,
-      declared,
-      variants,
-    );
+    const fixedValues = ArticleGuard.articleValues(category.id, declared, values);
+    const builtVariants = Article.buildVariants(category.id, declared, variants);
 
     this._id = id;
     this._name = name;
     this._categoryId = category.id;
-    this._type = declared.some((attribute) => attribute.createsVariant)
-      ? "variable"
-      : "simple";
+    this._type = declared.some((attribute) => attribute.createsVariant) ? "variable" : "simple";
     // Copia congelada: quien construye ya no puede romper el invariante por atrás.
     this._attributes = Object.freeze(
       fixedValues.map((attribute) => Object.freeze({ ...attribute })),

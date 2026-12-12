@@ -29,9 +29,7 @@ const scenario = async (...attributeNames: string[]): Promise<Scenario> => {
   const categories = new InMemoryCategoryRepository();
 
   for (const attributeName of attributeNames) {
-    await attributes.save(
-      new Attribute(`a-${attributeName.toLowerCase()}`, attributeName),
-    );
+    await attributes.save(new Attribute(`a-${attributeName.toLowerCase()}`, attributeName));
   }
 
   return {
@@ -42,13 +40,8 @@ const scenario = async (...attributeNames: string[]): Promise<Scenario> => {
 };
 
 /** Id del atributo vivo con ese nombre: los casos hablan de nombres, no de ids. */
-const idOf = async (
-  attributes: InMemoryAttributeRepository,
-  name: string,
-): Promise<string> => {
-  const found = (await attributes.findAll()).find(
-    (attribute) => attribute.name === name,
-  );
+const idOf = async (attributes: InMemoryAttributeRepository, name: string): Promise<string> => {
+  const found = (await attributes.findAll()).find((attribute) => attribute.name === name);
 
   if (found === undefined) {
     throw new Error(`no existe el atributo ${name}`);
@@ -58,15 +51,11 @@ const idOf = async (
 };
 
 /** Nombres de los atributos vivos, en orden de alta. */
-const namesOf = async (
-  attributes: InMemoryAttributeRepository,
-): Promise<readonly string[]> =>
+const namesOf = async (attributes: InMemoryAttributeRepository): Promise<readonly string[]> =>
   (await attributes.findAll()).map((attribute) => attribute.name);
 
 /** El único atributo vivo: los casos de creación esperan exactamente uno. */
-const onlyAttribute = async (
-  attributes: InMemoryAttributeRepository,
-): Promise<Attribute> => {
+const onlyAttribute = async (attributes: InMemoryAttributeRepository): Promise<Attribute> => {
   const found = await attributes.findAll();
   const [first] = found;
 
@@ -78,9 +67,7 @@ const onlyAttribute = async (
 };
 
 /** Captura el rechazo: hay reglas que exigen distinguir un código de otro. */
-const rejectionOf = async (
-  operation: () => Promise<unknown>,
-): Promise<Error> => {
+const rejectionOf = async (operation: () => Promise<unknown>): Promise<Error> => {
   try {
     await operation();
   } catch (error) {
@@ -207,10 +194,7 @@ class DeferredAttributeRepository implements AttributeRepository {
 
 describe("CategoryCommands", () => {
   it("guarda y devuelve la categoría dada de alta con los nombres resueltos", async () => {
-    const { attributes, categories, commands } = await scenario(
-      "Marca",
-      "Modelo",
-    );
+    const { attributes, categories, commands } = await scenario("Marca", "Modelo");
 
     const category = await commands.create({
       id: "cat-1",
@@ -273,9 +257,7 @@ describe("CategoryCommands", () => {
         name: "Bebidas",
         attributes: ["Color"],
       }),
-    ).rejects.toThrow(
-      expect.objectContaining({ code: "CATEGORY_ALREADY_EXISTS" }),
-    );
+    ).rejects.toThrow(expect.objectContaining({ code: "CATEGORY_ALREADY_EXISTS" }));
 
     expect(await categories.findById("cat-1")).toBe(stored);
     expect(stored.name).toBe("Carnes");
@@ -369,10 +351,7 @@ describe("CategoryCommands", () => {
   it("resuelve tres atributos con una sola lectura del puerto", async () => {
     const inner = new InMemoryAttributeRepository();
     const counting = new CountingAttributeRepository(inner);
-    const commands = new CategoryCommands(
-      new InMemoryCategoryRepository(),
-      counting,
-    );
+    const commands = new CategoryCommands(new InMemoryCategoryRepository(), counting);
 
     await commands.create({
       name: "Celulares",
@@ -418,11 +397,7 @@ describe("CategoryCommands", () => {
   });
 
   it("cambia los atributos declarados por nombres", async () => {
-    const { attributes, categories, commands } = await scenario(
-      "Marca",
-      "Color",
-      "Modelo",
-    );
+    const { attributes, categories, commands } = await scenario("Marca", "Color", "Modelo");
     await commands.create({
       id: "cat-1",
       name: "Carnes",
@@ -548,13 +523,8 @@ describe("CategoryCommands", () => {
   });
 
   it("rechaza una entrada inválida sin consultar si el id existe", async () => {
-    const categories = new CountingCategoryRepository(
-      new InMemoryCategoryRepository(),
-    );
-    const commands = new CategoryCommands(
-      categories,
-      new InMemoryAttributeRepository(),
-    );
+    const categories = new CountingCategoryRepository(new InMemoryCategoryRepository());
+    const commands = new CategoryCommands(categories, new InMemoryAttributeRepository());
 
     const rejection = await rejectionOf(() =>
       commands.create({ id: null as unknown as string, name: "Carnes" }),
@@ -570,9 +540,7 @@ describe("CategoryCommands", () => {
     await commands.create({ id: "cat-1", name: "Carnes" });
 
     // El mismo nombre en blanco, con el id existiendo: el error no lo delata.
-    const rejection = await rejectionOf(() =>
-      commands.create({ id: "cat-1", name: "   " }),
-    );
+    const rejection = await rejectionOf(() => commands.create({ id: "cat-1", name: "   " }));
 
     expect(rejection).toBeInstanceOf(InvalidCategoryError);
     expect(rejection).toMatchObject({ code: "CATEGORY_INVALID" });
@@ -582,10 +550,7 @@ describe("CategoryCommands", () => {
   it("no pierde la comprobación de id repetido si el llamador muta la entrada", async () => {
     const inner = new InMemoryAttributeRepository();
     const categories = new InMemoryCategoryRepository();
-    const commands = new CategoryCommands(
-      categories,
-      new DeferredAttributeRepository(inner),
-    );
+    const commands = new CategoryCommands(categories, new DeferredAttributeRepository(inner));
     await commands.create({ id: "cat-1", name: "Carnes" });
 
     const input: CreateCategoryInput = {
@@ -700,9 +665,7 @@ describe("CategoryCommands", () => {
     const { commands } = await scenario();
 
     await expect(commands.remove("cat-9")).rejects.toThrow(ApplicationError);
-    await expect(commands.remove("cat-9")).rejects.toThrow(
-      "No existe la categoría cat-9",
-    );
+    await expect(commands.remove("cat-9")).rejects.toThrow("No existe la categoría cat-9");
     await expect(commands.remove("cat-9")).rejects.toThrow(
       expect.objectContaining({ code: "CATEGORY_NOT_FOUND" }),
     );
@@ -710,15 +673,13 @@ describe("CategoryCommands", () => {
     const withCategory = await scenario();
     await withCategory.commands.create({ id: "cat-1", name: "Carnes" });
 
-    await expect(
-      withCategory.commands.create({ id: "cat-1", name: "Carnes" }),
-    ).rejects.toThrow(ApplicationError);
-    await expect(
-      withCategory.commands.create({ id: "cat-1", name: "Carnes" }),
-    ).rejects.toThrow("Ya existe la categoría cat-1");
-    await expect(
-      withCategory.commands.create({ id: "cat-1", name: "Carnes" }),
-    ).rejects.toThrow(
+    await expect(withCategory.commands.create({ id: "cat-1", name: "Carnes" })).rejects.toThrow(
+      ApplicationError,
+    );
+    await expect(withCategory.commands.create({ id: "cat-1", name: "Carnes" })).rejects.toThrow(
+      "Ya existe la categoría cat-1",
+    );
+    await expect(withCategory.commands.create({ id: "cat-1", name: "Carnes" })).rejects.toThrow(
       expect.objectContaining({ code: "CATEGORY_ALREADY_EXISTS" }),
     );
 

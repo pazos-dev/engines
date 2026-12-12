@@ -12,22 +12,15 @@ import InMemoryArticleRepository from "../../src/infrastructure/inMemoryArticleR
 const celulares = new Category("cat-cel", "Celulares", ["a-marca", "a-color"]);
 
 /** Las definiciones que declara `celulares`, en su orden: ninguna crea variante. */
-const atributos = () => [
-  new Attribute("a-marca", "Marca"),
-  new Attribute("a-color", "Color"),
-];
+const atributos = () => [new Attribute("a-marca", "Marca"), new Attribute("a-color", "Color")];
 
 /** La variante base de un artículo simple, con el sku que le toca. */
-const varianteBase = (
-  name: string,
-  sku: string,
-): readonly ArticleVariantData[] => [
+const varianteBase = (name: string, sku: string): readonly ArticleVariantData[] => [
   { id: `v-${sku}`, name, sku, attributes: [] },
 ];
 
 /** Un artículo válido: la consulta solo lee nombres, ids y categoría. */
-const articleOf = (id: string, name: string): Article =>
-  articleConSku(id, name, `SKU-${id}`);
+const articleOf = (id: string, name: string): Article => articleConSku(id, name, `SKU-${id}`);
 
 /** Un artículo con el sku pedido, para probar la búsqueda por sku de variante. */
 const articleConSku = (id: string, name: string, sku: string): Article =>
@@ -44,9 +37,7 @@ const articleConSku = (id: string, name: string, sku: string): Article =>
   });
 
 /** Guarda los artículos dados y devuelve el adaptador real ya cargado. */
-const repositoryWith = async (
-  articles: readonly Article[],
-): Promise<InMemoryArticleRepository> => {
+const repositoryWith = async (articles: readonly Article[]): Promise<InMemoryArticleRepository> => {
   const repository = new InMemoryArticleRepository();
 
   for (const article of articles) {
@@ -57,9 +48,7 @@ const repositoryWith = async (
 };
 
 /** Captura el rechazo: hay reglas que exigen distinguir un código de otro. */
-const rejectionOf = async (
-  operation: () => Promise<unknown>,
-): Promise<Error> => {
+const rejectionOf = async (operation: () => Promise<unknown>): Promise<Error> => {
   try {
     await operation();
   } catch (error) {
@@ -74,9 +63,8 @@ const rejectionOf = async (
 };
 
 /** Los ids de una página, en el orden en que salieron. */
-const idsOf = (
-  page: Awaited<ReturnType<InMemoryArticleRepository["search"]>>,
-): readonly string[] => page.items.map((article) => article.id);
+const idsOf = (page: Awaited<ReturnType<InMemoryArticleRepository["search"]>>): readonly string[] =>
+  page.items.map((article) => article.id);
 
 describe("InMemoryArticleRepository", () => {
   it("guarda y encuentra un artículo por id", async () => {
@@ -98,15 +86,11 @@ describe("InMemoryArticleRepository", () => {
       articleConSku("p-2", "iPhone 15", "SKU-2"),
     ]);
 
-    expect(await repository.findByVariantSku("SKU-2")).toBe(
-      await repository.findById("p-2"),
-    );
+    expect(await repository.findByVariantSku("SKU-2")).toBe(await repository.findById("p-2"));
   });
 
   it("devuelve null cuando ningún artículo tiene ese sku", async () => {
-    const repository = await repositoryWith([
-      articleConSku("p-1", "iPhone 14", "SKU-1"),
-    ]);
+    const repository = await repositoryWith([articleConSku("p-1", "iPhone 14", "SKU-1")]);
 
     expect(await repository.findByVariantSku("SKU-9")).toBeNull();
   });
@@ -295,9 +279,7 @@ describe("InMemoryArticleRepository: unicidad de sku (S21)", () => {
     expect(await repository.findById("p-1")).toBe(first);
     expect(await repository.findById("p-2")).toBeNull();
     expect(await repository.findByVariantSku("SKU-1")).toBe(first);
-    expect(
-      (await repository.search({ offset: 0, limit: 20 })).catalogTotal,
-    ).toBe(1);
+    expect((await repository.search({ offset: 0, limit: 20 })).catalogTotal).toBe(1);
   });
 
   it("acepta volver a guardar el artículo con sus propios skus", async () => {
@@ -326,9 +308,7 @@ describe("InMemoryArticleRepository: unicidad de sku (S21)", () => {
   });
 
   it("libera el sku del artículo eliminado", async () => {
-    const repository = await repositoryWith([
-      articleConSku("p-1", "iPhone 14", "SKU-1"),
-    ]);
+    const repository = await repositoryWith([articleConSku("p-1", "iPhone 14", "SKU-1")]);
 
     await repository.remove("p-1");
 
@@ -345,22 +325,16 @@ describe("InMemoryArticleRepository: colisión de id (S22)", () => {
     const first = articleOf("p-1", "iPhone 14");
     const repository = await repositoryWith([first]);
 
-    const rejection = await rejectionOf(() =>
-      repository.insert(articleOf("p-1", "iPhone 15")),
-    );
+    const rejection = await rejectionOf(() => repository.insert(articleOf("p-1", "iPhone 15")));
 
     expect(rejection).toMatchObject({ code: "ARTICLE_ALREADY_EXISTS" });
     expect(rejection.message).toContain("p-1");
     expect(await repository.findById("p-1")).toBe(first);
-    expect(
-      (await repository.search({ offset: 0, limit: 20 })).catalogTotal,
-    ).toBe(1);
+    expect((await repository.search({ offset: 0, limit: 20 })).catalogTotal).toBe(1);
   });
 
   it("no registra el sku del alta rechazada por id repetido", async () => {
-    const repository = await repositoryWith([
-      articleConSku("p-1", "iPhone 14", "SKU-1"),
-    ]);
+    const repository = await repositoryWith([articleConSku("p-1", "iPhone 14", "SKU-1")]);
 
     const rejection = await rejectionOf(() =>
       repository.insert(articleConSku("p-1", "iPhone 15", "SKU-2")),
@@ -386,9 +360,7 @@ describe("InMemoryArticleRepository: colisión de id (S22)", () => {
     expect(await repository.findById("p-9")).toBeNull();
     // Ni el almacén ni el índice de sku se tocan.
     expect(await repository.findByVariantSku("SKU-9")).toBeNull();
-    expect(
-      (await repository.search({ offset: 0, limit: 20 })).catalogTotal,
-    ).toBe(1);
+    expect((await repository.search({ offset: 0, limit: 20 })).catalogTotal).toBe(1);
   });
 
   it("mantiene la unicidad de sku en insert y en update", async () => {
@@ -398,14 +370,10 @@ describe("InMemoryArticleRepository: colisión de id (S22)", () => {
     ]);
 
     expect(
-      await rejectionOf(() =>
-        repository.insert(articleConSku("p-3", "iPhone 16", "SKU-1")),
-      ),
+      await rejectionOf(() => repository.insert(articleConSku("p-3", "iPhone 16", "SKU-1"))),
     ).toMatchObject({ code: "SKU_ALREADY_EXISTS" });
     expect(
-      await rejectionOf(() =>
-        repository.update(articleConSku("p-2", "iPhone 15", "SKU-1"), 1),
-      ),
+      await rejectionOf(() => repository.update(articleConSku("p-2", "iPhone 15", "SKU-1"), 1)),
     ).toMatchObject({ code: "SKU_ALREADY_EXISTS" });
 
     expect((await repository.findByVariantSku("SKU-2"))?.id).toBe("p-2");
@@ -442,9 +410,7 @@ const articleConSkus = (id: string, skus: readonly string[]): Article =>
 
 describe("InMemoryArticleRepository: el rechazo no toca el índice", () => {
   it("no registra a medias los skus de un rechazo", async () => {
-    const repository = await repositoryWith([
-      articleConSku("p-1", "iPhone 14", "SKU-1"),
-    ]);
+    const repository = await repositoryWith([articleConSku("p-1", "iPhone 14", "SKU-1")]);
 
     const rejection = await rejectionOf(() =>
       repository.insert(articleConSkus("p-2", ["SKU-NUEVO", "SKU-1"])),
@@ -473,21 +439,15 @@ describe("InMemoryArticleRepository: el rechazo no toca el índice", () => {
     expect((await repository.findByVariantSku("SKU-2"))?.id).toBe("p-2");
     // Si el índice hubiera perdido SKU-2, este alta duplicaría el sku.
     expect(
-      await rejectionOf(() =>
-        repository.insert(articleConSkus("p-3", ["SKU-2"])),
-      ),
+      await rejectionOf(() => repository.insert(articleConSkus("p-3", ["SKU-2"]))),
     ).toBeInstanceOf(SkuAlreadyExistsError);
   });
 
   it("deja el almacén idéntico cuando rechaza", async () => {
-    const repository = await repositoryWith([
-      articleConSkus("p-1", ["SKU-1", "SKU-9"]),
-    ]);
+    const repository = await repositoryWith([articleConSkus("p-1", ["SKU-1", "SKU-9"])]);
     const before = await repository.search({ offset: 0, limit: 20 });
 
-    await rejectionOf(() =>
-      repository.insert(articleConSkus("p-2", ["SKU-1"])),
-    );
+    await rejectionOf(() => repository.insert(articleConSkus("p-2", ["SKU-1"])));
 
     const after = await repository.search({ offset: 0, limit: 20 });
 

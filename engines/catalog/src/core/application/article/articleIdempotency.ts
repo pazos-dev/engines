@@ -1,10 +1,7 @@
 import type Article from "../../domain/article/article.js";
 import type { ArticleAttributeValue } from "../../domain/article/article.js";
 import type ArticleVariant from "../../domain/article/articleVariant.js";
-import type {
-  ArticleValueInput,
-  ArticleVariantInput,
-} from "./articleValues.js";
+import type { ArticleValueInput, ArticleVariantInput } from "./articleValues.js";
 
 /** Un valor ya resuelto, como par comparable. */
 type ValuePair = [attributeId: string, value: string];
@@ -42,9 +39,7 @@ const byValuePair = (left: ValuePair, right: ValuePair): number => {
  */
 const valuesKey = (values: readonly ArticleAttributeValue[]): string =>
   JSON.stringify(
-    values
-      .map(({ attributeId, value }): ValuePair => [attributeId, value])
-      .sort(byValuePair),
+    values.map(({ attributeId, value }): ValuePair => [attributeId, value]).sort(byValuePair),
   );
 
 /**
@@ -54,9 +49,7 @@ const valuesKey = (values: readonly ArticleAttributeValue[]): string =>
  * que compararlos convertiría todo reintento en un conflicto.
  */
 const variantsKey = (variants: readonly ArticleVariant[]): string =>
-  JSON.stringify(
-    variants.map((variant) => valuesKey(variant.attributes)).sort(),
-  );
+  JSON.stringify(variants.map((variant) => valuesKey(variant.attributes)).sort());
 
 /** Lo que el llamador informó, copiado antes de la primera espera. */
 export interface InformedInput {
@@ -123,30 +116,19 @@ export const copyInformedInput = (input: {
   values?: readonly ArticleValueInput[] | undefined;
   variants?: readonly ArticleVariantInput[] | undefined;
 }): InformedInput => ({
-  values: Array.isArray(input.values)
-    ? input.values.map(copyValue)
-    : input.values,
-  variants: Array.isArray(input.variants)
-    ? input.variants.map(copyVariant)
-    : input.variants,
+  values: Array.isArray(input.values) ? input.values.map(copyValue) : input.values,
+  variants: Array.isArray(input.variants) ? input.variants.map(copyVariant) : input.variants,
 });
 
 /** La identidad que trae una variante informada. */
-const identityOf = ({
-  id,
-  sku,
-  name,
-}: ArticleVariantInput): InformedVariant => ({ id, sku, name });
+const identityOf = ({ id, sku, name }: ArticleVariantInput): InformedVariant => ({ id, sku, name });
 
 /** Cuántos campos de identidad informó el llamador. */
 const informedFields = ({ id, sku, name }: InformedVariant): number =>
   [id, sku, name].filter((field) => field !== undefined).length;
 
 /** La identidad informada está en esta variante guardada. */
-const fitsStored = (
-  identity: InformedVariant,
-  stored: ArticleVariant,
-): boolean =>
+const fitsStored = (identity: InformedVariant, stored: ArticleVariant): boolean =>
   (identity.id === undefined || identity.id === stored.id) &&
   (identity.sku === undefined || identity.sku === stored.sku) &&
   (identity.name === undefined || identity.name === stored.name);
@@ -250,9 +232,7 @@ export const representsSameRequest = (
 
 /** Los valores en el orden guardado, como par comparable. */
 const orderedValuesKey = (values: readonly ArticleAttributeValue[]): string =>
-  JSON.stringify(
-    values.map(({ attributeId, value }): ValuePair => [attributeId, value]),
-  );
+  JSON.stringify(values.map(({ attributeId, value }): ValuePair => [attributeId, value]));
 
 /**
  * Indica si el candidato reconstruido desde el estado nuevo ya está guardado (S5).
@@ -276,8 +256,7 @@ export const representsAppliedUpdate = (
 ): boolean =>
   stored.name === candidate.name &&
   stored.categoryId === candidate.categoryId &&
-  orderedValuesKey(stored.attributes) ===
-    orderedValuesKey(candidate.attributes) &&
+  orderedValuesKey(stored.attributes) === orderedValuesKey(candidate.attributes) &&
   stored.variants.length === candidate.variants.length &&
   stored.variants.every((variant, index) => {
     const rebuilt = candidate.variants[index];
@@ -286,8 +265,7 @@ export const representsAppliedUpdate = (
     return (
       rebuilt !== undefined &&
       variant.name === rebuilt.name &&
-      orderedValuesKey(variant.attributes) ===
-        orderedValuesKey(rebuilt.attributes) &&
+      orderedValuesKey(variant.attributes) === orderedValuesKey(rebuilt.attributes) &&
       (informed?.id === undefined || variant.id === rebuilt.id) &&
       (informed?.sku === undefined || variant.sku === rebuilt.sku)
     );
