@@ -9,7 +9,7 @@ function discover(directory) {
   });
 }
 
-const files = discover("tests").sort();
+const files = discover("tests").toSorted();
 if (files.length === 0) {
   console.error("PENDIENTE: no hay pruebas de negocio. Implementar docs/tasks/001-money.md.");
   process.exitCode = 1;

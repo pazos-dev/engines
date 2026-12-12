@@ -146,8 +146,8 @@ test("listing minimums asks the reader once for the whole set of keys", async ()
   ]);
 
   assert.deepEqual(
-    found.map((item) => `${item.articleId.value}|${item.warehouseId.value}`).sort(),
-    [`${article}|${first}`, `${otherArticle}|${first}`].sort(),
+    found.map((item) => `${item.articleId.value}|${item.warehouseId.value}`).toSorted(),
+    [`${article}|${first}`, `${otherArticle}|${first}`].toSorted(),
   );
   assert.deepEqual(store.calls, { findMany: 1, save: 0, remove: 0 });
 });

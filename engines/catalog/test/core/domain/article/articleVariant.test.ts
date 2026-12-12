@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import ArticleVariant from "../../../../src/core/domain/article/articleVariant.js";
 import { InvalidArticleError } from "../../../../src/core/domain/article/articleErrors.js";
+import { elementAt } from "../../../support/elementAt.js";
 
 /** Los valores de eje de una variante de prueba. */
 const valores = (): { attributeId: string; value: string }[] => [
@@ -22,7 +23,7 @@ describe("ArticleVariant", () => {
     const atributos = valores();
     const variant = new ArticleVariant("v-1", "iPhone 14 Negro", "SKU-1", atributos);
 
-    atributos[0]!.value = "Blanco";
+    elementAt(atributos, 0).value = "Blanco";
 
     expect(variant.attributes).toEqual([{ attributeId: "a-color", value: "Negro" }]);
     expect(() => {

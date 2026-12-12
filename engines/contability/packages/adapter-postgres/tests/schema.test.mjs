@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import pg from "pg";
+import { Pool } from "pg";
 import { SCHEMA_TABLES, createSchema, readSchema } from "../dist/index.js";
 import { withDatabase, connectionStringFor, PG_ERROR, expectCode } from "./helpers/database.mjs";
 
@@ -43,11 +43,11 @@ test("crea el esquema completo en orden y las ocho tablas existen", async () => 
     assert.equal(files.length, 11, "el esquema se crea con once archivos");
     assert.deepEqual(
       files.map((file) => file.name),
-      [...files.map((file) => file.name)].sort(),
+      [...files.map((file) => file.name)].toSorted(),
       "los archivos se leen en orden léxico, que es el orden de aplicación",
     );
     assert.ok(
-      files.every((file) => Object.keys(file).sort().join(",") === "name,sql"),
+      files.every((file) => Object.keys(file).toSorted().join(",") === "name,sql"),
       "un archivo de creación sólo tiene nombre y SQL: sin checksum ni versión",
     );
 
@@ -65,7 +65,7 @@ test("crea el esquema completo en orden y las ocho tablas existen", async () => 
     );
     assert.deepEqual(
       tables.rows.map((row) => row.table_name),
-      [...SCHEMA_TABLES].sort(),
+      [...SCHEMA_TABLES].toSorted(),
       "las ocho tablas del esquema, y ninguna otra",
     );
   });
@@ -122,7 +122,7 @@ test("un archivo con nombre inválido se rechaza antes de tocar la base", async 
 
 test("createSchema con un Pool toma una conexión propia y la devuelve", async () => {
   await withDatabase(async (_client, name) => {
-    const pool = new pg.Pool({ connectionString: connectionStringFor(name), max: 2 });
+    const pool = new Pool({ connectionString: connectionStringFor(name), max: 2 });
     try {
       const applied = await createSchema(pool);
       assert.ok(applied.length > 0, "creó el esquema");
@@ -137,7 +137,7 @@ test("createSchema con un Pool toma una conexión propia y la devuelve", async (
 test("createSchema devuelve la conexión al Pool aunque la creación falle", async () => {
   await withDatabase(async (client, name) => {
     await createSchema(client);
-    const pool = new pg.Pool({ connectionString: connectionStringFor(name), max: 2 });
+    const pool = new Pool({ connectionString: connectionStringFor(name), max: 2 });
     try {
       await assert.rejects(
         () => createSchema(pool),

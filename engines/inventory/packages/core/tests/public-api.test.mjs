@@ -4,7 +4,7 @@ import test from "node:test";
 import * as inventory from "../dist/index.js";
 
 test("the package exposes exactly the intended public surface", () => {
-  assert.deepEqual(Object.keys(inventory).sort(), [
+  assert.deepEqual(Object.keys(inventory).toSorted(), [
     "ApplicationError",
     "ArticleId",
     "ArticleIdError",

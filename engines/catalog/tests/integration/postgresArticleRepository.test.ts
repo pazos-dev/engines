@@ -300,7 +300,7 @@ describe("PostgresArticleRepository", () => {
   it("reemplaza los valores del artículo al actualizarlo", async () => {
     await harness.articles.insert(shirt());
 
-    const repainted = new Article({
+    const replaced = new Article({
       id: "p-1",
       name: "Remera",
       category: clothing,
@@ -316,7 +316,7 @@ describe("PostgresArticleRepository", () => {
       ],
     });
 
-    await harness.articles.update(repainted, 1);
+    await harness.articles.update(replaced, 1);
 
     const found = await harness.articles.findById("p-1");
 

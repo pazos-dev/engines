@@ -30,7 +30,7 @@ const signature = (compatibility: Compatibility): string =>
   [
     compatibility.articleId,
     compatibility.effect,
-    compatibility.target.map(pairKey).sort().join("\u0001"),
+    compatibility.target.map(pairKey).toSorted().join("\u0001"),
   ].join("\u0000");
 
 /** Orden por id: la búsqueda devuelve siempre el mismo orden, no el de alta. */
@@ -105,7 +105,7 @@ export default class InMemoryCompatibilityRepository implements CompatibilityRep
       }
     }
 
-    return matches.sort(byId);
+    return matches.toSorted(byId);
   }
 
   async insert(compatibility: Compatibility): Promise<void> {

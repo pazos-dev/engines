@@ -89,11 +89,13 @@ function describeLocatedStocks(stocks: readonly Stock[]): readonly string[] {
       (saved) =>
         `${saved.warehouseId.value}|${saved.lotId?.value ?? "none"}|${saved.locationId?.value ?? "none"}|${saved.quantity.value}`,
     )
-    .sort();
+    .toSorted();
 }
 
 function describeStocks(stocks: readonly Stock[]): readonly string[] {
-  return stocks.map((saved) => `${saved.warehouseId.value}|${saved.lotId?.value ?? "none"}`).sort();
+  return stocks
+    .map((saved) => `${saved.warehouseId.value}|${saved.lotId?.value ?? "none"}`)
+    .toSorted();
 }
 
 /** Articulo, almacen, lote, ubicacion y cantidad: el set exacto que devuelve un filtro. */
@@ -103,7 +105,7 @@ function describeArticleStocks(stocks: readonly Stock[]): readonly string[] {
       (saved) =>
         `${saved.articleId.value}|${saved.warehouseId.value}|${saved.lotId?.value ?? "none"}|${saved.locationId?.value ?? "none"}|${saved.quantity.value}`,
     )
-    .sort();
+    .toSorted();
 }
 
 export function stockRepositoryContract({
@@ -158,11 +160,11 @@ export function stockRepositoryContract({
           (saved) =>
             `${saved.articleId.value}|${saved.warehouseId.value}|${saved.lotId?.value ?? "none"}|${saved.quantity.value}`,
         )
-        .sort(),
+        .toSorted(),
       [
         `${article.value}|${first.value}|none|5`,
         `${article.value}|${second.value}|${lot.value}|7`,
-      ].sort(),
+      ].toSorted(),
     );
     equal(nothing.length, 0);
   });
@@ -185,9 +187,9 @@ export function stockRepositoryContract({
     equal(
       found
         .map((saved) => `${saved.lotId?.value ?? "none"}:${saved.quantity.value}`)
-        .sort()
+        .toSorted()
         .join("|"),
-      ["none:5", `${lot.value}:7`, `${otherLot.value}:11`].sort().join("|"),
+      ["none:5", `${lot.value}:7`, `${otherLot.value}:11`].toSorted().join("|"),
     );
 
     const withoutLot = await repository.findMany([key(article, first, null)]);
@@ -219,7 +221,7 @@ export function stockRepositoryContract({
         `${first.value}|${lot.value}|none|11`,
         `${first.value}|${lot.value}|${location.value}|5`,
         `${first.value}|${lot.value}|${otherLocation.value}|7`,
-      ].sort(),
+      ].toSorted(),
     );
   });
 
@@ -312,9 +314,11 @@ export function stockRepositoryContract({
           (saved) =>
             `${saved.warehouseId.value}|${saved.lotId?.value ?? "none"}|${saved.quantity.value}`,
         )
-        .sort()
+        .toSorted()
         .join("|"),
-      [`${first.value}|${lot.value}|11`, `${second.value}|${otherLot.value}|13`].sort().join("|"),
+      [`${first.value}|${lot.value}|11`, `${second.value}|${otherLot.value}|13`]
+        .toSorted()
+        .join("|"),
     );
   });
 
@@ -356,7 +360,7 @@ export function stockRepositoryContract({
 
     equal(
       describeStocks(found).join("|"),
-      [`${first.value}|none`, `${second.value}|${lot.value}`].sort().join("|"),
+      [`${first.value}|none`, `${second.value}|${lot.value}`].toSorted().join("|"),
     );
   });
 
@@ -440,9 +444,9 @@ export function stockRepositoryContract({
     equal(
       found
         .map((saved) => `${saved.lotId?.value}|${saved.quantity.value}|${saved.version}`)
-        .sort()
+        .toSorted()
         .join("|"),
-      [`${lot.value}|11|2`, `${otherLot.value}|13|2`].sort().join("|"),
+      [`${lot.value}|11|2`, `${otherLot.value}|13|2`].toSorted().join("|"),
     );
   });
 
@@ -545,9 +549,9 @@ export function stockRepositoryContract({
     equal(
       found
         .map((saved) => `${saved.lotId?.value}|${saved.quantity.value}|${saved.version}`)
-        .sort()
+        .toSorted()
         .join("|"),
-      [`${lot.value}|11|2`, `${otherLot.value}|13|2`].sort().join("|"),
+      [`${lot.value}|11|2`, `${otherLot.value}|13|2`].toSorted().join("|"),
     );
   });
 
@@ -567,9 +571,9 @@ export function stockRepositoryContract({
     equal(
       found
         .map((saved) => `${saved.warehouseId.value}|${saved.quantity.value}|${saved.version}`)
-        .sort()
+        .toSorted()
         .join("|"),
-      [`${first.value}|17|7`, `${second.value}|19|0`].sort().join("|"),
+      [`${first.value}|17|7`, `${second.value}|19|0`].toSorted().join("|"),
     );
   });
 

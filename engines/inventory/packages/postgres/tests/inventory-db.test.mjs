@@ -80,7 +80,7 @@ test("the facade hands the core the dependencies of a registration", async () =>
   const dependencies = db.movementDependencies(articles);
 
   // Las ocho claves son las que `MovementDependencies` declara; el catalogo es el que se le paso.
-  assert.deepEqual(Object.keys(dependencies).sort(), [
+  assert.deepEqual(Object.keys(dependencies).toSorted(), [
     "articles",
     "locations",
     "minimums",

@@ -99,7 +99,7 @@ export function normalizedRates(
       if (!isExchangeRateInput(rate)) throw errors.invalidApplicationInput("rates", rate);
       return `${rate.currency.code}/${rate.currency.scale}/${canonicalFactor(rate.factor)}`;
     })
-    .sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
+    .toSorted((left, right) => (left < right ? -1 : left > right ? 1 : 0));
 }
 
 /**

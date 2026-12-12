@@ -262,7 +262,7 @@ test("GL01: rows are chronological with a running balance per row and the closin
               criteria,
               page,
             );
-            return { entries: [...result.entries].reverse(), nextCursor: result.nextCursor };
+            return { entries: [...result.entries].toReversed(), nextCursor: result.nextCursor };
           },
         },
       }),
@@ -301,7 +301,7 @@ test("GL01: rows are chronological with a running balance per row and the closin
 
   // The result contract, exactly: the window reports no `from`/`to` of its own — the range travels in the
   // input, and `openingBalance` is what makes the first row understandable without it.
-  assert.deepEqual(Object.keys(result).sort(), [
+  assert.deepEqual(Object.keys(result).toSorted(), [
     "accountId",
     "closingBalance",
     "currency",
@@ -335,7 +335,7 @@ test("GL01: rows are chronological with a running balance per row and the closin
   assert.deepEqual(result.closingBalance, amount("60.00"));
 
   // A row carries the entry data, the line data and money as MoneyJSON, never a domain instance.
-  assert.deepEqual(Object.keys(result.rows[0]).sort(), [
+  assert.deepEqual(Object.keys(result.rows[0]).toSorted(), [
     "accountingDate",
     "amount",
     "description",
@@ -531,7 +531,7 @@ test("GL05: an unknown account and an account of another chart are both ACCOUNT_
     memory
       .snapshot()
       .accounts.map((account) => account.id)
-      .sort(),
+      .toSorted(),
     ["acc-bank", "acc-cash", "acc-rev"],
   );
   assert.deepEqual(stateOf(memory), before);
@@ -979,7 +979,7 @@ test("GL10: a port that returns a draft and an entry of another ledger is discar
   assert.deepEqual(rowSummary(balanceRows["acc-cash"]), ["1.1.01", "1000", "0", "1000", "DEBIT"]);
   assert.deepEqual(rowSummary(balanceRows["acc-rev"]), ["4.1.01", "0", "1000", "-1000", "CREDIT"]);
   // And the chart of the ledger lists its own accounts only (rule 7).
-  assert.deepEqual(Object.keys(balanceRows).sort(), ["acc-cash", "acc-rev"]);
+  assert.deepEqual(Object.keys(balanceRows).toSorted(), ["acc-cash", "acc-rev"]);
   assert.equal(balanceRows["acc-bank"], undefined);
 
   const trial = await app.trialBalance({ ledgerId: "ledger-1" });

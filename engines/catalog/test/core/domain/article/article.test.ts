@@ -6,6 +6,7 @@ import Article from "../../../../src/core/domain/article/article.js";
 import type { ArticleAttributeValue } from "../../../../src/core/domain/article/article.js";
 import type { ArticleVariantData } from "../../../../src/core/domain/article/articleVariant.js";
 import { InvalidArticleError } from "../../../../src/core/domain/article/articleErrors.js";
+import { elementAt } from "../../../support/elementAt.js";
 
 /** La categoría de prueba: `Celulares` declara marca y color, en ese orden. */
 const categoria = (attributeIds: readonly string[] = ["a-marca", "a-color"]) =>
@@ -191,7 +192,7 @@ describe("Article", () => {
 
     const article = simple("p-1", "iPhone 14", valores);
     valores.push({ attributeId: "a-marca", value: "Samsung" });
-    valores[0]!.value = "Samsung";
+    elementAt(valores, 0).value = "Samsung";
 
     expect(article.attributes).toEqual([
       { attributeId: "a-marca", value: "Apple" },
@@ -208,7 +209,7 @@ describe("Article", () => {
         value: "Samsung",
       });
     }).toThrow(TypeError);
-    expect(Reflect.set(article.attributes[0]!, "value", "Samsung")).toBe(false);
+    expect(Reflect.set(elementAt(article.attributes, 0), "value", "Samsung")).toBe(false);
     expect(article.attributes).toEqual([
       { attributeId: "a-marca", value: "Apple" },
       { attributeId: "a-color", value: "Negro" },
@@ -271,10 +272,12 @@ describe("Article con variantes", () => {
     });
 
     expect(article.variants).toHaveLength(1);
-    expect(article.variants[0]!.id).toBe("v-negro");
-    expect(article.variants[0]!.name).toBe("iPhone 14 Negro");
-    expect(article.variants[0]!.sku).toBe("SKU-NEGRO");
-    expect(article.variants[0]!.attributes).toEqual([{ attributeId: "a-color", value: "Negro" }]);
+    expect(elementAt(article.variants, 0).id).toBe("v-negro");
+    expect(elementAt(article.variants, 0).name).toBe("iPhone 14 Negro");
+    expect(elementAt(article.variants, 0).sku).toBe("SKU-NEGRO");
+    expect(elementAt(article.variants, 0).attributes).toEqual([
+      { attributeId: "a-color", value: "Negro" },
+    ]);
   });
 
   it("reparte los valores por createsVariant y ordena cada parte como la categoría", () => {
@@ -301,7 +304,7 @@ describe("Article con variantes", () => {
     // El artículo se queda solo con los atributos que no crean variante.
     expect(article.attributes).toEqual([{ attributeId: "a-marca", value: "Apple" }]);
     // La variante solo con los que sí, uno por atributo y en el orden de la categoría.
-    expect(article.variants[0]!.attributes).toEqual([
+    expect(elementAt(article.variants, 0).attributes).toEqual([
       { attributeId: "a-color", value: "Negro" },
       { attributeId: "a-talle", value: "M" },
     ]);
@@ -311,7 +314,7 @@ describe("Article con variantes", () => {
     const article = simple("p-1", "iPhone 14");
 
     expect("sku" in article).toBe(false);
-    expect(article.variants[0]!.sku).toBe("SKU-1");
+    expect(elementAt(article.variants, 0).sku).toBe("SKU-1");
   });
 
   it("no comparte el arreglo de variantes ni el de sus atributos", () => {
@@ -333,10 +336,17 @@ describe("Article con variantes", () => {
       variants: variantes,
     });
     variantes.push({ id: "v-2", name: "Otro", sku: "SKU-2", attributes: [] });
-    (variantes[0]!.attributes as { attributeId: string; value: string }[])[0]!.value = "Blanco";
+    const atributos = elementAt(variantes, 0).attributes as {
+      attributeId: string;
+      value: string;
+    }[];
+
+    elementAt(atributos, 0).value = "Blanco";
 
     expect(article.variants).toHaveLength(1);
-    expect(article.variants[0]!.attributes).toEqual([{ attributeId: "a-color", value: "Negro" }]);
+    expect(elementAt(article.variants, 0).attributes).toEqual([
+      { attributeId: "a-color", value: "Negro" },
+    ]);
   });
 
   it("no deja mutar las variantes que expone", () => {
@@ -364,9 +374,9 @@ describe("Article con variantes", () => {
         attributes: [],
       });
     }).toThrow(TypeError);
-    expect(Reflect.set(article.variants[0]!, "sku", "SKU-9")).toBe(false);
+    expect(Reflect.set(elementAt(article.variants, 0), "sku", "SKU-9")).toBe(false);
     expect(Reflect.set(article, "variants", [])).toBe(false);
-    expect(article.variants[0]!.sku).toBe("SKU-1");
+    expect(elementAt(article.variants, 0).sku).toBe("SKU-1");
   });
 
   it("rechaza un valor de atributo que crea variante entre los valores del artículo", () => {

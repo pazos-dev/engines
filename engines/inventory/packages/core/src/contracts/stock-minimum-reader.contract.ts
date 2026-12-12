@@ -58,7 +58,7 @@ function label(found: StockMinimum): string {
 }
 
 function sortedLabels(minimums: readonly StockMinimum[]): readonly string[] {
-  return minimums.map(label).sort();
+  return minimums.map(label).toSorted();
 }
 
 export function stockMinimumReaderContract({

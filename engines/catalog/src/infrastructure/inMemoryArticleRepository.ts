@@ -213,7 +213,7 @@ export default class InMemoryArticleRepository implements ArticleRepository {
       // Algún token alcanza para entrar; sin tokens entran todos (S2).
       .filter((entry) => tokens.length === 0 || entry.score > 0)
       // Copia ordenada: el orden guardado no cambia por consultar.
-      .sort(scoreOrder ? byMatches : byName);
+      .toSorted(scoreOrder ? byMatches : byName);
 
     // Se lee una fila de más: si aparece, hay página siguiente (S5).
     const window =

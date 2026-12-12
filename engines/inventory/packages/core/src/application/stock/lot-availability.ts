@@ -217,7 +217,7 @@ export class LotAvailabilityQueries {
     }));
     const arrivals = await this.#arrivals.firstEntryOrder(keys);
 
-    const ordered = [...positions.values()].sort(compareByArrival(arrivals));
+    const ordered = [...positions.values()].toSorted(compareByArrival(arrivals));
     const committedWithoutLot = totalQuantity(
       reservations.filter((reservation) => reservation.lotId === null),
     );

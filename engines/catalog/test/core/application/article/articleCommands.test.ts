@@ -35,6 +35,7 @@ import type ArticleRepository from "../../../../src/core/domain/article/articleR
 import InMemoryAttributeRepository from "../../../../src/infrastructure/inMemoryAttributeRepository.js";
 import InMemoryCategoryRepository from "../../../../src/infrastructure/inMemoryCategoryRepository.js";
 import InMemoryArticleRepository from "../../../../src/infrastructure/inMemoryArticleRepository.js";
+import { elementAt } from "../../../support/elementAt.js";
 
 const CELULARES = "cat-cel";
 const ROPA = "cat-ropa";
@@ -1213,7 +1214,7 @@ describe("ArticleCommands: sku único en el catálogo", () => {
 
     expect(updated.variants.map((variant) => variant.sku)).toEqual(["SKU-M"]);
     expect(await articles.findById("p-1")).toBe(updated);
-    expect(stored.variants[0]!.sku).toBe("SKU-M");
+    expect(elementAt(stored.variants, 0).sku).toBe("SKU-M");
   });
 
   it("rechaza mover una variante a un sku que ya tiene otro artículo", async () => {
@@ -1381,10 +1382,10 @@ describe("ArticleCommands: variante base automática", () => {
 
     expect(article.type).toBe("simple");
     expect(article.variants).toHaveLength(1);
-    expect(article.variants[0]!.name).toBe("Genérico");
-    expect(article.variants[0]!.id).not.toBe("");
-    expect(article.variants[0]!.sku).not.toBe("");
-    expect(article.variants[0]!.attributes).toEqual([]);
+    expect(elementAt(article.variants, 0).name).toBe("Genérico");
+    expect(elementAt(article.variants, 0).id).not.toBe("");
+    expect(elementAt(article.variants, 0).sku).not.toBe("");
+    expect(elementAt(article.variants, 0).attributes).toEqual([]);
     expect(await articles.findById("p-1")).toBe(article);
   });
 
@@ -1400,8 +1401,8 @@ describe("ArticleCommands: variante base automática", () => {
       categoryId: "cat-vacia",
     });
 
-    expect(first.variants[0]!.sku).not.toBe(second.variants[0]!.sku);
-    expect(first.variants[0]!.id).not.toBe(second.variants[0]!.id);
+    expect(elementAt(first.variants, 0).sku).not.toBe(elementAt(second.variants, 0).sku);
+    expect(elementAt(first.variants, 0).id).not.toBe(elementAt(second.variants, 0).id);
   });
 
   it("rechaza un artículo con ejes y sin variantes en vez de inventar combinaciones", async () => {
@@ -1452,8 +1453,10 @@ describe("ArticleCommands: variantes del artículo", () => {
       // Sin nombre propio, la variante hereda el del artículo; el id se genera.
       [expect.any(String), "Remera"],
     ]);
-    expect(article.variants[1]!.id).not.toBe("");
-    expect(article.variants[1]!.attributes).toEqual([{ attributeId: "a-talle", value: "L" }]);
+    expect(elementAt(article.variants, 1).id).not.toBe("");
+    expect(elementAt(article.variants, 1).attributes).toEqual([
+      { attributeId: "a-talle", value: "L" },
+    ]);
     expect(await articles.findById("p-1")).toBe(article);
   });
 
@@ -1572,7 +1575,9 @@ describe("ArticleCommands: variantes del artículo", () => {
     );
 
     expect(updated.variants.map((variant) => variant.sku)).toEqual(["SKU-XL"]);
-    expect(updated.variants[0]!.attributes).toEqual([{ attributeId: "a-talle", value: "XL" }]);
+    expect(elementAt(updated.variants, 0).attributes).toEqual([
+      { attributeId: "a-talle", value: "XL" },
+    ]);
     expect(await articles.findById("p-1")).toBe(updated);
   });
 
@@ -1718,7 +1723,7 @@ describe("ArticleCommands: la actualización conserva la identidad de las varian
     // La variante se mueve con su identidad: no es un borrado y un alta nueva.
     expect(updated.variants.map((variant) => variant.id)).toEqual(["v-m"]);
     expect(updated.variants.map((variant) => variant.sku)).toEqual(["SKU-M"]);
-    expect(updated.variants[0]!.sku).toBe(stored.variants[0]!.sku);
+    expect(elementAt(updated.variants, 0).sku).toBe(elementAt(stored.variants, 0).sku);
     expect(recording.saved).toBe(writesAfterCreate + 1);
     expect(await articles.findById("p-1")).toBe(updated);
   });
@@ -1736,7 +1741,7 @@ describe("ArticleCommands: la actualización conserva la identidad de las varian
     );
 
     expect(updated.name).toBe("Remera");
-    expect(updated.variants[0]!.name).toBe("Remera M");
+    expect(elementAt(updated.variants, 0).name).toBe("Remera M");
   });
 
   it("conserva los valores de la variante cuando no se informan", async () => {
@@ -1751,7 +1756,9 @@ describe("ArticleCommands: la actualización conserva la identidad de las varian
       await expectativaDe(articles, "p-1"),
     );
 
-    expect(updated.variants[0]!.attributes).toEqual([{ attributeId: "a-talle", value: "L" }]);
+    expect(elementAt(updated.variants, 0).attributes).toEqual([
+      { attributeId: "a-talle", value: "L" },
+    ]);
   });
 
   it("reemplaza los valores informados de la variante que ya existe", async () => {
@@ -1767,8 +1774,10 @@ describe("ArticleCommands: la actualización conserva la identidad de las varian
     );
 
     expect(updated.variants.map((variant) => variant.id)).toEqual(["v-m"]);
-    expect(updated.variants[0]!.sku).toBe("SKU-M");
-    expect(updated.variants[0]!.attributes).toEqual([{ attributeId: "a-talle", value: "S" }]);
+    expect(elementAt(updated.variants, 0).sku).toBe("SKU-M");
+    expect(elementAt(updated.variants, 0).attributes).toEqual([
+      { attributeId: "a-talle", value: "S" },
+    ]);
   });
 
   it("reemplaza el nombre y el sku informados de la variante que ya existe", async () => {
@@ -1784,8 +1793,8 @@ describe("ArticleCommands: la actualización conserva la identidad de las varian
     );
 
     expect(updated.variants.map((variant) => variant.id)).toEqual(["v-m"]);
-    expect(updated.variants[0]!.name).toBe("Remera chica");
-    expect(updated.variants[0]!.sku).toBe("SKU-S");
+    expect(elementAt(updated.variants, 0).name).toBe("Remera chica");
+    expect(elementAt(updated.variants, 0).sku).toBe("SKU-S");
   });
 
   it("genera el id y el sku de la variante que no informa id", async () => {
@@ -1801,13 +1810,13 @@ describe("ArticleCommands: la actualización conserva la identidad de las varian
     );
 
     expect(updated.variants).toHaveLength(1);
-    expect(updated.variants[0]!.id).not.toBe("");
-    expect(updated.variants[0]!.id).not.toBe(stored.variants[0]!.id);
-    expect(updated.variants[0]!.id).not.toBe(stored.variants[1]!.id);
-    expect(updated.variants[0]!.sku).not.toBe("");
-    expect(updated.variants[0]!.sku).not.toBe("SKU-M");
-    expect(updated.variants[0]!.sku).not.toBe("SKU-L");
-    expect(updated.variants[0]!.name).toBe("Remera");
+    expect(elementAt(updated.variants, 0).id).not.toBe("");
+    expect(elementAt(updated.variants, 0).id).not.toBe(elementAt(stored.variants, 0).id);
+    expect(elementAt(updated.variants, 0).id).not.toBe(elementAt(stored.variants, 1).id);
+    expect(elementAt(updated.variants, 0).sku).not.toBe("");
+    expect(elementAt(updated.variants, 0).sku).not.toBe("SKU-M");
+    expect(elementAt(updated.variants, 0).sku).not.toBe("SKU-L");
+    expect(elementAt(updated.variants, 0).name).toBe("Remera");
     expect(await articles.findById("p-1")).toBe(updated);
   });
 
@@ -1863,10 +1872,10 @@ describe("ArticleCommands: la actualización conserva la identidad de las varian
       variants: [{ values: [{ attribute: "Talle", value: "M" }] }],
     });
 
-    expect(article.variants[0]!.id).not.toBe("");
-    expect(article.variants[0]!.sku).not.toBe("");
+    expect(elementAt(article.variants, 0).id).not.toBe("");
+    expect(elementAt(article.variants, 0).sku).not.toBe("");
     // Sin nombre propio, la variante del alta hereda el del artículo.
-    expect(article.variants[0]!.name).toBe("Buzo");
+    expect(elementAt(article.variants, 0).name).toBe("Buzo");
   });
 });
 
@@ -1904,7 +1913,7 @@ describe("ArticleCommands: alta idempotente por contenido (S23)", () => {
     const pageAfterFirst = await articles.search({ offset: 0, limit: 20 });
 
     // El mismo contenido con los valores al revés: la request es un multiconjunto.
-    const retry = await commands.create(alta({ values: valores().reverse() }));
+    const retry = await commands.create(alta({ values: valores().toReversed() }));
 
     expect(writesAfterFirst).toBe(1);
     // El reintento no llega a `insert`: la idempotencia se resuelve en el motor.
@@ -1925,8 +1934,8 @@ describe("ArticleCommands: alta idempotente por contenido (S23)", () => {
 
     expect(retry).toBe(stored);
     // Ni el id ni el sku generados se renuevan: son los del artículo guardado.
-    expect(retry.variants[0]!.id).toBe(stored.variants[0]!.id);
-    expect(retry.variants[0]!.sku).toBe(stored.variants[0]!.sku);
+    expect(elementAt(retry.variants, 0).id).toBe(elementAt(stored.variants, 0).id);
+    expect(elementAt(retry.variants, 0).sku).toBe(elementAt(stored.variants, 0).sku);
     expect(await articles.findById("p-1")).toBe(stored);
   });
 
@@ -2027,7 +2036,7 @@ describe("ArticleCommands: alta idempotente por contenido (S23)", () => {
     const writesAfterFirst = recording.saved;
 
     // Las variantes al revés y sin sku: los skus generados no se comparan.
-    const retry = await commands.create(altaConVariantes([...variantesSinSku()].reverse()));
+    const retry = await commands.create(altaConVariantes(variantesSinSku().toReversed()));
 
     expect(retry).toBe(stored);
     expect(recording.saved).toBe(writesAfterFirst);
@@ -2264,7 +2273,7 @@ describe("ArticleCommands: alta idempotente por contenido (S23)", () => {
     await gated.reading;
     // El llamador muta su valor mientras el caso de uso espera la categoría:
     // la request mutada parece idéntica a la guardada.
-    informados[0]!.value = "Apple";
+    elementAt(informados, 0).value = "Apple";
     gated.release();
 
     const rejection = await rejectionOf(() => pending);
@@ -2290,7 +2299,7 @@ describe("ArticleCommands: alta idempotente por contenido (S23)", () => {
 
     await gated.reading;
     // El llamador muta su variante mientras el caso de uso espera la categoría.
-    informada.values[0]!.value = "M";
+    elementAt(informada.values, 0).value = "M";
     gated.release();
 
     const rejection = await rejectionOf(() => pending);
@@ -2377,8 +2386,8 @@ describe("ArticleCommands: la entrada de la actualización se copia antes de esp
 
     await gated.reading;
     // El llamador muta sus valores mientras el caso de uso espera la lectura.
-    informados[0]!.value = "Apple";
-    informados[1]!.value = "Negro";
+    elementAt(informados, 0).value = "Apple";
+    elementAt(informados, 1).value = "Negro";
     gated.release();
 
     const updated = await pending;
@@ -2410,15 +2419,17 @@ describe("ArticleCommands: la entrada de la actualización se copia antes de esp
     await gated.reading;
     // El llamador muta su variante mientras el caso de uso espera la categoría.
     informada.sku = "OTRO";
-    informada.values[0]!.value = "XL";
+    elementAt(informada.values, 0).value = "XL";
     gated.release();
 
     const updated = await pending;
 
     expect(updated.variants.map((variant) => variant.sku)).toEqual(["SKU-L"]);
-    expect(updated.variants[0]!.attributes).toEqual([{ attributeId: "a-talle", value: "L" }]);
+    expect(elementAt(updated.variants, 0).attributes).toEqual([
+      { attributeId: "a-talle", value: "L" },
+    ]);
     expect(await articles.findById("p-1")).toBe(updated);
-    expect(stored.variants[0]!.sku).toBe("SKU-M");
+    expect(elementAt(stored.variants, 0).sku).toBe("SKU-M");
   });
 
   it("conserva las listas y los valores nulos hasta que el guard los rechaza", async () => {

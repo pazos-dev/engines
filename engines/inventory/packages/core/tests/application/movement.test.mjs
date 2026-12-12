@@ -688,7 +688,10 @@ test("two concurrent registrations of the same movement apply it once", async ()
     register(serialized, enteringDto),
   ]);
 
-  assert.deepEqual(results.map((result) => result.status).sort(), ["alreadyRecorded", "recorded"]);
+  assert.deepEqual(results.map((result) => result.status).toSorted(), [
+    "alreadyRecorded",
+    "recorded",
+  ]);
   assert.equal(d.movements.size(), 1);
   assert.equal(d.stocks.get("ART-1", "WH-1").quantity.value, 10);
 });
@@ -796,7 +799,7 @@ test("querying movements by reference returns every reason of that reference and
 
   const found = await MovementQueries.byReference(d.movements, "  SALE-9  ");
 
-  assert.deepEqual(found.map((movement) => movement.id.value).sort(), ["MOV-1", "MOV-2"]);
+  assert.deepEqual(found.map((movement) => movement.id.value).toSorted(), ["MOV-1", "MOV-2"]);
   // La referencia se recorta antes del puerto: buscar con espacios es buscar la misma.
   assert.equal(d.movements.referenceAsked(), "SALE-9");
 });
@@ -994,7 +997,7 @@ test("a replay carries no alerts and does not ask the minimums again", async () 
     "none",
     [minimum("ART-1", "WH-1", 8)],
   );
-  const saleDto = {
+  const replayDto = {
     ...enteringDto,
     reason: "sale",
     originWarehouseId: "WH-1",
@@ -1002,8 +1005,8 @@ test("a replay carries no alerts and does not ask the minimums again", async () 
     quantity: 4,
   };
 
-  const first = await register(d, saleDto);
-  const second = await register(d, saleDto);
+  const first = await register(d, replayDto);
+  const second = await register(d, replayDto);
 
   assert.equal(first.alerts.length, 1);
   assert.equal(second.status, "alreadyRecorded");
@@ -1079,7 +1082,7 @@ test("the reservations are asked once per registration, also for the alert", asy
     d.reservations
       .asked()
       .map((pair) => `${pair.articleId.value}|${pair.warehouseId.value}`)
-      .sort(),
+      .toSorted(),
     ["ART-1|WH-1", "ART-1|WH-2"],
   );
   // WH-1 queda en 6 fisicos y WH-2 en 7 con 4 reservados: 3 disponibles contra un minimo de 20.
@@ -1151,7 +1154,7 @@ test("the minimums are asked once per registration with every affected pair", as
     d.minimums
       .asked()
       .map((pair) => `${pair.articleId.value}|${pair.warehouseId.value}`)
-      .sort(),
+      .toSorted(),
     ["ART-1|WH-1", "ART-1|WH-2"],
   );
 });
@@ -1188,7 +1191,7 @@ test("a movement that touches two pairs reads the stock of both in one call", as
     d.stocks
       .pairsAsked()
       .map((pair) => `${pair.articleId.value}|${pair.warehouseId.value}`)
-      .sort(),
+      .toSorted(),
     ["ART-1|WH-1", "ART-1|WH-2"],
   );
   // Los dos totales salen de esa lectura: 6 de WH-1 y 7 de WH-2, los dos por debajo de su minimo.

@@ -338,7 +338,7 @@ test("every listed reason is accepted for a direction it allows, and any other t
     adjustment: "both",
   };
 
-  assert.deepEqual([...MOVEMENT_REASONS].sort(), Object.keys(directions).sort());
+  assert.deepEqual([...MOVEMENT_REASONS].toSorted(), Object.keys(directions).toSorted());
 
   for (const [reason, direction] of Object.entries(directions)) {
     assert.equal(new Movement({ ...byDirection[direction], reason }).reason, reason);

@@ -8,11 +8,13 @@ const dto = { id: "LOC-1", warehouseId: "WH-1", segments: ["E", "A", "3"] };
 test("a location error is also a domain error", () => {
   let thrown;
 
-  try {
-    new Location({ ...dto, segments: ["E", "A-3"] });
-  } catch (error) {
-    thrown = error;
-  }
+  assert.throws(
+    () => new Location({ ...dto, segments: ["E", "A-3"] }),
+    (error) => {
+      thrown = error;
+      return true;
+    },
+  );
 
   assert.ok(thrown instanceof LocationError);
   assert.ok(thrown instanceof DomainError);

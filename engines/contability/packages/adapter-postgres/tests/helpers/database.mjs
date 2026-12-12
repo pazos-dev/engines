@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import pg from "pg";
+import { Client } from "pg";
 
 // The suite needs a real engine: an in-memory store cannot prove atomicity, isolation or an exclusion
 // constraint, which is the whole point of this adapter (docs/INTEGRATION.md, HA01 and HA02).
@@ -29,12 +29,12 @@ export function connectionStringFor(name) {
  */
 export async function withDatabase(work) {
   const name = databaseName();
-  const admin = new pg.Client({ connectionString: ADMIN_DATABASE_URL });
+  const admin = new Client({ connectionString: ADMIN_DATABASE_URL });
   await admin.connect();
   let client;
   try {
     await admin.query(`CREATE DATABASE ${name}`);
-    client = new pg.Client({ connectionString: urlFor(name) });
+    client = new Client({ connectionString: urlFor(name) });
     await client.connect();
     return await work(client, name);
   } finally {
@@ -60,6 +60,7 @@ export async function expectCode(promise, code, label) {
     if (error.code !== code) {
       throw new Error(
         `${label}: se esperaba el código ${code} y llegó ${error.code}: ${error.message}`,
+        { cause: error },
       );
     }
     return;

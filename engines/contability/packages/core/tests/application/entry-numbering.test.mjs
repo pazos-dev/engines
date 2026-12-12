@@ -175,9 +175,9 @@ test("N06: the reversal gets its own number from the same counter as its origina
 
 test("N07: a counter that fails leaves the draft a draft and writes nothing", async () => {
   const brokenCounter = new Error("sequence down");
-  const { memory, app } = await harness((memory) => ({
+  const { memory, app } = await harness((memoryAdapter) => ({
     async run(work) {
-      return memory.unitOfWork.run((scope) =>
+      return memoryAdapter.unitOfWork.run((scope) =>
         work({
           ...scope,
           entryNumbers: {
@@ -252,7 +252,7 @@ test("N12: the number does not leak into the reports", async () => {
   const balances = await app.accountBalances({ ledgerId: "ledger-1" });
   const movements = await app.accountMovements({ ledgerId: "ledger-1", accountId: "acc-cash" });
 
-  assert.deepEqual(Object.keys(balances.rows[0]).sort(), [
+  assert.deepEqual(Object.keys(balances.rows[0]).toSorted(), [
     "accountId",
     "balance",
     "code",
@@ -262,7 +262,7 @@ test("N12: the number does not leak into the reports", async () => {
     "side",
     "type",
   ]);
-  assert.deepEqual(Object.keys(movements.rows[0]).sort(), [
+  assert.deepEqual(Object.keys(movements.rows[0]).toSorted(), [
     "accountingDate",
     "amount",
     "description",
@@ -316,9 +316,9 @@ test("rule 7: a rejected post does not leave the ledger counter advanced", async
 });
 
 test("rule 10: the core does not police a counter that repeats a number", async () => {
-  const { memory, app } = await harness((memory) => ({
+  const { memory, app } = await harness((memoryAdapter) => ({
     async run(work) {
-      return memory.unitOfWork.run((scope) =>
+      return memoryAdapter.unitOfWork.run((scope) =>
         work({
           ...scope,
           entryNumbers: {
@@ -345,7 +345,7 @@ test("N12: trialBalance rows carry no number either", async () => {
 
   const trial = await app.trialBalance({ ledgerId: "ledger-1" });
 
-  assert.deepEqual(Object.keys(trial.rows[0]).sort(), [
+  assert.deepEqual(Object.keys(trial.rows[0]).toSorted(), [
     "accountId",
     "balance",
     "code",
@@ -355,7 +355,7 @@ test("N12: trialBalance rows carry no number either", async () => {
     "side",
     "type",
   ]);
-  assert.deepEqual(Object.keys(trial).sort(), [
+  assert.deepEqual(Object.keys(trial).toSorted(), [
     "balanced",
     "currency",
     "from",

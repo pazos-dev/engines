@@ -38,6 +38,7 @@ explicito que cualquier PR tiene que cumplir.
 | T6 | CI: sumar `pnpm lint` y `pnpm format:check` al workflow | S1, S2 | inline | `2d71713` |
 | T7 | Verificar: lint, format, `pnpm check`, actionlint | todas | inline | — |
 | T8 | Corregir los hallazgos del primer lint (variables e imports sin usar, `let` que es `const`, imports de tipo) | S2, S5 | worker | `00352ce` |
+| T9 | Subir los warnings de lint a error y corregir los 227 hallazgos que quedan (nombre, `sort`, `!`, shadowing) | S2, S5 | workers | `fix(lint)` |
 
 ## Log
 
@@ -87,4 +88,17 @@ explicito que cualquier PR tiene que cumplir.
   hayan leido (`11523bb`), verificado con 30 corridas seguidas del archivo y aprobado por la revision nativa
   (lineage `review-1760df54d9870c9b`).
 - **L12** (2026-12-12, segunda corrida real de CI): `completed / success` sobre el PR #6.
+- **L13** (2026-12-12, decision): el gate estricto promueve a error `no-non-null-assertion`, `no-array-sort`,
+  `no-array-reverse`, `no-shadow`, `no-new`, `preserve-caught-error`, `always-return` e
+  `import/no-named-as-default-member`. Quedan apagadas con razon `no-underscore-dangle` (los nombres con `_`
+  son deliberados en tests e internos), `consistent-function-scoping` (mover un helper solo para que no
+  capture agrega indireccion) y `no-extraneous-class` (las clases `Rules` con solo estaticos son la
+  convencion del repo). `max-lines` sigue en advertencia: partir un archivo cohesivo para llegar a 300
+  lineas empeora la lectura, y la decision se toma caso por caso.
+- **L14** (2026-12-12, cierre de T9): 227 hallazgos corregidos en los tres motores (catalog 80, inventory 100,
+  contability 47) por tres workers en paralelo y el padre. `lib: ES2023` con `target` ES2022 en los cuatro
+  tsconfig de inventory y contability. El repo entero queda en **0 errores de lint**; sobreviven solo las 33
+  advertencias de `max-lines`. Gate completo verificado: `pnpm lint`, `pnpm format:check`,
+  `pnpm check:structure` y `pnpm check` (inventory-core 446, inventory-postgres 206, contability-core 397,
+  adapter-postgres 29, catalog 567), todo exit 0. PR #11.
 

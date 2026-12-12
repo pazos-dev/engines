@@ -128,7 +128,7 @@ export function aggregateRows(
   let credit = zero;
 
   const rows = [...accounts]
-    .sort(
+    .toSorted(
       (left, right) =>
         compareText(left.code.value, right.code.value) || compareText(left.id, right.id),
     )

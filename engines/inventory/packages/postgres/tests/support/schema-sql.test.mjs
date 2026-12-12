@@ -59,7 +59,7 @@ test("the tables are applied in dependency order", () => {
     `falta una tabla en ${positions}`,
   );
   assert.deepEqual(
-    [...positions].sort((left, right) => left - right),
+    [...positions].toSorted((left, right) => left - right),
     positions,
     "las tablas no se aplican en orden de dependencia",
   );
@@ -85,11 +85,11 @@ test("the teardown comes first and drops every table that is created", () => {
 test("every file under schema/ is reached from the entry point", () => {
   const onDisk = walk(schemaDirectory.pathname)
     .map((file) => relative(schemaDirectory.pathname, file))
-    .sort();
+    .toSorted();
 
   assert.ok(onDisk.length > 0, "schema/ no tiene archivos");
   assert.deepEqual(
-    appliedFiles().sort(),
+    appliedFiles().toSorted(),
     onDisk,
     "hay un archivo de schema/ que la entrada no incluye",
   );
@@ -102,7 +102,7 @@ test("the entry point lists the tables before anything that could follow them", 
     files.every((file) => /^\d{2}-[a-z-]+\.sql$/.test(file)),
     `nombres: ${files}`,
   );
-  assert.deepEqual(files, [...files].sort(), "las inclusiones no van en orden");
+  assert.deepEqual(files, [...files].toSorted(), "las inclusiones no van en orden");
 });
 
 test("an include is resolved against the including file", () => {

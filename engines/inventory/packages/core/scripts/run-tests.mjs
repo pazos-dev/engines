@@ -9,7 +9,7 @@ function discover(directory) {
   });
 }
 
-const files = discover("tests").sort();
+const files = discover("tests").toSorted();
 if (files.length === 0) {
   console.error("PENDIENTE: no hay pruebas en tests/. Sin pruebas, el paquete no esta verificado.");
   process.exitCode = 1;

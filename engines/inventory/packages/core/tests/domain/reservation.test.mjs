@@ -146,7 +146,12 @@ test("a reservation is expired from its deadline on", () => {
 });
 
 test("the status vocabulary and the allowed transitions are data", () => {
-  assert.deepEqual([...RESERVATION_STATUSES].sort(), ["active", "consumed", "expired", "released"]);
+  assert.deepEqual([...RESERVATION_STATUSES].toSorted(), [
+    "active",
+    "consumed",
+    "expired",
+    "released",
+  ]);
   assert.deepEqual([...RESERVATION_TRANSITIONS.active], ["consumed", "released", "expired"]);
   assert.deepEqual([...RESERVATION_TRANSITIONS.consumed], []);
   assert.deepEqual([...RESERVATION_TRANSITIONS.released], []);

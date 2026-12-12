@@ -30,4 +30,4 @@ export interface ArticleSearchCountCacheOptions {
  * "a15 dis" son la misma entrada. Tampoco dependen de la clave el cursor ni la
  * ventana: la misma entrada sirve para todas las páginas del mismo texto.
  */
-export const countCacheKeyOf = (tokens: readonly string[]): string => [...tokens].sort().join(" ");
+export const countCacheKeyOf = (tokens: readonly string[]): string => tokens.toSorted().join(" ");

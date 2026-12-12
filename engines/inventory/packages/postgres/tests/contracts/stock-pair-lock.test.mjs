@@ -53,6 +53,7 @@ test("the pair lock keeps a second transaction waiting until the first one ends"
     )
     .then(() => {
       secondFinished = true;
+      return undefined;
     });
 
   let waited = false;

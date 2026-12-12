@@ -265,13 +265,16 @@ export class PgSession {
     let releaseFailure: Error | undefined;
 
     try {
-      if (window === "exclusive") {
-        await client.query("select pg_advisory_lock(hashtextextended($1, 0))", [windowKey(scope!)]);
+      // El segundo termino es redundante a proposito: `window` sale de `scope` cuatro lineas arriba, asi
+      // que si hay ventana hay empresa. Esta escrito para que el chequeador vea lo que la construccion ya
+      // garantiza, sin volver a un `!` que no prueba nada.
+      if (window === "exclusive" && scope !== null) {
+        await client.query("select pg_advisory_lock(hashtextextended($1, 0))", [windowKey(scope)]);
       }
 
-      if (window === "shared") {
+      if (window === "shared" && scope !== null) {
         await client.query("select pg_advisory_lock_shared(hashtextextended($1, 0))", [
-          windowKey(scope!),
+          windowKey(scope),
         ]);
       }
 
@@ -299,13 +302,13 @@ export class PgSession {
       await client.query("rollback").catch(() => undefined);
       throw error;
     } finally {
-      if (window !== null) {
+      if (window !== null && scope !== null) {
         // El `commit` no suelta un bloqueo de sesion. Si tampoco se puede soltar aca, la conexion no
         // puede volver al pool sujeta a una ventana que nadie va a abrir: se descarta con el error.
         const release = window === "exclusive" ? "pg_advisory_unlock" : "pg_advisory_unlock_shared";
 
         releaseFailure = await client
-          .query(`select ${release}(hashtextextended($1, 0))`, [windowKey(scope!)])
+          .query(`select ${release}(hashtextextended($1, 0))`, [windowKey(scope)])
           .then(() => undefined)
           .catch((error: Error) => error);
       }

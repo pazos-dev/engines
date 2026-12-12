@@ -82,7 +82,7 @@ function label(saved: Stock): string {
 }
 
 function sortedLabels(stocks: readonly Stock[]): readonly string[] {
-  return stocks.map(label).sort();
+  return stocks.map(label).toSorted();
 }
 
 /** Articulo, almacen, lote, ubicacion y cantidad: el set exacto que devuelve un filtro. */
@@ -92,7 +92,7 @@ function describeArticleStocks(stocks: readonly Stock[]): readonly string[] {
       (saved) =>
         `${saved.articleId.value}|${saved.warehouseId.value}|${saved.lotId?.value ?? "none"}|${saved.locationId?.value ?? "none"}|${saved.quantity.value}`,
     )
-    .sort();
+    .toSorted();
 }
 
 /** La fila en el orden que declara el puerto: almacen, lote y ubicacion, con los nulos primero. */
@@ -217,7 +217,7 @@ export function stockReaderContract({
     equal(found.length, 3);
     equal(
       sortedLabels(found).join("|"),
-      ["none:5", `${lot.value}:7`, `${otherLot.value}:11`].sort().join("|"),
+      ["none:5", `${lot.value}:7`, `${otherLot.value}:11`].toSorted().join("|"),
     );
   });
 
@@ -274,14 +274,14 @@ export function stockReaderContract({
           (saved) =>
             `${saved.warehouseId.value}|${saved.lotId?.value ?? "none"}|${saved.locationId?.value ?? "none"}|${saved.quantity.value}`,
         )
-        .sort(),
+        .toSorted(),
       [
         `${first.value}|none|none|5`,
         `${first.value}|${lot.value}|none|7`,
         `${first.value}|${lot.value}|${location.value}|19`,
         `${second.value}|${lot.value}|none|11`,
         `${second.value}|${otherLot.value}|none|13`,
-      ].sort(),
+      ].toSorted(),
     );
   });
 
@@ -361,8 +361,8 @@ export function stockReaderContract({
     equal(sequenceOf(streamed), sequenceOf(allOfIt));
     equal(new Set(identitiesOf(streamed)).size, allOfIt.length);
     equal(
-      [...identitiesOf(streamed)].sort().join("|"),
-      [...identitiesOf(allOfIt)].sort().join("|"),
+      [...identitiesOf(streamed)].toSorted().join("|"),
+      [...identitiesOf(allOfIt)].toSorted().join("|"),
     );
   });
 
@@ -420,7 +420,7 @@ export function stockReaderContract({
     equal(sequenceOf(atOnce), sequenceOf(whole));
     equal(sequenceOf(streamed), sequenceOf(whole));
     equal(sequenceOf(byOffset), sequenceOf(whole));
-    deepEqual([...identitiesOf(byOffset)].sort(), [...identitiesOf(whole)].sort());
+    deepEqual([...identitiesOf(byOffset)].toSorted(), [...identitiesOf(whole)].toSorted());
   });
 
   test("stock reader answers an empty page after the last stock", async () => {
@@ -506,9 +506,9 @@ export function stockReaderContract({
     equal(
       located
         .map((saved) => `${saved.locationId?.value ?? "none"}:${saved.quantity.value}`)
-        .sort()
+        .toSorted()
         .join("|"),
-      ["none:11", `${location.value}:5`, `${otherLocation.value}:7`].sort().join("|"),
+      ["none:11", `${location.value}:5`, `${otherLocation.value}:7`].toSorted().join("|"),
     );
   });
 
@@ -532,12 +532,12 @@ export function stockReaderContract({
           (saved) =>
             `${saved.articleId.value}|${saved.lotId?.value ?? "none"}|${saved.quantity.value}`,
         )
-        .sort(),
+        .toSorted(),
       [
         `${article.value}|none|5`,
         `${article.value}|${lot.value}|7`,
         `${otherArticle.value}|${otherLot.value}|13`,
-      ].sort(),
+      ].toSorted(),
     );
     equal(empty.length, 0);
   });
@@ -595,8 +595,8 @@ export function stockReaderContract({
         .map(
           (saved) => `${saved.articleId.value}|${saved.warehouseId.value}|${saved.quantity.value}`,
         )
-        .sort(),
-      [`${article.value}|${first.value}|5`, `${article.value}|${second.value}|7`].sort(),
+        .toSorted(),
+      [`${article.value}|${first.value}|5`, `${article.value}|${second.value}|7`].toSorted(),
     );
     equal(empty.length, 0);
   });

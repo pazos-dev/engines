@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import pg from "pg";
+import { Client } from "pg";
 import { createSchema, nodePostgresTypes } from "../dist/index.js";
 import { withDatabase, connectionStringFor, PG_ERROR, expectCode } from "./helpers/database.mjs";
 
@@ -22,7 +22,7 @@ test("la fecha contable vuelve como el texto que se guardó, sin zona horaria", 
     await createSchema(client);
     await insertPeriod(client, PERIOD_1, "2026-03-01", "2026-03-31");
 
-    const typed = new pg.Client({
+    const typed = new Client({
       connectionString: connectionStringFor(name),
       types: nodePostgresTypes,
     });
@@ -40,7 +40,7 @@ test("la fecha contable vuelve como el texto que se guardó, sin zona horaria", 
 
       // El mismo valor con el parser por defecto demuestra por qué el adaptador lo reemplaza: la fecha
       // contable se vuelve un instante y depende de la zona del lector.
-      const untyped = new pg.Client({ connectionString: connectionStringFor(name) });
+      const untyped = new Client({ connectionString: connectionStringFor(name) });
       await untyped.connect();
       try {
         const plain = await untyped.query(

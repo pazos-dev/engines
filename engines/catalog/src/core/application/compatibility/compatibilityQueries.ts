@@ -109,7 +109,7 @@ export default class CompatibilityQueries {
     // La ventana se corta acá: el puerto devuelve los enunciados que cubren el
     // equipo, no la página, y el veredicto puede dejar menos artículos.
     const window = [...verdicts.entries()]
-      .sort(byArticleId)
+      .toSorted(byArticleId)
       .slice(page.offset, page.offset + page.limit);
 
     return {
