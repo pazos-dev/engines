@@ -95,4 +95,10 @@ explicito que cualquier PR tiene que cumplir.
   capture agrega indireccion) y `no-extraneous-class` (las clases `Rules` con solo estaticos son la
   convencion del repo). `max-lines` sigue en advertencia: partir un archivo cohesivo para llegar a 300
   lineas empeora la lectura, y la decision se toma caso por caso.
+- **L14** (2026-12-12, cierre de T9): 227 hallazgos corregidos en los tres motores (catalog 80, inventory 100,
+  contability 47) por tres workers en paralelo y el padre. `lib: ES2023` con `target` ES2022 en los cuatro
+  tsconfig de inventory y contability. El repo entero queda en **0 errores de lint**; sobreviven solo las 33
+  advertencias de `max-lines`. Gate completo verificado: `pnpm lint`, `pnpm format:check`,
+  `pnpm check:structure` y `pnpm check` (inventory-core 446, inventory-postgres 206, contability-core 397,
+  adapter-postgres 29, catalog 567), todo exit 0. PR #11.
 
