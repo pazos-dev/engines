@@ -53,9 +53,14 @@ const twoWayBarrier = (): (() => Promise<void>) => {
 describe("Dos transacciones concurrentes del mismo catálogo", () => {
   it("corren en clientes distintos y no ven lo que la otra no commiteó", async () => {
     const catalog = await openCatalog("manos");
-    const arrive = twoWayBarrier();
+    // Dos barreras, no una: nadie vuelve de la transacción —y por lo tanto nadie commitea— antes de que
+    // las dos hayan leído. Con una sola, la rama que leía primero podía volver y commitear antes del
+    // `SELECT` de la otra, y entonces la otra sí veía lo commiteado: la prueba fallaba por su propio
+    // tiempo, no por el motor.
+    const arrivedAfterWrite = twoWayBarrier();
+    const arrivedAfterRead = twoWayBarrier();
 
-    /** Escribe su atributo, espera a la otra rama y se mira a sí misma. */
+    /** Escribe su atributo, espera a la otra rama, se mira a sí misma y espera a que la otra también lea. */
     const race = async (id: string, name: string): Promise<{ pid: number; seesOther: boolean }> => {
       const other = id === "a-uno" ? "a-dos" : "a-uno";
 
@@ -67,12 +72,13 @@ describe("Dos transacciones concurrentes del mismo catálogo", () => {
         );
         const pid = rows[0]?.pid ?? 0;
 
-        await arrive();
+        await arrivedAfterWrite();
 
-        return {
-          pid,
-          seesOther: (await catalog.attributes().findById(other)) !== null,
-        };
+        const seesOther = (await catalog.attributes().findById(other)) !== null;
+
+        await arrivedAfterRead();
+
+        return { pid, seesOther };
       });
     };
 
