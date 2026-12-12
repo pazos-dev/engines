@@ -80,4 +80,11 @@ explicito que cualquier PR tiene que cumplir.
   estandar + plantilla + blame quedo **aprobado y acknowledgeado** (lineage `review-cf11d39b64fa5054`), con
   un hallazgo no bloqueante: el gate de CI puede fallar de forma no determinista por las pruebas de timing
   ya flojas (`tests/postgres/generatedSqlCheck.test.ts` 5s y la carrera de inventory).
+- **L11** (2026-12-12, primera corrida real de CI, run 48913567613): `pnpm install --frozen-lockfile`,
+  el step del PATH de PostgreSQL y `pnpm lint` pasaron en `ubuntu-latest`. `pnpm check` fallo solo por la
+  carrera de `catalogConcurrency.test.ts`; los `✖` de inventory fueron SIGTERM colateral, con `fail 0`
+  propio. Arreglo: segunda barrera, para que ninguna transaccion vuelva (y commitee) antes de que las dos
+  hayan leido (`11523bb`), verificado con 30 corridas seguidas del archivo y aprobado por la revision nativa
+  (lineage `review-1760df54d9870c9b`).
+- **L12** (2026-12-12, segunda corrida real de CI): `completed / success` sobre el PR #6.
 
