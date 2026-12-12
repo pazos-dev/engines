@@ -368,3 +368,26 @@ Tablas (12 + auditoría): `user`, `credential`, `session`, `company`, `membershi
   `identity` en el paso obligatorio por la ingeniería pragmática del motor —se usó la de `inventory`, que es
   la referencia de forma—; `engines/identity/` no tiene `package.json` de raíz aunque `inventory` y
   `contability` sí, y T1 no lo pide; el workflow de publicación es `publish.yml`, que es lo que nombra T17.
+- **L10** (2026-12-12, decisión del humano sobre la entrega): **una PR por tarea**, T1 a T18, en cadena:
+  cada rama nace de la anterior y su PR apunta a la rama padre, que al mergearse retargetea a `main`. La
+  rama de T1 es `feat/identity-core` con base `main`. Ninguna tarea se entrega junto con otra, así la
+  revisión ve una unidad de comportamiento por vez. El push y el PR de cada tarea quedan autorizados; el
+  merge lo decide el humano.
+- **L11** (2026-12-12, criterio de "optimizar" en cada tarea): optimizar acá no es micro-ajuste, es no
+  gastar de más donde el motor se va a usar de verdad. Se verifica así, por capa:
+  - **Autorización**: los permisos efectivos se resuelven **una vez** por request (`Set` de claves: unión de
+    roles de la membresía ∩ catálogo habilitado) y `can()`/`require()` consultan ese `Set`. Nunca una query
+    por permiso ni una resolución por chequeo.
+  - **Aplicación**: `SeatLimitReader` se lee una vez por mutación y **dentro** del lock (D16); los conteos son
+    `COUNT` en el adaptador, no filas traídas para contar. Los listados paginan como `inventory`.
+  - **Adaptador**: índices que cubren las consultas reales (`membership(company_id, user_id)`,
+    `session(token_hash)`, `user(email_normalizado)`), `FOR UPDATE` solo sobre la fila de `company` donde D16
+    lo pide, y transacciones cortas: **scrypt no corre adentro de la transacción**, se hashea antes de abrirla.
+    Revocación masiva de sesiones en un `UPDATE`, no en N+1. `syncPermissions` por `ON CONFLICT` por lote.
+  - **scrypt**: los parámetros de D13 se fijan por costo medido con un script de bench (el repo ya tiene
+    `engines/inventory/bench` como precedente) y con `maxmem` explícito. El costo de hashing es una decisión de
+    seguridad, no una regresión que haya que "optimizar" a la baja.
+  - **Pruebas**: nada de `sleep` para ordenar concurrencia —el repo ya pagó flakes por eso (`c075d57`)—:
+    barreras y latches.
+  - Sin medición o sin una razón estructural (una query menos, una resolución menos por request), no se
+    declara "optimizado".
