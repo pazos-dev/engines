@@ -1,0 +1,57 @@
+name: publish
+
+# Un core se publica con un tag que lo nombre: `contability-core-v0.1.0`, `inventory-core-v0.1.0`.
+# El tag y el `version` del paquete tienen que coincidir, porque una version publicada por error solo
+# se puede deprecar, nunca retirar.
+#
+# Autentica con trusted publishing de npm (OIDC): no hay token de larga vida, y por eso el workflow
+# pide `id-token: write`. Cada paquete necesita su trusted publisher configurado en npmjs.com apuntando
+# a este repositorio y a este workflow; sin eso el paso de publicacion rechaza y nada se publica.
+#
+# Los adaptadores (`*-postgres`) todavia no se publican: su nombre y su version son una decision aparte.
+
+on:
+  push:
+    tags: ['contability-core-v*', 'inventory-core-v*']
+  workflow_dispatch:
+    inputs:
+      package:
+        description: Core to publish
+        required: true
+        type: choice
+        options: [contability-core, inventory-core]
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  contability-core:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.package == 'contability-core') ||
+      startsWith(github.ref_name, 'contability-core-v')
+    uses: ./.github/workflows/publish-a-core.yml
+    with:
+      packageName: '@pazos-dev/contability-core'
+      packageDir: engines/contability/packages/core
+      tagPrefix: contability-core-v
+    permissions:
+      contents: read
+      id-token: write
+
+  inventory-core:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.package == 'inventory-core') ||
+      startsWith(github.ref_name, 'inventory-core-v')
+    uses: ./.github/workflows/publish-a-core.yml
+    with:
+      packageName: '@pazos-dev/inventory-core'
+      packageDir: engines/inventory/packages/core
+      tagPrefix: inventory-core-v
+    permissions:
+      contents: read
+      id-token: write

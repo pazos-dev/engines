@@ -48,6 +48,25 @@ Esa corrida es tambien la de CI: `.github/workflows/check.yml` corre `pnpm lint`
 `pnpm format:check` en cada push a `main` y en cada pull request, con un PostgreSQL 18 como servicio para
 los adaptadores que prueban contra un motor de verdad.
 
+## Como se publica
+
+Un core se publica con un tag que lo nombre y con su version en el `package.json` del paquete:
+
+```bash
+git tag contability-core-v0.1.0
+git push origin contability-core-v0.1.0
+```
+
+`.github/workflows/publish.yml` corre el mismo gate que un PR (`pnpm lint`, `pnpm check:structure`,
+`pnpm check`), se niega a publicar si el tag y la version no coinciden, se saltea si esa version ya
+esta en el registry y publica con trusted publishing de npm por OIDC, sin token de larga vida. Cada
+paquete necesita su trusted publisher configurado en npmjs.com apuntando a este repositorio y al
+workflow `publish.yml`; sin eso el paso de publicacion rechaza y nada sale. La corrida manual
+(`workflow_dispatch`) hace lo mismo, eligiendo el core.
+
+`@pazos-dev/inventory-core` sigue en `0.0.0` y el workflow se niega a publicar ese marcador. Los
+adaptadores `*-postgres` todavia no se publican: su nombre y su version son una decision aparte.
+
 **Un solo estandar para los tres motores**: `docs/engineering-standard.md` tiene las reglas de escritura,
 las que impone el linter y el paso obligatorio por la ingenieria pragmatica del motor antes de proponer
 un cambio. `pnpm lint` es `oxlint`, no `eslint`: `catalog` compila con TypeScript 7 y `typescript-eslint`

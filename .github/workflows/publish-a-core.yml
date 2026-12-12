@@ -1,0 +1,123 @@
+name: publish a core
+
+# Un core, un solo camino. El workflow de arriba elige cual; aca esta el trabajo y las guardas, una
+# sola vez, para que los dos paquetes no se publiquen con reglas distintas.
+
+on:
+  workflow_call:
+    inputs:
+      packageName:
+        required: true
+        type: string
+      packageDir:
+        required: true
+        type: string
+      tagPrefix:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Publicar exige la misma corrida que un PR: build, typecheck y tests de los tres motores, con el
+    # motor real que los adaptadores necesitan.
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      CATALOG_PG_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+      CONTABILITY_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      # Sin cache a proposito: una cache envenenada en un workflow de publicacion puede exponer el
+      # token OIDC. Publicar es poco frecuente; instalar de cero no se nota.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Put the PostgreSQL server binaries on PATH
+        run: |
+          if command -v initdb >/dev/null; then
+            exit 0
+          fi
+          server_bin="$(printf '%s\n' /usr/lib/postgresql/*/bin | sort -V | tail -1 || true)"
+          if [ ! -d "${server_bin}" ]; then
+            echo "No PostgreSQL server binaries available: inventory's suite cannot bootstrap its cluster." >&2
+            exit 1
+          fi
+          echo "${server_bin}" >> "${GITHUB_PATH}"
+
+      # Nada sale de un arbol que no pasa su propio gate.
+      - run: pnpm lint
+      - run: pnpm check:structure
+      - run: pnpm check
+
+      # OIDC exige npm 11.5.1 o posterior: el que trae Node 24 suele alcanzar, pero se comprueba en
+      # vez de suponerlo, porque por debajo de esa version la publicacion falla aunque el permiso este.
+      - name: Check the npm client supports trusted publishing
+        run: |
+          version="$(npm --version)"
+          major="${version%%.*}"
+          rest="${version#*.}"
+          minor="${rest%%.*}"
+          if [ "${major}" -lt 11 ] || { [ "${major}" -eq 11 ] && [ "${minor}" -lt 5 ]; }; then
+            echo "npm ${version} es anterior a 11.5.1: no soporta trusted publishing." >&2
+            exit 1
+          fi
+
+      - name: Refuse to publish when the tag and the package version disagree
+        run: |
+          version="$(node -p "require('./${{ inputs.packageDir }}/package.json').version")"
+          if [ "${GITHUB_REF_NAME}" != "${{ inputs.tagPrefix }}${version}" ]; then
+            echo "El tag ${GITHUB_REF_NAME} no coincide con ${{ inputs.packageName }}@${version}." >&2
+            exit 1
+          fi
+
+      # Una version 0.0.0 es el marcador de un paquete que todavia no se publica: no hay tag que la
+      # nombre y no se publica por accidente.
+      - name: Refuse to publish the 0.0.0 placeholder
+        run: |
+          version="$(node -p "require('./${{ inputs.packageDir }}/package.json').version")"
+          if [ "${version}" = "0.0.0" ]; then
+            echo "${{ inputs.packageName }} sigue en 0.0.0: no hay nada que publicar." >&2
+            exit 1
+          fi
+
+      - name: Skip when this version is already on the registry
+        id: registry
+        run: |
+          version="$(node -p "require('./${{ inputs.packageDir }}/package.json').version")"
+          if npm view "${{ inputs.packageName }}@${version}" version >/dev/null 2>&1; then
+            echo "La version ${version} ya esta publicada: nada que hacer."
+            echo "already=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "already=false" >> "${GITHUB_OUTPUT}"
+          fi
+
+      # `npm publish`, no `pnpm publish`: el cliente de pnpm todavia no hace trusted publishing por
+      # OIDC (pnpm#9812). El paquete no tiene dependencias de workspace, asi que publicarlo desde su
+      # carpeta con npm es exactamente el mismo artefacto, y el `dist` ya lo construyo `pnpm check`.
+      - if: steps.registry.outputs.already == 'false'
+        working-directory: ${{ inputs.packageDir }}
+        run: npm publish --access public --provenance
