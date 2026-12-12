@@ -219,5 +219,5 @@ export function listIsoCurrencies(): readonly IsoCurrencyEntry[] {
 
 /** Every ISO 4217 code without a decimal minor unit, ordered by code. */
 export function listIsoCurrenciesWithoutMinorUnit(): readonly string[] {
-  return [...WITHOUT_MINOR_UNIT].sort();
+  return [...WITHOUT_MINOR_UNIT].toSorted();
 }

@@ -34,7 +34,7 @@ describe("Esquemas por dominio", () => {
       [harness.schemas as string[]],
     );
 
-    expect(rows.map((row) => row.name)).toEqual([...harness.schemas].sort());
+    expect(rows.map((row) => row.name)).toEqual(harness.schemas.toSorted());
     expect(harness.schemas).toEqual([
       schemaNameOf(harness.catalogName, "attributes"),
       schemaNameOf(harness.catalogName, "categories"),
@@ -59,14 +59,14 @@ describe("Esquemas por dominio", () => {
 
     for (const row of rows) {
       const domain = row.schema.slice(harness.catalogName.length + 1);
-      actual[domain] = [...(actual[domain] ?? []), row.table].sort();
+      actual[domain] = [...(actual[domain] ?? []), row.table].toSorted();
     }
 
     expect(actual).toEqual({
-      attributes: [...tablesByDomain.attributes].sort(),
-      categories: [...tablesByDomain.categories].sort(),
-      articles: [...tablesByDomain.articles].sort(),
-      compatibilities: [...tablesByDomain.compatibilities].sort(),
+      attributes: tablesByDomain.attributes.toSorted(),
+      categories: tablesByDomain.categories.toSorted(),
+      articles: tablesByDomain.articles.toSorted(),
+      compatibilities: tablesByDomain.compatibilities.toSorted(),
     });
   });
 

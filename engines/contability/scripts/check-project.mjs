@@ -125,10 +125,10 @@ for (const name of skills) {
 // Two packages with two different jobs: the workspace root is private and never publishes, while the core
 // is the artifact a host installs, so it has to declare ESM and the entry point of both its code and types.
 try {
-  const root = JSON.parse(readFileSync("package.json", "utf8"));
+  const workspaceRoot = JSON.parse(readFileSync("package.json", "utf8"));
   const core = JSON.parse(readFileSync("packages/core/package.json", "utf8"));
   const ts = JSON.parse(readFileSync("packages/core/tsconfig.json", "utf8"));
-  if (root.type !== "module" || root.private !== true)
+  if (workspaceRoot.type !== "module" || workspaceRoot.private !== true)
     errors.push("La raíz del workspace debe ser ESM y privada.");
   if (core.type !== "module") errors.push("El paquete del core debe ser ESM.");
   if (typeof core.exports?.["."]?.import !== "string")

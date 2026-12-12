@@ -16,11 +16,13 @@ const entering = {
 test("a movement error is also a domain error", () => {
   let thrown;
 
-  try {
-    new Movement({ ...entering, quantity: 0 });
-  } catch (error) {
-    thrown = error;
-  }
+  assert.throws(
+    () => new Movement({ ...entering, quantity: 0 }),
+    (error) => {
+      thrown = error;
+      return true;
+    },
+  );
 
   assert.ok(thrown instanceof MovementError);
   assert.ok(thrown instanceof DomainError);

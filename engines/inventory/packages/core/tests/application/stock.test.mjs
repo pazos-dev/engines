@@ -162,7 +162,7 @@ function createStore(initial = []) {
           (filter?.warehouseId === undefined || item.warehouseId.equals(filter.warehouseId)) &&
           (filter?.locationId === undefined || item.locationId?.equals(filter.locationId) === true),
       )
-      .sort(compareStockOrder);
+      .toSorted(compareStockOrder);
   }
 
   const repository = {

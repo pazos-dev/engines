@@ -50,7 +50,7 @@ function reservation(
 }
 
 function ids(reservations: readonly Reservation[]): readonly string[] {
-  return reservations.map((saved) => saved.id.value).sort();
+  return reservations.map((saved) => saved.id.value).toSorted();
 }
 
 function pair(warehouseId: string): StockPair {

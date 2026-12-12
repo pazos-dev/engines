@@ -156,16 +156,16 @@ export function resolveOptions(options) {
   };
 }
 
-function weightsOf(text, names) {
+function weightsOf(spec, names) {
   const weights = new Map(names.map((name) => [name, 1]));
 
-  if (text === null) {
+  if (spec === null) {
     return names.map((name) => ({ name, weight: 1 }));
   }
 
-  for (const entry of text
+  for (const entry of spec
     .split(",")
-    .map((entry) => entry.trim())
+    .map((part) => part.trim())
     .filter(Boolean)) {
     const separator = entry.indexOf(":");
     if (separator === -1) {

@@ -41,7 +41,7 @@ function page(limit: number, offset: number): PageQuery {
 }
 
 function ids(locations: readonly Location[]): readonly string[] {
-  return locations.map((saved) => saved.id.value).sort();
+  return locations.map((saved) => saved.id.value).toSorted();
 }
 
 /** La secuencia tal como llega, sin ordenar: el contrato promete el orden de id. */
@@ -126,8 +126,8 @@ export function locationReaderContract({
       throw new Error("the location reader writes nothing: pass seedLocations to seed it");
     }
 
-    for (const location of locations) {
-      await insert.call(reader, location);
+    for (const each of locations) {
+      await insert.call(reader, each);
     }
   };
 
@@ -165,15 +165,15 @@ export function locationReaderContract({
     await seed(reader, sample);
 
     const all = await reader.listByWarehouse(first, page(sample.length, 0));
-    const head = await reader.listByWarehouse(first, page(2, 0));
-    const tail = await reader.listByWarehouse(first, page(2, 2));
+    const headPage = await reader.listByWarehouse(first, page(2, 0));
+    const tailPage = await reader.listByWarehouse(first, page(2, 2));
 
     // El orden de id tambien es el de esta lectura: las dos paginas recorren la misma lista.
     equal(sequenceOf(all), "LOC-1|LOC-2|LOC-3");
-    equal(sequenceOf(head), "LOC-1|LOC-2");
-    equal(sequenceOf(tail), "LOC-3");
-    equal(ids([...head, ...tail]).join("|"), ids(all).join("|"));
-    equal(new Set(ids([...head, ...tail])).size, 3);
+    equal(sequenceOf(headPage), "LOC-1|LOC-2");
+    equal(sequenceOf(tailPage), "LOC-3");
+    equal(ids([...headPage, ...tailPage]).join("|"), ids(all).join("|"));
+    equal(new Set(ids([...headPage, ...tailPage])).size, 3);
   });
 
   test("location reader lists at most the requested limit in id order", async () => {

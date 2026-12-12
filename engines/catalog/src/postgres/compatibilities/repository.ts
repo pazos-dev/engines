@@ -29,7 +29,7 @@ const signatureOf = (compatibility: Compatibility): string =>
     compatibility.articleId,
     compatibility.effect,
     // Conjunto, no lista: el mismo par repetido es el mismo hecho (S11).
-    [...new Set(compatibility.target.map(pairKey))].sort(),
+    [...new Set(compatibility.target.map(pairKey))].toSorted(),
   ]);
 
 /**

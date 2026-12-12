@@ -15,7 +15,7 @@ import { idempotencyConflict } from "../../errors.js";
 export function fingerprintOf(request: { readonly [field: string]: unknown }): string {
   const fields = Object.keys(request)
     .filter((field) => field !== "idempotencyKey" && request[field] !== undefined)
-    .sort();
+    .toSorted();
 
   return JSON.stringify(fields.map((field) => [field, request[field]]));
 }

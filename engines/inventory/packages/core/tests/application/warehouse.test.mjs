@@ -15,7 +15,7 @@ import {
  * operacion hace una sola peticion.
  */
 function createStore(initial = []) {
-  const items = new Map(initial.map((warehouse) => [warehouse.id.value, warehouse]));
+  const items = new Map(initial.map((each) => [each.id.value, each]));
   const calls = { findById: 0, list: 0, insert: 0, update: 0, delete: 0 };
   let asked = null;
 
@@ -32,21 +32,21 @@ function createStore(initial = []) {
   };
 
   const writer = {
-    insert: async (warehouse) => {
+    insert: async (each) => {
       calls.insert += 1;
-      const existing = items.get(warehouse.id.value);
+      const existing = items.get(each.id.value);
       if (existing !== undefined) {
         return { status: "idTaken", warehouse: existing };
       }
-      items.set(warehouse.id.value, warehouse);
+      items.set(each.id.value, each);
       return { status: "inserted" };
     },
-    update: async (warehouse) => {
+    update: async (each) => {
       calls.update += 1;
-      if (!items.has(warehouse.id.value)) {
+      if (!items.has(each.id.value)) {
         return false;
       }
-      items.set(warehouse.id.value, warehouse);
+      items.set(each.id.value, each);
       return true;
     },
     delete: async (id) => {
@@ -61,7 +61,7 @@ function createStore(initial = []) {
     calls,
     get: (id) => items.get(id) ?? null,
     size: () => items.size,
-    names: () => [...items.values()].map((warehouse) => warehouse.name),
+    names: () => [...items.values()].map((each) => each.name),
     asked: () => asked,
   };
 }

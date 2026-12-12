@@ -63,7 +63,7 @@ function referencedMovement(
 }
 
 function ids(movements: readonly Movement[]): readonly string[] {
-  return movements.map((movement) => movement.id.value).sort();
+  return movements.map((movement) => movement.id.value).toSorted();
 }
 
 /** La secuencia tal como llega, sin ordenar: los casos del cursor comparan posiciones, no conjuntos. */
@@ -230,11 +230,11 @@ export function movementReaderContract({
     );
     const reader = await createReader(history);
     const listed = await reader.list(page(history.length, 0));
-    const second = listed[1];
-    ok(second !== undefined);
+    const secondMovement = listed[1];
+    ok(secondMovement !== undefined);
 
     // Paginas de uno: el caso mas chico que puede repetir o saltear una posicion.
-    const rest = await walkAfter(reader, second.id, 1);
+    const rest = await walkAfter(reader, secondMovement.id, 1);
 
     equal(sequenceOf(rest), sequenceOf(listed.slice(2)));
     equal(new Set(rest.map((movement) => movement.id.value)).size, rest.length);

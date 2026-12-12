@@ -240,7 +240,7 @@ function createStockRepository(initial = []) {
             stock.warehouseId.value === filter.warehouseId.value) &&
           (filter?.locationId === undefined || stock.locationId?.value === filter.locationId.value),
       )
-      .sort(compareStockOrder);
+      .toSorted(compareStockOrder);
 
   /** La existencia con otra version: la que va a tener la fila una vez reescrita. */
   const atVersion = (stock, version) =>
@@ -468,7 +468,7 @@ function createLocationStore() {
   const ordered = (warehouseId) =>
     [...locations.values()]
       .filter((location) => location.warehouseId.value === warehouseId.value)
-      .sort((left, right) => left.id.value.localeCompare(right.id.value));
+      .toSorted((left, right) => left.id.value.localeCompare(right.id.value));
 
   return {
     findById: async (id) => locations.get(id.value) ?? null,
@@ -661,7 +661,7 @@ unitOfWorkContract({ createUnitOfWork, requests: () => unitOfWorkRequests });
 test("the contracts subpath exposes exactly the sixteen suites", async () => {
   const contracts = await import("@pazos-dev/inventory-core/contracts");
 
-  assert.deepEqual(Object.keys(contracts).sort(), [
+  assert.deepEqual(Object.keys(contracts).toSorted(), [
     "articleCatalogContract",
     "locationDirectoryContract",
     "locationReaderContract",

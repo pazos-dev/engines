@@ -323,7 +323,7 @@ test("listing by reference returns every reservation of that reference", async (
 
   const found = await ReservationQueries.listByReference(store.reader, "  SALE-9  ");
 
-  assert.deepEqual(found.map((reservation) => reservation.id.value).sort(), [
+  assert.deepEqual(found.map((reservation) => reservation.id.value).toSorted(), [
     "RSV-1",
     "RSV-2",
     "RSV-3",
@@ -359,11 +359,11 @@ test("repeating a reservation answers the stored one even when the available no 
     reference: "SALE-9",
   };
 
-  const first = await ReservationCommands.reserve(stocks.reader, store.reader, store.writer, dto);
+  const prior = await ReservationCommands.reserve(stocks.reader, store.reader, store.writer, dto);
   // El reintento llega cuando la primera reserva ya comprometio toda la existencia.
   const second = await ReservationCommands.reserve(stocks.reader, store.reader, store.writer, dto);
 
-  assert.equal(second.id.value, first.id.value);
+  assert.equal(second.id.value, prior.id.value);
   assert.equal(second.status, "active");
   assert.deepEqual(store.calls, {
     findById: 2,

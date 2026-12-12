@@ -116,7 +116,7 @@ test("saveMany writes one row when the batch repeats an identity", async () => {
   const found = await repository.findByArticle(article, { limit: 10, offset: 0 });
   const byLot = found.map((each) => [each.lotId?.value ?? null, each.quantity.value, each.version]);
 
-  assert.deepEqual(byLot.sort(), [
+  assert.deepEqual(byLot.toSorted(), [
     [null, 9, 2],
     ["LOT-1", 7, 1],
   ]);

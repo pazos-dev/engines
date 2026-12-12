@@ -37,7 +37,7 @@ function describeLocatedStocks(items) {
       (item) =>
         `${item.warehouseId.value}|${item.lotId?.value ?? "none"}|${item.locationId?.value ?? "none"}|${item.quantity.value}`,
     )
-    .sort();
+    .toSorted();
 }
 
 function describeStocks(items) {
@@ -46,7 +46,7 @@ function describeStocks(items) {
       (item) =>
         `${item.articleId.value}|${item.warehouseId.value}|${item.lotId?.value ?? "none"}|${item.quantity.value}`,
     )
-    .sort();
+    .toSorted();
 }
 
 /** Movimiento del historial; el default es una entrada de una unidad al primer almacen. */
@@ -409,7 +409,9 @@ test("the rebuilt stocks carry the version the history counts", async () => {
 
   const result = await rebuild(rebuildDeps({ history, store, unitOfWork: unitOfWork.unitOfWork }));
   const summary = (items) =>
-    items.map((item) => `${item.warehouseId.value}|${item.quantity.value}|${item.version}`).sort();
+    items
+      .map((item) => `${item.warehouseId.value}|${item.quantity.value}|${item.version}`)
+      .toSorted();
 
   assert.deepEqual(summary(result.stocks), [`${first}|11|3`, `${second}|7|1`]);
   assert.deepEqual(summary(store.all()), summary(result.stocks));

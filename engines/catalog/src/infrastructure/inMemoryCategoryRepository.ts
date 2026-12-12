@@ -50,7 +50,7 @@ export default class InMemoryCategoryRepository implements CategoryRepository {
     // Copia ordenada: el orden guardado no cambia por consultar.
     const matches = entries
       .filter((entry) => folded === null || entry.key.includes(folded))
-      .sort(byFoldedName);
+      .toSorted(byFoldedName);
 
     return {
       items: matches

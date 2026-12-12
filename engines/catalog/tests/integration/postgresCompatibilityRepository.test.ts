@@ -92,7 +92,7 @@ describe("PostgresCompatibilityRepository", () => {
     expect(
       await codeOf(
         harness.compatibilities.insert(
-          statement("c-otro", "p-1", "include", [...longTarget].reverse()),
+          statement("c-otro", "p-1", "include", longTarget.toReversed()),
         ),
       ),
     ).toBe("COMPATIBILITY_ALREADY_EXISTS");
@@ -139,7 +139,7 @@ describe("PostgresCompatibilityRepository", () => {
     const found = await harness.compatibilities.findByArticleId("p-1");
 
     expect(idsOf(found)).toHaveLength(1);
-    expect(found[0]?.target.map((pair) => pair.attributeId).sort()).toEqual([
+    expect(found[0]?.target.map((pair) => pair.attributeId).toSorted()).toEqual([
       "a-marca",
       "a-modelo",
     ]);

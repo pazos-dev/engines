@@ -39,7 +39,7 @@ const byValuePair = (left: ValuePair, right: ValuePair): number => {
  */
 const valuesKey = (values: readonly ArticleAttributeValue[]): string =>
   JSON.stringify(
-    values.map(({ attributeId, value }): ValuePair => [attributeId, value]).sort(byValuePair),
+    values.map(({ attributeId, value }): ValuePair => [attributeId, value]).toSorted(byValuePair),
   );
 
 /**
@@ -49,7 +49,7 @@ const valuesKey = (values: readonly ArticleAttributeValue[]): string =>
  * que compararlos convertiría todo reintento en un conflicto.
  */
 const variantsKey = (variants: readonly ArticleVariant[]): string =>
-  JSON.stringify(variants.map((variant) => valuesKey(variant.attributes)).sort());
+  JSON.stringify(variants.map((variant) => valuesKey(variant.attributes)).toSorted());
 
 /** Lo que el llamador informó, copiado antes de la primera espera. */
 export interface InformedInput {
@@ -182,7 +182,7 @@ const keptInformedPlaces = (
   }
 
   const taken = new Set<number>();
-  const ordered = [...places].sort((left, right) => right.fields - left.fields);
+  const ordered = places.toSorted((left, right) => right.fields - left.fields);
 
   return ordered.every((place) => {
     const match = stored.variants.findIndex(

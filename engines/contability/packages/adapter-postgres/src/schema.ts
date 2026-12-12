@@ -67,7 +67,7 @@ export function readSchema(directory: string = SCHEMA_DIRECTORY): readonly Schem
   const files = readdirSync(directory, { withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith(".sql"))
     .map((entry) => entry.name)
-    .sort();
+    .toSorted();
 
   if (files.length === 0) {
     throw new SchemaError(

@@ -5,6 +5,7 @@ import Compatibility, {
   type CompatibilityValue,
 } from "../../../../src/core/domain/compatibility/compatibility.js";
 import { InvalidCompatibilityError } from "../../../../src/core/domain/compatibility/compatibilityErrors.js";
+import { elementAt } from "../../../support/elementAt.js";
 
 /** Un enunciado válido que cada caso ajusta: lo que no cambia no se repite. */
 const statement = (overrides: Partial<CompatibilityData> = {}): Compatibility =>
@@ -64,7 +65,7 @@ describe("Compatibility", () => {
     const target = [{ attributeId: "at-marca", value: "Samsung" }];
     const built = statement({ target });
 
-    target[0]!.value = "Xiaomi";
+    elementAt(target, 0).value = "Xiaomi";
 
     expect(built.target[0]?.value).toBe("Samsung");
     expect(Object.isFrozen(built.target)).toBe(true);

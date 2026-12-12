@@ -100,8 +100,8 @@ function parse(xml) {
 
   return {
     published,
-    scales: [...scales].sort(([left], [right]) => byCodePoint(left, right)),
-    withoutMinorUnit: [...withoutMinorUnit].sort(byCodePoint),
+    scales: [...scales].toSorted(([left], [right]) => byCodePoint(left, right)),
+    withoutMinorUnit: [...withoutMinorUnit].toSorted(byCodePoint),
   };
 }
 

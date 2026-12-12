@@ -30,7 +30,7 @@ for (const [name, expected] of Object.entries(barrels)) {
   test(`API: ${name} exposes exactly its public surface through its own index`, async () => {
     const barrel = await import(`../dist/${name}/index.js`);
 
-    assert.deepEqual(Object.keys(barrel).sort(), [...expected].sort());
+    assert.deepEqual(Object.keys(barrel).toSorted(), [...expected].toSorted());
   });
 
   test(`API: the package root re-exports the ${name} surface`, async () => {
@@ -44,9 +44,9 @@ for (const [name, expected] of Object.entries(barrels)) {
 
 test("API: the package root exports nothing outside the published barrels", async () => {
   const root = await import("../dist/index.js");
-  const expected = Object.values(barrels).flat().sort();
+  const expected = Object.values(barrels).flat().toSorted();
 
-  assert.deepEqual(Object.keys(root).sort(), expected);
+  assert.deepEqual(Object.keys(root).toSorted(), expected);
 });
 
 test("API: the package still aggregates the domain barrels", async () => {
@@ -250,7 +250,7 @@ test("API: the facade exposes exactly the seventeen use cases", async () => {
     (name) => name !== "constructor",
   );
 
-  assert.deepEqual(methods.sort(), expected);
+  assert.deepEqual(methods.toSorted(), expected);
 });
 
 // A write that bypasses the unit of work is invisible to every backup: an unrelated failing run could
@@ -258,5 +258,5 @@ test("API: the facade exposes exactly the seventeen use cases", async () => {
 test("API: the memory adapter offers one write path, the unit of work", async () => {
   const { createInMemoryAccounting } = await import("../dist/index.js");
 
-  assert.deepEqual(Object.keys(createInMemoryAccounting()).sort(), ["snapshot", "unitOfWork"]);
+  assert.deepEqual(Object.keys(createInMemoryAccounting()).toSorted(), ["snapshot", "unitOfWork"]);
 });

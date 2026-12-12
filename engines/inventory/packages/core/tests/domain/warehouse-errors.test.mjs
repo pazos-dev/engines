@@ -8,11 +8,13 @@ const dto = { id: "WH-1", name: "Deposito central" };
 test("a warehouse error is also a domain error", () => {
   let thrown;
 
-  try {
-    new Warehouse({ ...dto, name: "" });
-  } catch (error) {
-    thrown = error;
-  }
+  assert.throws(
+    () => new Warehouse({ ...dto, name: "" }),
+    (error) => {
+      thrown = error;
+      return true;
+    },
+  );
 
   assert.ok(thrown instanceof WarehouseError);
   assert.ok(thrown instanceof DomainError);

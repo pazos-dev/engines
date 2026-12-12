@@ -16,7 +16,7 @@ import {
  * operacion hace una sola peticion, y `asked` guarda la ultima pagina pedida al lector.
  */
 function createStore(initial = []) {
-  const items = new Map(initial.map((location) => [location.id.value, location]));
+  const items = new Map(initial.map((each) => [each.id.value, each]));
   const calls = {
     findById: 0,
     listByWarehouse: 0,
@@ -37,8 +37,8 @@ function createStore(initial = []) {
       calls.listByWarehouse += 1;
       asked = { warehouseId: warehouseId.value, ...query };
       const ordered = [...items.values()]
-        .filter((location) => location.warehouseId.value === warehouseId.value)
-        .sort((left, right) => left.id.value.localeCompare(right.id.value));
+        .filter((each) => each.warehouseId.value === warehouseId.value)
+        .toSorted((left, right) => left.id.value.localeCompare(right.id.value));
 
       return ordered.slice(query.offset, query.offset + query.limit);
     },
@@ -47,14 +47,14 @@ function createStore(initial = []) {
       calls.listByWarehouseAfter += 1;
       asked = { warehouseId: warehouseId.value, after: after?.value ?? null, limit };
       const ordered = [...items.values()]
-        .filter((location) => location.warehouseId.value === warehouseId.value)
-        .sort((left, right) => left.id.value.localeCompare(right.id.value));
+        .filter((each) => each.warehouseId.value === warehouseId.value)
+        .toSorted((left, right) => left.id.value.localeCompare(right.id.value));
 
       if (after === null) {
         return ordered.slice(0, limit);
       }
 
-      const cursor = ordered.findIndex((location) => location.id.equals(after));
+      const cursor = ordered.findIndex((each) => each.id.equals(after));
       // Un cursor que no existe no puede responder una pagina vacia: cortaria el listado.
       if (cursor === -1) {
         throw new Error(`there is no location with id ${after.value}`);
@@ -63,25 +63,25 @@ function createStore(initial = []) {
       return ordered.slice(cursor + 1, cursor + 1 + limit);
     },
     existsInWarehouse: async (warehouseId) =>
-      [...items.values()].some((location) => location.warehouseId.value === warehouseId.value),
+      [...items.values()].some((each) => each.warehouseId.value === warehouseId.value),
   };
 
   const writer = {
-    insert: async (location) => {
+    insert: async (each) => {
       calls.insert += 1;
-      const existing = items.get(location.id.value);
+      const existing = items.get(each.id.value);
       if (existing !== undefined) {
         return { status: "idTaken", location: existing };
       }
-      items.set(location.id.value, location);
+      items.set(each.id.value, each);
       return { status: "inserted" };
     },
-    update: async (location) => {
+    update: async (each) => {
       calls.update += 1;
-      if (!items.has(location.id.value)) {
+      if (!items.has(each.id.value)) {
         return false;
       }
-      items.set(location.id.value, location);
+      items.set(each.id.value, each);
       return true;
     },
     delete: async (id) => {
@@ -96,7 +96,7 @@ function createStore(initial = []) {
     calls,
     get: (id) => items.get(id) ?? null,
     size: () => items.size,
-    codes: () => [...items.values()].map((location) => location.code),
+    codes: () => [...items.values()].map((each) => each.code),
     asked: () => asked,
   };
 }

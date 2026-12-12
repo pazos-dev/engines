@@ -62,7 +62,7 @@ test("two concurrent inserts of the same id leave exactly one stored reservation
   assert.deepEqual(
     insertions
       .map((insertion) => insertion.status)
-      .sort()
+      .toSorted()
       .join("|"),
     "idTaken|inserted",
   );

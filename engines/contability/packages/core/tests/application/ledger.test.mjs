@@ -173,7 +173,7 @@ test("L16: the result never exposes the accounts, journals, periods or entries o
     currency: { code: "USD", scale: 2 },
   });
 
-  assert.deepEqual(Object.keys(result).sort(), [
+  assert.deepEqual(Object.keys(result).toSorted(), [
     "chartOfAccountsId",
     "currency",
     "ledgerId",

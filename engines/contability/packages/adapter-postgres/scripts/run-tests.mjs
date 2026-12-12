@@ -11,7 +11,7 @@ function discover(directory) {
 
 // Same rule as the engine's runner: an adapter with no test is worse than an adapter with a failing test,
 // because the suite stays green while nothing is proved. Zero files is a failure, never a pass.
-const files = discover("tests").sort();
+const files = discover("tests").toSorted();
 if (files.length === 0) {
   console.error(
     "PENDIENTE: no hay pruebas del adaptador. Implementar odd/tasks/postgres-adapter.md, T1.",

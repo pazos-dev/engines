@@ -265,7 +265,7 @@ export class PgStockRepository extends PgStockReader implements StockRepository 
     return this.#writing(async (company) => {
       const keys = pairs.map((pair) => lockKey(company, pair));
 
-      for (const key of [...new Set(keys)].sort()) {
+      for (const key of [...new Set(keys)].toSorted()) {
         await this.session.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [key]);
       }
     });

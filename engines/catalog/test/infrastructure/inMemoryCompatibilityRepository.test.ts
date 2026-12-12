@@ -39,7 +39,7 @@ const repositoryWith = async (
 
 /** Los ids que devuelve una lectura, en orden: el adaptador ordena por id. */
 const idsOf = (statements: readonly Compatibility[]): readonly string[] =>
-  statements.map((statement) => statement.id);
+  statements.map((saved) => saved.id);
 
 /** Captura el rechazo: los casos distinguen el código del error, no el mensaje. */
 const rejectionOf = async (operation: () => Promise<unknown>): Promise<Error> => {

@@ -290,7 +290,7 @@ function orderByRemainder(
 ): readonly { readonly remainder: bigint; readonly index: number }[] {
   return remainders
     .map((remainder, index) => ({ remainder, index }))
-    .sort((left, right) => {
+    .toSorted((left, right) => {
       if (left.remainder === right.remainder) return left.index - right.index;
       return left.remainder > right.remainder ? -1 : 1;
     });

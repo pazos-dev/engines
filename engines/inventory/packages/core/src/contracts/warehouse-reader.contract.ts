@@ -16,7 +16,7 @@ function sampleWarehouse(id: string): Warehouse {
 }
 
 function ids(warehouses: readonly Warehouse[]): readonly string[] {
-  return warehouses.map((warehouse) => warehouse.id.value).sort();
+  return warehouses.map((warehouse) => warehouse.id.value).toSorted();
 }
 
 function page(limit: number, offset: number): PageQuery {

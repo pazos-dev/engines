@@ -236,8 +236,8 @@ function invisibleRowSession() {
 }
 
 test("movement writer gives up when the conflicting row stays invisible", async () => {
-  const session = invisibleRowSession();
-  const writer = new PgMovementWriter(session);
+  const invisibleSession = invisibleRowSession();
+  const writer = new PgMovementWriter(invisibleSession);
 
   // Reintentar solo sirve para el conflicto de una transaccion deshecha: una fila que nunca aparece
   // no se resuelve reintentando, asi que el tope corta el ciclo con un error con nombre.
@@ -251,8 +251,8 @@ test("movement writer gives up when the conflicting row stays invisible", async 
       error.message ===
         "the movement MOV-GHOST could not be read back after the insert reported a conflict",
   );
-  equal(session.calls.insert, 3);
-  equal(session.calls.read, 3);
+  equal(invisibleSession.calls.insert, 3);
+  equal(invisibleSession.calls.read, 3);
 });
 
 test("the adapter errors belong to the application error catalog", () => {

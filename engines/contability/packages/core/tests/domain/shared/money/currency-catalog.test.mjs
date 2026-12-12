@@ -109,8 +109,8 @@ test("IC10: the table is ordered, disjoint and every entry is constructible", ()
   const withoutMinorUnit = listIsoCurrenciesWithoutMinorUnit();
   const codes = withScale.map((entry) => entry.code);
 
-  assert.deepEqual(codes, [...codes].sort());
-  assert.deepEqual(withoutMinorUnit, [...withoutMinorUnit].sort());
+  assert.deepEqual(codes, [...codes].toSorted());
+  assert.deepEqual(withoutMinorUnit, [...withoutMinorUnit].toSorted());
   assert.equal(
     codes.some((code) => withoutMinorUnit.includes(code)),
     false,

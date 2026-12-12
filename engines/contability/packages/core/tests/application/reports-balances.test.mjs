@@ -221,7 +221,7 @@ test("AB01: accountBalances lists every account of the chart with debit, credit,
   const result = await app.accountBalances({ ledgerId: "ledger-1" });
 
   // The result contract, exactly: no totals and no balanced field (rule 18).
-  assert.deepEqual(Object.keys(result).sort(), ["currency", "from", "ledgerId", "rows", "to"]);
+  assert.deepEqual(Object.keys(result).toSorted(), ["currency", "from", "ledgerId", "rows", "to"]);
   assert.equal("totals" in result, false);
   assert.equal("balanced" in result, false);
 
@@ -231,7 +231,7 @@ test("AB01: accountBalances lists every account of the chart with debit, credit,
   assert.equal(result.to, null);
 
   // Rule 7: every account of the chart, including the one without movements is not here (both moved).
-  assert.deepEqual(result.rows.map((row) => row.accountId).sort(), [
+  assert.deepEqual(result.rows.map((row) => row.accountId).toSorted(), [
     "acc-bank",
     "acc-cash",
     "acc-rev",
@@ -269,7 +269,7 @@ test("AB02: a ledger without entries reports every account at zero with side ZER
     assert.equal(row.side, "ZERO");
     assert.deepEqual(row.debit, zero());
   }
-  assert.deepEqual(result.rows.map((row) => row.accountId).sort(), [
+  assert.deepEqual(result.rows.map((row) => row.accountId).toSorted(), [
     "acc-bank",
     "acc-cash",
     "acc-rev",
@@ -350,7 +350,7 @@ test("TB00: trialBalance adds totals and balanced to the same rows accountBalanc
     to: "2026-12-31",
   });
 
-  assert.deepEqual(Object.keys(trial).sort(), [
+  assert.deepEqual(Object.keys(trial).toSorted(), [
     "balanced",
     "currency",
     "from",
@@ -379,7 +379,7 @@ test("TB01: trialBalance reports each account and totals that agree", async () =
   assert.deepEqual(result.currency, { code: "UYU", scale: 2 });
   assert.equal(result.from, null);
   assert.equal(result.to, null);
-  assert.deepEqual(result.rows.map((row) => row.accountId).sort(), [
+  assert.deepEqual(result.rows.map((row) => row.accountId).toSorted(), [
     "acc-bank",
     "acc-cash",
     "acc-rev",
@@ -767,7 +767,7 @@ test("S7: a trial balance that does not agree reports the totals and balanced fa
   const rows = rowsById(result);
 
   // Rule 7: the account outside the chart is never listed, so its credit is not in the rows.
-  assert.deepEqual(Object.keys(rows).sort(), ["acc-bank", "acc-cash", "acc-rev"]);
+  assert.deepEqual(Object.keys(rows).toSorted(), ["acc-bank", "acc-cash", "acc-rev"]);
   assert.deepEqual(summary(rows["acc-cash"]), ["1.1.01", "10000", "0", "10000", "DEBIT"]);
   // The totals are the column sums of the rows, so they disagree and the report says so.
   assert.deepEqual(result.totals, { debit: amount("100.00"), credit: zero() });

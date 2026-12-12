@@ -171,5 +171,5 @@ test("two concurrent registrations on the same stock identity leave the sum of b
     offset: 0,
   });
 
-  assert.deepEqual(history.map((movement) => movement.id.value).sort(), ["MOV-1", "MOV-2"]);
+  assert.deepEqual(history.map((movement) => movement.id.value).toSorted(), ["MOV-1", "MOV-2"]);
 });

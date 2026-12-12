@@ -46,7 +46,7 @@ function line(label, value) {
 }
 
 function median(values) {
-  const sorted = [...values].sort((left, right) => left - right);
+  const sorted = [...values].toSorted((left, right) => left - right);
   const middle = Math.floor(sorted.length / 2);
 
   // Con una cantidad par de muestras la mediana es el promedio de las dos del medio, no la de arriba.

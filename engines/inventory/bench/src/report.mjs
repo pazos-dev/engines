@@ -16,7 +16,7 @@ export function percentile(sorted, fraction) {
 
 export function summarize(result) {
   const rows = result.stats.map((stat) => {
-    const sorted = [...stat.latencies].sort((left, right) => left - right);
+    const sorted = [...stat.latencies].toSorted((left, right) => left - right);
 
     return {
       name: stat.name,
@@ -32,7 +32,9 @@ export function summarize(result) {
     };
   });
 
-  const all = result.stats.flatMap((stat) => stat.latencies).sort((left, right) => left - right);
+  const all = result.stats
+    .flatMap((stat) => stat.latencies)
+    .toSorted((left, right) => left - right);
   const total = result.stats.reduce((sum, stat) => sum + stat.total, 0);
   const errors = result.stats.reduce((sum, stat) => sum + stat.errors, 0);
 
