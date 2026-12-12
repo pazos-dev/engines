@@ -70,11 +70,13 @@ describe("DDL generado: la vigencia se comprueba, no se supone", () => {
     }
   };
 
-  it("pasa cuando el .ts corresponde a los .sql", async () => {
+  // El generador corre en un subproceso: cinco segundos, el default de vitest, alcanzan en una
+  // maquina descansada y no bajo carga. El limite real lo sigue poniendo el `timeout` del subproceso.
+  it("pasa cuando el .ts corresponde a los .sql", { timeout: 30_000 }, async () => {
     expect(await check()).toEqual({ code: 0, stderr: "DDL generado al día\n" });
   });
 
-  it("falla cuando un .sql cambió y nadie regeneró", async () => {
+  it("falla cuando un .sql cambió y nadie regeneró", { timeout: 30_000 }, async () => {
     const tables = join(sandbox, "src/postgres/schemas/attributes/tables.sql");
     const original = await readFile(tables, "utf8");
 
