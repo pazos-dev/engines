@@ -38,3 +38,9 @@ In short:
 
 Identifiers and public API in English. Source comments in Spanish (accent-free, as the existing
 files do). README and docs in Spanish with accents. Test names in English, matching the current suite.
+
+## Repo-wide gates
+
+`docs/engineering-standard.md` at the repository root is binding here too. `pnpm lint` (oxlint),
+`pnpm format:check` (prettier) and `pnpm check` are gates, not suggestions, and the pull request
+template records the pragmatic-engineering pass.
