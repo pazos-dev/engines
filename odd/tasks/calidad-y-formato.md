@@ -30,14 +30,14 @@ explicito que cualquier PR tiene que cumplir.
 
 | ID | Que | Specs | Ruta | Commit |
 | --- | --- | --- | --- | --- |
-| T1 | Instalar `prettier` + `oxlint` como devDependencies de la raiz | S2, S6 | inline | `chore(tooling)` |
-| T2 | Configuracion unica en la raiz: prettier, prettierignore, oxlint (reglas portadas del eslint de catalog) | S1, S2, S3 | inline | `chore(tooling)` |
-| T3 | Scripts `lint` / `format` / `format:check` en la raiz; retirar el stub `lint` y los scripts de formato de `catalog` | S1, S2 | inline | `chore(tooling)` |
-| T4 | Reformatear el codigo con la configuracion de la raiz | S1, S7 | inline | `style(prettier)` |
-| T5 | Estandar de escritura + plantilla de PR + punteros en los `AGENTS.md` de los tres motores | S3, S4, S5 | inline | `docs(standard)` |
-| T6 | CI: sumar `pnpm lint` y `pnpm format:check` al workflow | S1, S2 | inline | `ci(check)` |
+| T1 | Instalar `prettier` + `oxlint` como devDependencies de la raiz | S2, S6 | inline | `3bafa63` |
+| T2 | Configuracion unica en la raiz: prettier, prettierignore, oxlint (reglas portadas del eslint de catalog) | S1, S2, S3 | inline | `3bafa63` |
+| T3 | Scripts `lint` / `format` / `format:check` en la raiz; retirar el stub `lint` y los scripts de formato de `catalog` | S1, S2 | inline | `3bafa63` |
+| T4 | Reformatear el codigo con la configuracion de la raiz | S1, S7 | inline | `8c039b9`, `caeec18`, `7ef2de1`, `c9090e6` |
+| T5 | Estandar de escritura + plantilla de PR + punteros en los `AGENTS.md` de los tres motores | S3, S4, S5 | inline | `ed26b05` |
+| T6 | CI: sumar `pnpm lint` y `pnpm format:check` al workflow | S1, S2 | inline | `2d71713` |
 | T7 | Verificar: lint, format, `pnpm check`, actionlint | todas | inline | — |
-| T8 | Corregir los 18 hallazgos del primer lint (variables e imports sin usar, `let` que es `const`, imports de tipo) | S2, S5 | worker | `fix(lint)` |
+| T8 | Corregir los hallazgos del primer lint (variables e imports sin usar, `let` que es `const`, imports de tipo) | S2, S5 | worker | `00352ce` |
 
 ## Log
 
@@ -59,3 +59,14 @@ explicito que cualquier PR tiene que cumplir.
   nunca se reasignan). Tres reglas de `unicorn`/`eslint` quedaron apagadas con razon documentada:
   `no-sparse-arrays` choca con una prueba que verifica el rechazo de arreglos con huecos, y
   `no-useless-spread` / `no-useless-fallback-in-spread` chocan con copias defensivas deliberadas.
+- **L6** (2026-12-11, evidencia): el reformateo rompio dos aserciones de
+  `engines/contability/packages/core/tests/public-api.test.mjs`, que leen el texto de los `.d.ts`
+  generados y esperaban comillas simples (`/readonly status: 'POSTED';/`). Ahora aceptan las dos, porque
+  las comillas las elige el emisor de TypeScript y no son parte del valor afirmado. `pnpm check` verificado
+  en verde sobre el arbol reformateado y otra vez despues de los 16 arreglos de lint.
+- **L7** (2026-12-11, hallazgo no corregido): `engines/catalog/test/postgres/generatedSqlCheck.test.ts`
+  corre un subproceso con timeout de 5s y fallo por timeout una vez bajo carga paralela: es flakiness
+  previa, no de este cambio, pero puede ensuciar el gate.
+- **L8** (2026-12-11, revision pendiente): `createSchema` perdio la bandera `opened`, que era de solo
+  escritura. `PostgresSession.transaction` si usa una guarda equivalente para el rollback; igualarla
+  cambiaria comportamiento, asi que se dejo como estaba y queda anotado para el revisor.
