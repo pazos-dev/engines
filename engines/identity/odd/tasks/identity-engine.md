@@ -1,0 +1,351 @@
+# Motor de identidad, tenencia y autorización
+
+Documento de la feature. Vive dentro del motor, no en la raíz del monorepo. `engines/identity/` es un
+motor propio, como `inventory`, `contability` y `catalog`: core embebible + adaptador postgres.
+Usuarios, credenciales, sesiones, desafíos, invitaciones, compañías, membresías, roles, permisos,
+configuraciones y auditoría de seguridad. Planes, cobranza y entitlements quedan fuera del motor.
+
+Estado: **diseño cerrado y plan escrito. Cero código.**
+
+## Cómo retomar
+
+1. Leer este documento completo hasta `## Log`. Las decisiones (D1–D43) están cerradas: si una tarea
+   choca con una, se pregunta, no se re-decide en silencio.
+2. Arrancar por **T1** y avanzar en el orden del `## Tasks`. Cada tarea es un commit revisable de unos
+   400 líneas; los tests y la documentación van con el comportamiento, no en un commit aparte.
+3. Antes de proponer un cambio, leer `AGENTS.md` de este motor: tiene las reglas que no se relajan
+   (secretos bearer, bloqueo por compañía, invariantes del owner, anti-escalada) y la forma del código.
+4. Gates desde la raíz del monorepo: `pnpm check`, `pnpm lint`, `pnpm format:check`.
+   Para este motor solo: `pnpm -r --filter "@pazos-dev/identity-*" run test`.
+5. **Abierto (D13), números, no arquitectura**: TTL de sesión, ventana de rotación, parámetros de scrypt
+   (N, r, p), TTL de invitación y de challenge, política exacta de lockout. Se fijan al implementar la
+   tarea que los usa.
+6. Si hay que achicar el primer entregable, lo único diferible sin bloquear el resto es **T9**
+   (verificación de correo y recuperación de contraseña).
+
+## Specs
+
+- **S1** — Motor de identidad completo, con login, refresh y revocación:
+  > "Motor identity completo: login, refresh, revocación" — descripcion elegida: "Credenciales, hashing,
+  > sesiones con expiración y rotación como dominio. Es el motor más grande de los tres."
+
+- **S2** — Multi-compañía N:M desde el dia uno, con una compania activa por sesion:
+  > "Sí, N:M desde el día uno, con una activa por sesión" — descripcion elegida: "Membership N:M; la
+  > sesión fija la compañía activa. Cubre estudio contable sin migración futura."
+
+- **S3** — El gate de plan vive en el borde; los motores no conocen planes ni usuarios:
+  > "En el borde (host/API), los motores no saben nada" — descripcion elegida: "El host resuelve
+  > identidad + membership + plan y recién ahí llama al motor. Sin acoplamiento."
+
+- **S4** — Sin proveedor de pagos por ahora; se decide el modelo, no el proveedor:
+  > "Ninguno todavía: decidimos el modelo, no el proveedor" — descripcion elegida: "Definimos
+  > entitlements y estados de suscripción ahora; el proveedor entra después."
+
+- **S5** — Alta de usuarios por las dos vias:
+  > "Ambas vías" — descripcion elegida: "Las dos vías coexisten: registro público que crea compañía, más
+  > invitación a compañías existentes."
+
+- **S6** — Roles y permisos granulares:
+  > "Roles + permisos granulares" — descripcion elegida: "Roles fijos ahora, tabla de permisos
+  > granulares después. No lo recomiendo en la primera versión."
+
+- **S7** — Una sola sesion activa por usuario:
+  > "Una sola sesión activa" — descripcion elegida: "El login invalida la sesión anterior. Más simple de
+  > razonar, molesto para el usuario."
+
+- **S8** — Password hasheada con scrypt de `node:crypto`, sin dependencia nueva:
+  > "scrypt de node:crypto" — descripcion elegida: "Viene en Node 24, sin dependencias nuevas.
+  > Parámetros calibrables y memoria dura. Mi recomendación."
+
+- **S9** — El motor no administra conexiones ni exporta singletons; una instancia por proceso se resuelve
+  en la composicion del host:
+  > "no crear multiples conecciones con patron singleton"
+
+- **S10** — El plan pagado define cupo de usuarios y modulos a los que se tiene acceso:
+  > "se paga y tiene planes de cuantos usuarios puede tener y a qque moduloa tiene. acceso"
+
+- **S11** — La compania se edita: nombre, tema, colores y demas configuracion propia, guardada como JSON:
+  > "company debe tener para que se edite cosas como el nombre de la compañia el thema colores etc eso es
+  > mejor en un jbjson"
+
+- **S12** — El usuario tambien tiene configuraciones propias:
+  > "la igual que el usuario tener configuraciones propias"
+
+- **S13** — Roles y permisos granulares se crean y se eliminan:
+  > "se debe poder crear roles y permisos granulares asi como crear y eliminar"
+
+- **S14** — El plan tambien habilita o no la edicion de la compania:
+  > "si paga la volpañia el plan en cuestion por ejemplo dice cantidad de usuarios que puede tener
+  > posibildad de edicion"
+
+- **S15** — Ocupan cupo los miembros activos **y** las invitaciones pendientes:
+  > "Activos + invitaciones pendientes cuentan" — descripcion elegida: "Una invitación enviada ocupa
+  > lugar desde el momento en que se emite, para que no se acepte más gente de la que pagó."
+
+- **S16** — Un rol con miembros no se borra; primero se reasigna:
+  > "Bloquear hasta reasignar" — descripcion elegida: "El borrado falla con un error claro que dice
+  > cuántos miembros lo usan. El owner reasigna y vuelve a intentar."
+
+- **S17** — Catalogo de permisos fijo en codigo, con permisos desactivables por compania:
+  > "Fijo en código, pero la compañía puede desactivar permisos" — descripcion elegida: "La compañía
+  > puede desactivar permisos de su propio catálogo (subconjunto del código, nunca claves nuevas). Útil
+  > para ocultar funciones."
+
+- **S18** — Una compania puede tener varios owners, con al menos uno activo:
+  > "Múltiples owners, mínimo uno activo" — descripcion elegida: "Varios owners por compañía, siempre al
+  > menos uno activo. Transferencia explícita."
+
+- **S19** — Una membresia puede tener varios roles a la vez:
+  > "Múltiples roles por membresía" — descripcion elegida: "Tabla `membership_role`. Permisos efectivos
+  > = unión de sus roles, menos los desactivados."
+
+- **S20** — Una membresia suspendida sigue ocupando cupo:
+  > "La suspensión ocupa cupo" — descripcion elegida: "Suspender no libera cupo; solo la baja definitiva
+  > lo hace. Evita usar suspensiones para esquivar el límite."
+
+- **S21** — Se mantiene scrypt, con la puerta abierta a Argon2id:
+  > "Seguir con scrypt y dejar la puerta abierta" — descripcion elegida: "Se mantiene lo ya decidido. La
+  > columna `algorithm` + el puerto permiten migrar a Argon2id después, re-hasheando en el próximo
+  > login."
+
+## Tasks
+
+- **T1** · S1 · inline · `feat(identity): scaffold identity core package` — `engines/identity/` con
+  `AGENTS.md` + `README.md`, `packages/core` (package.json, tsconfig, tsconfig.build,
+  `scripts/run-tests.mjs`, barriles) y `tests/public-api.test.mjs`.
+- **T2** · S1, S2 · inline · `feat(identity): add user and company domain with lifecycle states` —
+  value objects (`UserId`, `CompanyId`, `Email` normalizado, `Slug`), `DomainError` base, errores por
+  agregado, `User` y `Company` con estados y transiciones permitidas.
+- **T3** · S2, S6, S18, S19, S20 · inline · `feat(identity): add membership, role and owner invariants`
+  — `Membership` (estados, cupo), `membership_role`, `Role` (sistema vs propio), invariantes del owner
+  (mínimo uno activo, último no abandona, admin no degrada, transferencia) y resolución de permisos
+  efectivos como unión de roles.
+- **T4** · S17 · inline · `feat(identity): add host-registered permission catalog` — registro de
+  permisos provisto por el host, validado al construir (`disableable`, `replaces`, unicidad de clave),
+  con retiro de claves y migración de asignaciones.
+- **T5** · S5, S15 · inline · `feat(identity): add invitation domain` — `Invitation` con token opaco
+  hasheado, expiración, estados y la regla de que aceptar no consume plaza nueva.
+- **T6** · S11, S12 · inline · `feat(identity): add validated company and user settings` —
+  `CompanySettings` y `UserSettings` como value objects cerrados con tope de tamaño, `schemaVersion` y
+  claves desconocidas rechazadas.
+- **T7** · S1, S7, S8, S21 · inline · `feat(identity): add credential, session and challenge domain` —
+  `Credential` (hash + `algorithm`), `Session` (token hasheado, expiración, compañía activa, revocación,
+  sesión única) y `IdentityChallenge` (verificación de email y reset, un solo uso).
+- **T8** · S1, S7, S8 · inline · `feat(identity): add identity and session use cases` — puertos
+  (`UserRepository`, `CredentialRepository`, `SessionRepository`, `PasswordHasher`, `TokenGenerator`,
+  `SeatLimitReader`, `AuditWriter`, `IdGenerator`, `Clock`), `register`, `login`, `logout`, `refresh`,
+  `validateSession`, `changePassword`, `revokeSession`, `revokeAllSessions`, `listSessions`.
+- **T9** · S1, S8 · worker (paralelo con T10, T11) · `feat(identity): add email verification and
+  password reset` — `verifyEmail`, `requestPasswordReset`, `resetPassword` sobre `IdentityChallenge`;
+  cambio y reset revocan todas las sesiones; el correo lo manda el host.
+- **T10** · S2, S5, S6, S16, S18, S20 · worker (paralelo con T9, T11) · `feat(identity): add company,
+  membership and ownership use cases` — `createCompany` atómica con su primer owner, `suspendCompany`,
+  `archiveCompany`, `addMember`, `suspendMember`, `removeMember`, `leaveCompany`, `transferOwnership`,
+  `changeActiveCompany`, con bloqueo por compañía.
+- **T11** · S6, S13, S17 · worker (paralelo con T9, T10) · `feat(identity): add authorization service and
+  role use cases` — `can`, `require` (`AuthorizationError`), guarda anti-escalada, CRUD de roles con
+  bloqueo por uso, `assignRole`, `revokeRole`, `getEffectivePermissions`,
+  `disablePermission`/`enablePermission` y `syncPermissions`.
+- **T12** · S5, S15 · inline · `feat(identity): add invitation use cases with seat lock` —
+  `inviteMember` (dos caminos: usuario nuevo vs membership nueva), `resendInvitation`,
+  `revokeInvitation`, `acceptInvitation`; cupo bajo `SELECT FOR UPDATE` y `maxUsers` leído después del
+  bloqueo.
+- **T13** · S1, S2 · inline · `feat(identity): add domain events and audit port` — eventos como dato
+  devuelto por el caso de uso (`UserRegistered`, `CompanyCreated`, `MemberInvited`, `MemberJoined`,
+  `MemberRemoved`, `RoleAssigned`, `RolePermissionsChanged`, `CompanySuspended`, `SessionRevoked`,
+  `OwnershipTransferred`) y puerto `AuditWriter`.
+- **T14** · S1–S21 · worker · `feat(identity): add postgres adapter with composite keys and row locks` —
+  DDL con claves foráneas compuestas por `company_id`, únicos por tabla, bloqueo por compañía,
+  repositorios, `syncPermissions` idempotente y `IDENTITY_TEST_DATABASE_URL`.
+- **T15** · S1, S2, S7, S10, S15, S16, S17, S18, S19, S20 · inline · `test(identity): cover concurrency,
+  tenant isolation and privilege escalation` — cupo bajo concurrencia real, dos owners intentando
+  eliminarse a la vez, membresía de A con rol de B rechazada por la base, escalada de privilegios
+  bloqueada, permiso desactivado que niega aunque el rol lo tenga, aceptación sin consumir plaza,
+  suspensión que no libera cupo, sesión única, expiración, revocación y reset que revoca sesiones.
+- **T16** · S3, S4, S10, S14 · inline · `docs(identity): record tenancy, plan and billing boundaries` —
+  ADR: membership N:M, composición `autorización AND entitlement` en el backend, `Plan`/`CompanyPlan`/
+  entitlements, flag de edición de compañía y la consecuencia pendiente (`company_id` en los otros tres
+  motores).
+- **T17** · S1 · inline · `chore(identity): wire CI env and publish tag` — `IDENTITY_TEST_DATABASE_URL`
+  en `.github/workflows/check.yml`, prefijo `identity-core-v*` en `publish.yml` y su opción en
+  `workflow_dispatch`.
+- **T18** · S1–S21 · — · cierre: `pnpm check`, `pnpm lint`, `pnpm format:check` verdes y revisión nativa
+  del candidato.
+
+## Log
+
+- **L1** — Pedido original, textual:
+  > "bien tenemos aqui diferentes paquetes de motores vamos hacer uno ahora para que sea session es
+  > elnque maneja una sola session y envia para no crear multiples conecciones con patron singleton.
+  > pero antes una duda. eso estaria bien hacwr un motor para ello uqe solo sea sesion o hacer ya el
+  > motor uqe maneje todo lo que es usuario de login. o se le deja a la infraestructura que este
+  > implementando los lotres"
+
+- **L2** — Segunda duda, textual:
+  > "tor identity completo pero antes de pasar a eso hay tengo otra duda. que relacionntiene eso con
+  > multicompañia y como puedo hacer para tener pagos y en dependencia de los que se pague twner acceso
+  > a una ocsa u otra o ya eso no le toca a los motres es a infraestructura donde los utilice"
+
+- **L3** — «aun no escribas codigo solo.planeamos»
+
+- **L4** — «guarda las decisiones no i.i.plementes nada uan tengo preguntas. y para eso es un repo nuebo
+  en el mono repo»
+
+- **L5** — Requisitos de planes, configuraciones y roles, textual:
+  > "1 la estrategia seria se paga y tiene planaes de cuantos usuarios puede tener y a qque moduloa
+  > tiene. acceso. tmabien la.posibiñidad de edicion con respecto a la colpañia asi que company debe
+  > tener para que se edite cosas como el nombre de la compañia el thema colores etc eso es mejor en un
+  > jbjson. la igual que el usuario tener configuraciones propias. se debe poder crear roles y permisos
+  > granulares asi como crear y eleiminar. si paga la volpañia el plan en cuestion por ejemplo dice
+  > cantidad de usuarios que puede tener posibildad de edicion"
+
+- **L6** — Revision tecnica externa pegada por el humano. Veredicto textual:
+  > "El plan original tiene una buena base. No lo descartaría ni cambiaría su arquitectura general. Los
+  > tres cambios que considero imprescindibles antes de comenzar son: Primero: garantizar que ninguna
+  > compañía pueda quedarse sin propietario ni sufrir una escalada de privilegios. Segundo: resolver
+  > correctamente la concurrencia y el aislamiento multiempresa desde PostgreSQL. Tercero: hacer que el
+  > catálogo de permisos sea extensible desde el host y que la autorización tenga un contrato
+  > centralizado."
+
+  Requisitos adicionales que enumera, textuales: "Definir invariantes del owner" (Crítica), "Decidir
+  membresías con múltiples roles" (Alta), "Registro extensible de permisos" (Alta), "Definir estados y
+  transiciones de entidades" (Alta), "Servicio centralizado de autorización" (Crítica), "Bloqueos
+  transaccionales por compañía" (Crítica), "Restricciones de aislamiento multiempresa" (Crítica),
+  "Verificación de correo y recuperación de contraseña" (Alta), "Revocación de sesiones y permisos"
+  (Crítica), "Auditoría mediante puerto" (Alta), "Eventos de dominio" (Alta), "Pruebas de concurrencia y
+  escalada de privilegios" (Crítica), "Migraciones y compatibilidad entre versiones" (Alta),
+  "Idempotencia de operaciones sensibles" (Alta).
+
+  Fuera de alcance segun la revision, textual: "Microservicios de autenticación independientes",
+  "Redis obligatorio", "Kafka o RabbitMQ", "Herencia de roles", "ABAC (permisos basados en atributos)",
+  "Permisos individuales por usuario fuera de los roles", "SSO empresarial, OAuth y autenticación
+  multifactor", "Un lenguaje propio para definir políticas de autorización".
+
+- **D1** — Un motor `session` aparte se descarta. Sesion sin usuario no decide nada, y un motor no puede
+  importar el paquete de otro motor: identidad y sesion son el mismo contexto.
+- **D2** — El singleton se descarta como mecanismo del motor (S9). "Una sola conexion" es trabajo del
+  `Pool` del adaptador; el core es stateless y recibe `actorId`/`companyId` opacos. La instancia unica se
+  arma en el composition root del host.
+- **D3** — Tenencia no es contexto aparte (S2): `Company` + `Membership` viven en `identity`. El vinculo
+  es el membership, nunca un `companyId` en `User`.
+- **D4** — Autorizacion (rol/permiso) y entitlement (plan pagado) son chequeos distintos y se componen en
+  el backend: `puede = permiso AND entitlement`. Ocultar un boton no es una medida de seguridad.
+- **D5** — Cobranza no entra en este repo (S3, S4). Se documenta el modelo
+  (`trial | active | past_due | canceled` + entitlements por compañía) y el host lo proyecta desde los
+  webhooks cuando exista proveedor.
+- **D6** — Fuera de alcance, anotado: `company_id` en `inventory`, `contability` y `catalog`. Identidad
+  es aditiva; el scoping multi-empresa no, y merece su propia feature y sus migraciones. `inventory` ya
+  tiene `CompanyId` opaco y RLS; `contability` declara la identidad como del anfitrion
+  (`docs/specs/ledger.md:41`).
+- **D7** — Forma del motor copiada de `inventory/packages/core`: `domain/`, `application/`,
+  `application/shared/errors`, un barril por carpeta, kebab-case, ids como
+  `class XId { readonly value: string }`. Sin contenedor de inyeccion: casos de uso con metodos estaticos
+  que reciben los puertos, composicion en el host. Catálogo descartado como referencia.
+- **D8** — Errores con el estilo del estándar: `DomainError` → `ApplicationError` → `<Agregado>Error` con
+  constructores nombrados.
+- **D9** — Sin subpath `./contracts` ni adaptador en memoria en la primera versión. Los fakes viven en
+  `tests/`.
+- **D10** — Version `0.0.0` en el package.json del core (marcador de "no publicado").
+- **D11** — Esquema estilo `contability/packages/adapter-postgres` (`schema/NNN-topic.sql` +
+  `createSchema`). Las tablas de identidad no son tenant-scoped por sí mismas; el aislamiento se resuelve
+  por claves compuestas con `company_id`, no por RLS.
+- **D12** — Tests con `node:test` sobre `dist/`, `scripts/run-tests.mjs` y `public-api.test.mjs` con la
+  lista exacta de simbolos. Sin mocks: fakes funcionales de los puertos.
+- **D13** — Quedan abiertos para cuando se autorice implementar: TTL de sesion, ventana de rotacion,
+  parametros de scrypt (N, r, p), TTL de invitacion y de challenge, y politica exacta de bloqueo por
+  intentos.
+- **D14** — Settings como `jsonb` **validado**, no como blob: `CompanySettings` y `UserSettings` son
+  value objects cerrados (campos conocidos, hex validado, claves desconocidas rechazadas, tope 4 KB,
+  `schemaVersion`). Un jsonb abierto es dato persistido sin validar: riesgo 1.
+- **D15** — `name` de la compañía no va en el jsonb: es columna propia con su regla. El jsonb guarda lo
+  presentacional (tema, colores, locale, logo).
+- **D16** — El cupo no se chequea en el borde antes de llamar. Correccion sobre la version anterior: la
+  transaccion sola no serializa. Toda mutacion que cambie el cupo (invitar, aceptar, suspender, dar de
+  baja, reactivar) toma primero `SELECT id FROM company WHERE id = $1 FOR UPDATE`, y **despues** lee
+  `maxUsers` desde el puerto `SeatLimitReader` y cuenta. El mismo bloqueo serializa los cambios de
+  ownership.
+- **D17** — Un solo mecanismo de autorización: el catalogo de permisos (ver D28), `role` como fila por
+  compañía y `role_permission` con sus claves. Roles base (`owner`, `admin`, `member`, `accountant`)
+  sembrados `isSystem`, no borrables. Permiso inexistente se rechaza al crear o editar el rol.
+- **D18** — Forma del plan en el host: `Plan { planKey, maxUsers, features, limits }` y
+  `CompanyPlan { companyId, planKey, status, currentPeriodEnd, seats }`. Modulos y el flag
+  `company.branding.edit` son `features`; al motor solo cruza `maxUsers` por el puerto de D16.
+- **D19** — `Invitation` es agregado propio (token opaco hasheado, expiración, estados
+  `pending | accepted | revoked | expired`). Cupo efectivo = membresías activas + suspendidas +
+  invitaciones pendientes (ver D26). Revocar o vencer libera lugar.
+- **D20** — Borrar un rol con miembros falla con un error que dice cuántos lo usan. Sin reasignación
+  automática: un cambio de permisos silencioso es peor que un error claro.
+- **D21** — Los permisos se desactivan por compañía (`company_disabled_permission`), no se borran;
+  habilitar restaura sin perder asignaciones. Los permisos `disableable: false`
+  (`identity.role.manage`, `identity.company.settings.write`) no se pueden desactivar para no dejar a la
+  compañía sin forma de revertirlo.
+- **D22** — Invariantes del owner (S18): varios owners permitidos, siempre al menos uno **activo**; el
+  último no puede abandonar ni ser degradado; un `admin` no puede degradar ni quitar a un owner; la
+  transferencia es un caso de uso explícito; crear compañía + primer owner es una sola transacción.
+- **D23** — Guarda anti-escalada: nadie asigna un rol ni modifica un rol cuyos permisos excedan los
+  propios. Se compara el conjunto de permisos efectivos, no el nombre del rol. Sin esto, un `admin` se
+  auto-promueve a `owner` en dos pasos.
+- **D24** — Bucket de concurrencia por compañía (D16): `SELECT ... FOR UPDATE` sobre `company`
+  serializa cupo y ownership. Dos owners eliminándose mutuamente es el mismo problema y la misma
+  solución.
+- **D25** — Aceptar una invitación no consume plaza nueva: convierte una reservada en activa, así que el
+  total no cambia y el invariante no se rompe. Si el plan se redujo y la compañía quedó por encima del
+  cupo, se aceptan las invitaciones ya emitidas (se pagaron al emitirse) y se bloquean las nuevas; el
+  excedente se reporta en `seatUsage`.
+- **D26** — Suspender una membresía no libera cupo (S20); solo la baja definitiva lo hace. Suspender un
+  usuario globalmente es distinto de suspender su membresía en una compañía: `Luis` puede seguir
+  entrando a la otra.
+- **D27** — Múltiples roles por membresía (S19) con tabla `membership_role`. Permisos efectivos = unión
+  de los roles ∩ catálogo habilitado por la compañía.
+- **D28** — Catálogo extensible desde el host (corrige D17): `createIdentityEngine({ permissions })`
+  recibe el registro completo (`identityPermissions`, `inventoryPermissions`, ...). El motor no conoce
+  claves de negocio. El registro se valida al construir (claves únicas, forma, `disableable`) y se
+  sincroniza a la tabla `permission` de forma idempotente al arrancar. Clave removida → queda `retired`:
+  sus asignaciones se conservan pero no conceden nada y no se pueden asignar de nuevo. Renombre → el
+  registro declara `replaces` y la sincronización migra las asignaciones en la misma transacción.
+- **D29** — Autorización centralizada: `can()` devuelve booleano, `require()` lanza `AuthorizationError`
+  con el permiso faltante. Es contrato del core, consumido por el host; el guard de ruta HTTP no entra al
+  core.
+- **D30** — Ciclo de vida con transiciones explícitas: `User` `active | suspended | deleted`; `Company`
+  `active | suspended | archived`; `Membership` `active | suspended | removed`;
+  `Invitation` `pending | accepted | revoked | expired`. Toda transición no listada es un error de
+  dominio, no un `if` suelto.
+- **D31** — `IdentityChallenge` para verificación de correo y recuperación de contraseña: token hasheado,
+  propósito (`verify_email | reset_password`), expiración, consumo único. Compartir tabla, no lógica.
+- **D32** — El core no envía correos: emite el evento y devuelve el token al host, que decide el
+  transporte. Un `Mailer` dentro del motor lo ataría a SMTP.
+- **D33** — Cambio de contraseña, reset y baja de usuario revocan todas las sesiones del usuario. No
+  estaba y es obligatorio.
+- **D34** — Fuerza bruta: contador de intentos fallidos y `locked_until` con retroceso progresivo por
+  credencial; el límite por IP y por ruta es del borde. La comparación de tokens y hashes es de tiempo
+  constante.
+- **D35** — Aislamiento en la base, no solo en el código: claves foráneas compuestas con `company_id`
+  (`membership_role` apuntando a `(company_id, membership_id)` y `(company_id, role_id)`), y únicos
+  `membership(company_id, user_id)`, `role(company_id, nombre_normalizado)`,
+  `membership_role(membership_id, role_id)`, `role_permission(role_id, permission_key)`,
+  `company_disabled_permission(company_id, permission_key)`, `user(email_normalizado)`. RLS queda como
+  defensa adicional para después.
+- **D36** — Eventos de dominio como dato devuelto por el caso de uso, sin bus ni broker. Outbox
+  transaccional queda fuera hasta que exista un consumidor que exija entrega garantizada.
+- **D37** — Auditoría de seguridad con puerto propio de `identity` (`AuditWriter`) y tabla
+  `security_audit` (actor, compañía, acción, recurso, fecha, cambios relevantes; nunca secretos).
+  Compartir el mecanismo con los otros motores es una decisión de kernel aparte: acá un motor no importa
+  el paquete de otro.
+- **D38** — scrypt hoy (S21) con `Credential.algorithm`: Argon2id entra después como implementación nueva
+  del mismo puerto, re-hasheando en el próximo login. La migración es una columna, no una reescritura.
+- **D39** — Token opaco con estado en servidor, sin JWT y sin claims de permisos: revocar es borrar la
+  fila. El problema de "el permiso sigue vivo hasta que expire el token" no existe por diseño.
+- **D40** — Colisión de email al invitar: si el email existe, la invitación crea membership (no usuario);
+  si no existe, crea usuario sin verificar + challenge. Se resuelve al aceptar, no al invitar.
+- **D41** — Baja de usuario = anonimización del email y conservación del historial de membresías. Nunca
+  `DELETE` en cascada sobre la identidad de alguien que operó.
+- **D42** — Migraciones y compatibilidad: DDL versionado por archivo, `schemaVersion` en los jsonb y en la
+  tabla de esquema; el adaptador soporta una versión atrás y `syncPermissions` corre al arrancar de forma
+  idempotente.
+- **D43** — Idempotencia en operaciones sensibles (`inviteMember`, `acceptInvitation`,
+  `transferOwnership`, `revokeSession`) mediante clave de idempotencia provista por el host, para que un
+  reintento del borde no duplique invitaciones ni transferencias.
+
+Tablas (12 + auditoría): `user`, `credential`, `session`, `company`, `membership`, `membership_role`,
+`role`, `role_permission`, `permission`, `company_disabled_permission`, `invitation`,
+`identity_challenge`, `security_audit`.
