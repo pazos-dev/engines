@@ -118,6 +118,7 @@ jobs:
       # `npm publish`, no `pnpm publish`: el cliente de pnpm todavia no hace trusted publishing por
       # OIDC (pnpm#9812). El paquete no tiene dependencias de workspace, asi que publicarlo desde su
       # carpeta con npm es exactamente el mismo artefacto, y el `dist` ya lo construyo `pnpm check`.
+      # El repositorio privado puede usar OIDC, pero npm no genera provenance desde fuentes privadas.
       - if: steps.registry.outputs.already == 'false'
         working-directory: ${{ inputs.packageDir }}
-        run: npm publish --access public --provenance
+        run: npm publish --access public

@@ -3,6 +3,8 @@ name: publish
 # Un core se publica con un tag que lo nombre: `contability-core-v0.1.0`, `inventory-core-v0.1.0`.
 # El tag y el `version` del paquete tienen que coincidir, porque una version publicada por error solo
 # se puede deprecar, nunca retirar.
+# Desde Run workflow, selecciona ese tag exacto como ref y el core correspondiente. Si ejecutas
+# sobre main, el workflow rechaza la publicación porque el ref no coincide con el tag esperado.
 #
 # Autentica con trusted publishing de npm (OIDC): no hay token de larga vida, y por eso el workflow
 # pide `id-token: write`. Cada paquete necesita su trusted publisher configurado en npmjs.com apuntando

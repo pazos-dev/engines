@@ -4,8 +4,8 @@
   "description": "Núcleo contable reutilizable para integrar en distintas aplicaciones; reglas por implementar",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/pazos-dev/contability-core.git",
-    "directory": "packages/core"
+    "url": "git+https://github.com/pazos-dev/engines.git",
+    "directory": "engines/contability/packages/core"
   },
   "type": "module",
   "sideEffects": false,

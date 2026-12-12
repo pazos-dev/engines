@@ -4,8 +4,8 @@
   "description": "Nucleo de inventario reutilizable: dominio y casos de uso sin dependencias de transporte ni de base de datos",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/pazos-dev/inventory.git",
-    "directory": "packages/core"
+    "url": "git+https://github.com/pazos-dev/engines.git",
+    "directory": "engines/inventory/packages/core"
   },
   "type": "module",
   "sideEffects": false,
