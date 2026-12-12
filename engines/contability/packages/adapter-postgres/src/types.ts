@@ -1,5 +1,5 @@
-import { types as defaultTypes } from 'pg';
-import type { CustomTypesConfig } from 'pg';
+import { types as defaultTypes } from "pg";
+import type { CustomTypesConfig } from "pg";
 
 /** PostgreSQL type OID of `date`: a calendar date, not an instant. */
 export const ACCOUNTING_DATE_TYPE_ID = 1082;
@@ -20,8 +20,8 @@ function dateAsText(value: string): string {
  * `timestamptz` is used only for audit columns the engine never sees.
  */
 export const nodePostgresTypes: CustomTypesConfig = {
-  getTypeParser(oid: number, format?: 'text' | 'binary') {
-    const isText = format === undefined || format === 'text';
+  getTypeParser(oid: number, format?: "text" | "binary") {
+    const isText = format === undefined || format === "text";
     if (oid === ACCOUNTING_DATE_TYPE_ID && isText) return dateAsText;
     return defaultTypes.getTypeParser(oid, format);
   },

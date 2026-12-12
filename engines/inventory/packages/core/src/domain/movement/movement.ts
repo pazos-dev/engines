@@ -1,11 +1,11 @@
-import type { LocationId } from '../location/index.js';
-import { ArticleId } from '../shared/index.js';
-import type { Quantity } from '../shared/value-objects/quantity.js';
-import type { WarehouseId } from '../warehouse/index.js';
-import type { CreateMovementDto } from './dto.js';
-import type { MovementReason } from './reason.js';
-import { MovementRules, type MovementKind, type StockEffect } from './rules.js';
-import { MovementId } from './value-objects/movement-id.js';
+import type { LocationId } from "../location/index.js";
+import { ArticleId } from "../shared/index.js";
+import type { Quantity } from "../shared/value-objects/quantity.js";
+import type { WarehouseId } from "../warehouse/index.js";
+import type { CreateMovementDto } from "./dto.js";
+import type { MovementReason } from "./reason.js";
+import { MovementRules, type MovementKind, type StockEffect } from "./rules.js";
+import { MovementId } from "./value-objects/movement-id.js";
 
 /**
  * Movimiento de existencia: un hecho del historial de un articulo entre almacenes.

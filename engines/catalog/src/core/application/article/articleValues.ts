@@ -30,18 +30,13 @@ export interface ArticleVariantInput {
  * porque el paquete se consume también desde JavaScript: una lista nula no es
  * una lista vacía y una parte que no es texto reventaría al buscar el atributo.
  */
-export const validValueInputs = (
-  values: readonly ArticleValueInput[],
-): void => {
+export const validValueInputs = (values: readonly ArticleValueInput[]): void => {
   if (!Array.isArray(values)) {
     throw new InvalidArticleError("los valores deben ser una lista");
   }
 
   for (const entry of values) {
-    if (
-      typeof entry?.attribute !== "string" ||
-      typeof entry.value !== "string"
-    ) {
+    if (typeof entry?.attribute !== "string" || typeof entry.value !== "string") {
       throw new InvalidArticleError(
         "cada valor debe traer el nombre del atributo y el valor como texto",
       );
@@ -63,9 +58,7 @@ const validOptionalText = (value: string | undefined, what: string): void => {
  * un `null` no es una omisión, así que se rechaza antes de generar nada. Los
  * valores de cada variante se validan con la misma regla que los del artículo.
  */
-export const validVariantInputs = (
-  variants: readonly ArticleVariantInput[],
-): void => {
+export const validVariantInputs = (variants: readonly ArticleVariantInput[]): void => {
   if (!Array.isArray(variants)) {
     throw new InvalidArticleError("las variantes deben ser una lista");
   }

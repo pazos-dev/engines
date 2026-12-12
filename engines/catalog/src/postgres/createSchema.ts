@@ -121,10 +121,7 @@ const createSchema = async (
 ): Promise<readonly string[]> => {
   const base = assertCatalogName(catalogName);
 
-  if (
-    !base.startsWith(TEST_PREFIX) &&
-    options.confirmDestructiveReset !== true
-  ) {
+  if (!base.startsWith(TEST_PREFIX) && options.confirmDestructiveReset !== true) {
     // También es un argumento: falta la opción que autoriza el borrado (S18).
     throw new RangeError(
       `el catálogo "${base}" no parece de prueba: el reinicio borra todo. Usá el prefijo "${TEST_PREFIX}" o pasá { confirmDestructiveReset: true } si sabés que no hay datos que preservar.`,
@@ -133,7 +130,6 @@ const createSchema = async (
 
   const schemas = schemaNamesOf(base);
   const client = await pool.connect();
-  let opened = false;
   let clean = false;
 
   try {
@@ -142,7 +138,6 @@ const createSchema = async (
     // de caer en una transacción abortada (S9).
     await ensureTrigramExtension(client);
     await client.query("begin");
-    opened = true;
 
     // Local a la transacción: no queda pegado a la conexión que vuelve al pool.
     await client.query("set local lock_timeout = '5s'");
@@ -161,9 +156,7 @@ const createSchema = async (
       await client.query(`create schema ${schema}`);
       // Local a la transacción: el DDL sin calificar de este dominio cae en su esquema
       // y sus referencias resuelven a los esquemas ya creados (S5, S6).
-      await client.query(
-        `set local search_path to ${searchPathFor(schemas, schema)}`,
-      );
+      await client.query(`set local search_path to ${searchPathFor(schemas, schema)}`);
 
       for (const script of scriptsOf(domain)) {
         await client.query(script);
@@ -194,10 +187,9 @@ const searchPathFor = (schemas: readonly string[], current: string): string =>
 
 /** Indica si la extensión ya está instalada, en el esquema que sea. */
 const extensionInstalled = async (client: PoolClient): Promise<boolean> => {
-  const { rows } = await client.query(
-    "select 1 from pg_extension where extname = $1",
-    [TRIGRAM_EXTENSION],
-  );
+  const { rows } = await client.query("select 1 from pg_extension where extname = $1", [
+    TRIGRAM_EXTENSION,
+  ]);
 
   return rows.length > 0;
 };
@@ -251,10 +243,7 @@ const assertPoolResolvesTo = async (
   const { rows } = await client.query<{ search_path: string }>(
     "select current_setting('search_path') as search_path",
   );
-  const resolved = searchPathEntries(rows[0]?.search_path ?? "").slice(
-    0,
-    expected.length,
-  );
+  const resolved = searchPathEntries(rows[0]?.search_path ?? "").slice(0, expected.length);
 
   if (
     resolved.length === expected.length &&

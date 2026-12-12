@@ -22,9 +22,7 @@ describe("InMemoryAttributeRepository", () => {
     await repository.save(new Attribute("at-1", "Marca"));
     await repository.save(new Attribute("at-2", "Color", true));
 
-    expect(
-      (await repository.findAll()).map((attribute) => attribute.id),
-    ).toEqual(["at-1", "at-2"]);
+    expect((await repository.findAll()).map((attribute) => attribute.id)).toEqual(["at-1", "at-2"]);
   });
 
   it("reemplaza el atributo que ya tenía ese id", async () => {

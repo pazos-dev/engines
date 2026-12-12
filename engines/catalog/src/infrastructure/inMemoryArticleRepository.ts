@@ -8,14 +8,8 @@ import {
 } from "../core/application/article/articleErrors.js";
 import type Article from "../core/domain/article/article.js";
 import { SkuAlreadyExistsError } from "../core/domain/article/articleErrors.js";
-import {
-  encodeArticleCursor,
-  type ArticleCursor,
-} from "../core/domain/article/articleCursor.js";
-import type {
-  ArticleFilter,
-  ArticlePage,
-} from "../core/domain/article/articleQuery.js";
+import { encodeArticleCursor, type ArticleCursor } from "../core/domain/article/articleCursor.js";
+import type { ArticleFilter, ArticlePage } from "../core/domain/article/articleQuery.js";
 import type ArticleRepository from "../core/domain/article/articleRepository.js";
 import type { ArticleState } from "../core/domain/article/articleRepository.js";
 import { foldText } from "../core/domain/shared/foldText.js";
@@ -38,10 +32,7 @@ interface MatchedArticle {
  * El plegado es el mismo que usa el filtro del adaptador SQL sobre `name_folded`, así
  * que las dos implementaciones cuentan y ordenan igual (S10).
  */
-const matchOf = (
-  article: Article,
-  tokens: readonly string[],
-): MatchedArticle => {
+const matchOf = (article: Article, tokens: readonly string[]): MatchedArticle => {
   const key = foldText(article.name);
 
   return { article, key, score: matchScoreOf(key, tokens) };
@@ -228,18 +219,14 @@ export default class InMemoryArticleRepository implements ArticleRepository {
     const window =
       cursor === null
         ? matched.slice(filter.offset, filter.offset + filter.limit + 1)
-        : matched
-            .filter((entry) => afterCursor(entry, cursor))
-            .slice(0, filter.limit + 1);
+        : matched.filter((entry) => afterCursor(entry, cursor)).slice(0, filter.limit + 1);
     const delivered = window.slice(0, filter.limit);
     const last = delivered[delivered.length - 1];
 
     return {
       items: delivered.map((entry) => entry.article),
       // Total del filtro completo, no el de la ventana devuelta.
-      ...(counts === "exact"
-        ? { total: matched.length, catalogTotal: this.stored.size }
-        : {}),
+      ...(counts === "exact" ? { total: matched.length, catalogTotal: this.stored.size } : {}),
       // La última página no emite cursor: no hay nada después (S5).
       nextCursor:
         window.length > filter.limit && last !== undefined

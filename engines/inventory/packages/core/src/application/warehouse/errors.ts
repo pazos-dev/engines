@@ -1,8 +1,8 @@
-import type { WarehouseId } from '../../domain/warehouse/index.js';
-import { ApplicationError } from '../shared/errors/application-error.js';
+import type { WarehouseId } from "../../domain/warehouse/index.js";
+import { ApplicationError } from "../shared/errors/application-error.js";
 
 /** Lo que el almacen todavia guarda: existencias, ubicaciones o las dos cosas. */
-export type WarehouseContents = 'stock' | 'locations' | 'both';
+export type WarehouseContents = "stock" | "locations" | "both";
 
 /**
  * El almacen todavia guarda algo, asi que no se puede borrar.
@@ -27,11 +27,11 @@ export class WarehouseInUseError extends ApplicationError {
   }
 
   static stillHolds(warehouseId: WarehouseId, holds: WarehouseContents): WarehouseInUseError {
-    const described = holds === 'both' ? 'stock and locations' : holds;
+    const described = holds === "both" ? "stock and locations" : holds;
 
     return new WarehouseInUseError(
       `the warehouse ${warehouseId.value} still holds ${described}`,
-      'WarehouseInUseError',
+      "WarehouseInUseError",
       warehouseId,
       holds,
     );

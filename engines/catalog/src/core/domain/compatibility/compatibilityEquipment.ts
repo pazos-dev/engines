@@ -42,8 +42,7 @@ export default class Equipment {
    */
   matches(compatibility: Compatibility): boolean {
     return compatibility.target.every(
-      (pair) =>
-        this._folded.get(pair.attributeId) === comparableValue(pair.value),
+      (pair) => this._folded.get(pair.attributeId) === comparableValue(pair.value),
     );
   }
 }

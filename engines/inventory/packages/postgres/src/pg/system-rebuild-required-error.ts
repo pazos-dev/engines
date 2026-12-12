@@ -1,4 +1,4 @@
-import { ApplicationError } from '@pazos-dev/inventory-core';
+import { ApplicationError } from "@pazos-dev/inventory-core";
 
 /**
  * Una reconstruccion global enumera las empresas de la base y reescribe las existencias de todas. Una
@@ -14,7 +14,7 @@ export class SystemRebuildRequiredError extends ApplicationError {
   constructor(company: string) {
     super(
       `a rebuild of every company belongs to a system instance: this one is scoped to ${company}`,
-      'SystemRebuildRequiredError',
+      "SystemRebuildRequiredError",
     );
 
     this.company = company;

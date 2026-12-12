@@ -4,10 +4,10 @@ import type {
   MovementId,
   MovementReader,
   PageQuery,
-} from '@pazos-dev/inventory-core';
+} from "@pazos-dev/inventory-core";
 
-import type { PgSession } from '../pg/index.js';
-import { MOVEMENT_COLUMNS, movementFromRow, type MovementRow } from './movement-row.js';
+import type { PgSession } from "../pg/index.js";
+import { MOVEMENT_COLUMNS, movementFromRow, type MovementRow } from "./movement-row.js";
 
 /**
  * Un cursor que no existe no puede responder una pagina vacia: el que recorre el historial leeria ese
@@ -20,7 +20,7 @@ export class UnknownMovementCursorError extends Error {
   constructor(cursor: string) {
     super(`there is no movement with id ${cursor}: the history cannot continue from it`);
 
-    this.name = 'UnknownMovementCursorError';
+    this.name = "UnknownMovementCursorError";
     this.cursor = cursor;
   }
 }
@@ -58,7 +58,7 @@ export class PgMovementReader implements MovementReader {
 
     const { rows } = await this.#session.query<MovementRow>(
       `select ${MOVEMENT_COLUMNS} from movement where company_id = $1 ` +
-        'order by recorded_seq limit $2 offset $3',
+        "order by recorded_seq limit $2 offset $3",
       [company.value, query.limit, query.offset],
     );
 
@@ -75,7 +75,7 @@ export class PgMovementReader implements MovementReader {
     if (after === null) {
       const { rows } = await this.#session.query<MovementRow>(
         `select ${MOVEMENT_COLUMNS} from movement where company_id = $1 ` +
-          'order by recorded_seq limit $2',
+          "order by recorded_seq limit $2",
         [company.value, limit],
       );
 
@@ -86,9 +86,9 @@ export class PgMovementReader implements MovementReader {
     // sin el alcance devolveria mas de una fila en vez de una secuencia.
     const { rows } = await this.#session.query<MovementRow>(
       `select ${MOVEMENT_COLUMNS} from movement ` +
-        'where company_id = $1 ' +
-        'and recorded_seq > (select recorded_seq from movement where company_id = $1 and id = $2) ' +
-        'order by recorded_seq limit $3',
+        "where company_id = $1 " +
+        "and recorded_seq > (select recorded_seq from movement where company_id = $1 and id = $2) " +
+        "order by recorded_seq limit $3",
       [company.value, after.value, limit],
     );
 
@@ -105,7 +105,7 @@ export class PgMovementReader implements MovementReader {
     const company = this.#session.requireCompany();
 
     const { rowCount } = await this.#session.query(
-      'select 1 from movement where company_id = $1 and id = $2',
+      "select 1 from movement where company_id = $1 and id = $2",
       [company.value, after.value],
     );
 
@@ -119,7 +119,7 @@ export class PgMovementReader implements MovementReader {
 
     const { rows } = await this.#session.query<MovementRow>(
       `select ${MOVEMENT_COLUMNS} from movement where company_id = $1 and reference = $2 ` +
-        'order by recorded_seq',
+        "order by recorded_seq",
       [company.value, reference],
     );
 
@@ -131,7 +131,7 @@ export class PgMovementReader implements MovementReader {
 
     const { rows } = await this.#session.query<MovementRow>(
       `select ${MOVEMENT_COLUMNS} from movement where company_id = $1 and article_id = $2 ` +
-        'order by recorded_seq limit $3 offset $4',
+        "order by recorded_seq limit $3 offset $4",
       [company.value, articleId.value, query.limit, query.offset],
     );
 

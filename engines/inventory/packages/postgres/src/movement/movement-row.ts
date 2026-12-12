@@ -1,4 +1,4 @@
-import { Movement } from '@pazos-dev/inventory-core';
+import { Movement } from "@pazos-dev/inventory-core";
 
 /**
  * Columnas con las que se reconstruye un movimiento.
@@ -10,9 +10,9 @@ import { Movement } from '@pazos-dev/inventory-core';
  * empresa es el alcance del motor, no un dato del hecho.
  */
 export const MOVEMENT_COLUMNS =
-  'company_id, id, article_id, reason, reference, origin_warehouse_id, origin_lot_id, ' +
-  'origin_location_id, destination_warehouse_id, destination_lot_id, destination_location_id, ' +
-  'quantity, occurred_at';
+  "company_id, id, article_id, reason, reference, origin_warehouse_id, origin_lot_id, " +
+  "origin_location_id, destination_warehouse_id, destination_lot_id, destination_location_id, " +
+  "quantity, occurred_at";
 
 /** Fila cruda de `movement`, sin interpretar: lote y ubicacion son columnas opcionales por lado. */
 export type MovementRow = {

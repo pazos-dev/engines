@@ -1,10 +1,10 @@
-import type { Account } from '../../../domain/account/index.js';
-import type { JournalEntry } from '../../../domain/entries/index.js';
-import type { Journal } from '../../../domain/journal/index.js';
-import type { Ledger } from '../../../domain/ledger/index.js';
-import type { AccountingDate, AccountingPeriod } from '../../../domain/period/index.js';
-import * as errors from '../../errors.js';
-import type { UnitOfWorkScope } from '../../ports.js';
+import type { Account } from "../../../domain/account/index.js";
+import type { JournalEntry } from "../../../domain/entries/index.js";
+import type { Journal } from "../../../domain/journal/index.js";
+import type { Ledger } from "../../../domain/ledger/index.js";
+import type { AccountingDate, AccountingPeriod } from "../../../domain/period/index.js";
+import * as errors from "../../errors.js";
+import type { UnitOfWorkScope } from "../../ports.js";
 
 /**
  * Preconditions shared by the use cases of this layer.
@@ -30,10 +30,13 @@ import type { UnitOfWorkScope } from '../../ports.js';
  * This is the first rule of every use case, in the place where the chart of accounts used to be resolved:
  * the ledger is the scope that gives the rest of the entities their meaning.
  */
-export async function requireActiveLedger(scope: UnitOfWorkScope, ledgerId: string): Promise<Ledger> {
+export async function requireActiveLedger(
+  scope: UnitOfWorkScope,
+  ledgerId: string,
+): Promise<Ledger> {
   const ledger = await scope.ledgers.findById(ledgerId);
   if (ledger === undefined) throw errors.ledgerNotFound(ledgerId);
-  if (ledger.status !== 'ACTIVE') throw errors.ledgerInactive(ledgerId);
+  if (ledger.status !== "ACTIVE") throw errors.ledgerInactive(ledgerId);
   return ledger;
 }
 
@@ -43,7 +46,10 @@ export async function requireActiveLedger(scope: UnitOfWorkScope, ledgerId: stri
  * The ledger is the only source of that relation since `chartOfAccountsByLedger` disappeared from the
  * adapter: a ledger that nobody registered cannot be operated on, not even by configuration.
  */
-export async function requireChartOfAccountsId(scope: UnitOfWorkScope, ledgerId: string): Promise<string> {
+export async function requireChartOfAccountsId(
+  scope: UnitOfWorkScope,
+  ledgerId: string,
+): Promise<string> {
   return (await requireActiveLedger(scope, ledgerId)).chartOfAccountsId;
 }
 
@@ -64,7 +70,8 @@ export async function requireFreeEntryId(
   ledgerId: string,
   entryId: string,
 ): Promise<void> {
-  if ((await scope.entries.findById(ledgerId, entryId)) !== undefined) throw errors.entryAlreadyExists(entryId);
+  if ((await scope.entries.findById(ledgerId, entryId)) !== undefined)
+    throw errors.entryAlreadyExists(entryId);
 }
 
 /**
@@ -88,7 +95,7 @@ export async function requireActiveJournal(
   journalId: string,
 ): Promise<Journal> {
   const journal = await requireJournal(scope, ledgerId, journalId);
-  if (journal.status !== 'ACTIVE') throw errors.journalInactive(journalId);
+  if (journal.status !== "ACTIVE") throw errors.journalInactive(journalId);
   return journal;
 }
 
@@ -117,8 +124,9 @@ export async function requireOpenPeriodContaining(
   accountingDate: AccountingDate,
 ): Promise<AccountingPeriod> {
   const period = await requirePeriod(scope, ledgerId, periodId);
-  if (period.status !== 'OPEN') throw errors.periodClosed(periodId);
-  if (!period.contains(accountingDate)) throw errors.periodDateOutside(periodId, accountingDate.value);
+  if (period.status !== "OPEN") throw errors.periodClosed(periodId);
+  if (!period.contains(accountingDate))
+    throw errors.periodDateOutside(periodId, accountingDate.value);
   return period;
 }
 
@@ -130,7 +138,8 @@ export async function requireAccountOfPlan(
 ): Promise<Account> {
   const account = await scope.accounts.findById(accountId);
   // An account of another plan is reported as unavailable: the ledger isolation outweighs the diagnosis.
-  if (account === undefined || account.chartOfAccountsId !== chartOfAccountsId) throw errors.accountNotFound(accountId);
+  if (account === undefined || account.chartOfAccountsId !== chartOfAccountsId)
+    throw errors.accountNotFound(accountId);
   return account;
 }
 
@@ -141,7 +150,7 @@ export async function requirePostableAccount(
   chartOfAccountsId: string,
 ): Promise<Account> {
   const account = await requireAccountOfPlan(scope, accountId, chartOfAccountsId);
-  if (account.status !== 'ACTIVE') throw errors.accountInactive(accountId);
+  if (account.status !== "ACTIVE") throw errors.accountInactive(accountId);
   if (!account.postingAllowed) throw errors.accountNotPostable(accountId);
   return account;
 }

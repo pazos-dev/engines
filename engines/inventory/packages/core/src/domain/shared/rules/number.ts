@@ -4,7 +4,7 @@ export class NumberRules {
 
   /** Entero exacto y seguro: fuera de este rango los calculos dejan de ser confiables. */
   static isSafeInteger(value: unknown): value is number {
-    return typeof value === 'number' && Number.isSafeInteger(value);
+    return typeof value === "number" && Number.isSafeInteger(value);
   }
 
   /** Entero que representa una existencia: nunca negativo. */

@@ -1,5 +1,5 @@
-import { TextRules } from '../shared/rules/text.js';
-import { WarehouseError } from './errors.js';
+import { TextRules } from "../shared/rules/text.js";
+import { WarehouseError } from "./errors.js";
 
 /** Reglas del almacen. */
 export class WarehouseRules {

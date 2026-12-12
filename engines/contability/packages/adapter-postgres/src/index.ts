@@ -9,12 +9,12 @@ export {
   SCHEMA_TABLES,
   SchemaError,
   readSchema,
-} from './schema.js';
+} from "./schema.js";
 export type {
   CreateSchemaOptions,
   Queryable,
   SchemaErrorCode,
   SchemaFile,
   SchemaTarget,
-} from './schema.js';
-export { ACCOUNTING_DATE_TYPE_ID, nodePostgresTypes } from './types.js';
+} from "./schema.js";
+export { ACCOUNTING_DATE_TYPE_ID, nodePostgresTypes } from "./types.js";

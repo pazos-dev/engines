@@ -1,9 +1,9 @@
-import type { LotPolicy, Movement, MovementId } from '../../domain/movement/index.js';
-import type { ArticleId, CompanyId } from '../../domain/shared/index.js';
-import type { LocationDirectory } from '../location/index.js';
-import type { ReservationReader, ReservationWriter } from '../reservation/index.js';
-import type { PageQuery } from '../shared/index.js';
-import type { StockMinimumReader, StockRepository } from '../stock/index.js';
+import type { LotPolicy, Movement, MovementId } from "../../domain/movement/index.js";
+import type { ArticleId, CompanyId } from "../../domain/shared/index.js";
+import type { LocationDirectory } from "../location/index.js";
+import type { ReservationReader, ReservationWriter } from "../reservation/index.js";
+import type { PageQuery } from "../shared/index.js";
+import type { StockMinimumReader, StockRepository } from "../stock/index.js";
 
 /** Lo que el inventario necesita del catalogo, en una sola respuesta: existencia y politica de lote. */
 export interface ArticleDescription {
@@ -31,8 +31,8 @@ export interface ArticleCatalog {
 
 /** `alreadyRecorded` trae el guardado: repetir el hecho no es un error. */
 export type MovementInsertion =
-  | { readonly status: 'inserted' }
-  | { readonly status: 'alreadyRecorded'; readonly movement: Movement };
+  | { readonly status: "inserted" }
+  | { readonly status: "alreadyRecorded"; readonly movement: Movement };
 
 export interface MovementReader {
   findById(id: MovementId): Promise<Movement | null>;
@@ -99,7 +99,7 @@ export interface MovementWriter {
 /** Lo que la unidad de trabajo tiene que garantizar ademas de atomicidad. */
 export interface UnitOfWorkRequest {
   /** La unidad de trabajo necesita ver un solo instante del historial, no una lectura que cambie. */
-  readonly isolation?: 'snapshot';
+  readonly isolation?: "snapshot";
   /**
    * La unidad de trabajo reescribe una proyeccion entera del historial y no puede cruzarse con una
    * escritura concurrente. Un adaptador que sabe tomarlo bloquea los recursos antes de la primera

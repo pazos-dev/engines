@@ -1,13 +1,13 @@
-import { deepEqual, equal, ok } from 'node:assert/strict';
-import test from 'node:test';
+import { deepEqual, equal, ok } from "node:assert/strict";
+import test from "node:test";
 
-import { StockVersionConflictError } from '../application/stock/index.js';
-import type { StockKey, StockRepository } from '../application/stock/index.js';
-import type { PageQuery } from '../application/shared/index.js';
-import { LocationId } from '../domain/location/index.js';
-import { ArticleId } from '../domain/shared/index.js';
-import { LotId, Stock } from '../domain/stock/index.js';
-import { WarehouseId } from '../domain/warehouse/index.js';
+import { StockVersionConflictError } from "../application/stock/index.js";
+import type { StockKey, StockRepository } from "../application/stock/index.js";
+import type { PageQuery } from "../application/shared/index.js";
+import { LocationId } from "../domain/location/index.js";
+import { ArticleId } from "../domain/shared/index.js";
+import { LotId, Stock } from "../domain/stock/index.js";
+import { WarehouseId } from "../domain/warehouse/index.js";
 
 export interface StockRepositoryContractFactory {
   readonly createRepository: () => StockRepository | Promise<StockRepository>;
@@ -15,21 +15,18 @@ export interface StockRepositoryContractFactory {
    * Como deja el adaptador un lote ya escrito. Por defecto es `saveMany`; el adaptador que solo
    * materializa existencias a traves de un movimiento pasa aca su propio camino.
    */
-  readonly seedStocks?: (
-    repository: StockRepository,
-    stocks: readonly Stock[],
-  ) => Promise<void>;
+  readonly seedStocks?: (repository: StockRepository, stocks: readonly Stock[]) => Promise<void>;
 }
 
-const article = new ArticleId('ART-1');
-const otherArticle = new ArticleId('ART-2');
-const first = new WarehouseId('WH-1');
-const second = new WarehouseId('WH-2');
-const unknown = new WarehouseId('WH-3');
-const lot = new LotId('LOT-1');
-const otherLot = new LotId('LOT-2');
-const location = new LocationId('LOC-1');
-const otherLocation = new LocationId('LOC-2');
+const article = new ArticleId("ART-1");
+const otherArticle = new ArticleId("ART-2");
+const first = new WarehouseId("WH-1");
+const second = new WarehouseId("WH-2");
+const unknown = new WarehouseId("WH-3");
+const lot = new LotId("LOT-1");
+const otherLot = new LotId("LOT-2");
+const location = new LocationId("LOC-1");
+const otherLocation = new LocationId("LOC-2");
 
 /** Una pagina holgada: mas grande que cualquier siembra de estos casos. */
 function page(limit: number, offset: number): PageQuery {
@@ -90,15 +87,13 @@ function describeLocatedStocks(stocks: readonly Stock[]): readonly string[] {
   return stocks
     .map(
       (saved) =>
-        `${saved.warehouseId.value}|${saved.lotId?.value ?? 'none'}|${saved.locationId?.value ?? 'none'}|${saved.quantity.value}`,
+        `${saved.warehouseId.value}|${saved.lotId?.value ?? "none"}|${saved.locationId?.value ?? "none"}|${saved.quantity.value}`,
     )
     .sort();
 }
 
 function describeStocks(stocks: readonly Stock[]): readonly string[] {
-  return stocks
-    .map((saved) => `${saved.warehouseId.value}|${saved.lotId?.value ?? 'none'}`)
-    .sort();
+  return stocks.map((saved) => `${saved.warehouseId.value}|${saved.lotId?.value ?? "none"}`).sort();
 }
 
 /** Articulo, almacen, lote, ubicacion y cantidad: el set exacto que devuelve un filtro. */
@@ -106,7 +101,7 @@ function describeArticleStocks(stocks: readonly Stock[]): readonly string[] {
   return stocks
     .map(
       (saved) =>
-        `${saved.articleId.value}|${saved.warehouseId.value}|${saved.lotId?.value ?? 'none'}|${saved.locationId?.value ?? 'none'}|${saved.quantity.value}`,
+        `${saved.articleId.value}|${saved.warehouseId.value}|${saved.lotId?.value ?? "none"}|${saved.locationId?.value ?? "none"}|${saved.quantity.value}`,
     )
     .sort();
 }
@@ -124,11 +119,14 @@ export function stockRepositoryContract({
     await seedStocks(repository, stocks);
   };
 
-  test('stock repository returns only the stocks that exist', async () => {
+  test("stock repository returns only the stocks that exist", async () => {
     const repository = await createRepository();
     await seed(repository, [stock(article, first, null, 5), stock(otherArticle, first, null, 7)]);
 
-    const found = await repository.findMany([key(article, first, null), key(article, second, null)]);
+    const found = await repository.findMany([
+      key(article, first, null),
+      key(article, second, null),
+    ]);
     const missing = await repository.findMany([key(article, unknown, null)]);
 
     equal(found.length, 1);
@@ -137,7 +135,7 @@ export function stockRepositoryContract({
     equal(missing.length, 0);
   });
 
-  test('stock repository reads the article across warehouses and answers nothing for what it lacks', async () => {
+  test("stock repository reads the article across warehouses and answers nothing for what it lacks", async () => {
     const repository = await createRepository();
     await seed(repository, [
       stock(article, first, null, 5),
@@ -158,7 +156,7 @@ export function stockRepositoryContract({
       everywhere
         .map(
           (saved) =>
-            `${saved.articleId.value}|${saved.warehouseId.value}|${saved.lotId?.value ?? 'none'}|${saved.quantity.value}`,
+            `${saved.articleId.value}|${saved.warehouseId.value}|${saved.lotId?.value ?? "none"}|${saved.quantity.value}`,
         )
         .sort(),
       [
@@ -169,7 +167,7 @@ export function stockRepositoryContract({
     equal(nothing.length, 0);
   });
 
-  test('stock repository keeps the stocks of different lots apart', async () => {
+  test("stock repository keeps the stocks of different lots apart", async () => {
     const repository = await createRepository();
     await seed(repository, [
       stock(article, first, null, 5),
@@ -186,10 +184,10 @@ export function stockRepositoryContract({
     equal(found.length, 3);
     equal(
       found
-        .map((saved) => `${saved.lotId?.value ?? 'none'}:${saved.quantity.value}`)
+        .map((saved) => `${saved.lotId?.value ?? "none"}:${saved.quantity.value}`)
         .sort()
-        .join('|'),
-      ['none:5', `${lot.value}:7`, `${otherLot.value}:11`].sort().join('|'),
+        .join("|"),
+      ["none:5", `${lot.value}:7`, `${otherLot.value}:11`].sort().join("|"),
     );
 
     const withoutLot = await repository.findMany([key(article, first, null)]);
@@ -199,7 +197,7 @@ export function stockRepositoryContract({
     equal(withoutLot[0]?.quantity.value, 5);
   });
 
-  test('stock repository keeps two stocks of the same pair apart by location', async () => {
+  test("stock repository keeps two stocks of the same pair apart by location", async () => {
     const repository = await createRepository();
     await seed(repository, [
       stock(article, first, lot, 5, location),
@@ -225,7 +223,7 @@ export function stockRepositoryContract({
     );
   });
 
-  test('stock repository reads the located stocks of a warehouse and keeps the other warehouses out', async () => {
+  test("stock repository reads the located stocks of a warehouse and keeps the other warehouses out", async () => {
     const repository = await createRepository();
     await seed(repository, [
       stock(article, first, lot, 5, location),
@@ -245,7 +243,7 @@ export function stockRepositoryContract({
     ]);
   });
 
-  test('stock repository narrows the article by location and by location together with a warehouse', async () => {
+  test("stock repository narrows the article by location and by location together with a warehouse", async () => {
     const repository = await createRepository();
     await seed(repository, [
       stock(article, first, lot, 5, location),
@@ -278,9 +276,9 @@ export function stockRepositoryContract({
     deepEqual(describeArticleStocks(elsewhere), []);
   });
 
-  test('stock repository returns nothing for a lot that does not exist', async () => {
+  test("stock repository returns nothing for a lot that does not exist", async () => {
     const repository = await createRepository();
-    const missingLot = new LotId('LOT-3');
+    const missingLot = new LotId("LOT-3");
     await seed(repository, [stock(article, first, lot, 7), stock(article, first, otherLot, 11)]);
 
     // Ni el lote de al lado ni el stock sin lote: la clave ausente no es ninguna de las dos.
@@ -291,7 +289,7 @@ export function stockRepositoryContract({
     equal(withoutLot.length, 0);
   });
 
-  test('stock repository replaces the stored stocks with the whole batch it is given', async () => {
+  test("stock repository replaces the stored stocks with the whole batch it is given", async () => {
     const repository = await createRepository();
     await seed(repository, [stock(article, first, null, 5), stock(article, second, null, 7)]);
 
@@ -312,15 +310,15 @@ export function stockRepositoryContract({
       kept
         .map(
           (saved) =>
-            `${saved.warehouseId.value}|${saved.lotId?.value ?? 'none'}|${saved.quantity.value}`,
+            `${saved.warehouseId.value}|${saved.lotId?.value ?? "none"}|${saved.quantity.value}`,
         )
         .sort()
-        .join('|'),
-      [`${first.value}|${lot.value}|11`, `${second.value}|${otherLot.value}|13`].sort().join('|'),
+        .join("|"),
+      [`${first.value}|${lot.value}|11`, `${second.value}|${otherLot.value}|13`].sort().join("|"),
     );
   });
 
-  test('stock repository replaces located stocks by the whole identity', async () => {
+  test("stock repository replaces located stocks by the whole identity", async () => {
     const repository = await createRepository();
     await seed(repository, [
       stock(article, first, lot, 5, location),
@@ -340,7 +338,7 @@ export function stockRepositoryContract({
     equal(kept[0]?.quantity.value, 13);
   });
 
-  test('stock repository empties the store when it replaces with nothing', async () => {
+  test("stock repository empties the store when it replaces with nothing", async () => {
     const repository = await createRepository();
     await seed(repository, [stock(article, first, null, 5)]);
 
@@ -350,19 +348,19 @@ export function stockRepositoryContract({
     equal(found.length, 0);
   });
 
-  test('stock repository persists a whole batch', async () => {
+  test("stock repository persists a whole batch", async () => {
     const repository = await createRepository();
 
     await repository.saveMany([stock(article, first, null, 5), stock(article, second, lot, 3)]);
     const found = await repository.findMany([key(article, first, null), key(article, second, lot)]);
 
     equal(
-      describeStocks(found).join('|'),
-      [`${first.value}|none`, `${second.value}|${lot.value}`].sort().join('|'),
+      describeStocks(found).join("|"),
+      [`${first.value}|none`, `${second.value}|${lot.value}`].sort().join("|"),
     );
   });
 
-  test('stock repository returns a saved stock with the identity, quantity and version it was saved with', async () => {
+  test("stock repository returns a saved stock with the identity, quantity and version it was saved with", async () => {
     const repository = await createRepository();
     const saved = stock(article, first, lot, 11);
 
@@ -377,7 +375,7 @@ export function stockRepositoryContract({
     equal(found[0].version, 1);
   });
 
-  test('stock repository saves a stock whose stored version is exactly one less', async () => {
+  test("stock repository saves a stock whose stored version is exactly one less", async () => {
     const repository = await createRepository();
     await repository.replaceAll([atVersion(stock(article, first, lot, 11), 2)]);
 
@@ -389,7 +387,7 @@ export function stockRepositoryContract({
     equal(found[0]?.version, 3);
   });
 
-  test('stock repository rejects a stale write with the version error and leaves the stored row untouched', async () => {
+  test("stock repository rejects a stale write with the version error and leaves the stored row untouched", async () => {
     const repository = await createRepository();
     await repository.replaceAll([atVersion(stock(article, first, lot, 11), 2)]);
 
@@ -399,7 +397,7 @@ export function stockRepositoryContract({
     );
 
     ok(thrown instanceof StockVersionConflictError);
-    equal(thrown.name, 'StockVersionConflictError');
+    equal(thrown.name, "StockVersionConflictError");
     equal(thrown.version, 2);
     equal(thrown.storedVersion, 2);
     equal(thrown.key.articleId.value, article.value);
@@ -413,7 +411,7 @@ export function stockRepositoryContract({
     equal(found[0]?.version, 2);
   });
 
-  test('stock repository rejects the whole batch when only one of its stocks is stale', async () => {
+  test("stock repository rejects the whole batch when only one of its stocks is stale", async () => {
     const repository = await createRepository();
     await repository.replaceAll([
       atVersion(stock(article, first, lot, 11), 2),
@@ -443,12 +441,12 @@ export function stockRepositoryContract({
       found
         .map((saved) => `${saved.lotId?.value}|${saved.quantity.value}|${saved.version}`)
         .sort()
-        .join('|'),
-      [`${lot.value}|11|2`, `${otherLot.value}|13|2`].sort().join('|'),
+        .join("|"),
+      [`${lot.value}|11|2`, `${otherLot.value}|13|2`].sort().join("|"),
     );
   });
 
-  test('stock repository rejects a first write that does not carry version one', async () => {
+  test("stock repository rejects a first write that does not carry version one", async () => {
     const repository = await createRepository();
 
     // La ausencia cuenta como la version cero, asi que la primera escritura lleva uno y no otro numero.
@@ -464,7 +462,7 @@ export function stockRepositoryContract({
     equal(found.length, 0);
   });
 
-  test('stock repository conflicts when a stock that already exists is written again from version zero', async () => {
+  test("stock repository conflicts when a stock that already exists is written again from version zero", async () => {
     const repository = await createRepository();
     await repository.replaceAll([atVersion(stock(article, first, lot, 11), 0)]);
 
@@ -481,7 +479,7 @@ export function stockRepositoryContract({
     equal(found[0]?.version, 0);
   });
 
-  test('stock repository writes a batch that repeats a new identity at consecutive versions', async () => {
+  test("stock repository writes a batch that repeats a new identity at consecutive versions", async () => {
     const repository = await createRepository();
 
     // La ausencia cuenta como cero, asi que la primera aparicion lleva uno y la segunda dos: el lote
@@ -497,7 +495,7 @@ export function stockRepositoryContract({
     equal(found[0]?.version, 2);
   });
 
-  test('stock repository rejects a batch that repeats an identity at the same version', async () => {
+  test("stock repository rejects a batch that repeats an identity at the same version", async () => {
     const repository = await createRepository();
 
     // La segunda aparicion lleva la version que la primera ya escribio: si se escribieran de a una,
@@ -507,7 +505,7 @@ export function stockRepositoryContract({
     );
 
     ok(thrown instanceof StockVersionConflictError);
-    equal(thrown.name, 'StockVersionConflictError');
+    equal(thrown.name, "StockVersionConflictError");
     equal(thrown.key.articleId.value, article.value);
     equal(thrown.key.warehouseId.value, first.value);
     equal(thrown.key.lotId?.value, lot.value);
@@ -517,7 +515,7 @@ export function stockRepositoryContract({
     equal(found.length, 0);
   });
 
-  test('stock repository rejects the whole batch when a stale stock shares it with a repeated identity', async () => {
+  test("stock repository rejects the whole batch when a stale stock shares it with a repeated identity", async () => {
     const repository = await createRepository();
     await repository.replaceAll([
       atVersion(stock(article, first, lot, 11), 2),
@@ -548,12 +546,12 @@ export function stockRepositoryContract({
       found
         .map((saved) => `${saved.lotId?.value}|${saved.quantity.value}|${saved.version}`)
         .sort()
-        .join('|'),
-      [`${lot.value}|11|2`, `${otherLot.value}|13|2`].sort().join('|'),
+        .join("|"),
+      [`${lot.value}|11|2`, `${otherLot.value}|13|2`].sort().join("|"),
     );
   });
 
-  test('stock repository replaces the stored stocks with the versions it is given, without comparing', async () => {
+  test("stock repository replaces the stored stocks with the versions it is given, without comparing", async () => {
     const repository = await createRepository();
     await repository.replaceAll([atVersion(stock(article, first, lot, 11), 2)]);
 
@@ -563,22 +561,19 @@ export function stockRepositoryContract({
       atVersion(stock(article, first, lot, 17), 7),
       atVersion(stock(article, second, null, 19), 0),
     ]);
-    const found = await repository.findMany([
-      key(article, first, lot),
-      key(article, second, null),
-    ]);
+    const found = await repository.findMany([key(article, first, lot), key(article, second, null)]);
 
     equal(found.length, 2);
     equal(
       found
         .map((saved) => `${saved.warehouseId.value}|${saved.quantity.value}|${saved.version}`)
         .sort()
-        .join('|'),
-      [`${first.value}|17|7`, `${second.value}|19|0`].sort().join('|'),
+        .join("|"),
+      [`${first.value}|17|7`, `${second.value}|19|0`].sort().join("|"),
     );
   });
 
-  test('stock repository moves a replaced row past the version it was stored with', async () => {
+  test("stock repository moves a replaced row past the version it was stored with", async () => {
     const repository = await createRepository();
     // La fila guardada quedo en cinco y la reconstruccion cuenta dos: el numero calculado alcanza
     // para un escritor que recien lee, no para uno que leyo la cinco antes de reconstruir.
@@ -593,17 +588,19 @@ export function stockRepositoryContract({
     equal(found[0]?.version, 6);
   });
 
-  test('stock repository rejects the write of a reader that read before the rebuild', async () => {
+  test("stock repository rejects the write of a reader that read before the rebuild", async () => {
     const repository = await createRepository();
     await repository.replaceAll([atVersion(stock(article, first, lot, 11), 5)]);
 
     // El lector vivo leyo la cinco antes de la reconstruccion, asi que lleva la seis en la mano.
     await repository.replaceAll([atVersion(stock(article, first, lot, 17), 2)]);
 
-    const stale = await failureOf(repository.saveMany([atVersion(stock(article, first, lot, 23), 6)]));
+    const stale = await failureOf(
+      repository.saveMany([atVersion(stock(article, first, lot, 23), 6)]),
+    );
 
     ok(stale instanceof StockVersionConflictError);
-    equal(stale.name, 'StockVersionConflictError');
+    equal(stale.name, "StockVersionConflictError");
     equal(stale.version, 6);
     equal(stale.storedVersion, 6);
     equal(stale.key.lotId?.value, lot.value);
@@ -623,7 +620,7 @@ export function stockRepositoryContract({
     equal(found[0]?.version, 7);
   });
 
-  test('stock repository writes the computed version for an identity the store does not have', async () => {
+  test("stock repository writes the computed version for an identity the store does not have", async () => {
     const repository = await createRepository();
     await repository.replaceAll([atVersion(stock(article, first, lot, 11), 5)]);
 
@@ -637,7 +634,7 @@ export function stockRepositoryContract({
     equal(found[0]?.version, 2);
   });
 
-  test('stock repository keeps the computed version when the stored one is already behind', async () => {
+  test("stock repository keeps the computed version when the stored one is already behind", async () => {
     const repository = await createRepository();
     await repository.replaceAll([atVersion(stock(article, first, lot, 11), 3)]);
 

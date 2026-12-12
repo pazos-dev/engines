@@ -1,4 +1,4 @@
-import { PaginationError } from './errors.js';
+import { PaginationError } from "./errors.js";
 
 /**
  * Reglas de paginacion de los listados.
@@ -19,7 +19,7 @@ export class PaginationRules {
 
   static limit(value: unknown): number {
     if (
-      typeof value !== 'number' ||
+      typeof value !== "number" ||
       !Number.isInteger(value) ||
       value < 1 ||
       value > PaginationRules.MAX_LIMIT
@@ -32,7 +32,7 @@ export class PaginationRules {
 
   static streamLimit(value: unknown): number {
     if (
-      typeof value !== 'number' ||
+      typeof value !== "number" ||
       !Number.isInteger(value) ||
       value < 1 ||
       value > PaginationRules.MAX_STREAM_LIMIT
@@ -44,7 +44,7 @@ export class PaginationRules {
   }
 
   static offset(value: unknown): number {
-    if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+    if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
       throw PaginationError.invalidOffset();
     }
 

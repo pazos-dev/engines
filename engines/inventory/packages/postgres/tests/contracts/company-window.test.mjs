@@ -1,5 +1,5 @@
-import assert from 'node:assert/strict';
-import test, { after } from 'node:test';
+import assert from "node:assert/strict";
+import test, { after } from "node:test";
 
 import {
   ArticleId,
@@ -9,7 +9,7 @@ import {
   Stock,
   StockRebuild,
   WarehouseId,
-} from '@pazos-dev/inventory-core';
+} from "@pazos-dev/inventory-core";
 
 import {
   InventoryDb,
@@ -17,26 +17,26 @@ import {
   PgSession,
   PgStockRepository,
   PgUnitOfWork,
-} from '../../dist/index.js';
-import { TEST_APPLICATION_ROLE, createPool, resetDatabase } from '../support/database.mjs';
-import { seedLocation, seedWarehouse } from '../support/seed.mjs';
+} from "../../dist/index.js";
+import { TEST_APPLICATION_ROLE, createPool, resetDatabase } from "../support/database.mjs";
+import { seedLocation, seedWarehouse } from "../support/seed.mjs";
 
 const pool = createPool();
 // Dos empresas sobre la misma base y con los mismos codigos de almacen: lo unico que las separa es el
 // alcance, que es justo lo que estas pruebas miden.
-const ALFA = new CompanyId('company-window-alfa');
-const BETA = new CompanyId('company-window-beta');
+const ALFA = new CompanyId("company-window-alfa");
+const BETA = new CompanyId("company-window-beta");
 
 after(async () => {
   await pool.end();
 });
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const occurredAt = new Date('2026-01-15T10:00:00.000Z');
-const pair = { articleId: new ArticleId('ART-1'), warehouseId: new WarehouseId('WH-1') };
+const occurredAt = new Date("2026-01-15T10:00:00.000Z");
+const pair = { articleId: new ArticleId("ART-1"), warehouseId: new WarehouseId("WH-1") };
 
 // Puertos de otros modulos: el articulo se sigue por lote y la ubicacion existe en el almacen.
-const articles = { company: BETA, describe: async () => ({ exists: true, lotPolicy: 'required' }) };
+const articles = { company: BETA, describe: async () => ({ exists: true, lotPolicy: "required" }) };
 const minimums = { findMany: async () => [] };
 const reservations = {
   findById: async () => null,
@@ -44,7 +44,7 @@ const reservations = {
   findByReference: async () => [],
 };
 const reservationWriter = {
-  insert: async () => ({ status: 'inserted' }),
+  insert: async () => ({ status: "inserted" }),
   updateStatus: async () => false,
 };
 const locations = { existsIn: async () => true };
@@ -52,12 +52,12 @@ const locations = { existsIn: async () => true };
 function purchase(id, quantity) {
   return {
     id,
-    articleId: 'ART-1',
-    reason: 'purchase',
+    articleId: "ART-1",
+    reason: "purchase",
     originWarehouseId: null,
-    destinationWarehouseId: 'WH-1',
-    destinationLotId: 'LOT-1',
-    destinationLocationId: 'LOC-1',
+    destinationWarehouseId: "WH-1",
+    destinationLotId: "LOT-1",
+    destinationLocationId: "LOC-1",
     quantity,
     occurredAt,
   };
@@ -90,12 +90,12 @@ async function seed() {
   await resetDatabase(pool);
 
   for (const company of [ALFA, BETA]) {
-    await seedWarehouse(pool, company, 'WH-1', 'Central');
+    await seedWarehouse(pool, company, "WH-1", "Central");
     await seedLocation(pool, company, {
-      id: 'LOC-1',
-      warehouseId: 'WH-1',
-      segments: ['A', '1'],
-      code: 'LOC-1',
+      id: "LOC-1",
+      warehouseId: "WH-1",
+      segments: ["A", "1"],
+      code: "LOC-1",
     });
   }
 }
@@ -107,29 +107,29 @@ async function history(company, id, quantity) {
   await new PgMovementWriter(session).insert(
     new Movement({
       id,
-      articleId: 'ART-1',
-      reason: 'purchase',
+      articleId: "ART-1",
+      reason: "purchase",
       originWarehouseId: null,
-      destinationWarehouseId: 'WH-1',
-      destinationLotId: 'LOT-1',
-      destinationLocationId: 'LOC-1',
+      destinationWarehouseId: "WH-1",
+      destinationLotId: "LOT-1",
+      destinationLocationId: "LOC-1",
       quantity,
       occurredAt,
     }),
   );
   await new PgStockRepository(session).saveMany([
     new Stock({
-      articleId: 'ART-1',
-      warehouseId: 'WH-1',
-      lotId: 'LOT-1',
-      locationId: 'LOC-1',
+      articleId: "ART-1",
+      warehouseId: "WH-1",
+      lotId: "LOT-1",
+      locationId: "LOC-1",
       quantity,
       version: 1,
     }),
   ]);
 }
 
-test('a rebuild of one company does not wait for a registration of another', async () => {
+test("a rebuild of one company does not wait for a registration of another", async () => {
   await seed();
 
   const alfa = InventoryDb.fromPool(pool, ALFA.value, { applicationRole: TEST_APPLICATION_ROLE });
@@ -151,7 +151,7 @@ test('a rebuild of one company does not wait for a registration of another', asy
 
   const registration = MovementCommands.register(
     dependencies(betaStocks, pausing, new PgUnitOfWork(betaSession)),
-    purchase('MOV-BETA', 5),
+    purchase("MOV-BETA", 5),
   );
   await paused.reached;
 
@@ -175,15 +175,15 @@ test('a rebuild of one company does not wait for a registration of another', asy
   assert.equal(
     advanced,
     true,
-    'the window of ALFA cannot wait for a registration that belongs to BETA',
+    "the window of ALFA cannot wait for a registration that belongs to BETA",
   );
-  assert.equal(recorded.status, 'recorded');
+  assert.equal(recorded.status, "recorded");
   assert.equal(result.movements, 0);
 });
 
-test('a registration of another company does not wait for the rebuild window', async () => {
+test("a registration of another company does not wait for the rebuild window", async () => {
   await seed();
-  await history(ALFA, 'MOV-ALFA', 2);
+  await history(ALFA, "MOV-ALFA", 2);
 
   const alfa = InventoryDb.fromPool(pool, ALFA.value, { applicationRole: TEST_APPLICATION_ROLE });
   const paused = gate();
@@ -207,7 +207,7 @@ test('a registration of another company does not wait for the rebuild window', a
   let registered = false;
   const registration = MovementCommands.register(
     beta.movementDependencies(articles),
-    purchase('MOV-BETA', 5),
+    purchase("MOV-BETA", 5),
   ).then((result) => {
     registered = true;
     return result;
@@ -223,15 +223,15 @@ test('a registration of another company does not wait for the rebuild window', a
 
   const [rebuilt, recorded] = await Promise.all([rebuilding, registration]);
 
-  assert.equal(advanced, true, 'a registration of BETA cannot wait behind the window of ALFA');
-  assert.equal(recorded.status, 'recorded');
+  assert.equal(advanced, true, "a registration of BETA cannot wait behind the window of ALFA");
+  assert.equal(recorded.status, "recorded");
   assert.equal(rebuilt.movements, 1);
 });
 
 // La direccion que importa para la ventana: la reconstruccion de ALFA espera la escritura en vuelo de
 // ALFA y la ve. Sin la ventana compartida del lado que escribe, la reconstruccion no espera, no ve el
 // hecho y la proyeccion queda sin el.
-test('a registration in flight of the company delays its rebuild and lands in the projection', async () => {
+test("a registration in flight of the company delays its rebuild and lands in the projection", async () => {
   await seed();
 
   const alfa = InventoryDb.fromPool(pool, ALFA.value, { applicationRole: TEST_APPLICATION_ROLE });
@@ -253,7 +253,7 @@ test('a registration in flight of the company delays its rebuild and lands in th
     // El registro corre sobre la misma sesion que su repositorio: la pausa con el par tomado tiene que
     // ser adentro de la transaccion del registro, o el bloqueo que se observa es de otro.
     dependencies(pausing, new PgMovementWriter(session), new PgUnitOfWork(session)),
-    purchase('MOV-ALFA', 5),
+    purchase("MOV-ALFA", 5),
   );
   await paused.reached;
 
@@ -272,23 +272,26 @@ test('a registration in flight of the company delays its rebuild and lands in th
   }
 
   const [recorded, result] = await Promise.all([registration, rebuilding]);
-  const projected = await alfa.stocks.reader.findByArticle(pair.articleId, { limit: 10, offset: 0 });
+  const projected = await alfa.stocks.reader.findByArticle(pair.articleId, {
+    limit: 10,
+    offset: 0,
+  });
 
-  assert.equal(waited, true, 'the window has to wait for a registration of its own company');
-  assert.equal(recorded.status, 'recorded');
+  assert.equal(waited, true, "the window has to wait for a registration of its own company");
+  assert.equal(recorded.status, "recorded");
   assert.equal(result.movements, 1);
   assert.deepEqual(
     projected.map((stock) => stock.quantity.value),
     [5],
-    'the movement the window waited for has to be in the rebuilt projection',
+    "the movement the window waited for has to be in the rebuilt projection",
   );
 });
 
 // Las dos empresas avanzan a la vez: es exactamente lo que el `lock table` de la ventana no permitia.
-test('two companies rebuild at the same time', async () => {
+test("two companies rebuild at the same time", async () => {
   await seed();
-  await history(ALFA, 'MOV-ALFA', 2);
-  await history(BETA, 'MOV-BETA', 7);
+  await history(ALFA, "MOV-ALFA", 2);
+  await history(BETA, "MOV-BETA", 7);
 
   const holdOpen = gate();
   const alfa = InventoryDb.fromPool(pool, ALFA.value, { applicationRole: TEST_APPLICATION_ROLE });
@@ -324,7 +327,7 @@ test('two companies rebuild at the same time', async () => {
 
   const [alfaResult, betaResult] = await Promise.all([alfaRebuild, betaRebuild]);
 
-  assert.equal(advanced, true, 'the two companies cannot take turns on one table lock');
+  assert.equal(advanced, true, "the two companies cannot take turns on one table lock");
   assert.equal(alfaResult.movements, 1);
   assert.equal(betaResult.movements, 1);
 });

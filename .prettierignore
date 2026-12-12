@@ -1,0 +1,9 @@
+node_modules/
+dist/
+coverage/
+pnpm-lock.yaml
+.atl/
+
+# El DDL de catalog se escribe como SQL y lo reescribe `pnpm --filter catalog run generate:sql`.
+engines/catalog/src/postgres/schemas/**/*.sql
+engines/catalog/src/postgres/schemas/sql.generated.ts

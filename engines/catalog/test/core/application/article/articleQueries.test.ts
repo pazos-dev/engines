@@ -119,14 +119,10 @@ const verdictsOf = (result: ArticleSearchResult): readonly string[] =>
 
 /** Los ids de los enunciados que volvieron con el artículo. */
 const statementIdsOf = (result: ArticleSearchResult): readonly string[] =>
-  result.items[0]?.compatibilities?.statements.map(
-    (statement) => statement.id,
-  ) ?? [];
+  result.items[0]?.compatibilities?.statements.map((statement) => statement.id) ?? [];
 
 /** Captura el rechazo: la página inválida se distingue por su código. */
-const rejectionOf = async (
-  operation: () => Promise<unknown>,
-): Promise<Error> => {
+const rejectionOf = async (operation: () => Promise<unknown>): Promise<Error> => {
   try {
     await operation();
   } catch (error) {
@@ -171,9 +167,7 @@ class CountingCompatibilityRepository implements CompatibilityRepository {
     return this._inner.findByArticleId(articleId);
   }
 
-  async findMatching(
-    values: readonly CompatibilityValue[],
-  ): Promise<readonly Compatibility[]> {
+  async findMatching(values: readonly CompatibilityValue[]): Promise<readonly Compatibility[]> {
     this._findMatchingCalls += 1;
     return this._inner.findMatching(values);
   }
@@ -383,9 +377,7 @@ describe("ArticleQueries", () => {
   it("rechaza el límite 0 como página inválida", async () => {
     const { queries } = await scenario(manySeeds(3));
 
-    const rejection = await rejectionOf(() =>
-      queries.search({ page: { limit: 0 } }),
-    );
+    const rejection = await rejectionOf(() => queries.search({ page: { limit: 0 } }));
 
     expect(rejection).toBeInstanceOf(InvalidPageError);
     expect(rejection).toMatchObject({ code: "PAGE_INVALID" });
@@ -395,9 +387,7 @@ describe("ArticleQueries", () => {
   it("rechaza el límite 101 como página inválida", async () => {
     const { queries } = await scenario(manySeeds(3));
 
-    const rejection = await rejectionOf(() =>
-      queries.search({ page: { limit: 101 } }),
-    );
+    const rejection = await rejectionOf(() => queries.search({ page: { limit: 101 } }));
 
     expect(rejection).toBeInstanceOf(InvalidPageError);
     expect(rejection).toMatchObject({ code: "PAGE_INVALID" });
@@ -407,9 +397,7 @@ describe("ArticleQueries", () => {
   it("rechaza el offset negativo como página inválida", async () => {
     const { queries } = await scenario(manySeeds(3));
 
-    const rejection = await rejectionOf(() =>
-      queries.search({ page: { offset: -1 } }),
-    );
+    const rejection = await rejectionOf(() => queries.search({ page: { offset: -1 } }));
 
     expect(rejection).toBeInstanceOf(InvalidPageError);
     expect(rejection).toMatchObject({ code: "PAGE_INVALID" });
@@ -419,12 +407,8 @@ describe("ArticleQueries", () => {
   it("rechaza un offset o un límite que no sean enteros", async () => {
     const { queries } = await scenario(manySeeds(3));
 
-    const offsetRejection = await rejectionOf(() =>
-      queries.search({ page: { offset: 1.5 } }),
-    );
-    const limitRejection = await rejectionOf(() =>
-      queries.search({ page: { limit: 2.5 } }),
-    );
+    const offsetRejection = await rejectionOf(() => queries.search({ page: { offset: 1.5 } }));
+    const limitRejection = await rejectionOf(() => queries.search({ page: { limit: 2.5 } }));
 
     expect(offsetRejection).toBeInstanceOf(InvalidPageError);
     expect(offsetRejection).toMatchObject({ code: "PAGE_INVALID" });
@@ -467,31 +451,19 @@ describe("ArticleQueries", () => {
       { id: "p-2", name: "Pantalla A10" },
       { id: "p-3", name: "Funda genérica" },
     ]);
-    await declare(compatibility, "c-1", "p-1", "include", [
-      pair("at-marca", "Samsung"),
-    ]);
-    await declare(compatibility, "c-2", "p-2", "exclude", [
-      pair("at-marca", "Samsung"),
-    ]);
+    await declare(compatibility, "c-1", "p-1", "include", [pair("at-marca", "Samsung")]);
+    await declare(compatibility, "c-2", "p-2", "exclude", [pair("at-marca", "Samsung")]);
 
     const result = await queries.search({
       compatibilities: { values: [pair("at-marca", " samsung ")] },
     });
 
-    expect(verdictsOf(result)).toEqual([
-      "p-3:nada",
-      "p-1:included",
-      "p-2:excluded",
-    ]);
+    expect(verdictsOf(result)).toEqual(["p-3:nada", "p-1:included", "p-2:excluded"]);
   });
 
   it("no trae compatibilidades cuando el artículo no dice nada del equipo", async () => {
-    const { compatibility, queries } = await scenario([
-      { id: "p-1", name: "Pantalla A02" },
-    ]);
-    await declare(compatibility, "c-1", "p-1", "include", [
-      pair("at-marca", "Xiaomi"),
-    ]);
+    const { compatibility, queries } = await scenario([{ id: "p-1", name: "Pantalla A02" }]);
+    await declare(compatibility, "c-1", "p-1", "include", [pair("at-marca", "Xiaomi")]);
 
     const result = await queries.search({
       compatibilities: { values: [pair("at-marca", "Samsung")] },
@@ -502,13 +474,9 @@ describe("ArticleQueries", () => {
   });
 
   it("devuelve sólo los enunciados que cubren el equipo, no todos los del artículo", async () => {
-    const { compatibility, queries } = await scenario([
-      { id: "p-1", name: "Pin de carga" },
-    ]);
+    const { compatibility, queries } = await scenario([{ id: "p-1", name: "Pin de carga" }]);
     await declare(compatibility, "c-1", "p-1", "include", []);
-    await declare(compatibility, "c-2", "p-1", "include", [
-      pair("at-marca", "Xiaomi"),
-    ]);
+    await declare(compatibility, "c-2", "p-1", "include", [pair("at-marca", "Xiaomi")]);
     await declare(compatibility, "c-3", "p-1", "exclude", [
       pair("at-marca", "Samsung"),
       pair("at-modelo", "A02"),
@@ -547,9 +515,7 @@ describe("ArticleQueries", () => {
     const articles = new InMemoryArticleRepository();
     await seeded(articles, [{ id: "p-1", name: "Pantalla A02" }]);
     const countingArticles = new CountingArticleRepository(articles);
-    const counting = new CountingCompatibilityRepository(
-      new InMemoryCompatibilityRepository(),
-    );
+    const counting = new CountingCompatibilityRepository(new InMemoryCompatibilityRepository());
     const queries = new ArticleQueries(countingArticles, counting);
 
     const rejection = await rejectionOf(() =>

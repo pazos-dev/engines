@@ -1,18 +1,12 @@
-import { MovementCommands, StockQueries } from '@pazos-dev/inventory-core';
+import { MovementCommands, StockQueries } from "@pazos-dev/inventory-core";
 
-import {
-  articleCatalog,
-  locations,
-  minimums,
-  reservationWriter,
-  reservations,
-} from './fakes.mjs';
-import { rotating } from './samples.mjs';
-import { seededLocations } from './seed.mjs';
+import { articleCatalog, locations, minimums, reservationWriter, reservations } from "./fakes.mjs";
+import { rotating } from "./samples.mjs";
+import { seededLocations } from "./seed.mjs";
 
 // La fecha del negocio la aporta quien registra el hecho: el dominio no lee el reloj, y una fecha
 // fija hace que dos corridas solo se diferencien en lo que se esta midiendo.
-const OCCURRED_AT = new Date('2026-01-15T10:00:00.000Z');
+const OCCURRED_AT = new Date("2026-01-15T10:00:00.000Z");
 
 /** Tope de la cantidad que manda cada hecho: 1 a 10 unidades, igual para las tres clases. */
 const MAX_QUANTITY = 10;
@@ -36,9 +30,9 @@ export function engineOperations({ db, samples, operations }) {
   // una ventana por clase cada identidad ve las tres, y dos clases pueden caer sobre la misma
   // existencia a la vez, que es la contencion que el bloqueo por par tiene que resolver.
   const windows = {
-    'register-in': rotating(samples.register, 1),
-    'register-out': rotating(samples.register, 1),
-    'register-transfer': rotating(samples.register, 1),
+    "register-in": rotating(samples.register, 1),
+    "register-out": rotating(samples.register, 1),
+    "register-transfer": rotating(samples.register, 1),
   };
   const runId = Date.now().toString(36);
 
@@ -78,14 +72,14 @@ export function engineOperations({ db, samples, operations }) {
     levels: async () => {
       await StockQueries.levels(db.stocks.reader, db.reservations.reader, pairWindow()[0]);
     },
-    'register-in': async () => {
-      const identity = nextIdentity('register-in');
+    "register-in": async () => {
+      const identity = nextIdentity("register-in");
       const id = nextId();
 
       return MovementCommands.register(dependencies, {
         id,
         articleId: identity.articleId,
-        reason: 'purchase',
+        reason: "purchase",
         originWarehouseId: null,
         destinationWarehouseId: identity.warehouseId,
         destinationLotId: identity.lotId,
@@ -94,14 +88,14 @@ export function engineOperations({ db, samples, operations }) {
         occurredAt: OCCURRED_AT,
       });
     },
-    'register-out': async () => {
-      const identity = nextIdentity('register-out');
+    "register-out": async () => {
+      const identity = nextIdentity("register-out");
       const id = nextId();
 
       return MovementCommands.register(dependencies, {
         id,
         articleId: identity.articleId,
-        reason: 'sale',
+        reason: "sale",
         originWarehouseId: identity.warehouseId,
         originLotId: identity.lotId,
         originLocationId: identity.locationId,
@@ -110,8 +104,8 @@ export function engineOperations({ db, samples, operations }) {
         occurredAt: OCCURRED_AT,
       });
     },
-    'register-transfer': async () => {
-      const identity = nextIdentity('register-transfer');
+    "register-transfer": async () => {
+      const identity = nextIdentity("register-transfer");
       const id = nextId();
 
       return MovementCommands.register(dependencies, {
@@ -119,7 +113,7 @@ export function engineOperations({ db, samples, operations }) {
         articleId: identity.articleId,
         // El vocabulario no tiene un motivo de traslado: `adjustment` es el unico que no limita el
         // sentido del hecho, y un traslado tiene los dos.
-        reason: 'adjustment',
+        reason: "adjustment",
         originWarehouseId: identity.warehouseId,
         originLotId: identity.lotId,
         originLocationId: identity.locationId,

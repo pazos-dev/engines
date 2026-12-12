@@ -1,14 +1,14 @@
-import type { LocationId } from '../location/index.js';
-import { Quantity } from '../shared/value-objects/quantity.js';
-import { DateRules } from '../shared/rules/date.js';
-import { NumberRules } from '../shared/rules/number.js';
-import { TextRules } from '../shared/rules/text.js';
-import { Stock } from '../stock/index.js';
-import { StockRules } from '../stock/rules.js';
-import type { LotId } from '../stock/value-objects/lot-id.js';
-import { WarehouseId } from '../warehouse/index.js';
-import { MovementError } from './errors.js';
-import { MOVEMENT_REASONS, REASON_DIRECTIONS, type MovementReason } from './reason.js';
+import type { LocationId } from "../location/index.js";
+import { Quantity } from "../shared/value-objects/quantity.js";
+import { DateRules } from "../shared/rules/date.js";
+import { NumberRules } from "../shared/rules/number.js";
+import { TextRules } from "../shared/rules/text.js";
+import type { Stock } from "../stock/index.js";
+import { StockRules } from "../stock/rules.js";
+import type { LotId } from "../stock/value-objects/lot-id.js";
+import { WarehouseId } from "../warehouse/index.js";
+import { MovementError } from "./errors.js";
+import { MOVEMENT_REASONS, REASON_DIRECTIONS, type MovementReason } from "./reason.js";
 
 /**
  * Reglas del movimiento.
@@ -19,7 +19,7 @@ import { MOVEMENT_REASONS, REASON_DIRECTIONS, type MovementReason } from './reas
 export class MovementRules {
   private constructor() {}
 
-  static readonly KINDS = ['inbound', 'outbound', 'transfer'] as const;
+  static readonly KINDS = ["inbound", "outbound", "transfer"] as const;
 
   /** Almacen presente o ausente: un identificador vacio falla como identificador invalido. */
   static warehouseOrNull(value: string | null | undefined): WarehouseId | null {
@@ -91,15 +91,15 @@ export class MovementRules {
     }
 
     if (second !== undefined) {
-      return 'transfer';
+      return "transfer";
     }
 
-    return first.direction === 'in' ? 'inbound' : 'outbound';
+    return first.direction === "in" ? "inbound" : "outbound";
   }
 
   /** El efecto sobre la existencia: el sentido lo dice el efecto, no quien lo aplica. */
   static applyTo(effect: StockEffect, stock: Stock, quantity: Quantity): Stock {
-    return effect.direction === 'in' ? stock.increase(quantity) : stock.decrease(quantity);
+    return effect.direction === "in" ? stock.increase(quantity) : stock.decrease(quantity);
   }
 
   /**
@@ -148,7 +148,7 @@ export class MovementRules {
           warehouseId: origin,
           lotId: originLot,
           locationId: originLocation,
-          direction: 'out',
+          direction: "out",
         } as const),
       );
     }
@@ -158,7 +158,7 @@ export class MovementRules {
           warehouseId: destination,
           lotId: destinationLot,
           locationId: destinationLocation,
-          direction: 'in',
+          direction: "in",
         } as const),
       );
     }
@@ -170,7 +170,7 @@ export class MovementRules {
   static assertReasonDirections(effects: readonly StockEffect[], reason: MovementReason): void {
     const allowed = REASON_DIRECTIONS[reason];
 
-    if (allowed === 'both') {
+    if (allowed === "both") {
       return;
     }
 
@@ -186,7 +186,7 @@ export class MovementRules {
    * que declararlo; si no se sigue por lote, declararlo apuntaria a una existencia que no existe.
    */
   static assertLotPolicy(effects: readonly StockEffect[], policy: LotPolicy): void {
-    if (policy === 'required') {
+    if (policy === "required") {
       if (effects.some((effect) => effect.lotId === null)) {
         throw MovementError.lotRequired();
       }
@@ -203,11 +203,11 @@ export class MovementRules {
 export type MovementKind = (typeof MovementRules.KINDS)[number];
 
 /** Politica de lote del articulo: el catalogo dice si el hecho tiene que declarar lote. */
-export type LotPolicy = 'none' | 'required';
+export type LotPolicy = "none" | "required";
 
 export interface StockEffect {
   readonly warehouseId: WarehouseId;
   readonly lotId: LotId | null;
   readonly locationId: LocationId | null;
-  readonly direction: 'in' | 'out';
+  readonly direction: "in" | "out";
 }

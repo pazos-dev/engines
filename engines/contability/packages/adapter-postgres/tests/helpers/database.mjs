@@ -1,14 +1,14 @@
-import { randomBytes } from 'node:crypto';
-import pg from 'pg';
+import { randomBytes } from "node:crypto";
+import pg from "pg";
 
 // The suite needs a real engine: an in-memory store cannot prove atomicity, isolation or an exclusion
 // constraint, which is the whole point of this adapter (docs/INTEGRATION.md, HA01 and HA02).
 // Never a skip: if the server is missing the suite fails and says so.
 export const ADMIN_DATABASE_URL =
-  process.env.CONTABILITY_TEST_DATABASE_URL ?? 'postgres://postgres@127.0.0.1:5432/postgres';
+  process.env.CONTABILITY_TEST_DATABASE_URL ?? "postgres://postgres@127.0.0.1:5432/postgres";
 
 function databaseName() {
-  return `contability_test_${process.pid}_${randomBytes(4).toString('hex')}`;
+  return `contability_test_${process.pid}_${randomBytes(4).toString("hex")}`;
 }
 
 function urlFor(name) {
@@ -46,11 +46,11 @@ export async function withDatabase(work) {
 
 /** PostgreSQL error codes the tests assert on, so a failure names the rule and not a message string. */
 export const PG_ERROR = {
-  UNIQUE_VIOLATION: '23505',
-  EXCLUSION_VIOLATION: '23P01',
-  FOREIGN_KEY_VIOLATION: '23503',
-  CHECK_VIOLATION: '23514',
-  INVALID_TEXT_REPRESENTATION: '22P02',
+  UNIQUE_VIOLATION: "23505",
+  EXCLUSION_VIOLATION: "23P01",
+  FOREIGN_KEY_VIOLATION: "23503",
+  CHECK_VIOLATION: "23514",
+  INVALID_TEXT_REPRESENTATION: "22P02",
 };
 
 export async function expectCode(promise, code, label) {
@@ -58,7 +58,9 @@ export async function expectCode(promise, code, label) {
     await promise;
   } catch (error) {
     if (error.code !== code) {
-      throw new Error(`${label}: se esperaba el código ${code} y llegó ${error.code}: ${error.message}`);
+      throw new Error(
+        `${label}: se esperaba el código ${code} y llegó ${error.code}: ${error.message}`,
+      );
     }
     return;
   }

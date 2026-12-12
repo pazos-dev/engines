@@ -1,5 +1,5 @@
-import type { StockPair } from '../stock/index.js';
-import { ApplicationError } from '../shared/errors/application-error.js';
+import type { StockPair } from "../stock/index.js";
+import { ApplicationError } from "../shared/errors/application-error.js";
 
 /**
  * La cantidad pedida supera lo disponible del par articulo + almacen.
@@ -34,7 +34,7 @@ export class InsufficientAvailableStockError extends ApplicationError {
   ): InsufficientAvailableStockError {
     return new InsufficientAvailableStockError(
       `insufficient available stock for the article ${pair.articleId.value} in the warehouse ${pair.warehouseId.value}: available ${available}, requested ${requested}`,
-      'InsufficientAvailableStockError',
+      "InsufficientAvailableStockError",
       pair,
       available,
       requested,

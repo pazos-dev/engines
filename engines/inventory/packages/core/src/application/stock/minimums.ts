@@ -1,7 +1,7 @@
-import { ArticleId } from '../../domain/shared/index.js';
-import { StockMinimum, type StockMinimumDto } from '../../domain/stock/index.js';
-import { WarehouseId } from '../../domain/warehouse/index.js';
-import type { StockMinimumKey, StockMinimumReader, StockMinimumWriter } from './ports.js';
+import { ArticleId } from "../../domain/shared/index.js";
+import { StockMinimum, type StockMinimumDto } from "../../domain/stock/index.js";
+import { WarehouseId } from "../../domain/warehouse/index.js";
+import type { StockMinimumKey, StockMinimumReader, StockMinimumWriter } from "./ports.js";
 
 /** El par llega como texto porque viene del borde; la identidad se valida antes de tocar el puerto. */
 export interface StockMinimumKeyInput {

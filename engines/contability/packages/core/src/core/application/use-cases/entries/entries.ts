@@ -1,6 +1,6 @@
-import { JournalEntry } from '../../../domain/entries/index.js';
-import { AccountingDate } from '../../../domain/period/index.js';
-import type { ApplicationDeps } from '../../ports.js';
+import { JournalEntry } from "../../../domain/entries/index.js";
+import { AccountingDate } from "../../../domain/period/index.js";
+import type { ApplicationDeps } from "../../ports.js";
 import type {
   AddEntryLineInput,
   ChangeEntryHeaderInput,
@@ -11,7 +11,7 @@ import type {
   RemoveEntryLineInput,
   ReversePostedEntryInput,
   ReversePostedEntryResult,
-} from '../../dto.js';
+} from "../../dto.js";
 import {
   requireAccountOfPlan,
   requireActiveJournal,
@@ -23,20 +23,26 @@ import {
   requireOpenPeriodContaining,
   requirePeriod,
   requirePostableAccount,
-} from '../shared/rules.js';
-import { fingerprintOf, Idempotency } from '../shared/index.js';
-import { draftResultOf, lineOf, normalizedLine, normalizedRates, postedResultOf, rateOf } from './result.js';
-import { requireLedgerCurrency, requireNoPostedReversal, requireNoReversal } from './rules.js';
+} from "../shared/rules.js";
+import { fingerprintOf, Idempotency } from "../shared/index.js";
+import {
+  draftResultOf,
+  lineOf,
+  normalizedLine,
+  normalizedRates,
+  postedResultOf,
+  rateOf,
+} from "./result.js";
+import { requireLedgerCurrency, requireNoPostedReversal, requireNoReversal } from "./rules.js";
 
-const CREATE_OPERATION = 'createEntryDraft';
-const ADD_OPERATION = 'addEntryLine';
-const REMOVE_OPERATION = 'removeEntryLine';
-const CHANGE_HEADER_OPERATION = 'changeEntryHeader';
-const POST_OPERATION = 'postEntry';
-const REVERSE_OPERATION = 'reversePostedEntry';
+const CREATE_OPERATION = "createEntryDraft";
+const ADD_OPERATION = "addEntryLine";
+const REMOVE_OPERATION = "removeEntryLine";
+const CHANGE_HEADER_OPERATION = "changeEntryHeader";
+const POST_OPERATION = "postEntry";
+const REVERSE_OPERATION = "reversePostedEntry";
 
 export class Entries {
-
   /**
    * Creates the draft that `postEntry` later posts.
    *
@@ -45,8 +51,20 @@ export class Entries {
    * an open period or a balanced entry: a draft may be prepared against a journal that is reactivated
    * later, and every posting rule is re-checked by `postEntry` anyway.
    */
-  static async createDraft(deps: ApplicationDeps, input: CreateEntryDraftInput): Promise<EntryDraftResult> {
-    const { ledgerId, entryId, journalId, periodId, accountingDate, description, lines, idempotencyKey } = input;
+  static async createDraft(
+    deps: ApplicationDeps,
+    input: CreateEntryDraftInput,
+  ): Promise<EntryDraftResult> {
+    const {
+      ledgerId,
+      entryId,
+      journalId,
+      periodId,
+      accountingDate,
+      description,
+      lines,
+      idempotencyKey,
+    } = input;
     const fingerprint = fingerprintOf({
       ledgerId,
       entryId,
@@ -65,7 +83,8 @@ export class Entries {
         await requireFreeEntryId(scope, ledgerId, entryId);
         await requireJournal(scope, ledgerId, journalId);
         await requirePeriod(scope, ledgerId, periodId);
-        for (const line of lines) await requireAccountOfPlan(scope, line.accountId, chartOfAccountsId);
+        for (const line of lines)
+          await requireAccountOfPlan(scope, line.accountId, chartOfAccountsId);
 
         const draft = lines.reduce(
           (entry, line) => entry.addLine(lineOf(line)),
@@ -124,7 +143,10 @@ export class Entries {
    * It does not query accounts: the line that is leaving has nothing to validate. The aggregate owns the
    * state rules: a posted entry rejects removals, and an unknown line id is `ENTRY_LINE_NOT_FOUND`.
    */
-  static async removeLine(deps: ApplicationDeps, input: RemoveEntryLineInput): Promise<EntryDraftResult> {
+  static async removeLine(
+    deps: ApplicationDeps,
+    input: RemoveEntryLineInput,
+  ): Promise<EntryDraftResult> {
     const { ledgerId, entryId, lineId, idempotencyKey } = input;
     const fingerprint = fingerprintOf({ ledgerId, entryId, lineId });
 
@@ -154,9 +176,20 @@ export class Entries {
    * entry is rejected with `ENTRY_STATE`, and changing the header does not revalidate the lines: a draft may
    * stay unbalanced and be fixed later.
    */
-  static async changeHeader(deps: ApplicationDeps, input: ChangeEntryHeaderInput): Promise<EntryDraftResult> {
-    const { ledgerId, entryId, journalId, periodId, accountingDate, description, idempotencyKey } = input;
-    const fingerprint = fingerprintOf({ ledgerId, entryId, journalId, periodId, accountingDate, description });
+  static async changeHeader(
+    deps: ApplicationDeps,
+    input: ChangeEntryHeaderInput,
+  ): Promise<EntryDraftResult> {
+    const { ledgerId, entryId, journalId, periodId, accountingDate, description, idempotencyKey } =
+      input;
+    const fingerprint = fingerprintOf({
+      ledgerId,
+      entryId,
+      journalId,
+      periodId,
+      accountingDate,
+      description,
+    });
 
     return deps.unitOfWork.run(async (scope) => {
       const idempotency = Idempotency.of(scope, CHANGE_HEADER_OPERATION, ledgerId);
@@ -212,7 +245,8 @@ export class Entries {
         const entry = await requireEntry(scope, ledgerId, entryId);
         await requireActiveJournal(scope, ledgerId, entry.journalId);
         await requireOpenPeriodContaining(scope, ledgerId, entry.periodId, entry.accountingDate);
-        for (const line of entry.lines) await requirePostableAccount(scope, line.accountId, chartOfAccountsId);
+        for (const line of entry.lines)
+          await requirePostableAccount(scope, line.accountId, chartOfAccountsId);
         await requireNoPostedReversal(scope, ledgerId, entry);
 
         // The rates are hydrated after every application guard and before the number is asked for, so an
@@ -249,8 +283,19 @@ export class Entries {
    * never converted and is not in the ledger's currency is the one case still rejected with
    * `LEDGER_CURRENCY_MISMATCH`, because there is nothing to mirror.
    */
-  static async reverse(deps: ApplicationDeps, input: ReversePostedEntryInput): Promise<ReversePostedEntryResult> {
-    const { ledgerId, originalEntryId, reversalEntryId, periodId, accountingDate, description, idempotencyKey } = input;
+  static async reverse(
+    deps: ApplicationDeps,
+    input: ReversePostedEntryInput,
+  ): Promise<ReversePostedEntryResult> {
+    const {
+      ledgerId,
+      originalEntryId,
+      reversalEntryId,
+      periodId,
+      accountingDate,
+      description,
+      idempotencyKey,
+    } = input;
     const fingerprint = fingerprintOf({
       ledgerId,
       originalEntryId,
@@ -279,7 +324,8 @@ export class Entries {
 
         await requireActiveJournal(scope, ledgerId, original.journalId);
         await requireOpenPeriodContaining(scope, ledgerId, periodId, draft.accountingDate);
-        for (const line of draft.lines) await requirePostableAccount(scope, line.accountId, chartOfAccountsId);
+        for (const line of draft.lines)
+          await requirePostableAccount(scope, line.accountId, chartOfAccountsId);
         await requireFreeEntryId(scope, ledgerId, reversalEntryId);
         await requireNoReversal(scope, ledgerId, originalEntryId);
 
@@ -290,7 +336,10 @@ export class Entries {
           functionalCurrency: ledger.currency,
           rates: [],
         });
-        const result: ReversePostedEntryResult = { ...postedResultOf(posted), reversalOfEntryId: originalEntryId };
+        const result: ReversePostedEntryResult = {
+          ...postedResultOf(posted),
+          reversalOfEntryId: originalEntryId,
+        };
 
         await scope.entries.save(posted);
 

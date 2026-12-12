@@ -5,10 +5,7 @@ import Category from "../../domain/category/category.js";
 import type CategoryRepository from "../../domain/category/categoryRepository.js";
 import { newId } from "../shared/newId.js";
 import { normalizeName } from "../shared/normalizeName.js";
-import {
-  CategoryAlreadyExistsError,
-  CategoryNotFoundError,
-} from "./categoryErrors.js";
+import { CategoryAlreadyExistsError, CategoryNotFoundError } from "./categoryErrors.js";
 
 /** Datos para dar de alta una categoría: `attributes` son nombres, no ids. */
 export interface CreateCategoryInput {
@@ -42,10 +39,7 @@ export default class CategoryCommands {
   private readonly _categoryRepository: CategoryRepository;
   private readonly _attributeRepository: AttributeRepository;
 
-  constructor(
-    categoryRepository: CategoryRepository,
-    attributeRepository: AttributeRepository,
-  ) {
+  constructor(categoryRepository: CategoryRepository, attributeRepository: AttributeRepository) {
     this._categoryRepository = categoryRepository;
     this._attributeRepository = attributeRepository;
   }
@@ -55,9 +49,7 @@ export default class CategoryCommands {
     // cambiarla a mitad del caso de uso y saltear la comprobación del id.
     const { id: requestedId, name, attributes } = input;
     const id = requestedId === undefined ? newId() : requestedId;
-    const resolved = await this.resolveAttributes(
-      attributes === undefined ? [] : attributes,
-    );
+    const resolved = await this.resolveAttributes(attributes === undefined ? [] : attributes);
 
     // El constructor valida una sola vez: un id nulo o en blanco no llega al puerto.
     const category = new Category(id, name, resolved.attributeIds);
@@ -96,10 +88,7 @@ export default class CategoryCommands {
    * Solo se llama con una categoría ya validada, así que un rechazo del
    * dominio nunca deja escrituras sueltas.
    */
-  private async persist(
-    category: Category,
-    created: readonly Attribute[],
-  ): Promise<Category> {
+  private async persist(category: Category, created: readonly Attribute[]): Promise<Category> {
     for (const attribute of created) {
       await this._attributeRepository.save(attribute);
     }
@@ -145,9 +134,7 @@ export default class CategoryCommands {
    * lo devuelve para que se escriba después de validar la categoría. Los ids
    * vuelven sin repetir y en el orden pedido.
    */
-  private async resolveAttributes(
-    names: readonly string[],
-  ): Promise<ResolvedAttributes> {
+  private async resolveAttributes(names: readonly string[]): Promise<ResolvedAttributes> {
     // Una lista nula no es una lista vacía: se rechaza antes de leer el puerto.
     AttributeGuard.validNames(names);
 

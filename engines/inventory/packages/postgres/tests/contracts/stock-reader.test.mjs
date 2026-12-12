@@ -1,16 +1,16 @@
-import assert from 'node:assert/strict';
-import test, { after } from 'node:test';
+import assert from "node:assert/strict";
+import test, { after } from "node:test";
 
-import { ArticleId, CompanyId, LotId, Stock, WarehouseId } from '@pazos-dev/inventory-core';
-import { stockReaderContract } from '@pazos-dev/inventory-core/contracts';
+import { ArticleId, CompanyId, LotId, Stock, WarehouseId } from "@pazos-dev/inventory-core";
+import { stockReaderContract } from "@pazos-dev/inventory-core/contracts";
 
-import { PgSession } from '../../dist/index.js';
-import { PgStockRepository } from '../../dist/index.js';
-import { TEST_APPLICATION_ROLE, createPool, resetDatabase } from '../support/database.mjs';
-import { seedLocation, seedWarehouse } from '../support/seed.mjs';
+import { PgSession } from "../../dist/index.js";
+import { PgStockRepository } from "../../dist/index.js";
+import { TEST_APPLICATION_ROLE, createPool, resetDatabase } from "../support/database.mjs";
+import { seedLocation, seedWarehouse } from "../support/seed.mjs";
 
 const pool = createPool();
-const COMPANY = new CompanyId('stock-reader-contract');
+const COMPANY = new CompanyId("stock-reader-contract");
 const session = new PgSession(pool, COMPANY, TEST_APPLICATION_ROLE);
 
 after(async () => {
@@ -20,19 +20,19 @@ after(async () => {
 // Almacenes y ubicaciones que las claves foraneas exigen. La suite escribe existencias; las filas
 // padre que no le tocan a ella las crea el fixture.
 async function seedParents() {
-  await seedWarehouse(pool, COMPANY, 'WH-1', 'Central');
-  await seedWarehouse(pool, COMPANY, 'WH-2', 'Norte');
+  await seedWarehouse(pool, COMPANY, "WH-1", "Central");
+  await seedWarehouse(pool, COMPANY, "WH-2", "Norte");
   await seedLocation(pool, COMPANY, {
-    id: 'LOC-1',
-    warehouseId: 'WH-1',
-    segments: ['A', '1'],
-    code: 'LOC-1',
+    id: "LOC-1",
+    warehouseId: "WH-1",
+    segments: ["A", "1"],
+    code: "LOC-1",
   });
   await seedLocation(pool, COMPANY, {
-    id: 'LOC-2',
-    warehouseId: 'WH-1',
-    segments: ['A', '2'],
-    code: 'LOC-2',
+    id: "LOC-2",
+    warehouseId: "WH-1",
+    segments: ["A", "2"],
+    code: "LOC-2",
   });
 }
 
@@ -46,10 +46,10 @@ async function createReader() {
 
 stockReaderContract({ createReader });
 
-test('stock reader refuses a cursor that does not exist instead of ending the reading', async () => {
+test("stock reader refuses a cursor that does not exist instead of ending the reading", async () => {
   const reader = await createReader();
-  const article = new ArticleId('ART-1');
-  const warehouse = new WarehouseId('WH-1');
+  const article = new ArticleId("ART-1");
+  const warehouse = new WarehouseId("WH-1");
 
   await reader.saveMany([
     new Stock({
@@ -71,14 +71,14 @@ test('stock reader refuses a cursor that does not exist instead of ending the re
         {
           articleId: article,
           warehouseId: warehouse,
-          lotId: new LotId('LOT-UNKNOWN'),
+          lotId: new LotId("LOT-UNKNOWN"),
           locationId: null,
         },
         10,
       ),
     (error) =>
-      error.name === 'UnknownStockCursorError' &&
+      error.name === "UnknownStockCursorError" &&
       error.message ===
-        'there is no stock for article ART-1, warehouse WH-1, lot LOT-UNKNOWN and location none: the reading cannot continue from it',
+        "there is no stock for article ART-1, warehouse WH-1, lot LOT-UNKNOWN and location none: the reading cannot continue from it",
   );
 });

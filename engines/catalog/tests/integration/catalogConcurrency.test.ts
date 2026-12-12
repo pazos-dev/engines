@@ -2,24 +2,17 @@ import { describe, expect, it } from "vitest";
 
 import Attribute from "../../src/core/domain/attribute/attribute.js";
 import Category from "../../src/core/domain/category/category.js";
-import {
-  assertCatalogName,
-  Catalog,
-  PostgresConstraintError,
-} from "../../src/postgres/index.js";
+import { assertCatalogName, Catalog, PostgresConstraintError } from "../../src/postgres/index.js";
 import { pgConnectionString } from "./postgresHarness.js";
 
 /** Un sufijo propio: el catálogo de esta suite no se repite entre corridas. */
-const suffix = (): string =>
-  Math.random().toString(36).slice(2, 8).padEnd(6, "0");
+const suffix = (): string => Math.random().toString(36).slice(2, 8).padEnd(6, "0");
 
 /** Un catálogo con sus cuatro esquemas creados, listo para escribir. */
 const openCatalog = async (label: string): Promise<Catalog> => {
   const catalog = Catalog.open({
     connectionString: pgConnectionString(),
-    catalogName: assertCatalogName(
-      `catalog_test_concurrente_${label}_${suffix()}`,
-    ),
+    catalogName: assertCatalogName(`catalog_test_concurrente_${label}_${suffix()}`),
     poolSize: 2,
   });
 
@@ -30,9 +23,7 @@ const openCatalog = async (label: string): Promise<Catalog> => {
 
 /** Borra los esquemas del catálogo: cada prueba deja la base como la encontró. */
 const dropCatalog = async (catalog: Catalog): Promise<void> => {
-  await catalog.pool.query(
-    `drop schema if exists ${catalog.schemas.join(", ")} cascade`,
-  );
+  await catalog.pool.query(`drop schema if exists ${catalog.schemas.join(", ")} cascade`);
 };
 
 /**
@@ -62,13 +53,15 @@ const twoWayBarrier = (): (() => Promise<void>) => {
 describe("Dos transacciones concurrentes del mismo catálogo", () => {
   it("corren en clientes distintos y no ven lo que la otra no commiteó", async () => {
     const catalog = await openCatalog("manos");
-    const arrive = twoWayBarrier();
+    // Dos barreras, no una: nadie vuelve de la transacción —y por lo tanto nadie commitea— antes de que
+    // las dos hayan leído. Con una sola, la rama que leía primero podía volver y commitear antes del
+    // `SELECT` de la otra, y entonces la otra sí veía lo commiteado: la prueba fallaba por su propio
+    // tiempo, no por el motor.
+    const arrivedAfterWrite = twoWayBarrier();
+    const arrivedAfterRead = twoWayBarrier();
 
-    /** Escribe su atributo, espera a la otra rama y se mira a sí misma. */
-    const race = async (
-      id: string,
-      name: string,
-    ): Promise<{ pid: number; seesOther: boolean }> => {
+    /** Escribe su atributo, espera a la otra rama, se mira a sí misma y espera a que la otra también lea. */
+    const race = async (id: string, name: string): Promise<{ pid: number; seesOther: boolean }> => {
       const other = id === "a-uno" ? "a-dos" : "a-uno";
 
       return catalog.transaction(async () => {
@@ -79,20 +72,18 @@ describe("Dos transacciones concurrentes del mismo catálogo", () => {
         );
         const pid = rows[0]?.pid ?? 0;
 
-        await arrive();
+        await arrivedAfterWrite();
 
-        return {
-          pid,
-          seesOther: (await catalog.attributes().findById(other)) !== null,
-        };
+        const seesOther = (await catalog.attributes().findById(other)) !== null;
+
+        await arrivedAfterRead();
+
+        return { pid, seesOther };
       });
     };
 
     try {
-      const [first, second] = await Promise.all([
-        race("a-uno", "Uno"),
-        race("a-dos", "Dos"),
-      ]);
+      const [first, second] = await Promise.all([race("a-uno", "Uno"), race("a-dos", "Dos")]);
 
       // Cada transacción tomó su propia conexión del pool: no comparten cliente.
       expect(first.pid).not.toBe(second.pid);
@@ -135,9 +126,7 @@ describe("Dos transacciones concurrentes del mismo catálogo", () => {
       // La categoría declara un atributo que nadie guardó: la clave foránea lo rechaza y
       // el adaptador lo nombra.
       await expect(
-        catalog
-          .categories()
-          .save(new Category("cat-ropa", "Ropa", ["a-marca"])),
+        catalog.categories().save(new Category("cat-ropa", "Ropa", ["a-marca"])),
       ).rejects.toBeInstanceOf(PostgresConstraintError);
 
       expect(catalog.pool.totalCount).toBe(catalog.pool.idleCount);

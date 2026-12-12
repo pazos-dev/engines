@@ -1,5 +1,5 @@
-import { BENCH_COMPANY } from './database.mjs';
-import { rotating } from './samples.mjs';
+import { BENCH_COMPANY } from "./database.mjs";
+import { rotating } from "./samples.mjs";
 import {
   EXISTS_IN_WAREHOUSE,
   FIND_BY_ARTICLE,
@@ -7,7 +7,7 @@ import {
   FIND_MANY,
   findByPairsValues,
   findManyValues,
-} from './sql.mjs';
+} from "./sql.mjs";
 
 /**
  * El modo `direct` manda el SQL del adaptador por el mismo cliente `pg` y nada mas: no construye

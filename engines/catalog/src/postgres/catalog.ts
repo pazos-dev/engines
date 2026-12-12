@@ -4,18 +4,12 @@ import type ArticleRepository from "../core/domain/article/articleRepository.js"
 import type AttributeRepository from "../core/domain/attribute/attributeRepository.js";
 import type CategoryRepository from "../core/domain/category/categoryRepository.js";
 import type CompatibilityRepository from "../core/domain/compatibility/compatibilityRepository.js";
-import createSchema, {
-  assertCatalogName,
-  type CreateSchemaOptions,
-} from "./createSchema.js";
+import createSchema, { assertCatalogName, type CreateSchemaOptions } from "./createSchema.js";
 import PostgresArticleRepository from "./articles/repository.js";
 import PostgresAttributeRepository from "./attributes/repository.js";
 import PostgresCategoryRepository from "./categories/repository.js";
 import PostgresCompatibilityRepository from "./compatibilities/repository.js";
-import PostgresSession, {
-  type SqlSession,
-  type TransactionOptions,
-} from "./session.js";
+import PostgresSession, { type SqlSession, type TransactionOptions } from "./session.js";
 import {
   catalogSchemasOf,
   catalogSearchPath,
@@ -129,15 +123,9 @@ export default class Catalog {
    * corre sobre el pool y no sobre la sesión. Los extras del llamador —si los pide— los
    * fija la sesión en cada transacción, para el SQL suelto que corra por ella.
    */
-  static withPool(
-    pool: Pool,
-    options: string | CatalogBorrowedOptions = {},
-  ): Catalog {
-    const borrowed =
-      typeof options === "string" ? { catalogName: options } : options;
-    const name = assertCatalogName(
-      borrowed.catalogName ?? DEFAULT_CATALOG_NAME,
-    );
+  static withPool(pool: Pool, options: string | CatalogBorrowedOptions = {}): Catalog {
+    const borrowed = typeof options === "string" ? { catalogName: options } : options;
+    const name = assertCatalogName(borrowed.catalogName ?? DEFAULT_CATALOG_NAME);
 
     return new Catalog(
       new PostgresSession(
@@ -203,10 +191,7 @@ export default class Catalog {
    * agregados—; si no, la abre y decide el `commit` o el `rollback`. El motor no ofrece
    * esto como puerto porque no coordina agregados entre sí; esto es del almacén.
    */
-  transaction<T>(
-    work: () => Promise<T>,
-    options: TransactionOptions = {},
-  ): Promise<T> {
+  transaction<T>(work: () => Promise<T>, options: TransactionOptions = {}): Promise<T> {
     return this.channel.transaction(work, options);
   }
 
@@ -218,9 +203,7 @@ export default class Catalog {
    * `catalog_test_*` o con `confirmDestructiveReset` explícito. Sobre una sesión ajena no
    * corre: el esquema lo administra quien la abrió.
    */
-  async createSchema(
-    options: CreateSchemaOptions = {},
-  ): Promise<readonly string[]> {
+  async createSchema(options: CreateSchemaOptions = {}): Promise<readonly string[]> {
     if (this.connection === null) {
       throw new Error(
         "este catálogo corre sobre una sesión ajena: el esquema lo crea quien la abrió",

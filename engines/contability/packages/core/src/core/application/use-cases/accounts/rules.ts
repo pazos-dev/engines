@@ -1,6 +1,6 @@
-import * as errors from '../../errors.js';
-import type { UnitOfWorkScope } from '../../ports.js';
-import { requireAccountOfPlan } from '../shared/rules.js';
+import * as errors from "../../errors.js";
+import type { UnitOfWorkScope } from "../../ports.js";
+import { requireAccountOfPlan } from "../shared/rules.js";
 
 /**
  * Preconditions of the accounts area.
@@ -11,8 +11,12 @@ import { requireAccountOfPlan } from '../shared/rules.js';
  */
 
 /** An id already taken is rejected: registering never overwrites a stored account. */
-export async function requireFreeAccountId(scope: UnitOfWorkScope, accountId: string): Promise<void> {
-  if ((await scope.accounts.findById(accountId)) !== undefined) throw errors.accountAlreadyExists(accountId);
+export async function requireFreeAccountId(
+  scope: UnitOfWorkScope,
+  accountId: string,
+): Promise<void> {
+  if ((await scope.accounts.findById(accountId)) !== undefined)
+    throw errors.accountAlreadyExists(accountId);
 }
 
 /** Code uniqueness is scoped by chart of accounts (A05): the same code in another plan is another account. */
@@ -37,5 +41,6 @@ export async function requireGroupingParent(
   // postable account can receive postings, so ACCOUNT_HAS_MOVEMENTS cannot fire through this API: it is a
   // defence-in-depth guard against a store where a grouping account already carries posted lines.
   if (parent.postingAllowed) throw errors.accountParentNotGrouping(parentId);
-  if (await scope.postedMovements.hasPostedLines(parentId)) throw errors.accountHasMovements(parentId);
+  if (await scope.postedMovements.hasPostedLines(parentId))
+    throw errors.accountHasMovements(parentId);
 }

@@ -9,10 +9,7 @@ import {
 import type Article from "../../core/domain/article/article.js";
 import type { ArticleAttributeValue } from "../../core/domain/article/article.js";
 import { SkuAlreadyExistsError } from "../../core/domain/article/articleErrors.js";
-import type {
-  ArticleFilter,
-  ArticlePage,
-} from "../../core/domain/article/articleQuery.js";
+import type { ArticleFilter, ArticlePage } from "../../core/domain/article/articleQuery.js";
 import type ArticleRepository from "../../core/domain/article/articleRepository.js";
 import type { ArticleState } from "../../core/domain/article/articleRepository.js";
 import type { ArticleVariantData } from "../../core/domain/article/articleVariant.js";
@@ -20,11 +17,7 @@ import { foldText } from "../../core/domain/shared/foldText.js";
 import { assertSchemaName } from "../createSchema.js";
 import type { CatalogSchemas } from "../schemas/index.js";
 import { diagnoseRows, type SqlSession } from "../session.js";
-import {
-  foreignKeyViolation,
-  PostgresConstraintError,
-  uniqueViolation,
-} from "../shared/index.js";
+import { foreignKeyViolation, PostgresConstraintError, uniqueViolation } from "../shared/index.js";
 import PostgresArticleQueries from "./queries.js";
 
 /** La primera revisión de un artículo: la del alta (S6). */
@@ -93,10 +86,9 @@ export default class PostgresArticleRepository implements ArticleRepository {
   async insert(article: Article): Promise<void> {
     try {
       await this.session.transaction(async () => {
-        const taken = await this.session.query(
-          `select 1 from ${this.own}.articles where id = $1`,
-          [article.id],
-        );
+        const taken = await this.session.query(`select 1 from ${this.own}.articles where id = $1`, [
+          article.id,
+        ]);
 
         if ((taken.rowCount ?? 0) > 0) {
           throw new ArticleAlreadyExistsError(article.id);
@@ -107,13 +99,7 @@ export default class PostgresArticleRepository implements ArticleRepository {
         await this.session.query(
           `insert into ${this.own}.articles (id, name, name_folded, category_id, revision)
          values ($1, $2, $3, $4, $5)`,
-          [
-            article.id,
-            article.name,
-            foldText(article.name),
-            article.categoryId,
-            FIRST_REVISION,
-          ],
+          [article.id, article.name, foldText(article.name), article.categoryId, FIRST_REVISION],
         );
 
         await this.writeValues(article.id, article.attributes);
@@ -135,13 +121,7 @@ export default class PostgresArticleRepository implements ArticleRepository {
                 category_id = $5,
                 revision = revision + 1
           where id = $1 and revision = $2`,
-          [
-            article.id,
-            expectedRevision,
-            article.name,
-            foldText(article.name),
-            article.categoryId,
-          ],
+          [article.id, expectedRevision, article.name, foldText(article.name), article.categoryId],
         );
 
         if ((written.rowCount ?? 0) === 0) {
@@ -150,10 +130,7 @@ export default class PostgresArticleRepository implements ArticleRepository {
 
         // El sku se juzga después de la revisión y sin contar los del propio
         // artículo, que se están reemplazando (S6). Si falla, revierte la revisión.
-        await this.ensureSkusAreFree(
-          article,
-          await this.variantIdsOf(article.id),
-        );
+        await this.ensureSkusAreFree(article, await this.variantIdsOf(article.id));
 
         // Las listas se escriben por delta: la fila que no cambió no se toca (S19).
         await this.syncValues(article.id, article.attributes);
@@ -166,10 +143,7 @@ export default class PostgresArticleRepository implements ArticleRepository {
 
   async remove(id: string): Promise<void> {
     await this.session.transaction(async () => {
-      await this.session.query(
-        `delete from ${this.own}.articles where id = $1`,
-        [id],
-      );
+      await this.session.query(`delete from ${this.own}.articles where id = $1`, [id]);
     });
   }
 
@@ -183,10 +157,7 @@ export default class PostgresArticleRepository implements ArticleRepository {
    * Sin artículo no hay revisión que juzgar; con artículo, la revisión guardada no
    * es la esperada y algo cambió desde la lectura.
    */
-  private async rejectionOf(
-    id: string,
-    expectedRevision: number,
-  ): Promise<Error> {
+  private async rejectionOf(id: string, expectedRevision: number): Promise<Error> {
     const { rows } = await this.session.query<{ revision: number }>(
       `select revision from ${this.own}.articles where id = $1`,
       [id],
@@ -247,11 +218,7 @@ export default class PostgresArticleRepository implements ArticleRepository {
     await this.session.query(
       `insert into ${this.own}.article_values (article_id, position, attribute_id, value)
        ${this.articleValueRows}`,
-      [
-        articleId,
-        values.map((value) => value.attributeId),
-        values.map((value) => value.value),
-      ],
+      [articleId, values.map((value) => value.attributeId), values.map((value) => value.value)],
     );
   }
 
@@ -285,15 +252,9 @@ export default class PostgresArticleRepository implements ArticleRepository {
        ${this.variantValueRows}`,
       [
         variants.flatMap((variant) => variant.attributes.map(() => variant.id)),
-        variants.flatMap((variant) =>
-          variant.attributes.map((_, slot) => slot),
-        ),
-        variants.flatMap((variant) =>
-          variant.attributes.map((value) => value.attributeId),
-        ),
-        variants.flatMap((variant) =>
-          variant.attributes.map((value) => value.value),
-        ),
+        variants.flatMap((variant) => variant.attributes.map((_, slot) => slot)),
+        variants.flatMap((variant) => variant.attributes.map((value) => value.attributeId)),
+        variants.flatMap((variant) => variant.attributes.map((value) => value.value)),
       ],
     );
   }
@@ -320,11 +281,7 @@ export default class PostgresArticleRepository implements ArticleRepository {
                 value = excluded.value
           where (${this.own}.article_values.attribute_id, ${this.own}.article_values.value)
                 is distinct from (excluded.attribute_id, excluded.value)`,
-        [
-          articleId,
-          values.map((value) => value.attributeId),
-          values.map((value) => value.value),
-        ],
+        [articleId, values.map((value) => value.attributeId), values.map((value) => value.value)],
       );
     }
 
@@ -356,11 +313,7 @@ export default class PostgresArticleRepository implements ArticleRepository {
             select 1 from unnest($2::text[], $3::int[]) as kept (id, position)
              where kept.id = v.id and kept.position = v.position
           )`,
-      [
-        articleId,
-        variants.map((variant) => variant.id),
-        variants.map((_, position) => position),
-      ],
+      [articleId, variants.map((variant) => variant.id), variants.map((_, position) => position)],
     );
 
     if (variants.length === 0) {
@@ -398,9 +351,7 @@ export default class PostgresArticleRepository implements ArticleRepository {
    * variante que quedó con menos valores pierde los de más adelante, y la que
    * quedó sin valores los pierde todos.
    */
-  private async syncVariantValues(
-    variants: readonly ArticleVariantData[],
-  ): Promise<void> {
+  private async syncVariantValues(variants: readonly ArticleVariantData[]): Promise<void> {
     if (variants.some((variant) => variant.attributes.length > 0)) {
       await this.session.query(
         `insert into ${this.own}.article_variant_values (variant_id, position, attribute_id, value)
@@ -412,18 +363,10 @@ export default class PostgresArticleRepository implements ArticleRepository {
                  ${this.own}.article_variant_values.value)
                 is distinct from (excluded.attribute_id, excluded.value)`,
         [
-          variants.flatMap((variant) =>
-            variant.attributes.map(() => variant.id),
-          ),
-          variants.flatMap((variant) =>
-            variant.attributes.map((_, slot) => slot),
-          ),
-          variants.flatMap((variant) =>
-            variant.attributes.map((value) => value.attributeId),
-          ),
-          variants.flatMap((variant) =>
-            variant.attributes.map((value) => value.value),
-          ),
+          variants.flatMap((variant) => variant.attributes.map(() => variant.id)),
+          variants.flatMap((variant) => variant.attributes.map((_, slot) => slot)),
+          variants.flatMap((variant) => variant.attributes.map((value) => value.attributeId)),
+          variants.flatMap((variant) => variant.attributes.map((value) => value.value)),
         ],
       );
     }
@@ -433,10 +376,7 @@ export default class PostgresArticleRepository implements ArticleRepository {
          using unnest($1::text[], $2::int[]) as kept (variant_id, kept_values)
         where vv.variant_id = kept.variant_id
           and vv.position >= kept.kept_values`,
-      [
-        variants.map((variant) => variant.id),
-        variants.map((variant) => variant.attributes.length),
-      ],
+      [variants.map((variant) => variant.id), variants.map((variant) => variant.attributes.length)],
     );
   }
 

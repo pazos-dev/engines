@@ -1,5 +1,5 @@
-import type { Account } from '../../core/domain/account/index.js';
-import type { JournalEntry } from '../../core/domain/entries/index.js';
+import type { Account } from "../../core/domain/account/index.js";
+import type { JournalEntry } from "../../core/domain/entries/index.js";
 import type {
   AccountRepository,
   EntryNumberSequence,
@@ -10,8 +10,8 @@ import type {
   PeriodRepository,
   PostedEntriesQuery,
   PostedMovementsQuery,
-} from '../../core/application/ports.js';
-import { copyResult, keyOf, type MemoryMaps } from './store.js';
+} from "../../core/application/ports.js";
+import { copyResult, keyOf, type MemoryMaps } from "./store.js";
 
 /** The store holder exists so a failing unit of work can swap the whole set of maps at once. */
 export interface StoreHolder {
@@ -41,7 +41,8 @@ export function createPorts(store: StoreHolder) {
     },
     async findByCode(chartOfAccountsId, code) {
       for (const account of store.maps.accounts.values()) {
-        if (account.chartOfAccountsId === chartOfAccountsId && account.code.value === code) return account;
+        if (account.chartOfAccountsId === chartOfAccountsId && account.code.value === code)
+          return account;
       }
       return undefined;
     },
@@ -96,7 +97,8 @@ export function createPorts(store: StoreHolder) {
     async findReversalsOf(ledgerId, originalEntryId) {
       const reversals: JournalEntry[] = [];
       for (const entry of store.maps.entries.values()) {
-        if (entry.ledgerId === ledgerId && entry.reversalOfEntryId === originalEntryId) reversals.push(entry);
+        if (entry.ledgerId === ledgerId && entry.reversalOfEntryId === originalEntryId)
+          reversals.push(entry);
       }
       return reversals;
     },
@@ -141,7 +143,8 @@ export function createPorts(store: StoreHolder) {
   const postedMovements: PostedMovementsQuery = {
     async hasPostedLines(accountId) {
       for (const entry of store.maps.entries.values()) {
-        if (entry.status === 'POSTED' && entry.lines.some((line) => line.accountId === accountId)) return true;
+        if (entry.status === "POSTED" && entry.lines.some((line) => line.accountId === accountId))
+          return true;
       }
       return false;
     },
@@ -156,8 +159,9 @@ export function createPorts(store: StoreHolder) {
     async findPostedMovements(ledgerId, criteria, page) {
       const matching: JournalEntry[] = [];
       for (const entry of store.maps.entries.values()) {
-        if (entry.ledgerId !== ledgerId || entry.status !== 'POSTED') continue;
-        if (criteria.from !== undefined && entry.accountingDate.compare(criteria.from) < 0) continue;
+        if (entry.ledgerId !== ledgerId || entry.status !== "POSTED") continue;
+        if (criteria.from !== undefined && entry.accountingDate.compare(criteria.from) < 0)
+          continue;
         if (criteria.to !== undefined && entry.accountingDate.compare(criteria.to) > 0) continue;
         if (
           criteria.accountId !== undefined &&
@@ -187,7 +191,17 @@ export function createPorts(store: StoreHolder) {
     },
   };
 
-  return { ledgers, accounts, journals, periods, entries, idempotency, entryNumbers, postedMovements, postedEntries };
+  return {
+    ledgers,
+    accounts,
+    journals,
+    periods,
+    entries,
+    idempotency,
+    entryNumbers,
+    postedMovements,
+    postedEntries,
+  };
 }
 
 /** A cursor this adapter did not produce starts at the beginning instead of throwing at the caller. */

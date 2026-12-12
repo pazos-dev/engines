@@ -3,16 +3,16 @@ import {
   WarehouseId,
   type CreateWarehouseDto,
   type UpdateWarehouseDto,
-} from '../../domain/warehouse/index.js';
-import type { LocationReader } from '../location/index.js';
-import type { StockReader } from '../stock/index.js';
-import { WarehouseInUseError } from './errors.js';
-import type { WarehouseWriter } from './ports.js';
+} from "../../domain/warehouse/index.js";
+import type { LocationReader } from "../location/index.js";
+import type { StockReader } from "../stock/index.js";
+import { WarehouseInUseError } from "./errors.js";
+import type { WarehouseWriter } from "./ports.js";
 
 /** Repetir el alta no es un hecho nuevo: `idTaken` devuelve el almacen que ya estaba. */
 export type WarehouseCreation =
-  | { readonly status: 'created'; readonly warehouse: Warehouse }
-  | { readonly status: 'idTaken'; readonly warehouse: Warehouse };
+  | { readonly status: "created"; readonly warehouse: Warehouse }
+  | { readonly status: "idTaken"; readonly warehouse: Warehouse };
 
 export class WarehouseCommands {
   private constructor() {}
@@ -24,21 +24,18 @@ export class WarehouseCommands {
     const warehouse = new Warehouse(dto);
 
     const insertion = await writer.insert(warehouse);
-    if (insertion.status === 'idTaken') {
-      return { status: 'idTaken', warehouse: insertion.warehouse };
+    if (insertion.status === "idTaken") {
+      return { status: "idTaken", warehouse: insertion.warehouse };
     }
 
-    return { status: 'created', warehouse };
+    return { status: "created", warehouse };
   }
 
   /**
    * La identidad no se cambia: el DTO de cambio lleva el id para encontrar el almacen y solo el
    * nombre como dato nuevo.
    */
-  static async update(
-    writer: WarehouseWriter,
-    dto: UpdateWarehouseDto,
-  ): Promise<Warehouse | null> {
+  static async update(writer: WarehouseWriter, dto: UpdateWarehouseDto): Promise<Warehouse | null> {
     const warehouse = new Warehouse(dto);
 
     // El booleano dice si el almacen existia, no si cambio algo: repetir los mismos datos lo devuelve.
@@ -67,7 +64,7 @@ export class WarehouseCommands {
     if (hasStock || hasLocations) {
       throw WarehouseInUseError.stillHolds(
         warehouseId,
-        hasStock && hasLocations ? 'both' : hasStock ? 'stock' : 'locations',
+        hasStock && hasLocations ? "both" : hasStock ? "stock" : "locations",
       );
     }
 

@@ -1,5 +1,5 @@
-import type { UnitOfWorkScope } from '../../ports.js';
-import { idempotencyConflict } from '../../errors.js';
+import type { UnitOfWorkScope } from "../../ports.js";
+import { idempotencyConflict } from "../../errors.js";
 
 /**
  * Fingerprint of the request a replay is compared against.
@@ -14,7 +14,7 @@ import { idempotencyConflict } from '../../errors.js';
  */
 export function fingerprintOf(request: { readonly [field: string]: unknown }): string {
   const fields = Object.keys(request)
-    .filter((field) => field !== 'idempotencyKey' && request[field] !== undefined)
+    .filter((field) => field !== "idempotencyKey" && request[field] !== undefined)
     .sort();
 
   return JSON.stringify(fields.map((field) => [field, request[field]]));
@@ -56,7 +56,11 @@ export class Idempotency {
    * `work` must save inside itself: the record is written after it returns, so a failed save leaves no replay
    * behind.
    */
-  async execute<T>(key: string | undefined, fingerprint: string, work: () => Promise<T>): Promise<T> {
+  async execute<T>(
+    key: string | undefined,
+    fingerprint: string,
+    work: () => Promise<T>,
+  ): Promise<T> {
     const stored = await this.#replay<T>(key, fingerprint);
     if (stored !== undefined) return stored;
 
@@ -82,6 +86,9 @@ export class Idempotency {
   async #remember(key: string | undefined, fingerprint: string, result: unknown): Promise<void> {
     if (key === undefined) return;
 
-    await this.#scope.idempotency.record(this.#ledgerId, this.#operation, key, { fingerprint, result });
+    await this.#scope.idempotency.record(this.#ledgerId, this.#operation, key, {
+      fingerprint,
+      result,
+    });
   }
 }

@@ -1,5 +1,5 @@
-import type { LocationId } from '../../domain/location/index.js';
-import { ApplicationError } from '../shared/errors/application-error.js';
+import type { LocationId } from "../../domain/location/index.js";
+import { ApplicationError } from "../shared/errors/application-error.js";
 
 /**
  * La ubicacion todavia guarda existencias, asi que no se puede borrar.
@@ -18,7 +18,7 @@ export class LocationInUseError extends ApplicationError {
   static holdsStock(locationId: LocationId): LocationInUseError {
     return new LocationInUseError(
       `the location ${locationId.value} still holds stock`,
-      'LocationInUseError',
+      "LocationInUseError",
       locationId,
     );
   }

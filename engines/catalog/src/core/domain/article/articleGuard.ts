@@ -23,13 +23,9 @@ export default class ArticleGuard {
   }
 
   /** La lista de valores ya resuelta de una variante, antes de copiarla. */
-  static validVariantAttributes(
-    attributes: readonly ArticleAttributeValue[],
-  ): void {
+  static validVariantAttributes(attributes: readonly ArticleAttributeValue[]): void {
     if (!Array.isArray(attributes)) {
-      throw new InvalidArticleError(
-        "los atributos de la variante deben ser una lista",
-      );
+      throw new InvalidArticleError("los atributos de la variante deben ser una lista");
     }
   }
 
@@ -75,13 +71,7 @@ export default class ArticleGuard {
     declared: readonly Attribute[],
     values: readonly ArticleAttributeValue[],
   ): ArticleAttributeValue[] {
-    return ArticleGuard.partValues(
-      declaredBy,
-      "del artículo",
-      declared,
-      false,
-      values,
-    );
+    return ArticleGuard.partValues(declaredBy, "del artículo", declared, false, values);
   }
 
   /** Los valores de una variante: los de los atributos que crean variante. */
@@ -99,9 +89,7 @@ export default class ArticleGuard {
    *
    * Sin variantes no hay artículo: el motor no inventa combinaciones.
    */
-  static variantData(
-    variants: readonly ArticleVariantData[],
-  ): readonly ArticleVariantData[] {
+  static variantData(variants: readonly ArticleVariantData[]): readonly ArticleVariantData[] {
     if (!Array.isArray(variants)) {
       throw new InvalidArticleError("las variantes deben ser una lista");
     }
@@ -116,16 +104,12 @@ export default class ArticleGuard {
   }
 
   /** El sku de una variante no se repite dentro del mismo artículo. */
-  static distinctSkus(
-    variants: readonly ArticleVariant[],
-  ): readonly ArticleVariant[] {
+  static distinctSkus(variants: readonly ArticleVariant[]): readonly ArticleVariant[] {
     const skus = new Set<string>();
 
     for (const variant of variants) {
       if (skus.has(variant.sku)) {
-        throw new InvalidArticleError(
-          `el sku ${variant.sku} está repetido en el artículo`,
-        );
+        throw new InvalidArticleError(`el sku ${variant.sku} está repetido en el artículo`);
       }
 
       skus.add(variant.sku);
@@ -169,9 +153,7 @@ export default class ArticleGuard {
     const rejected = creatingVariants
       ? "no crea variantes: su valor va en el artículo"
       : "crea variantes: su valor va en la variante";
-    const byId = new Map(
-      declared.map((attribute) => [attribute.id, attribute]),
-    );
+    const byId = new Map(declared.map((attribute) => [attribute.id, attribute]));
     const given = new Map<string, string>();
 
     for (const { attributeId, value } of values) {
@@ -191,9 +173,7 @@ export default class ArticleGuard {
       }
 
       if (given.has(attributeId)) {
-        throw new InvalidArticleError(
-          `el atributo ${attributeId} está repetido`,
-        );
+        throw new InvalidArticleError(`el atributo ${attributeId} está repetido`);
       }
 
       given.set(attributeId, value);

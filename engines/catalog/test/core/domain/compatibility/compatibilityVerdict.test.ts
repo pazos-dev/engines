@@ -37,9 +37,7 @@ describe("resolveVerdict", () => {
   });
 
   it("excluye con un objetivo vacío, que también significa todos", () => {
-    expect(
-      verdictOf([statement("exclude", [])], [pair("at-marca", "Samsung")]),
-    ).toBe("excluded");
+    expect(verdictOf([statement("exclude", [])], [pair("at-marca", "Samsung")])).toBe("excluded");
   });
 
   it("exige que coincidan todos los pares del objetivo", () => {
@@ -57,9 +55,7 @@ describe("resolveVerdict", () => {
     const target = [pair("at-marca", "Samsung"), pair("at-modelo", "A02")];
 
     expect(verdictOf([statement("include", target)], [])).toBeNull();
-    expect(
-      verdictOf([statement("include", target)], [pair("at-marca", "Samsung")]),
-    ).toBeNull();
+    expect(verdictOf([statement("include", target)], [pair("at-marca", "Samsung")])).toBeNull();
   });
 
   it("no coincide cuando el valor es de otra marca", () => {
@@ -85,12 +81,7 @@ describe("resolveVerdict", () => {
   it("no le importa el orden de los pares", () => {
     expect(
       verdictOf(
-        [
-          statement("include", [
-            pair("at-marca", "Samsung"),
-            pair("at-modelo", "A02"),
-          ]),
-        ],
+        [statement("include", [pair("at-marca", "Samsung"), pair("at-modelo", "A02")])],
         [pair("at-modelo", "A02"), pair("at-marca", "Samsung")],
       ),
     ).toBe("included");
@@ -99,35 +90,23 @@ describe("resolveVerdict", () => {
   it("gana el enunciado más específico sobre uno más amplio", () => {
     const statements = [
       statement("include", [pair("at-marca", "Samsung")]),
-      statement("exclude", [
-        pair("at-marca", "Samsung"),
-        pair("at-modelo", "A02"),
-      ]),
+      statement("exclude", [pair("at-marca", "Samsung"), pair("at-modelo", "A02")]),
     ];
 
-    expect(
-      verdictOf(statements, [
-        pair("at-marca", "Samsung"),
-        pair("at-modelo", "A02"),
-      ]),
-    ).toBe("excluded");
+    expect(verdictOf(statements, [pair("at-marca", "Samsung"), pair("at-modelo", "A02")])).toBe(
+      "excluded",
+    );
   });
 
   it("gana el más específico aunque sea un include frente a un exclude amplio", () => {
     const statements = [
       statement("exclude", [pair("at-marca", "Samsung")]),
-      statement("include", [
-        pair("at-marca", "Samsung"),
-        pair("at-modelo", "A02"),
-      ]),
+      statement("include", [pair("at-marca", "Samsung"), pair("at-modelo", "A02")]),
     ];
 
-    expect(
-      verdictOf(statements, [
-        pair("at-marca", "Samsung"),
-        pair("at-modelo", "A02"),
-      ]),
-    ).toBe("included");
+    expect(verdictOf(statements, [pair("at-marca", "Samsung"), pair("at-modelo", "A02")])).toBe(
+      "included",
+    );
   });
 
   it("a igual especificidad gana el exclude", () => {
@@ -136,9 +115,7 @@ describe("resolveVerdict", () => {
       statement("exclude", [pair("at-marca", "Samsung")]),
     ];
 
-    expect(verdictOf(statements, [pair("at-marca", "Samsung")])).toBe(
-      "excluded",
-    );
+    expect(verdictOf(statements, [pair("at-marca", "Samsung")])).toBe("excluded");
   });
 
   it("no se pronuncia cuando ningún enunciado coincide", () => {

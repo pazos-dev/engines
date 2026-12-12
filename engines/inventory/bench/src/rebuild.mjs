@@ -1,4 +1,4 @@
-import { StockRebuild } from '@pazos-dev/inventory-core';
+import { StockRebuild } from "@pazos-dev/inventory-core";
 
 /**
  * El tamano de pagina de la reconstruccion: la pagina del flujo, mil. No es el techo de los listados

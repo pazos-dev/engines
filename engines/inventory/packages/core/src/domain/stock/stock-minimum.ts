@@ -1,8 +1,8 @@
-import { ArticleId } from '../shared/index.js';
-import type { Quantity } from '../shared/value-objects/quantity.js';
-import { WarehouseId } from '../warehouse/index.js';
-import type { StockMinimumDto } from './dto.js';
-import { StockRules } from './rules.js';
+import { ArticleId } from "../shared/index.js";
+import type { Quantity } from "../shared/value-objects/quantity.js";
+import { WarehouseId } from "../warehouse/index.js";
+import type { StockMinimumDto } from "./dto.js";
+import { StockRules } from "./rules.js";
 
 /**
  * Minimo de existencia de un articulo dentro de un almacen.

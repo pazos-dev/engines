@@ -1,0 +1,86 @@
+name: check
+
+# The same commands the repository documents: `pnpm lint`, `pnpm check` (build, typecheck and tests of
+# every engine, in that order, because each adapter typechecks against the built declarations of its own
+# core) and `pnpm format:check`. Nothing here is invented for CI — a tree that passes here is a tree that
+# passed locally. The written standard those gates enforce lives in `docs/engineering-standard.md`.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # The durable adapters prove their guarantees against a real engine: an in-memory store cannot
+    # demonstrate isolation, atomicity or an exclusion constraint. A service container keeps the suite a
+    # single command, `pnpm check`, exactly like a human runs it.
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      # The names the suites actually read, spelled out so the connection is a visible contract instead
+      # of a default buried in a test helper. inventory ignores both: it bootstraps its own throwaway
+      # cluster on 127.0.0.1:55432.
+      CATALOG_PG_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+      CONTABILITY_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+
+      # The pnpm version is not repeated here: it comes from `packageManager` in the root package.json.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          # `engines.node` asks for >=24 at the root and in the engines that declared it.
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # inventory's postgres adapter proves itself against a cluster it creates with `initdb`/`pg_ctl`,
+      # so the server binaries have to be reachable; the runner image ships them outside PATH. The
+      # service container above does not provide them.
+      - name: Put the PostgreSQL server binaries on PATH
+        run: |
+          if command -v initdb >/dev/null; then
+            exit 0
+          fi
+          # The image ships PostgreSQL but not its server binaries on PATH. Version-sorted, so the newest
+          # wins if the image ever carries more than one.
+          server_bin="$(printf '%s\n' /usr/lib/postgresql/*/bin | sort -V | tail -1 || true)"
+          if [ ! -d "${server_bin}" ]; then
+            echo "No PostgreSQL server binaries available: inventory's suite cannot bootstrap its cluster." >&2
+            exit 1
+          fi
+          echo "${server_bin}" >> "${GITHUB_PATH}"
+
+      - run: pnpm lint
+
+      - run: pnpm check
+
+      # `format:check` covers the code of every engine from one configuration at the root; the
+      # Markdown docs are excluded on purpose. It runs after `pnpm check` because the catalog build
+      # regenerates SQL, and the formatted tree is the one that has to survive CI.
+      - run: pnpm format:check

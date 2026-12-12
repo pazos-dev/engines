@@ -1,4 +1,4 @@
-import { DomainError } from '../shared/errors/domain-error.js';
+import { DomainError } from "../shared/errors/domain-error.js";
 
 /**
  * Raiz de los errores del agregado existencia.
@@ -11,20 +11,18 @@ export class StockError extends DomainError {
   static insufficientStock(available: number, requested: number): StockError {
     return new StockError(
       `insufficient stock: available ${available}, requested ${requested}`,
-      'InsufficientStockError',
+      "InsufficientStockError",
     );
   }
 
   /** Un minimo que no puede ser una cantidad no se guarda a medias: se rechaza al construirlo. */
-  static invalidMinimum(
-    message = 'stock minimum must be a non-negative safe integer',
-  ): StockError {
-    return new StockError(message, 'InvalidStockMinimumError');
+  static invalidMinimum(message = "stock minimum must be a non-negative safe integer"): StockError {
+    return new StockError(message, "InvalidStockMinimumError");
   }
 
   /** Una version que no puede ser una cuenta de escrituras se rechaza al construirla. */
-  static invalidVersion(message = 'stock version must be a non-negative safe integer'): StockError {
-    return new StockError(message, 'InvalidStockVersionError');
+  static invalidVersion(message = "stock version must be a non-negative safe integer"): StockError {
+    return new StockError(message, "InvalidStockVersionError");
   }
 }
 
@@ -35,7 +33,7 @@ export class StockError extends DomainError {
  * problema del lote mismo; por eso tiene su clase, igual que `ArticleIdError`.
  */
 export class LotIdError extends DomainError {
-  static invalid(message = 'lot id must be a non-empty string'): LotIdError {
-    return new LotIdError(message, 'InvalidLotIdError');
+  static invalid(message = "lot id must be a non-empty string"): LotIdError {
+    return new LotIdError(message, "InvalidLotIdError");
   }
 }

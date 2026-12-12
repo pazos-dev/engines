@@ -7,10 +7,10 @@ import type {
   StockPair,
   StockReader,
   WarehouseId,
-} from '@pazos-dev/inventory-core';
-import { Stock } from '@pazos-dev/inventory-core';
+} from "@pazos-dev/inventory-core";
+import { Stock } from "@pazos-dev/inventory-core";
 
-import type { PgSession } from '../pg/index.js';
+import type { PgSession } from "../pg/index.js";
 
 /** Fila de `stock`: las columnas se nombran una por una, nunca `select *`. */
 type StockRow = {
@@ -23,7 +23,7 @@ type StockRow = {
 };
 
 const SELECT_STOCK =
-  'select article_id, warehouse_id, lot_id, location_id, quantity, version from stock';
+  "select article_id, warehouse_id, lot_id, location_id, quantity, version from stock";
 
 /**
  * La terna que ordena la lectura y que el cursor continua: almacen, lote y ubicacion, con los nulos
@@ -49,12 +49,12 @@ export class UnknownStockCursorError extends Error {
   constructor(cursor: StockKey) {
     super(
       `there is no stock for article ${cursor.articleId.value}, ` +
-        `warehouse ${cursor.warehouseId.value}, lot ${cursor.lotId?.value ?? 'none'} ` +
-        `and location ${cursor.locationId?.value ?? 'none'}: ` +
-        'the reading cannot continue from it',
+        `warehouse ${cursor.warehouseId.value}, lot ${cursor.lotId?.value ?? "none"} ` +
+        `and location ${cursor.locationId?.value ?? "none"}: ` +
+        "the reading cannot continue from it",
     );
 
-    this.name = 'UnknownStockCursorError';
+    this.name = "UnknownStockCursorError";
     this.cursor = cursor;
   }
 }
@@ -219,8 +219,8 @@ export class PgStockReader implements StockReader {
       [
         ...scope.values,
         after.warehouseId.value,
-        after.lotId?.value ?? '',
-        after.locationId?.value ?? '',
+        after.lotId?.value ?? "",
+        after.locationId?.value ?? "",
         limit,
       ],
     );
@@ -235,7 +235,7 @@ export class PgStockReader implements StockReader {
   ): { where: string; values: readonly unknown[] } {
     const company = this.session.requireCompany();
     const values: unknown[] = [company.value, articleId.value];
-    let where = 'company_id = $1 and article_id = $2';
+    let where = "company_id = $1 and article_id = $2";
 
     if (filter?.warehouseId !== undefined) {
       values.push(filter.warehouseId.value);
@@ -296,7 +296,7 @@ export class PgStockReader implements StockReader {
     // Una existencia en cero sigue siendo una fila del almacen: la pregunta es por la fila, no por
     // la cantidad.
     const { rows } = await this.session.query<{ present: boolean }>(
-      'select exists (select 1 from stock where company_id = $1 and warehouse_id = $2) as present',
+      "select exists (select 1 from stock where company_id = $1 and warehouse_id = $2) as present",
       [company.value, warehouseId.value],
     );
 

@@ -1,12 +1,12 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
+import assert from "node:assert/strict";
+import test from "node:test";
 
-import { ArticleId, CompanyId, LotId, WarehouseId } from '@pazos-dev/inventory-core';
+import { ArticleId, CompanyId, LotId, WarehouseId } from "@pazos-dev/inventory-core";
 
-import { PgLotArrivalReader } from '../dist/index.js';
+import { PgLotArrivalReader } from "../dist/index.js";
 
-const article = new ArticleId('ART-1');
-const warehouse = new WarehouseId('WH-1');
+const article = new ArticleId("ART-1");
+const warehouse = new WarehouseId("WH-1");
 
 // Los parametros de la consulta del adaptador son empresa, articulos, almacenes y lotes: el lote va
 // cuarto, y se nombra para que el doble no dependa de un indice sin explicacion.
@@ -26,7 +26,7 @@ function sessionThatMutates(keys, mutation) {
 
   return {
     session: {
-      requireCompany: () => new CompanyId('bench'),
+      requireCompany: () => new CompanyId("bench"),
       query: async (_sql, parameters) => {
         asked.push(parameters[LOT_PARAMETER]);
 
@@ -41,11 +41,11 @@ function sessionThatMutates(keys, mutation) {
   };
 }
 
-test('the reader takes both branches of the identity from the same snapshot', async () => {
-  const keys = [key(new LotId('LOT-1')), key(null)];
+test("the reader takes both branches of the identity from the same snapshot", async () => {
+  const keys = [key(new LotId("LOT-1")), key(null)];
   const { session, asked } = sessionThatMutates(keys, (pending) => {
     // Lo que llega mientras la primera consulta esta en vuelo: un pedido nuevo, que no estaba.
-    pending.push(key(null), key(new LotId('LOT-2')));
+    pending.push(key(null), key(new LotId("LOT-2")));
   });
 
   await new PgLotArrivalReader(session).firstEntryOrder(keys);
@@ -53,6 +53,6 @@ test('the reader takes both branches of the identity from the same snapshot', as
   assert.equal(asked.length, 2);
   // El lote se pide entero y el caso sin lote tambien: el pedido que llego tarde no entra en ninguna
   // de las dos ramas, porque las dos se arman antes de la primera consulta.
-  assert.deepEqual(asked[0], ['LOT-1']);
+  assert.deepEqual(asked[0], ["LOT-1"]);
   assert.deepEqual(asked[1], [null]);
 });

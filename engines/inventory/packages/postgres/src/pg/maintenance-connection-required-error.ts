@@ -1,4 +1,4 @@
-import { ApplicationError } from '@pazos-dev/inventory-core';
+import { ApplicationError } from "@pazos-dev/inventory-core";
 
 /**
  * La reconstruccion global se apoya en una conexion que las politicas de la base no alcanzan: el dueno
@@ -10,10 +10,10 @@ import { ApplicationError } from '@pazos-dev/inventory-core';
  */
 export class MaintenanceConnectionRequiredError extends ApplicationError {
   constructor(
-    message = 'the global rebuild needs a connection the row level policies do not reach —the owner ' +
-      'of the tables, or a role with bypassrls—: with this one the enumeration sees no company and ' +
-      'the rebuild would do nothing, in silence',
+    message = "the global rebuild needs a connection the row level policies do not reach —the owner " +
+      "of the tables, or a role with bypassrls—: with this one the enumeration sees no company and " +
+      "the rebuild would do nothing, in silence",
   ) {
-    super(message, 'MaintenanceConnectionRequiredError');
+    super(message, "MaintenanceConnectionRequiredError");
   }
 }

@@ -39,8 +39,7 @@ export const searchTokens = (text: string | undefined): readonly string[] => {
  * medido en el catálogo de prueba, 489 ms contra los 302 ms del recorrido por
  * nombre. Con dos o más tokens el score discrimina y el orden es el de la spec.
  */
-export const ordersByMatchScore = (tokens: readonly string[]): boolean =>
-  tokens.length > 1;
+export const ordersByMatchScore = (tokens: readonly string[]): boolean => tokens.length > 1;
 
 /**
  * Cuántos de esos tokens aparecen en el nombre ya plegado (S3).
@@ -49,7 +48,5 @@ export const ordersByMatchScore = (tokens: readonly string[]): boolean =>
  * anclaje (S2), así que el score es una cuenta de coincidencias, no un ranking de
  * relevancia. Sin tokens vale cero.
  */
-export const matchScoreOf = (
-  foldedName: string,
-  tokens: readonly string[],
-): number => tokens.filter((token) => foldedName.includes(token)).length;
+export const matchScoreOf = (foldedName: string, tokens: readonly string[]): number =>
+  tokens.filter((token) => foldedName.includes(token)).length;

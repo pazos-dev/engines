@@ -1,8 +1,8 @@
-import type { Account } from '../../../domain/account/index.js';
-import type { AccountingDate } from '../../../domain/period/index.js';
-import type { Ledger } from '../../../domain/ledger/index.js';
-import type { Money } from '../../../domain/shared/money/index.js';
-import type { ApplicationDeps, UnitOfWorkScope } from '../../ports.js';
+import type { Account } from "../../../domain/account/index.js";
+import type { AccountingDate } from "../../../domain/period/index.js";
+import type { Ledger } from "../../../domain/ledger/index.js";
+import type { Money } from "../../../domain/shared/money/index.js";
+import type { ApplicationDeps, UnitOfWorkScope } from "../../ports.js";
 import type {
   AccountBalancesInput,
   AccountBalancesResult,
@@ -10,11 +10,11 @@ import type {
   AccountMovementsInput,
   AccountMovementsResult,
   TrialBalanceResult,
-} from '../../dto.js';
-import { requireAccountOfPlan } from '../shared/rules.js';
-import { aggregateRows, totalsByAccount } from './aggregate.js';
-import { decodeCursor, movementPage, movementRows, openingBalanceOf } from './movements.js';
-import { requireReportLedger, requireReportLimit, requireReportRange } from './rules.js';
+} from "../../dto.js";
+import { requireAccountOfPlan } from "../shared/rules.js";
+import { aggregateRows, totalsByAccount } from "./aggregate.js";
+import { decodeCursor, movementPage, movementRows, openingBalanceOf } from "./movements.js";
+import { requireReportLedger, requireReportLimit, requireReportRange } from "./rules.js";
 
 /** What both reports read before returning a contract of their own; neither writes and neither has a key. */
 interface PreparedReport {
@@ -39,7 +39,6 @@ interface PreparedReport {
  * the first version (D5).
  */
 export class Reports {
-
   /**
    * Balances per account for the range, one row per account of the chart.
    *
@@ -70,7 +69,10 @@ export class Reports {
    * because finding the difference is the main use of a trial balance and an exception would hide it behind
    * the error the caller is already looking for.
    */
-  static async trialBalance(deps: ApplicationDeps, input: AccountBalancesInput): Promise<TrialBalanceResult> {
+  static async trialBalance(
+    deps: ApplicationDeps,
+    input: AccountBalancesInput,
+  ): Promise<TrialBalanceResult> {
     return deps.unitOfWork.run(async (scope) => {
       const report = await prepare(scope, input);
 
@@ -115,7 +117,13 @@ export class Reports {
       const limit = requireReportLimit(input.limit);
       const cursor = input.cursor === undefined ? undefined : decodeCursor(input.cursor);
 
-      const opening = await openingBalanceOf(scope, ledger.id, ledger.currency, account.id, range.from);
+      const opening = await openingBalanceOf(
+        scope,
+        ledger.id,
+        ledger.currency,
+        account.id,
+        range.from,
+      );
       const rows = await movementRows(scope, ledger.id, account.id, range, opening);
       const page = movementPage(rows, opening, limit, cursor);
 
@@ -137,7 +145,10 @@ export class Reports {
  * when two conditions are invalid at once: the ledger, the dates, the accounts of its chart, the movements
  * of the range, and the rows derived from that accumulated work.
  */
-async function prepare(scope: UnitOfWorkScope, input: AccountBalancesInput): Promise<PreparedReport> {
+async function prepare(
+  scope: UnitOfWorkScope,
+  input: AccountBalancesInput,
+): Promise<PreparedReport> {
   const ledger = await requireReportLedger(scope, input.ledgerId);
   const range = requireReportRange(input);
   const accounts: readonly Account[] = await scope.accounts.findByChart(ledger.chartOfAccountsId);

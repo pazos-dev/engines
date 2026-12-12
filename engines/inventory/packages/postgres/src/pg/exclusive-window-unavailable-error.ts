@@ -1,4 +1,4 @@
-import { ApplicationError } from '@pazos-dev/inventory-core';
+import { ApplicationError } from "@pazos-dev/inventory-core";
 
 /**
  * El bloqueo de la ventana exclusiva se toma antes de la primera lectura: en `repeatable read` la foto
@@ -12,8 +12,8 @@ import { ApplicationError } from '@pazos-dev/inventory-core';
 export class ExclusiveWindowUnavailableError extends ApplicationError {
   constructor() {
     super(
-      'an exclusive unit of work cannot join a transaction that did not open as exclusive',
-      'ExclusiveWindowUnavailableError',
+      "an exclusive unit of work cannot join a transaction that did not open as exclusive",
+      "ExclusiveWindowUnavailableError",
     );
   }
 }

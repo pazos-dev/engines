@@ -20,7 +20,7 @@ export async function seedLedgers(app, ledgers, currency = TEST_CURRENCY) {
  * default of the core: a suite that needs another currency registers its ledger itself, because the core
  * deliberately has no currency to fall back to.
  */
-export const TEST_CURRENCY = { code: 'UYU', scale: 2 };
+export const TEST_CURRENCY = { code: "UYU", scale: 2 };
 
 /**
  * Stores an entry the way a host persists one it built itself: through the unit of work, never through a

@@ -1,17 +1,11 @@
-import Category from "../../core/domain/category/category.js";
-import type {
-  CategoryFilter,
-  CategoryPage,
-} from "../../core/domain/category/categoryQuery.js";
+import type Category from "../../core/domain/category/category.js";
+import type { CategoryFilter, CategoryPage } from "../../core/domain/category/categoryQuery.js";
 import type CategoryRepository from "../../core/domain/category/categoryRepository.js";
 import { foldText } from "../../core/domain/shared/foldText.js";
 import { assertSchemaName } from "../createSchema.js";
 import type { CatalogSchemas } from "../schemas/index.js";
 import { diagnoseRows, type SqlSession } from "../session.js";
-import {
-  foreignKeyViolation,
-  PostgresConstraintError,
-} from "../shared/index.js";
+import { foreignKeyViolation, PostgresConstraintError } from "../shared/index.js";
 import PostgresCategoryQueries from "./queries.js";
 
 /**
@@ -81,10 +75,7 @@ export default class PostgresCategoryRepository implements CategoryRepository {
   async remove(id: string): Promise<void> {
     try {
       await this.session.transaction(async () => {
-        await this.session.query(
-          `delete from ${this.own}.categories where id = $1`,
-          [id],
-        );
+        await this.session.query(`delete from ${this.own}.categories where id = $1`, [id]);
       });
     } catch (error) {
       throw this.translateRemoval(error, id);
@@ -103,10 +94,7 @@ export default class PostgresCategoryRepository implements CategoryRepository {
    * busca cuál para nombrarlo; el rollback ya dejó la categoría como estaba, así
    * que no queda una fila a medias.
    */
-  private async translate(
-    error: unknown,
-    category: Category,
-  ): Promise<unknown> {
+  private async translate(error: unknown, category: Category): Promise<unknown> {
     if (!foreignKeyViolation(error)) {
       return error;
     }
@@ -118,9 +106,7 @@ export default class PostgresCategoryRepository implements CategoryRepository {
       ),
     );
     const saved = new Set(rows.map((row) => row.id));
-    const missing = category.attributeIds.find(
-      (attributeId) => !saved.has(attributeId),
-    );
+    const missing = category.attributeIds.find((attributeId) => !saved.has(attributeId));
 
     return new PostgresConstraintError(
       `el atributo ${missing ?? category.attributeIds[0] ?? ""} no está guardado: ` +

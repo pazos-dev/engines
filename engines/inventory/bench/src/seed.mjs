@@ -1,4 +1,4 @@
-import { BENCH_COMPANY, applySchema } from './database.mjs';
+import { BENCH_COMPANY, applySchema } from "./database.mjs";
 
 // La identidad de una existencia es (articulo, almacen, lote, ubicacion) con el indice unico
 // `nulls not distinct` de `stock`: el lote y la ubicacion nulos son valores, no ausencias. Para que
@@ -21,7 +21,7 @@ const CHUNK = 5000;
  * sembrado sin confundirlo con los movimientos que dejan las corridas de registro: sin esto,
  * despues de una corrida el conteo de `movement` ya no dice si el historial del bench esta puesto.
  */
-const SEEDED_REFERENCE = 'BENCH-SEED';
+const SEEDED_REFERENCE = "BENCH-SEED";
 
 // El historial se reproduce por `recorded_seq`, no por fecha, pero una fecha que crece con el mismo
 // orden es lo que hace que la secuencia signifique algo. Un minuto entre hechos alcanza para que el
@@ -31,20 +31,20 @@ const OCCURRED_AT_STEP_MS = 60_000;
 
 export function seedPlan({ rows, articles, warehouses, movements, quantity = 0 }) {
   if (rows < 1) {
-    throw new Error('--rows tiene que ser 1 o mas');
+    throw new Error("--rows tiene que ser 1 o mas");
   }
 
   if (articles < 1 || warehouses < 1) {
-    throw new Error('--articles y --warehouses tienen que ser 1 o mas');
+    throw new Error("--articles y --warehouses tienen que ser 1 o mas");
   }
 
   if (movements < 0) {
-    throw new Error('--movements no puede ser negativo');
+    throw new Error("--movements no puede ser negativo");
   }
 
   // Cero no es una cantidad: es el reparto de 1 a 500 que el bench siembra desde siempre.
   if (quantity < 0) {
-    throw new Error('--quantity no puede ser negativo');
+    throw new Error("--quantity no puede ser negativo");
   }
 
   // El tope se valida aca y no al sembrar: una siembra que se corta a la mitad deja la base con
@@ -54,7 +54,7 @@ export function seedPlan({ rows, articles, warehouses, movements, quantity = 0 }
   if (movements > capacity) {
     throw new Error(
       `--movements=${movements} no entra en --rows=${rows}: las cantidades sembradas suman ${capacity} ` +
-        'y cada compra necesita al menos una unidad',
+        "y cada compra necesita al menos una unidad",
     );
   }
 
@@ -64,7 +64,7 @@ export function seedPlan({ rows, articles, warehouses, movements, quantity = 0 }
   if (movements > 0 && movements < rows) {
     throw new Error(
       `--movements=${movements} no alcanza para --rows=${rows}: cada existencia necesita al menos una ` +
-        'compra que la explique, o la reconstruccion va a borrar las que no tengan',
+        "compra que la explique, o la reconstruccion va a borrar las que no tengan",
     );
   }
 
@@ -148,7 +148,7 @@ function lot(lotSlot, round) {
 
 /** Nulo si la tabla no existe todavia: es la diferencia entre una base vacia y cero filas. */
 async function tableRowCount(pool, table) {
-  const existing = await pool.query('select to_regclass($1) as table', [`public.${table}`]);
+  const existing = await pool.query("select to_regclass($1) as table", [`public.${table}`]);
 
   if (existing.rows[0].table === null) {
     return null;
@@ -167,7 +167,7 @@ async function seededMovementRowCount(pool) {
     return null;
   }
 
-  const counted = await pool.query('select count(*) as rows from movement where reference = $1', [
+  const counted = await pool.query("select count(*) as rows from movement where reference = $1", [
     SEEDED_REFERENCE,
   ]);
 
@@ -186,7 +186,7 @@ async function seededMovementRowCount(pool) {
  * existencias desde el historial da exactamente lo sembrado y no hay inconsistencia que abortar.
  */
 export async function seed(pool, plan, { reseed = false } = {}) {
-  const existing = await tableRowCount(pool, 'stock');
+  const existing = await tableRowCount(pool, "stock");
   const existingMovements = await seededMovementRowCount(pool);
 
   if (!reseed && existing === plan.rows && existingMovements === plan.movements) {
@@ -200,7 +200,12 @@ export async function seed(pool, plan, { reseed = false } = {}) {
   await seedStock(pool, plan);
   await seedMovements(pool, plan);
 
-  return { seeded: true, rows: plan.rows, movements: plan.movements, elapsedMs: Date.now() - started };
+  return {
+    seeded: true,
+    rows: plan.rows,
+    movements: plan.movements,
+    elapsedMs: Date.now() - started,
+  };
 }
 
 async function seedWarehouses(pool, warehouses) {
@@ -213,7 +218,7 @@ async function seedWarehouses(pool, warehouses) {
   }
 
   await pool.query(
-    'insert into warehouse (company_id, id, name) select $1, * from unnest($2::text[], $3::text[])',
+    "insert into warehouse (company_id, id, name) select $1, * from unnest($2::text[], $3::text[])",
     [BENCH_COMPANY, ids, names],
   );
 
@@ -222,13 +227,13 @@ async function seedWarehouses(pool, warehouses) {
   for (let warehouse = 1; warehouse <= warehouses; warehouse += 1) {
     for (const locationId of locationIdsOf(warehouse)) {
       await pool.query(
-        'insert into location (company_id, id, warehouse_id, segments, code) ' +
-          'values ($1, $2, $3, $4, $5)',
+        "insert into location (company_id, id, warehouse_id, segments, code) " +
+          "values ($1, $2, $3, $4, $5)",
         [
           BENCH_COMPANY,
           locationId,
           warehouseIdOf(warehouse),
-          ['BENCH', String(locationId.at(-1))],
+          ["BENCH", String(locationId.at(-1))],
           locationId,
         ],
       );
@@ -301,7 +306,7 @@ function movementCounts(plan) {
   if (remaining > 0) {
     throw new Error(
       `el reparto de ${plan.movements} movimientos sobre ${plan.rows} existencias no cierra: ` +
-        'seedPlan tenia que haber rechazado el plan',
+        "seedPlan tenia que haber rechazado el plan",
     );
   }
 

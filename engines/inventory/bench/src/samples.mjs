@@ -25,7 +25,7 @@ export async function sampleIdentities(pool, { keys, concurrency, rows }) {
         limit $1`,
       [registerPoolSize],
     ),
-    pool.query('select id from warehouse order by id'),
+    pool.query("select id from warehouse order by id"),
   ]);
 
   return {

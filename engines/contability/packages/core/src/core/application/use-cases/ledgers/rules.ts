@@ -1,6 +1,6 @@
-import type { Ledger } from '../../../domain/ledger/index.js';
-import * as errors from '../../errors.js';
-import type { UnitOfWorkScope } from '../../ports.js';
+import type { Ledger } from "../../../domain/ledger/index.js";
+import * as errors from "../../errors.js";
+import type { UnitOfWorkScope } from "../../ports.js";
 
 /**
  * An id already taken is rejected: registering never overwrites a stored ledger.
@@ -9,7 +9,8 @@ import type { UnitOfWorkScope } from '../../ports.js';
  * appear, so this rule is the whole answer to "does this ledger exist?".
  */
 export async function requireFreeLedgerId(scope: UnitOfWorkScope, ledgerId: string): Promise<void> {
-  if ((await scope.ledgers.findById(ledgerId)) !== undefined) throw errors.ledgerAlreadyExists(ledgerId);
+  if ((await scope.ledgers.findById(ledgerId)) !== undefined)
+    throw errors.ledgerAlreadyExists(ledgerId);
 }
 
 /** The ledger is registered; an id that was never registered is `LEDGER_NOT_FOUND`. */

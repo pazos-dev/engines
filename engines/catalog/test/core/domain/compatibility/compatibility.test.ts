@@ -72,9 +72,7 @@ describe("Compatibility", () => {
   });
 
   it("rechaza un valor que queda vacío", () => {
-    const error = rejectionOf(() =>
-      statement({ target: [pair("at-marca", "   ")] }),
-    );
+    const error = rejectionOf(() => statement({ target: [pair("at-marca", "   ")] }));
 
     expect(error.code).toBe("COMPATIBILITY_INVALID");
   });
@@ -90,29 +88,21 @@ describe("Compatibility", () => {
   });
 
   it("rechaza un efecto que no es incluir ni excluir", () => {
-    const error = rejectionOf(() =>
-      statement({ effect: "quizas" as CompatibilityData["effect"] }),
-    );
+    const error = rejectionOf(() => statement({ effect: "quizas" as CompatibilityData["effect"] }));
 
     expect(error.code).toBe("COMPATIBILITY_INVALID");
   });
 
   it("rechaza un id vacío", () => {
-    expect(rejectionOf(() => statement({ id: "  " })).code).toBe(
-      "COMPATIBILITY_INVALID",
-    );
+    expect(rejectionOf(() => statement({ id: "  " })).code).toBe("COMPATIBILITY_INVALID");
   });
 
   it("rechaza un artículo sin id", () => {
-    expect(rejectionOf(() => statement({ articleId: "" })).code).toBe(
-      "COMPATIBILITY_INVALID",
-    );
+    expect(rejectionOf(() => statement({ articleId: "" })).code).toBe("COMPATIBILITY_INVALID");
   });
 
   it("rechaza un par sin id de atributo", () => {
-    const error = rejectionOf(() =>
-      statement({ target: [{ attributeId: "", value: "Samsung" }] }),
-    );
+    const error = rejectionOf(() => statement({ target: [{ attributeId: "", value: "Samsung" }] }));
 
     expect(error.code).toBe("COMPATIBILITY_INVALID");
   });

@@ -1,12 +1,12 @@
-import type { LocationId } from '../location/index.js';
-import { ArticleId } from '../shared/index.js';
-import type { Quantity } from '../shared/value-objects/quantity.js';
-import type { LotId } from '../stock/index.js';
-import { WarehouseId } from '../warehouse/index.js';
-import type { CreateReservationDto } from './dto.js';
-import { ReservationId } from './reservation-id.js';
-import { ReservationRules } from './rules.js';
-import { RESERVATION_INITIAL_STATUS, type ReservationStatus } from './status.js';
+import type { LocationId } from "../location/index.js";
+import { ArticleId } from "../shared/index.js";
+import type { Quantity } from "../shared/value-objects/quantity.js";
+import type { LotId } from "../stock/index.js";
+import { WarehouseId } from "../warehouse/index.js";
+import type { CreateReservationDto } from "./dto.js";
+import { ReservationId } from "./reservation-id.js";
+import { ReservationRules } from "./rules.js";
+import { RESERVATION_INITIAL_STATUS, type ReservationStatus } from "./status.js";
 
 /**
  * Reserva: existencia comprometida para un articulo en un almacen, todavia no consumida.

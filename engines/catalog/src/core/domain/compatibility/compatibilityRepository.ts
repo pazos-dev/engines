@@ -22,9 +22,7 @@ export default interface CompatibilityRepository {
    * acotada por los pares de ese equipo, y el veredicto se resuelve después, en
    * el dominio, porque la regla de especificidad no es del adaptador.
    */
-  findMatching(
-    values: readonly CompatibilityValue[],
-  ): Promise<readonly Compatibility[]>;
+  findMatching(values: readonly CompatibilityValue[]): Promise<readonly Compatibility[]>;
 
   /**
    * Guarda un enunciado nuevo.

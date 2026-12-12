@@ -6,8 +6,7 @@ import {
 } from "../../../../src/core/domain/article/articleCursor.js";
 
 /** Un cursor envuelto tal como lo emitiría el motor, para probar el rechazo. */
-const encoded = (payload: unknown): string =>
-  encodeURIComponent(JSON.stringify(payload));
+const encoded = (payload: unknown): string => encodeURIComponent(JSON.stringify(payload));
 
 describe("articleCursor", () => {
   it("devuelve la misma posición que se codificó", () => {
@@ -17,9 +16,7 @@ describe("articleCursor", () => {
       id: "p-8",
     };
 
-    expect(decodeArticleCursor(encodeArticleCursor(position))).toEqual(
-      position,
-    );
+    expect(decodeArticleCursor(encodeArticleCursor(position))).toEqual(position);
   });
 
   it("conserva el score nulo de una búsqueda sin coincidencias", () => {
@@ -38,9 +35,7 @@ describe("articleCursor", () => {
     expect(decodeArticleCursor("")).toBeNull();
     expect(decodeArticleCursor(encoded(null))).toBeNull();
     expect(decodeArticleCursor(encoded([null, "disco a15"]))).toBeNull();
-    expect(
-      decodeArticleCursor(encoded([null, "disco a15", "p-1", "x"])),
-    ).toBeNull();
+    expect(decodeArticleCursor(encoded([null, "disco a15", "p-1", "x"]))).toBeNull();
     expect(decodeArticleCursor(encoded([1.5, "disco a15", "p-1"]))).toBeNull();
     expect(decodeArticleCursor(encoded(["2", "disco a15", "p-1"]))).toBeNull();
     expect(decodeArticleCursor(encoded([null, 1, "p-1"]))).toBeNull();

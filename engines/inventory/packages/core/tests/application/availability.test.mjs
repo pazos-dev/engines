@@ -1,12 +1,12 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
+import assert from "node:assert/strict";
+import test from "node:test";
 
-import { AvailabilityQueries, Quantity, Reservation, Stock } from '../../dist/index.js';
+import { AvailabilityQueries, Quantity, Reservation, Stock } from "../../dist/index.js";
 
-const article = 'ART-1';
-const otherArticle = 'ART-2';
-const first = 'WH-1';
-const second = 'WH-2';
+const article = "ART-1";
+const otherArticle = "ART-2";
+const first = "WH-1";
+const second = "WH-2";
 
 // En una reserva, la ausencia de lote o de ubicacion significa «cualquiera»: compromete el par.
 const anyLot = null;
@@ -21,17 +21,24 @@ function stock(lotId, quantity, locationId = null, warehouseId = first, articleI
   return new Stock({ articleId, warehouseId, lotId, locationId, quantity });
 }
 
-function reservationOf(id, quantity, { lotId = anyLot, locationId = anyLocation, status = 'active' } = {}) {
-  return new Reservation({
-    id,
-    articleId: article,
-    warehouseId: first,
-    lotId,
-    locationId,
-    quantity,
-    reference: `REF-${id}`,
-    expiresAt: null,
-  }, status);
+function reservationOf(
+  id,
+  quantity,
+  { lotId = anyLot, locationId = anyLocation, status = "active" } = {},
+) {
+  return new Reservation(
+    {
+      id,
+      articleId: article,
+      warehouseId: first,
+      lotId,
+      locationId,
+      quantity,
+      reference: `REF-${id}`,
+      expiresAt: null,
+    },
+    status,
+  );
 }
 
 function pairOf(warehouseId = first) {
@@ -100,7 +107,7 @@ function createReservationReader(initial = []) {
         calls.findActiveFor += 1;
         asked = pairs;
         options = readOptions;
-        const counted = readOptions?.includeExpired === true ? ['active', 'expired'] : ['active'];
+        const counted = readOptions?.includeExpired === true ? ["active", "expired"] : ["active"];
 
         return reservations.filter(
           (reservation) =>
@@ -130,19 +137,19 @@ function availabilityOf(stocks = [], reservations = []) {
   };
 }
 
-test('exact availability subtracts only the reservations that name its lot and its location', async () => {
+test("exact availability subtracts only the reservations that name its lot and its location", async () => {
   const { queries } = availabilityOf(
-    [stock('LOT-1', 10, 'LOC-1')],
+    [stock("LOT-1", 10, "LOC-1")],
     [
-      reservationOf('RSV-EXACT', 3, { lotId: 'LOT-1', locationId: 'LOC-1' }),
+      reservationOf("RSV-EXACT", 3, { lotId: "LOT-1", locationId: "LOC-1" }),
       // Sin ubicacion y sin lote es «cualquiera»: no se imputa a una existencia concreta.
-      reservationOf('RSV-ANY-LOT', 4, { lotId: 'LOT-1' }),
-      reservationOf('RSV-ANY-LOCATION', 5, { locationId: 'LOC-1' }),
-      reservationOf('RSV-OTHER-LOT', 6, { lotId: 'LOT-2', locationId: 'LOC-1' }),
+      reservationOf("RSV-ANY-LOT", 4, { lotId: "LOT-1" }),
+      reservationOf("RSV-ANY-LOCATION", 5, { locationId: "LOC-1" }),
+      reservationOf("RSV-OTHER-LOT", 6, { lotId: "LOT-2", locationId: "LOC-1" }),
     ],
   );
 
-  const available = await queries.exact(keyOf('LOT-1', 'LOC-1'));
+  const available = await queries.exact(keyOf("LOT-1", "LOC-1"));
 
   assert.ok(available.physical instanceof Quantity);
   assert.ok(available.reserved instanceof Quantity);
@@ -152,26 +159,26 @@ test('exact availability subtracts only the reservations that name its lot and i
   assert.equal(available.available.value, 7);
 });
 
-test('exact availability never reports a negative available quantity', async () => {
+test("exact availability never reports a negative available quantity", async () => {
   const { queries } = availabilityOf(
-    [stock('LOT-1', 2, 'LOC-1')],
-    [reservationOf('RSV-1', 5, { lotId: 'LOT-1', locationId: 'LOC-1' })],
+    [stock("LOT-1", 2, "LOC-1")],
+    [reservationOf("RSV-1", 5, { lotId: "LOT-1", locationId: "LOC-1" })],
   );
 
-  const available = await queries.exact(keyOf('LOT-1', 'LOC-1'));
+  const available = await queries.exact(keyOf("LOT-1", "LOC-1"));
 
   // Lo comprometido se informa tal cual, aunque supere: solo lo disponible se recorta.
   assert.equal(available.reserved.value, 5);
   assert.equal(available.available.value, 0);
 });
 
-test('pair availability subtracts every reservation of the pair across lots and locations', async () => {
+test("pair availability subtracts every reservation of the pair across lots and locations", async () => {
   const { queries } = availabilityOf(
-    [stock(noLot, 5), stock('LOT-1', 7, 'LOC-1'), stock('LOT-2', 11, 'LOC-2')],
+    [stock(noLot, 5), stock("LOT-1", 7, "LOC-1"), stock("LOT-2", 11, "LOC-2")],
     [
-      reservationOf('RSV-LOTED', 3, { lotId: 'LOT-1', locationId: 'LOC-1' }),
-      reservationOf('RSV-ANY-LOT', 4, { lotId: anyLot, locationId: 'LOC-2' }),
-      reservationOf('RSV-ANY-LOCATION', 6, { lotId: 'LOT-2', locationId: anyLocation }),
+      reservationOf("RSV-LOTED", 3, { lotId: "LOT-1", locationId: "LOC-1" }),
+      reservationOf("RSV-ANY-LOT", 4, { lotId: anyLot, locationId: "LOC-2" }),
+      reservationOf("RSV-ANY-LOCATION", 6, { lotId: "LOT-2", locationId: anyLocation }),
     ],
   );
 
@@ -182,13 +189,13 @@ test('pair availability subtracts every reservation of the pair across lots and 
   assert.equal(available.available.value, 10);
 });
 
-test('availability answers one reservations read per question, whatever the granularity', async () => {
+test("availability answers one reservations read per question, whatever the granularity", async () => {
   const { queries, stockReader, reservationReader } = availabilityOf(
-    [stock('LOT-1', 10, 'LOC-1')],
-    [reservationOf('RSV-EXACT', 3, { lotId: 'LOT-1', locationId: 'LOC-1' })],
+    [stock("LOT-1", 10, "LOC-1")],
+    [reservationOf("RSV-EXACT", 3, { lotId: "LOT-1", locationId: "LOC-1" })],
   );
 
-  await queries.exact(keyOf('LOT-1', 'LOC-1'));
+  await queries.exact(keyOf("LOT-1", "LOC-1"));
   await queries.byPair(pairOf());
 
   // La exacta filtra la lectura del par: no hay un segundo viaje por la misma pregunta.
@@ -196,18 +203,18 @@ test('availability answers one reservations read per question, whatever the gran
   assert.deepEqual(reservationReader.calls, { findActiveFor: 2 });
 });
 
-test('availability ignores the expired reservations unless the flag asks to count them', async () => {
+test("availability ignores the expired reservations unless the flag asks to count them", async () => {
   const { queries, reservationReader } = availabilityOf(
-    [stock('LOT-1', 10, 'LOC-1')],
+    [stock("LOT-1", 10, "LOC-1")],
     [
-      reservationOf('RSV-ACTIVE', 3, { lotId: 'LOT-1', locationId: 'LOC-1' }),
-      reservationOf('RSV-EXPIRED', 4, { lotId: 'LOT-1', locationId: 'LOC-1', status: 'expired' }),
+      reservationOf("RSV-ACTIVE", 3, { lotId: "LOT-1", locationId: "LOC-1" }),
+      reservationOf("RSV-EXPIRED", 4, { lotId: "LOT-1", locationId: "LOC-1", status: "expired" }),
     ],
   );
 
-  const exactByDefault = await queries.exact(keyOf('LOT-1', 'LOC-1'));
+  const exactByDefault = await queries.exact(keyOf("LOT-1", "LOC-1"));
   const pairByDefault = await queries.byPair(pairOf());
-  const exactWithExpired = await queries.exact(keyOf('LOT-1', 'LOC-1'), { includeExpired: true });
+  const exactWithExpired = await queries.exact(keyOf("LOT-1", "LOC-1"), { includeExpired: true });
   const pairWithExpired = await queries.byPair(pairOf(), { includeExpired: true });
 
   assert.equal(exactByDefault.reserved.value, 3);
@@ -220,30 +227,30 @@ test('availability ignores the expired reservations unless the flag asks to coun
   assert.deepEqual(reservationReader.calls, { findActiveFor: 4 });
 });
 
-test('a key without a stock row answers zero physical with the committed quantity as it is', async () => {
+test("a key without a stock row answers zero physical with the committed quantity as it is", async () => {
   const { queries } = availabilityOf(
-    [stock('LOT-1', 10, 'LOC-1')],
-    [reservationOf('RSV-ELSEWHERE', 4, { lotId: 'LOT-2', locationId: 'LOC-2' })],
+    [stock("LOT-1", 10, "LOC-1")],
+    [reservationOf("RSV-ELSEWHERE", 4, { lotId: "LOT-2", locationId: "LOC-2" })],
   );
 
-  const available = await queries.exact(keyOf('LOT-2', 'LOC-2'));
+  const available = await queries.exact(keyOf("LOT-2", "LOC-2"));
 
   assert.equal(available.physical.value, 0);
   assert.equal(available.reserved.value, 4);
   assert.equal(available.available.value, 0);
 });
 
-test('byPair captures the pair before the first read, so a caller cannot split the two reads', async () => {
+test("byPair captures the pair before the first read, so a caller cannot split the two reads", async () => {
   // El pedido cambia mientras la lectura de existencias esta en vuelo: las dos lecturas tienen que
   // hablar del par que se pidio. Si el motor reconstruyera el par despues del `await`, pediria las
   // reservas de otro par y no veria ninguna.
   const input = pairOf();
-  const stockReader = createStockReader([stock('LOT-1', 10, 'LOC-1')], () => {
+  const stockReader = createStockReader([stock("LOT-1", 10, "LOC-1")], () => {
     input.articleId = otherArticle;
     input.warehouseId = second;
   });
   const reservationReader = createReservationReader([
-    reservationOf('RSV-1', 3, { lotId: 'LOT-1', locationId: 'LOC-1' }),
+    reservationOf("RSV-1", 3, { lotId: "LOT-1", locationId: "LOC-1" }),
   ]);
 
   const available = await new AvailabilityQueries(
@@ -256,14 +263,14 @@ test('byPair captures the pair before the first read, so a caller cannot split t
   assert.equal(available.available.value, 7);
 });
 
-test('exact captures the pair before the first read, so a caller cannot split the two reads', async () => {
-  const input = keyOf('LOT-1', 'LOC-1');
-  const stockReader = createStockReader([stock('LOT-1', 10, 'LOC-1')], () => {
+test("exact captures the pair before the first read, so a caller cannot split the two reads", async () => {
+  const input = keyOf("LOT-1", "LOC-1");
+  const stockReader = createStockReader([stock("LOT-1", 10, "LOC-1")], () => {
     input.articleId = otherArticle;
     input.warehouseId = second;
   });
   const reservationReader = createReservationReader([
-    reservationOf('RSV-1', 3, { lotId: 'LOT-1', locationId: 'LOC-1' }),
+    reservationOf("RSV-1", 3, { lotId: "LOT-1", locationId: "LOC-1" }),
   ]);
 
   const available = await new AvailabilityQueries(
@@ -276,7 +283,8 @@ test('exact captures the pair before the first read, so a caller cannot split th
   assert.equal(available.available.value, 7);
 });
 
-test('availability asks only for the pair it was given, never the whole warehouse', async () => {  const { queries, stockReader, reservationReader } = availabilityOf(
+test("availability asks only for the pair it was given, never the whole warehouse", async () => {
+  const { queries, stockReader, reservationReader } = availabilityOf(
     [
       stock(noLot, 5, noLocation, first),
       stock(noLot, 9, noLocation, second),

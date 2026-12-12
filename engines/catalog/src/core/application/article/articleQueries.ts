@@ -1,12 +1,6 @@
 import type Article from "../../domain/article/article.js";
-import {
-  decodeArticleCursor,
-  type ArticleCursor,
-} from "../../domain/article/articleCursor.js";
-import type {
-  ArticleCounts,
-  ArticlePage,
-} from "../../domain/article/articleQuery.js";
+import { decodeArticleCursor, type ArticleCursor } from "../../domain/article/articleCursor.js";
+import type { ArticleCounts, ArticlePage } from "../../domain/article/articleQuery.js";
 import type ArticleRepository from "../../domain/article/articleRepository.js";
 import type Compatibility from "../../domain/compatibility/compatibility.js";
 import type { CompatibilityValue } from "../../domain/compatibility/compatibility.js";
@@ -16,19 +10,13 @@ import {
   resolveVerdict,
   type CompatibilityVerdict,
 } from "../../domain/compatibility/compatibilityVerdict.js";
-import {
-  ordersByMatchScore,
-  searchTokens,
-} from "../../domain/shared/searchTokens.js";
+import { ordersByMatchScore, searchTokens } from "../../domain/shared/searchTokens.js";
 import InMemoryArticleSearchCountCache from "./inMemoryArticleSearchCountCache.js";
 import { resolvePage } from "../shared/searchPage.js";
 import { InvalidCursorError } from "../shared/invalidCursorError.js";
 import { InvalidPageError } from "../shared/invalidPageError.js";
 import { groupStatementsByArticle } from "../shared/compatibilityGroups.js";
-import {
-  countCacheKeyOf,
-  type ArticleSearchCountCacheOptions,
-} from "./articleSearchCountCache.js";
+import { countCacheKeyOf, type ArticleSearchCountCacheOptions } from "./articleSearchCountCache.js";
 
 /** Página pedida por el llamador: las tres partes son opcionales. */
 export interface ArticleSearchPage {
@@ -149,8 +137,7 @@ export default class ArticleQueries {
     // El equipo se resuelve antes de leer: un equipo inválido no llega a ningún
     // puerto, ni siquiera para contar (S24).
     const requested = input.compatibilities;
-    const equipment =
-      requested === undefined ? null : Equipment.from(requested.values);
+    const equipment = requested === undefined ? null : Equipment.from(requested.values);
     const page = resolvePage(input.page);
     const tokens = searchTokens(input.text);
     // El cursor se juzga antes de leer: uno de otra búsqueda no llega al puerto (S11).
@@ -181,14 +168,8 @@ export default class ArticleQueries {
       items:
         equipment === null || requested === undefined
           ? found.items.map((article) => ({ article }))
-          : await this.itemsWithCompatibilities(
-              found.items,
-              equipment,
-              requested.values,
-            ),
-      ...(counted === null
-        ? {}
-        : { total: counted.total, catalogTotal: counted.catalogTotal }),
+          : await this.itemsWithCompatibilities(found.items, equipment, requested.values),
+      ...(counted === null ? {} : { total: counted.total, catalogTotal: counted.catalogTotal }),
       offset,
       limit: page.limit,
       nextCursor: found.nextCursor,
@@ -203,16 +184,11 @@ export default class ArticleQueries {
    * Un llamador que quiera el número siempre fresco pasa `null` al constructor (S8).
    */
   private async readCounts(key: string): Promise<ArticleSearchCounts | null> {
-    return this._countCache === null
-      ? null
-      : await this._countCache.cache.read(key);
+    return this._countCache === null ? null : await this._countCache.cache.read(key);
   }
 
   /** Guarda los conteos con el TTL que eligió el llamador, si hay caché (S8). */
-  private async writeCounts(
-    key: string,
-    value: ArticleSearchCounts,
-  ): Promise<void> {
+  private async writeCounts(key: string, value: ArticleSearchCounts): Promise<void> {
     if (this._countCache === null) {
       return;
     }
@@ -248,10 +224,7 @@ export default class ArticleQueries {
    * cursor lleva `(nombre, id)` y con tokens lleva `(coincidencias, nombre, id)`, así
    * que devolverlo donde no va saltearía artículos en silencio (S11).
    */
-  private cursorOf(
-    text: string | undefined,
-    tokens: readonly string[],
-  ): ArticleCursor | null {
+  private cursorOf(text: string | undefined, tokens: readonly string[]): ArticleCursor | null {
     if (text === undefined) {
       return null;
     }
@@ -294,8 +267,7 @@ export default class ArticleQueries {
 
     for (const article of articles) {
       const statements = grouped.get(article.id);
-      const verdict =
-        statements === undefined ? null : resolveVerdict(statements, equipment);
+      const verdict = statements === undefined ? null : resolveVerdict(statements, equipment);
 
       // Sin enunciados que cubran el equipo no hay veredicto, y sin veredicto
       // no hay campo: el artículo simplemente no se pronuncia (S24).

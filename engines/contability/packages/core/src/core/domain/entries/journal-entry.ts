@@ -1,6 +1,6 @@
-import { describeValue } from '../shared/describe-value.js';
-import { Currency, ExchangeRate, Money, MoneyError } from '../shared/money/index.js';
-import { AccountingDate } from '../period/index.js';
+import { describeValue } from "../shared/describe-value.js";
+import { Currency, ExchangeRate, Money, MoneyError } from "../shared/money/index.js";
+import { AccountingDate } from "../period/index.js";
 import type {
   JournalEntryChanges,
   JournalEntryFields,
@@ -8,7 +8,7 @@ import type {
   JournalEntryInput,
   JournalEntryPostContext,
   JournalEntryReversalInput,
-} from './dto/journal-entry-dto.js';
+} from "./dto/journal-entry-dto.js";
 import {
   duplicateLineId,
   entryCurrencyMismatch,
@@ -21,17 +21,17 @@ import {
   entryUnbalanced,
   invalidEntry,
   invalidEntryLine,
-} from './errors/entry-errors.js';
-import type { EntryStatus } from './types/entry-status.js';
-import { FUNCTIONAL_AMOUNT_TOKEN, JournalEntryLine } from './value-objects/journal-entry-line.js';
-import { requireText } from './entry-text.js';
+} from "./errors/entry-errors.js";
+import type { EntryStatus } from "./types/entry-status.js";
+import { FUNCTIONAL_AMOUNT_TOKEN, JournalEntryLine } from "./value-objects/journal-entry-line.js";
+import { requireText } from "./entry-text.js";
 
 /**
  * Module-private proof that construction went through the validating factory.
  * A TypeScript-private constructor is a normal public constructor at runtime, so the token is what
  * actually stops a plain JavaScript caller from building a posted entry that skipped `post()`.
  */
-const CONSTRUCTION_TOKEN = Symbol('JournalEntry');
+const CONSTRUCTION_TOKEN = Symbol("JournalEntry");
 
 /**
  * Aggregate of a journal entry: identity, draft lines, posting and reversal.
@@ -59,7 +59,9 @@ export class JournalEntry {
 
   private constructor(fields: JournalEntryFields, token: typeof CONSTRUCTION_TOKEN) {
     if (token !== CONSTRUCTION_TOKEN) {
-      throw invalidEntry('an entry is created with createDraft or createReversalDraft, never with new');
+      throw invalidEntry(
+        "an entry is created with createDraft or createReversalDraft, never with new",
+      );
     }
 
     this.#id = fields.id;
@@ -78,22 +80,25 @@ export class JournalEntry {
   }
 
   static createDraft(input: JournalEntryInput): JournalEntry {
-    if (typeof input !== 'object' || input === null) {
+    if (typeof input !== "object" || input === null) {
       throw invalidEntry(`expected an input object, received ${describeValue(input)}`);
     }
 
-    return new JournalEntry({
-      id: requireText(input.id, 'id', invalidEntry),
-      ledgerId: requireText(input.ledgerId, 'ledgerId', invalidEntry),
-      journalId: requireText(input.journalId, 'journalId', invalidEntry),
-      periodId: requireText(input.periodId, 'periodId', invalidEntry),
-      accountingDate: requireAccountingDate(input.accountingDate),
-      description: requireText(input.description, 'description', invalidEntry),
-      status: 'DRAFT',
-      number: undefined,
-      lines: [],
-      reversalOfEntryId: undefined,
-    }, CONSTRUCTION_TOKEN);
+    return new JournalEntry(
+      {
+        id: requireText(input.id, "id", invalidEntry),
+        ledgerId: requireText(input.ledgerId, "ledgerId", invalidEntry),
+        journalId: requireText(input.journalId, "journalId", invalidEntry),
+        periodId: requireText(input.periodId, "periodId", invalidEntry),
+        accountingDate: requireAccountingDate(input.accountingDate),
+        description: requireText(input.description, "description", invalidEntry),
+        status: "DRAFT",
+        number: undefined,
+        lines: [],
+        reversalOfEntryId: undefined,
+      },
+      CONSTRUCTION_TOKEN,
+    );
   }
 
   get id(): string {
@@ -144,7 +149,7 @@ export class JournalEntry {
 
   /** Returns a draft with the line appended; a posted entry rejects the change. */
   addLine(line: JournalEntryLine): JournalEntry {
-    this.#requireDraft('a posted entry cannot add lines');
+    this.#requireDraft("a posted entry cannot add lines");
 
     if (!(line instanceof JournalEntryLine)) {
       throw invalidEntryLine(`expected a JournalEntryLine, received ${describeValue(line)}`);
@@ -158,7 +163,7 @@ export class JournalEntry {
 
   /** Returns a draft without the line; a posted entry rejects the change. */
   removeLine(lineId: string): JournalEntry {
-    this.#requireDraft('a posted entry cannot remove lines');
+    this.#requireDraft("a posted entry cannot remove lines");
 
     const remaining = this.#lines.filter((line) => line.id !== lineId);
     if (remaining.length === this.#lines.length) {
@@ -179,17 +184,17 @@ export class JournalEntry {
    * unbalanced, inactive or out of its period until `post()` asks again.
    */
   changeHeader(changes: JournalEntryHeaderInput): JournalEntry {
-    this.#requireDraft('a posted entry cannot change its header');
+    this.#requireDraft("a posted entry cannot change its header");
 
-    if (typeof changes !== 'object' || changes === null) {
+    if (typeof changes !== "object" || changes === null) {
       throw invalidEntry(`expected a header object, received ${describeValue(changes)}`);
     }
 
     return this.#copyWith({
-      journalId: requireText(changes.journalId, 'journalId', invalidEntry),
-      periodId: requireText(changes.periodId, 'periodId', invalidEntry),
+      journalId: requireText(changes.journalId, "journalId", invalidEntry),
+      periodId: requireText(changes.periodId, "periodId", invalidEntry),
       accountingDate: requireAccountingDate(changes.accountingDate),
-      description: requireText(changes.description, 'description', invalidEntry),
+      description: requireText(changes.description, "description", invalidEntry),
     });
   }
 
@@ -214,14 +219,14 @@ export class JournalEntry {
    * ids and with the single-reversal rule.
    */
   post(context: JournalEntryPostContext): JournalEntry {
-    if (this.#status === 'POSTED') {
-      throw entryState('the entry is already posted');
+    if (this.#status === "POSTED") {
+      throw entryState("the entry is already posted");
     }
 
     const { number, functionalCurrency, rates } = requirePostContext(context);
     const lines = this.#convertedLines(functionalCurrency, rates);
 
-    return this.#copyWith({ status: 'POSTED', number, lines });
+    return this.#copyWith({ status: "POSTED", number, lines });
   }
 
   /**
@@ -235,37 +240,40 @@ export class JournalEntry {
    * posted entry.
    */
   createReversalDraft(input: JournalEntryReversalInput): JournalEntry {
-    if (this.#status !== 'POSTED') {
-      throw entryState('only a posted entry can be reversed');
+    if (this.#status !== "POSTED") {
+      throw entryState("only a posted entry can be reversed");
     }
-    if (typeof input !== 'object' || input === null) {
+    if (typeof input !== "object" || input === null) {
       throw invalidEntry(`expected an input object, received ${describeValue(input)}`);
     }
 
-    const id = requireText(input.id, 'id', invalidEntry);
+    const id = requireText(input.id, "id", invalidEntry);
     if (id === this.#id) {
       throw invalidEntry(`a reversal must have its own id, received ${describeValue(id)}`);
     }
 
-    return new JournalEntry({
-      id,
-      ledgerId: this.#ledgerId,
-      journalId: this.#journalId,
-      periodId: requireText(input.periodId, 'periodId', invalidEntry),
-      accountingDate: requireAccountingDate(input.accountingDate),
-      description:
-        input.description === undefined
-          ? this.#description
-          : requireText(input.description, 'description', invalidEntry),
-      status: 'DRAFT',
-      number: undefined,
-      lines: this.#lines.map(mirrorOf),
-      reversalOfEntryId: this.#id,
-    }, CONSTRUCTION_TOKEN);
+    return new JournalEntry(
+      {
+        id,
+        ledgerId: this.#ledgerId,
+        journalId: this.#journalId,
+        periodId: requireText(input.periodId, "periodId", invalidEntry),
+        accountingDate: requireAccountingDate(input.accountingDate),
+        description:
+          input.description === undefined
+            ? this.#description
+            : requireText(input.description, "description", invalidEntry),
+        status: "DRAFT",
+        number: undefined,
+        lines: this.#lines.map(mirrorOf),
+        reversalOfEntryId: this.#id,
+      },
+      CONSTRUCTION_TOKEN,
+    );
   }
 
   #requireDraft(reason: string): void {
-    if (this.#status !== 'DRAFT') {
+    if (this.#status !== "DRAFT") {
       throw entryState(reason);
     }
   }
@@ -275,7 +283,10 @@ export class JournalEntry {
    * for every foreign line and equal exact totals in that currency. `post()` repeats none of these checks, so
    * the preconditions of this helper cannot drift from its callers.
    */
-  #convertedLines(functionalCurrency: Currency, rates: readonly ExchangeRate[]): readonly JournalEntryLine[] {
+  #convertedLines(
+    functionalCurrency: Currency,
+    rates: readonly ExchangeRate[],
+  ): readonly JournalEntryLine[] {
     if (this.#lines.length < 2) {
       throw entryIncomplete(`posting needs at least two lines, received ${this.#lines.length}`);
     }
@@ -305,7 +316,7 @@ export class JournalEntry {
         converted.push(line);
       }
 
-      if (line.side === 'DEBIT') {
+      if (line.side === "DEBIT") {
         debits += functionalAmount.minorUnits;
       } else {
         credits += functionalAmount.minorUnits;
@@ -313,38 +324,45 @@ export class JournalEntry {
     }
 
     if (debits !== credits) {
-      throw entryUnbalanced(`functional debits ${debits} and credits ${credits} minor units are not equal`);
+      throw entryUnbalanced(
+        `functional debits ${debits} and credits ${credits} minor units are not equal`,
+      );
     }
 
     return converted;
   }
 
   #copyWith(changes: JournalEntryChanges): JournalEntry {
-    return new JournalEntry({
-      id: this.#id,
-      ledgerId: this.#ledgerId,
-      journalId: changes.journalId ?? this.#journalId,
-      periodId: changes.periodId ?? this.#periodId,
-      accountingDate: changes.accountingDate ?? this.#accountingDate,
-      description: changes.description ?? this.#description,
-      status: changes.status ?? this.#status,
-      number: changes.number ?? this.#number,
-      lines: changes.lines ?? this.#lines,
-      reversalOfEntryId: this.#reversalOfEntryId,
-    }, CONSTRUCTION_TOKEN);
+    return new JournalEntry(
+      {
+        id: this.#id,
+        ledgerId: this.#ledgerId,
+        journalId: changes.journalId ?? this.#journalId,
+        periodId: changes.periodId ?? this.#periodId,
+        accountingDate: changes.accountingDate ?? this.#accountingDate,
+        description: changes.description ?? this.#description,
+        status: changes.status ?? this.#status,
+        number: changes.number ?? this.#number,
+        lines: changes.lines ?? this.#lines,
+        reversalOfEntryId: this.#reversalOfEntryId,
+      },
+      CONSTRUCTION_TOKEN,
+    );
   }
 }
 
 function requireAccountingDate(value: unknown): AccountingDate {
   if (!(value instanceof AccountingDate)) {
-    throw invalidEntry(`accountingDate must be an AccountingDate, received ${describeValue(value)}`);
+    throw invalidEntry(
+      `accountingDate must be an AccountingDate, received ${describeValue(value)}`,
+    );
   }
   return value;
 }
 
 /** The number is a positive integer or it is not a number: no zero, no negatives, no fractions. */
 function requireSequentialNumber(number: unknown): number {
-  if (typeof number !== 'number' || !Number.isInteger(number) || number <= 0) {
+  if (typeof number !== "number" || !Number.isInteger(number) || number <= 0) {
     throw entryNumberInvalid(`expected a positive integer, received ${describeValue(number)}`);
   }
   return number;
@@ -355,10 +373,10 @@ function requireSequentialNumber(number: unknown): number {
  * pair is validated once, where both are known, instead of trusting callers to keep it consistent.
  */
 function requireNumberPair(status: EntryStatus, number: number | undefined): void {
-  if (status === 'DRAFT' && number !== undefined) {
+  if (status === "DRAFT" && number !== undefined) {
     throw entryNumberInvalid(`a draft has no number, received ${describeValue(number)}`);
   }
-  if (status === 'POSTED') {
+  if (status === "POSTED") {
     requireSequentialNumber(number);
   }
 }
@@ -372,16 +390,20 @@ function requireNumberPair(status: EntryStatus, number: number | undefined): voi
  * the domain does not recognise would be converting with a number.
  */
 function requirePostContext(value: unknown): JournalEntryPostContext {
-  if (typeof value !== 'object' || value === null) {
+  if (typeof value !== "object" || value === null) {
     throw invalidEntry(`expected a post context object, received ${describeValue(value)}`);
   }
-  if (!('number' in value) || !('functionalCurrency' in value) || !('rates' in value)) {
-    throw invalidEntry(`expected "number", "functionalCurrency" and "rates", received ${describeValue(value)}`);
+  if (!("number" in value) || !("functionalCurrency" in value) || !("rates" in value)) {
+    throw invalidEntry(
+      `expected "number", "functionalCurrency" and "rates", received ${describeValue(value)}`,
+    );
   }
 
   const functionalCurrency = value.functionalCurrency;
   if (!(functionalCurrency instanceof Currency)) {
-    throw invalidEntry(`functionalCurrency must be a Currency, received ${describeValue(functionalCurrency)}`);
+    throw invalidEntry(
+      `functionalCurrency must be a Currency, received ${describeValue(functionalCurrency)}`,
+    );
   }
 
   const rates = value.rates;
@@ -481,14 +503,17 @@ function mirrorOf(line: JournalEntryLine): JournalEntryLine {
   const mirrored = JournalEntryLine.create({
     id: line.id,
     accountId: line.accountId,
-    side: line.side === 'DEBIT' ? 'CREDIT' : 'DEBIT',
+    side: line.side === "DEBIT" ? "CREDIT" : "DEBIT",
     amount: line.amount,
     ...(line.description === undefined ? {} : { description: line.description }),
   });
   if (line.functionalAmount === undefined) return mirrored;
 
   return mirrored.withFunctionalAmount(
-    { functionalAmount: line.functionalAmount, ...(line.rate === undefined ? {} : { rate: line.rate }) },
+    {
+      functionalAmount: line.functionalAmount,
+      ...(line.rate === undefined ? {} : { rate: line.rate }),
+    },
     FUNCTIONAL_AMOUNT_TOKEN,
   );
 }
@@ -504,5 +529,5 @@ function currencyKey(currency: Currency): string {
  * the one error it has to raise itself.
  */
 function invalidRate(reason: string): MoneyError {
-  return new MoneyError('INVALID_EXCHANGE_RATE', `Invalid exchange rate: ${reason}.`);
+  return new MoneyError("INVALID_EXCHANGE_RATE", `Invalid exchange rate: ${reason}.`);
 }

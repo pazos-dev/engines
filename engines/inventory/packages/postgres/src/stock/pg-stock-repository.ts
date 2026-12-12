@@ -1,4 +1,4 @@
-import type { CompanyId, StockKey, StockPair, StockRepository } from '@pazos-dev/inventory-core';
+import type { CompanyId, StockKey, StockPair, StockRepository } from "@pazos-dev/inventory-core";
 import {
   ArticleId,
   LocationId,
@@ -8,13 +8,13 @@ import {
   StockVersionConflictError,
   stockIdentity,
   WarehouseId,
-} from '@pazos-dev/inventory-core';
+} from "@pazos-dev/inventory-core";
 
-import { PgStockReader } from './pg-stock-reader.js';
+import { PgStockReader } from "./pg-stock-reader.js";
 
 /** Las columnas de la tabla en el orden en que las escriben los statements y las nombra la fuente. */
 const STOCK_COLUMNS =
-  '(company_id, article_id, warehouse_id, lot_id, location_id, quantity, version)';
+  "(company_id, article_id, warehouse_id, lot_id, location_id, quantity, version)";
 
 // Siete parametros por fila contra el tope de 65535 de Postgres: se escribe por tandas y una
 // reconstruccion grande no choca con el limite en vez de guardarse a medias.
@@ -51,14 +51,14 @@ function placeholders(count: number): string {
       `($${first + 1}::text, $${first + 2}::text, $${first + 3}::text, $${first + 4}::text, ` +
       `$${first + 5}::text, $${first + 6}::int, $${first + 7}::int)`
     );
-  }).join(', ');
+  }).join(", ");
 }
 
 /** Las filas a escribir como una sola fuente con nombre, para los statements de esta tabla. */
 function askedRows(count: number): string {
   return (
     `(values ${placeholders(count)}) ` +
-    'as asked (company_id, article_id, warehouse_id, lot_id, location_id, quantity, version)'
+    "as asked (company_id, article_id, warehouse_id, lot_id, location_id, quantity, version)"
   );
 }
 
@@ -83,8 +83,8 @@ function sameIdentity(left: string, right: string): string {
 function upsertSql(count: number): string {
   return (
     `insert into stock ${STOCK_COLUMNS} select asked.* from ${askedRows(count)} ` +
-    'on conflict (company_id, article_id, warehouse_id, lot_id, location_id) do update ' +
-    'set quantity = excluded.quantity, version = excluded.version'
+    "on conflict (company_id, article_id, warehouse_id, lot_id, location_id) do update " +
+    "set quantity = excluded.quantity, version = excluded.version"
   );
 }
 
@@ -105,27 +105,27 @@ function upsertSql(count: number): string {
 function compareAndWriteSql(count: number): string {
   return (
     `with asked ${STOCK_COLUMNS} as (values ${placeholders(count)}), ` +
-    'written as (' +
+    "written as (" +
     `insert into stock ${STOCK_COLUMNS} ` +
-    'select asked.company_id, asked.article_id, asked.warehouse_id, asked.lot_id, ' +
-    'asked.location_id, asked.quantity, asked.version ' +
-    'from asked ' +
+    "select asked.company_id, asked.article_id, asked.warehouse_id, asked.lot_id, " +
+    "asked.location_id, asked.quantity, asked.version " +
+    "from asked " +
     `where asked.version = ${FIRST_WRITE_VERSION} or exists (` +
-    'select 1 from stock stored ' +
-    `where ${sameIdentity('stored', 'asked')} and stored.version = asked.version - 1) ` +
-    'on conflict (company_id, article_id, warehouse_id, lot_id, location_id) do update ' +
-    'set quantity = excluded.quantity, version = excluded.version ' +
-    'where stock.version = excluded.version - 1 ' +
-    'returning company_id, article_id, warehouse_id, lot_id, location_id' +
-    ') ' +
-    'select asked.article_id, asked.warehouse_id, asked.lot_id, asked.location_id, ' +
-    'asked.version, stored.version as stored_version ' +
-    'from asked left join stock stored ' +
-    `on ${sameIdentity('stored', 'asked')} ` +
-    `where not exists (select 1 from written where ${sameIdentity('written', 'asked')}) ` +
+    "select 1 from stock stored " +
+    `where ${sameIdentity("stored", "asked")} and stored.version = asked.version - 1) ` +
+    "on conflict (company_id, article_id, warehouse_id, lot_id, location_id) do update " +
+    "set quantity = excluded.quantity, version = excluded.version " +
+    "where stock.version = excluded.version - 1 " +
+    "returning company_id, article_id, warehouse_id, lot_id, location_id" +
+    ") " +
+    "select asked.article_id, asked.warehouse_id, asked.lot_id, asked.location_id, " +
+    "asked.version, stored.version as stored_version " +
+    "from asked left join stock stored " +
+    `on ${sameIdentity("stored", "asked")} ` +
+    `where not exists (select 1 from written where ${sameIdentity("written", "asked")}) ` +
     // Una sola clave alcanza para rechazar el lote, y el orden la vuelve la misma en cualquier corrida.
-    'order by asked.article_id, asked.warehouse_id, asked.lot_id nulls first, ' +
-    'asked.location_id nulls first limit 1'
+    "order by asked.article_id, asked.warehouse_id, asked.lot_id nulls first, " +
+    "asked.location_id nulls first limit 1"
   );
 }
 
@@ -266,7 +266,7 @@ export class PgStockRepository extends PgStockReader implements StockRepository 
       const keys = pairs.map((pair) => lockKey(company, pair));
 
       for (const key of [...new Set(keys)].sort()) {
-        await this.session.query('select pg_advisory_xact_lock(hashtextextended($1, 0))', [key]);
+        await this.session.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [key]);
       }
     });
   }
@@ -328,7 +328,7 @@ export class PgStockRepository extends PgStockReader implements StockRepository 
 
       // El borrado alcanza solo a las filas de la empresa: la reconstruccion de una no reescribe las
       // demas, que ni siquiera ve.
-      await this.session.query('delete from stock where company_id = $1', [company.value]);
+      await this.session.query("delete from stock where company_id = $1", [company.value]);
 
       // La version de cada existencia ya es la de la epoca: se escribe tal cual.
       for (let start = 0; start < epoch.length; start += ROWS_PER_STATEMENT) {
@@ -347,7 +347,7 @@ export class PgStockRepository extends PgStockReader implements StockRepository 
     // garantia gruesa y no se pierde, aunque frene a las demas empresas mientras dura.
     if (this.session.inTransaction) {
       await this.session.transaction(undefined, async () => {
-        await this.session.query('lock table stock in access exclusive mode');
+        await this.session.query("lock table stock in access exclusive mode");
         await replace();
       });
       return;
@@ -367,8 +367,8 @@ export class PgStockRepository extends PgStockReader implements StockRepository 
    */
   async #storedVersions(company: CompanyId): Promise<ReadonlyMap<string, number>> {
     const { rows } = await this.session.query<StoredVersionRow>(
-      'select article_id, warehouse_id, lot_id, location_id, version ' +
-        'from stock where company_id = $1',
+      "select article_id, warehouse_id, lot_id, location_id, version " +
+        "from stock where company_id = $1",
       [company.value],
     );
     const versions = new Map<string, number>();

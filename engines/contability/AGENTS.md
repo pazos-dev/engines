@@ -41,6 +41,9 @@ Las rutas son `.agents/skills/<nombre>/SKILL.md`. No cargar la skill de Node par
 ## Calidad y entrega
 
 - Ejecutar las comprobaciones existentes pertinentes; no inventar comandos ni resultados.
+- El estandar de ingenieria del repositorio (`docs/engineering-standard.md`, en la raiz) manda tambien
+  aca: `pnpm lint`, `pnpm format:check` y `pnpm check` son gates, y la plantilla de PR registra el paso
+  por la ingenieria pragmatica (en este motor: `clean-code-architecture` + `typescript-best-practices`).
 - Añadir pruebas significativas para cálculos, invariantes, errores y comportamiento de integraciones modificadas.
 - Cubrir los criterios de aceptación y revisar los límites entre capas.
 - No usar importes decimales de coma flotante binaria como representación canónica del dinero.

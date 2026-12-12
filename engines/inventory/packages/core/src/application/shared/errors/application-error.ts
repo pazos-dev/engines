@@ -1,4 +1,4 @@
-import { DomainError } from '../../../domain/shared/errors/domain-error.js';
+import { DomainError } from "../../../domain/shared/errors/domain-error.js";
 
 /**
  * Raiz de los errores de la capa de aplicacion.

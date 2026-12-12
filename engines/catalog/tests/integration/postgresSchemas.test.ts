@@ -3,31 +3,17 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import Article from "../../src/core/domain/article/article.js";
 import Attribute from "../../src/core/domain/attribute/attribute.js";
 import Category from "../../src/core/domain/category/category.js";
-import {
-  assertCatalogName,
-  Catalog,
-  schemaNameOf,
-} from "../../src/postgres/index.js";
-import {
-  openHarness,
-  pgConnectionString,
-  type PostgresHarness,
-} from "./postgresHarness.js";
+import { assertCatalogName, Catalog, schemaNameOf } from "../../src/postgres/index.js";
+import { openHarness, pgConnectionString, type PostgresHarness } from "./postgresHarness.js";
 
 /** Un sufijo propio: el catálogo de esta suite no se repite entre corridas. */
-const suffix = (): string =>
-  Math.random().toString(36).slice(2, 8).padEnd(6, "0");
+const suffix = (): string => Math.random().toString(36).slice(2, 8).padEnd(6, "0");
 
 /** Las tablas de cada dominio: ni una de más, ni una de menos (S2). */
 const tablesByDomain = {
   attributes: ["attributes"],
   categories: ["categories", "category_attributes"],
-  articles: [
-    "articles",
-    "article_values",
-    "article_variants",
-    "article_variant_values",
-  ],
+  articles: ["articles", "article_values", "article_variants", "article_variant_values"],
   compatibilities: ["compatibilities", "compatibility_targets"],
 } as const;
 
@@ -86,10 +72,7 @@ describe("Esquemas por dominio", () => {
 
   it("deja las referencias entre agregados como claves foráneas entre esquemas", async () => {
     /** El tipo de borrado del vínculo, o `null` si no existe la clave foránea. */
-    const deleteRuleOf = async (
-      child: string,
-      parent: string,
-    ): Promise<string | null> => {
+    const deleteRuleOf = async (child: string, parent: string): Promise<string | null> => {
       const { rows } = await harness.pool.query<{ rule: string }>(
         `select confdeltype as rule
            from pg_constraint
@@ -108,15 +91,10 @@ describe("Esquemas por dominio", () => {
 
     // "a" es NO ACTION: las dos sin cascada, para que la baja que dejaría un artículo
     // que no se puede reconstruir se rechace (S5).
-    expect(
-      await deleteRuleOf(`${articles}.articles`, `${categories}.categories`),
-    ).toBe("a");
+    expect(await deleteRuleOf(`${articles}.articles`, `${categories}.categories`)).toBe("a");
 
     expect(
-      await deleteRuleOf(
-        `${categories}.category_attributes`,
-        `${attributes}.attributes`,
-      ),
+      await deleteRuleOf(`${categories}.category_attributes`, `${attributes}.attributes`),
     ).toBe("a");
   });
 
@@ -163,9 +141,7 @@ describe("Esquemas por dominio", () => {
       // Dos catálogos en el mismo servidor no se ven: cada uno tiene sus esquemas (S8).
       expect(await harness.categories.findById("cat-ropa")).toBeNull();
     } finally {
-      await catalog.pool.query(
-        `drop schema if exists ${catalog.schemas.join(", ")} cascade`,
-      );
+      await catalog.pool.query(`drop schema if exists ${catalog.schemas.join(", ")} cascade`);
       await catalog.close();
     }
   });

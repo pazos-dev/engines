@@ -1,8 +1,8 @@
-import { Currency } from '../shared/money/index.js';
-import { describeValue } from '../shared/describe-value.js';
-import type { LedgerFields, LedgerInput } from './dto/ledger-dto.js';
-import { invalidLedger } from './errors/ledger-errors.js';
-import type { LedgerStatus } from './types/ledger-status.js';
+import { Currency } from "../shared/money/index.js";
+import { describeValue } from "../shared/describe-value.js";
+import type { LedgerFields, LedgerInput } from "./dto/ledger-dto.js";
+import { invalidLedger } from "./errors/ledger-errors.js";
+import type { LedgerStatus } from "./types/ledger-status.js";
 
 /**
  * Immutable ledger: the accounting scope that owns one chart of accounts and one functional currency.
@@ -37,16 +37,16 @@ export class Ledger {
   }
 
   static create(input: LedgerInput): Ledger {
-    if (typeof input !== 'object' || input === null) {
+    if (typeof input !== "object" || input === null) {
       throw invalidLedger(`expected an input object, received ${describeValue(input)}`);
     }
 
     return new Ledger({
-      id: requireText(input.id, 'id'),
-      name: requireText(input.name, 'name'),
-      chartOfAccountsId: requireText(input.chartOfAccountsId, 'chartOfAccountsId'),
-      currency: requireCurrency(input.currency, 'currency'),
-      status: 'ACTIVE',
+      id: requireText(input.id, "id"),
+      name: requireText(input.name, "name"),
+      chartOfAccountsId: requireText(input.chartOfAccountsId, "chartOfAccountsId"),
+      currency: requireCurrency(input.currency, "currency"),
+      status: "ACTIVE",
     });
   }
 
@@ -72,22 +72,22 @@ export class Ledger {
   }
 
   isActive(): boolean {
-    return this.#status === 'ACTIVE';
+    return this.#status === "ACTIVE";
   }
 
   /** Returns a copy with another name that keeps identity, chart of accounts, currency and status. */
   rename(name: string): Ledger {
-    return this.#copyWith({ name: requireText(name, 'name') });
+    return this.#copyWith({ name: requireText(name, "name") });
   }
 
   /** Returns an inactive copy that keeps identity, name, chart of accounts and currency. */
   deactivate(): Ledger {
-    return this.#copyWith({ status: 'INACTIVE' });
+    return this.#copyWith({ status: "INACTIVE" });
   }
 
   /** Returns an active copy that keeps identity, name, chart of accounts and currency. */
   activate(): Ledger {
-    return this.#copyWith({ status: 'ACTIVE' });
+    return this.#copyWith({ status: "ACTIVE" });
   }
 
   #copyWith(changes: { readonly name?: string; readonly status?: LedgerStatus }): Ledger {
@@ -102,11 +102,13 @@ export class Ledger {
 }
 
 function requireText(value: unknown, field: string): string {
-  if (typeof value !== 'string' || value.trim().length === 0) {
+  if (typeof value !== "string" || value.trim().length === 0) {
     throw invalidLedger(`${field} must be a non-empty string, received ${describeValue(value)}`);
   }
   if (value !== value.trim()) {
-    throw invalidLedger(`${field} must not have leading or trailing whitespace, received ${describeValue(value)}`);
+    throw invalidLedger(
+      `${field} must not have leading or trailing whitespace, received ${describeValue(value)}`,
+    );
   }
   return value;
 }

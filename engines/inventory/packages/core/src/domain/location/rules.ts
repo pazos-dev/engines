@@ -1,5 +1,5 @@
-import { TextRules } from '../shared/rules/text.js';
-import { LocationError } from './errors.js';
+import { TextRules } from "../shared/rules/text.js";
+import { LocationError } from "./errors.js";
 
 /** Reglas de la ubicacion fisica: la forma exacta y el codigo que se deriva de ella. */
 export class LocationRules {
@@ -12,7 +12,7 @@ export class LocationRules {
   static readonly MAX_SEGMENTS = 4;
 
   /** El codigo se deriva uniendo los segmentos con este separador. */
-  static readonly SEPARATOR = '-';
+  static readonly SEPARATOR = "-";
 
   /**
    * La forma exacta es la identidad de la ubicacion: la lista ordenada de segmentos, cada uno

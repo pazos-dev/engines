@@ -1,5 +1,5 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
+import assert from "node:assert/strict";
+import test from "node:test";
 
 import {
   Location,
@@ -9,7 +9,7 @@ import {
   LocationQueries,
   Stock,
   WarehouseError,
-} from '../../dist/index.js';
+} from "../../dist/index.js";
 
 /**
  * Doble del repositorio partido como el puerto. Cuenta llamadas por metodo: eso fija que cada
@@ -71,10 +71,10 @@ function createStore(initial = []) {
       calls.insert += 1;
       const existing = items.get(location.id.value);
       if (existing !== undefined) {
-        return { status: 'idTaken', location: existing };
+        return { status: "idTaken", location: existing };
       }
       items.set(location.id.value, location);
-      return { status: 'inserted' };
+      return { status: "inserted" };
     },
     update: async (location) => {
       calls.update += 1;
@@ -101,7 +101,7 @@ function createStore(initial = []) {
   };
 }
 
-function location(id, segments, warehouseId = 'WH-1') {
+function location(id, segments, warehouseId = "WH-1") {
   return new Location({ id, warehouseId, segments });
 }
 
@@ -119,34 +119,34 @@ function createStocks(held = []) {
       return located.has(locationId.value)
         ? [
             new Stock({
-              articleId: 'ART-1',
-              warehouseId: 'WH-1',
+              articleId: "ART-1",
+              warehouseId: "WH-1",
               locationId: locationId.value,
               quantity: 1,
             }),
           ]
         : [];
     },
-    existsInWarehouse: async (warehouseId) => located.size > 0 && warehouseId.value === 'WH-1',
+    existsInWarehouse: async (warehouseId) => located.size > 0 && warehouseId.value === "WH-1",
     calls,
   };
 }
 
-test('creating a location writes it once and never reads', async () => {
+test("creating a location writes it once and never reads", async () => {
   const store = createStore();
 
   const result = await LocationCommands.create(store.writer, {
-    id: ' LOC-1 ',
-    warehouseId: 'WH-1',
-    segments: [' E ', 'A', '3'],
+    id: " LOC-1 ",
+    warehouseId: "WH-1",
+    segments: [" E ", "A", "3"],
   });
 
-  assert.equal(result.status, 'created');
+  assert.equal(result.status, "created");
   assert.ok(result.location instanceof Location);
-  assert.equal(result.location.id.value, 'LOC-1');
-  assert.equal(result.location.warehouseId.value, 'WH-1');
-  assert.equal(result.location.code, 'E-A-3');
-  assert.equal(store.get('LOC-1').code, 'E-A-3');
+  assert.equal(result.location.id.value, "LOC-1");
+  assert.equal(result.location.warehouseId.value, "WH-1");
+  assert.equal(result.location.code, "E-A-3");
+  assert.equal(store.get("LOC-1").code, "E-A-3");
   assert.deepEqual(store.calls, {
     findById: 0,
     listByWarehouse: 0,
@@ -157,18 +157,18 @@ test('creating a location writes it once and never reads', async () => {
   });
 });
 
-test('creating a location whose id is already taken returns the stored one', async () => {
-  const store = createStore([location('LOC-1', ['E', 'A', '3'])]);
+test("creating a location whose id is already taken returns the stored one", async () => {
+  const store = createStore([location("LOC-1", ["E", "A", "3"])]);
 
   const result = await LocationCommands.create(store.writer, {
-    id: 'LOC-1',
-    warehouseId: 'WH-1',
-    segments: ['E', 'B', '1'],
+    id: "LOC-1",
+    warehouseId: "WH-1",
+    segments: ["E", "B", "1"],
   });
 
-  assert.equal(result.status, 'idTaken');
-  assert.equal(result.location.code, 'E-A-3');
-  assert.equal(store.get('LOC-1').code, 'E-A-3');
+  assert.equal(result.status, "idTaken");
+  assert.equal(result.location.code, "E-A-3");
+  assert.equal(store.get("LOC-1").code, "E-A-3");
   assert.equal(store.size(), 1);
   assert.deepEqual(store.calls, {
     findById: 0,
@@ -180,19 +180,19 @@ test('creating a location whose id is already taken returns the stored one', asy
   });
 });
 
-test('creating an invalid location is rejected before writing', async () => {
+test("creating an invalid location is rejected before writing", async () => {
   const store = createStore();
 
   await assert.rejects(
     () =>
       LocationCommands.create(store.writer, {
-        id: 'LOC-1',
-        warehouseId: 'WH-1',
-        segments: ['E', 'A-3'],
+        id: "LOC-1",
+        warehouseId: "WH-1",
+        segments: ["E", "A-3"],
       }),
     (error) =>
       error instanceof LocationError &&
-      error.name === 'LocationSegmentSeparatorError' &&
+      error.name === "LocationSegmentSeparatorError" &&
       error.message === 'location segments cannot contain the separator "-"',
   );
 
@@ -200,26 +200,26 @@ test('creating an invalid location is rejected before writing', async () => {
   assert.equal(store.calls.insert, 0);
 });
 
-test('updating a location changes its form and keeps the stored warehouse', async () => {
-  const store = createStore([location('LOC-1', ['E', 'A', '3'])]);
+test("updating a location changes its form and keeps the stored warehouse", async () => {
+  const store = createStore([location("LOC-1", ["E", "A", "3"])]);
 
   // El DTO de cambio ni siquiera puede nombrar un almacen: el almacen guardado se conserva.
   const updated = await LocationCommands.update(store.reader, store.writer, {
-    id: 'LOC-1',
-    segments: ['E', 'A', '4'],
+    id: "LOC-1",
+    segments: ["E", "A", "4"],
   });
   const missing = await LocationCommands.update(store.reader, store.writer, {
-    id: 'LOC-9',
-    segments: ['E', 'A', '9'],
+    id: "LOC-9",
+    segments: ["E", "A", "9"],
   });
 
   assert.ok(updated instanceof Location);
-  assert.equal(updated.code, 'E-A-4');
-  assert.equal(updated.warehouseId.value, 'WH-1');
-  assert.equal(store.get('LOC-1').code, 'E-A-4');
-  assert.equal(store.get('LOC-1').warehouseId.value, 'WH-1');
+  assert.equal(updated.code, "E-A-4");
+  assert.equal(updated.warehouseId.value, "WH-1");
+  assert.equal(store.get("LOC-1").code, "E-A-4");
+  assert.equal(store.get("LOC-1").warehouseId.value, "WH-1");
   assert.equal(missing, null);
-  assert.deepEqual(store.codes(), ['E-A-4']);
+  assert.deepEqual(store.codes(), ["E-A-4"]);
   // Se lee para no mover el almacen, y el que no existe no llega a escribirse.
   assert.deepEqual(store.calls, {
     findById: 2,
@@ -231,11 +231,11 @@ test('updating a location changes its form and keeps the stored warehouse', asyn
   });
 });
 
-test('removing a location without stock deletes it once', async () => {
-  const store = createStore([location('LOC-1', ['E', 'A', '3'])]);
+test("removing a location without stock deletes it once", async () => {
+  const store = createStore([location("LOC-1", ["E", "A", "3"])]);
   const stocks = createStocks();
 
-  const removed = await LocationCommands.remove(stocks, store.writer, ' LOC-1 ');
+  const removed = await LocationCommands.remove(stocks, store.writer, " LOC-1 ");
 
   assert.equal(removed, true);
   assert.equal(store.size(), 0);
@@ -250,19 +250,19 @@ test('removing a location without stock deletes it once', async () => {
   });
 });
 
-test('removing a location that still holds stock fails and never writes', async () => {
-  const store = createStore([location('LOC-1', ['E', 'A', '3'])]);
-  const stocks = createStocks(['LOC-1']);
+test("removing a location that still holds stock fails and never writes", async () => {
+  const store = createStore([location("LOC-1", ["E", "A", "3"])]);
+  const stocks = createStocks(["LOC-1"]);
 
   await assert.rejects(
-    () => LocationCommands.remove(stocks, store.writer, 'LOC-1'),
+    () => LocationCommands.remove(stocks, store.writer, "LOC-1"),
     (error) =>
       error instanceof LocationInUseError &&
-      error.name === 'LocationInUseError' &&
-      error.message === 'the location LOC-1 still holds stock',
+      error.name === "LocationInUseError" &&
+      error.message === "the location LOC-1 still holds stock",
   );
 
-  assert.ok(store.get('LOC-1') instanceof Location);
+  assert.ok(store.get("LOC-1") instanceof Location);
   assert.equal(store.size(), 1);
   assert.equal(stocks.calls.findByLocation, 1);
   assert.deepEqual(store.calls, {
@@ -275,11 +275,11 @@ test('removing a location that still holds stock fails and never writes', async 
   });
 });
 
-test('removing an unknown location still answers false', async () => {
+test("removing an unknown location still answers false", async () => {
   const store = createStore();
   const stocks = createStocks();
 
-  const removed = await LocationCommands.remove(stocks, store.writer, 'LOC-9');
+  const removed = await LocationCommands.remove(stocks, store.writer, "LOC-9");
 
   assert.equal(removed, false);
   assert.equal(stocks.calls.findByLocation, 1);
@@ -293,55 +293,55 @@ test('removing an unknown location still answers false', async () => {
   });
 });
 
-test('reading a location returns it, and an unknown id returns null', async () => {
-  const store = createStore([location('LOC-1', ['E', 'A', '3'])]);
+test("reading a location returns it, and an unknown id returns null", async () => {
+  const store = createStore([location("LOC-1", ["E", "A", "3"])]);
 
-  const found = await LocationQueries.get(store.reader, 'LOC-1');
-  const missing = await LocationQueries.get(store.reader, 'LOC-9');
+  const found = await LocationQueries.get(store.reader, "LOC-1");
+  const missing = await LocationQueries.get(store.reader, "LOC-9");
 
   assert.ok(found instanceof Location);
-  assert.equal(found.code, 'E-A-3');
+  assert.equal(found.code, "E-A-3");
   assert.equal(missing, null);
   assert.equal(store.calls.findById, 2);
 });
 
-test('listing the locations of a warehouse pages with one extra and reports hasMore', async () => {
+test("listing the locations of a warehouse pages with one extra and reports hasMore", async () => {
   const store = createStore([
-    location('LOC-1', ['E', 'A', '1']),
-    location('LOC-2', ['E', 'A', '2']),
-    location('LOC-3', ['E', 'A', '3']),
-    location('LOC-4', ['E', 'B', '1'], 'WH-2'),
+    location("LOC-1", ["E", "A", "1"]),
+    location("LOC-2", ["E", "A", "2"]),
+    location("LOC-3", ["E", "A", "3"]),
+    location("LOC-4", ["E", "B", "1"], "WH-2"),
   ]);
 
-  const first = await LocationQueries.listByWarehouse(store.reader, ' WH-1 ', {
+  const first = await LocationQueries.listByWarehouse(store.reader, " WH-1 ", {
     limit: 2,
     offset: 0,
   });
 
   assert.deepEqual(
     first.items.map((item) => item.id.value),
-    ['LOC-1', 'LOC-2'],
+    ["LOC-1", "LOC-2"],
   );
   assert.equal(first.hasMore, true);
-  assert.deepEqual(store.asked(), { warehouseId: 'WH-1', limit: 3, offset: 0 });
+  assert.deepEqual(store.asked(), { warehouseId: "WH-1", limit: 3, offset: 0 });
 
-  const second = await LocationQueries.listByWarehouse(store.reader, 'WH-1', {
+  const second = await LocationQueries.listByWarehouse(store.reader, "WH-1", {
     limit: 2,
     offset: 2,
   });
 
   assert.deepEqual(
     second.items.map((item) => item.id.value),
-    ['LOC-3'],
+    ["LOC-3"],
   );
   assert.equal(second.hasMore, false);
   assert.equal(store.calls.listByWarehouse, 2);
 });
 
-test('listing the locations of a warehouse by offset beyond the end returns an empty page', async () => {
-  const store = createStore([location('LOC-1', ['E', 'A', '1'])]);
+test("listing the locations of a warehouse by offset beyond the end returns an empty page", async () => {
+  const store = createStore([location("LOC-1", ["E", "A", "1"])]);
 
-  const page = await LocationQueries.listByWarehouse(store.reader, 'WH-1', {
+  const page = await LocationQueries.listByWarehouse(store.reader, "WH-1", {
     limit: 10,
     offset: 9,
   });
@@ -352,10 +352,10 @@ test('listing the locations of a warehouse by offset beyond the end returns an e
   assert.equal(page.hasMore, false);
 });
 
-test('listing the locations of a warehouse without locations returns an empty page', async () => {
-  const store = createStore([location('LOC-1', ['E', 'A', '1'])]);
+test("listing the locations of a warehouse without locations returns an empty page", async () => {
+  const store = createStore([location("LOC-1", ["E", "A", "1"])]);
 
-  const page = await LocationQueries.listByWarehouse(store.reader, 'WH-2', {
+  const page = await LocationQueries.listByWarehouse(store.reader, "WH-2", {
     limit: 10,
     offset: 0,
   });
@@ -364,103 +364,103 @@ test('listing the locations of a warehouse without locations returns an empty pa
   assert.equal(page.hasMore, false);
 });
 
-test('listing with an invalid warehouse id fails before asking the port', async () => {
-  const store = createStore([location('LOC-1', ['E', 'A', '1'])]);
+test("listing with an invalid warehouse id fails before asking the port", async () => {
+  const store = createStore([location("LOC-1", ["E", "A", "1"])]);
 
   await assert.rejects(
-    () => LocationQueries.listByWarehouse(store.reader, '  ', { limit: 10, offset: 0 }),
+    () => LocationQueries.listByWarehouse(store.reader, "  ", { limit: 10, offset: 0 }),
     (error) =>
       error instanceof WarehouseError &&
-      error.name === 'InvalidWarehouseIdError' &&
-      error.message === 'warehouse id must be a non-empty string',
+      error.name === "InvalidWarehouseIdError" &&
+      error.message === "warehouse id must be a non-empty string",
   );
 
   assert.equal(store.asked(), null);
   assert.equal(store.calls.listByWarehouse, 0);
 });
 
-test('listing with an invalid offset fails before asking the port', async () => {
-  const store = createStore([location('LOC-1', ['E', 'A', '1'])]);
+test("listing with an invalid offset fails before asking the port", async () => {
+  const store = createStore([location("LOC-1", ["E", "A", "1"])]);
 
   await assert.rejects(
-    () => LocationQueries.listByWarehouse(store.reader, 'WH-1', { limit: 10, offset: -1 }),
-    (error) => error.name === 'InvalidPageOffsetError',
+    () => LocationQueries.listByWarehouse(store.reader, "WH-1", { limit: 10, offset: -1 }),
+    (error) => error.name === "InvalidPageOffsetError",
   );
 
   assert.equal(store.asked(), null);
   assert.equal(store.calls.listByWarehouse, 0);
 });
 
-test('listing by cursor pages with one extra and reports hasMore', async () => {
+test("listing by cursor pages with one extra and reports hasMore", async () => {
   const store = createStore([
-    location('LOC-1', ['E', 'A', '1']),
-    location('LOC-2', ['E', 'A', '2']),
-    location('LOC-3', ['E', 'A', '3']),
-    location('LOC-4', ['E', 'B', '1'], 'WH-2'),
+    location("LOC-1", ["E", "A", "1"]),
+    location("LOC-2", ["E", "A", "2"]),
+    location("LOC-3", ["E", "A", "3"]),
+    location("LOC-4", ["E", "B", "1"], "WH-2"),
   ]);
 
-  const first = await LocationQueries.listByWarehouseAfter(store.reader, ' WH-1 ', null, 2);
+  const first = await LocationQueries.listByWarehouseAfter(store.reader, " WH-1 ", null, 2);
 
   assert.deepEqual(
     first.items.map((item) => item.id.value),
-    ['LOC-1', 'LOC-2'],
+    ["LOC-1", "LOC-2"],
   );
   assert.equal(first.hasMore, true);
-  assert.deepEqual(store.asked(), { warehouseId: 'WH-1', after: null, limit: 3 });
+  assert.deepEqual(store.asked(), { warehouseId: "WH-1", after: null, limit: 3 });
 
-  const second = await LocationQueries.listByWarehouseAfter(store.reader, 'WH-1', 'LOC-2', 2);
+  const second = await LocationQueries.listByWarehouseAfter(store.reader, "WH-1", "LOC-2", 2);
 
   assert.deepEqual(
     second.items.map((item) => item.id.value),
-    ['LOC-3'],
+    ["LOC-3"],
   );
   assert.equal(second.hasMore, false);
-  assert.deepEqual(store.asked(), { warehouseId: 'WH-1', after: 'LOC-2', limit: 3 });
+  assert.deepEqual(store.asked(), { warehouseId: "WH-1", after: "LOC-2", limit: 3 });
   assert.equal(store.calls.listByWarehouseAfter, 2);
 });
 
-test('listing by cursor an empty warehouse returns an empty page', async () => {
-  const store = createStore([location('LOC-1', ['E', 'A', '1'])]);
+test("listing by cursor an empty warehouse returns an empty page", async () => {
+  const store = createStore([location("LOC-1", ["E", "A", "1"])]);
 
-  const page = await LocationQueries.listByWarehouseAfter(store.reader, 'WH-2', null, 10);
+  const page = await LocationQueries.listByWarehouseAfter(store.reader, "WH-2", null, 10);
 
   assert.deepEqual(page.items, []);
   assert.equal(page.hasMore, false);
 });
 
-test('listing by cursor with an invalid warehouse id fails before asking the port', async () => {
-  const store = createStore([location('LOC-1', ['E', 'A', '1'])]);
+test("listing by cursor with an invalid warehouse id fails before asking the port", async () => {
+  const store = createStore([location("LOC-1", ["E", "A", "1"])]);
 
   await assert.rejects(
-    () => LocationQueries.listByWarehouseAfter(store.reader, '  ', null, 10),
+    () => LocationQueries.listByWarehouseAfter(store.reader, "  ", null, 10),
     (error) =>
       error instanceof WarehouseError &&
-      error.name === 'InvalidWarehouseIdError' &&
-      error.message === 'warehouse id must be a non-empty string',
+      error.name === "InvalidWarehouseIdError" &&
+      error.message === "warehouse id must be a non-empty string",
   );
 
   assert.equal(store.asked(), null);
   assert.equal(store.calls.listByWarehouseAfter, 0);
 });
 
-test('listing by cursor with an invalid cursor id fails before asking the port', async () => {
-  const store = createStore([location('LOC-1', ['E', 'A', '1'])]);
+test("listing by cursor with an invalid cursor id fails before asking the port", async () => {
+  const store = createStore([location("LOC-1", ["E", "A", "1"])]);
 
   await assert.rejects(
-    () => LocationQueries.listByWarehouseAfter(store.reader, 'WH-1', '  ', 10),
-    (error) => error instanceof LocationError && error.name === 'InvalidLocationIdError',
+    () => LocationQueries.listByWarehouseAfter(store.reader, "WH-1", "  ", 10),
+    (error) => error instanceof LocationError && error.name === "InvalidLocationIdError",
   );
 
   assert.equal(store.asked(), null);
   assert.equal(store.calls.listByWarehouseAfter, 0);
 });
 
-test('reading with an invalid id fails instead of reporting absence', async () => {
-  const store = createStore([location('LOC-1', ['E', 'A', '1'])]);
+test("reading with an invalid id fails instead of reporting absence", async () => {
+  const store = createStore([location("LOC-1", ["E", "A", "1"])]);
 
   await assert.rejects(
-    () => LocationQueries.get(store.reader, ' '),
-    (error) => error instanceof LocationError && error.name === 'InvalidLocationIdError',
+    () => LocationQueries.get(store.reader, " "),
+    (error) => error instanceof LocationError && error.name === "InvalidLocationIdError",
   );
 
   assert.equal(store.calls.findById, 0);

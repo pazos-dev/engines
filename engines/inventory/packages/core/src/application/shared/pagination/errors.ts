@@ -1,4 +1,4 @@
-import { ApplicationError } from '../errors/application-error.js';
+import { ApplicationError } from "../errors/application-error.js";
 
 /**
  * Errores de la paginacion de los listados.
@@ -10,11 +10,11 @@ export class PaginationError extends ApplicationError {
   static invalidLimit(max: number): PaginationError {
     return new PaginationError(
       `limit must be an integer between 1 and ${max}`,
-      'InvalidPageLimitError',
+      "InvalidPageLimitError",
     );
   }
 
   static invalidOffset(): PaginationError {
-    return new PaginationError('offset must be a non-negative integer', 'InvalidPageOffsetError');
+    return new PaginationError("offset must be a non-negative integer", "InvalidPageOffsetError");
   }
 }

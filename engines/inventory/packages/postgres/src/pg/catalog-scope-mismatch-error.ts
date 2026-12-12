@@ -1,4 +1,4 @@
-import { ApplicationError } from '@pazos-dev/inventory-core';
+import { ApplicationError } from "@pazos-dev/inventory-core";
 
 /**
  * El catalogo de articulos que se inyecto responde por otra empresa.
@@ -15,8 +15,8 @@ export class CatalogScopeMismatchError extends ApplicationError {
   constructor(engine: string, catalog: string) {
     super(
       `the article catalogue responds for ${catalog}, and this engine is scoped to ${engine}: ` +
-        'inject the catalogue of the same company',
-      'CatalogScopeMismatchError',
+        "inject the catalogue of the same company",
+      "CatalogScopeMismatchError",
     );
 
     this.engine = engine;

@@ -10,7 +10,7 @@
 // the codes without a decimal minor unit. Changing them requires updating that test deliberately.
 
 /** Publication date of the incorporated ISO 4217 list, as declared by its source. */
-export const ISO_4217_PUBLISHED = '2026-09-17';
+export const ISO_4217_PUBLISHED = "2026-09-17";
 
 /** One ISO 4217 currency with a decimal minor unit and its official scale. */
 export interface IsoCurrencyEntry {
@@ -187,19 +187,19 @@ const SCALES: Readonly<Record<string, number>> = Object.freeze({
 });
 
 const WITHOUT_MINOR_UNIT: ReadonlySet<string> = new Set([
-  'XAG',
-  'XAU',
-  'XBA',
-  'XBB',
-  'XBC',
-  'XBD',
-  'XDR',
-  'XPD',
-  'XPT',
-  'XSU',
-  'XTS',
-  'XUA',
-  'XXX',
+  "XAG",
+  "XAU",
+  "XBA",
+  "XBB",
+  "XBC",
+  "XBD",
+  "XDR",
+  "XPD",
+  "XPT",
+  "XSU",
+  "XTS",
+  "XUA",
+  "XXX",
 ]);
 
 /** Official scale of an ISO 4217 code with a decimal minor unit; undefined otherwise. */

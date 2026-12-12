@@ -1,7 +1,7 @@
-import type { PageQuery, Warehouse, WarehouseId, WarehouseReader } from '@pazos-dev/inventory-core';
+import type { PageQuery, Warehouse, WarehouseId, WarehouseReader } from "@pazos-dev/inventory-core";
 
-import type { PgSession } from '../pg/index.js';
-import { toWarehouse, WAREHOUSE_COLUMNS, type WarehouseRow } from './warehouse-row.js';
+import type { PgSession } from "../pg/index.js";
+import { toWarehouse, WAREHOUSE_COLUMNS, type WarehouseRow } from "./warehouse-row.js";
 
 export class PgWarehouseReader implements WarehouseReader {
   readonly #session: PgSession;
@@ -29,7 +29,7 @@ export class PgWarehouseReader implements WarehouseReader {
 
     const { rows } = await this.#session.query<WarehouseRow>(
       `select ${WAREHOUSE_COLUMNS} from warehouse where company_id = $1 ` +
-        'order by id limit $2 offset $3',
+        "order by id limit $2 offset $3",
       [company.value, query.limit, query.offset],
     );
 

@@ -1,8 +1,5 @@
 import Category from "../../core/domain/category/category.js";
-import type {
-  CategoryFilter,
-  CategoryPage,
-} from "../../core/domain/category/categoryQuery.js";
+import type { CategoryFilter, CategoryPage } from "../../core/domain/category/categoryQuery.js";
 import { foldText } from "../../core/domain/shared/foldText.js";
 import { assertSchemaName } from "../createSchema.js";
 import type { CatalogSchemas } from "../schemas/index.js";
@@ -101,9 +98,7 @@ export default class PostgresCategoryQueries {
   }
 
   /** La página con sus atributos, en una sola consulta para toda la ventana. */
-  private async withAttributeIds(
-    rows: readonly CategoryRow[],
-  ): Promise<readonly Category[]> {
+  private async withAttributeIds(rows: readonly CategoryRow[]): Promise<readonly Category[]> {
     if (rows.length === 0) {
       return [];
     }
@@ -124,8 +119,6 @@ export default class PostgresCategoryQueries {
       (row) => row.attribute_id,
     );
 
-    return rows.map(
-      (row) => new Category(row.id, row.name, byCategory.get(row.id) ?? []),
-    );
+    return rows.map((row) => new Category(row.id, row.name, byCategory.get(row.id) ?? []));
   }
 }

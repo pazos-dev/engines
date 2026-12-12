@@ -87,17 +87,13 @@ export default class CompatibilityCommands {
    * Un objetivo vacío no pide ningún atributo: no se lee el puerto. Con pares,
    * una sola lectura los resuelve todos, nunca un `findById` por par.
    */
-  private async ensureAttributesExist(
-    target: readonly CompatibilityValue[],
-  ): Promise<void> {
+  private async ensureAttributesExist(target: readonly CompatibilityValue[]): Promise<void> {
     if (target.length === 0) {
       return;
     }
 
     const known = new Set(
-      (await this._attributeRepository.findAll()).map(
-        (attribute) => attribute.id,
-      ),
+      (await this._attributeRepository.findAll()).map((attribute) => attribute.id),
     );
 
     for (const pair of target) {

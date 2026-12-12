@@ -1,6 +1,6 @@
-import type { LocationDirectory, LocationId, WarehouseId } from '@pazos-dev/inventory-core';
+import type { LocationDirectory, LocationId, WarehouseId } from "@pazos-dev/inventory-core";
 
-import type { PgSession } from '../pg/index.js';
+import type { PgSession } from "../pg/index.js";
 
 export class PgLocationDirectory implements LocationDirectory {
   readonly #session: PgSession;
@@ -14,7 +14,7 @@ export class PgLocationDirectory implements LocationDirectory {
     const company = this.#session.requireCompany();
 
     const { rowCount } = await this.#session.query(
-      'select 1 from location where company_id = $1 and id = $2 and warehouse_id = $3',
+      "select 1 from location where company_id = $1 and id = $2 and warehouse_id = $3",
       [company.value, locationId.value, warehouseId.value],
     );
 

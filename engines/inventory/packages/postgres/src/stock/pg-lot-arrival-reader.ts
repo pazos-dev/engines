@@ -1,7 +1,7 @@
-import type { LotArrivalKey, LotArrivalReader } from '@pazos-dev/inventory-core';
-import { ArticleId, LotId, WarehouseId, lotIdentity } from '@pazos-dev/inventory-core';
+import type { LotArrivalKey, LotArrivalReader } from "@pazos-dev/inventory-core";
+import { ArticleId, LotId, WarehouseId, lotIdentity } from "@pazos-dev/inventory-core";
 
-import type { PgSession } from '../pg/index.js';
+import type { PgSession } from "../pg/index.js";
 
 /**
  * Fila del agregado: la identidad que entro y el numero de secuencia de su primer ingreso.
@@ -19,7 +19,7 @@ type LotArrivalRow = {
 };
 
 /** Las dos ramas de la identidad del lote: la que tiene lote y la que es la existencia sin lote. */
-export type LotBranch = 'withLot' | 'withoutLot';
+export type LotBranch = "withLot" | "withoutLot";
 
 function firstEntrySql(lotPredicate: string): string {
   return `select asked.article_id,
@@ -49,8 +49,8 @@ function firstEntrySql(lotPredicate: string): string {
  * entre 22 y 53 ms de mediana con estas dos consultas, segun la carga de la maquina.
  */
 export const FIRST_ENTRY_ORDER_SQL: Readonly<Record<LotBranch, string>> = Object.freeze({
-  withLot: firstEntrySql('movement.destination_lot_id = asked.lot_id'),
-  withoutLot: firstEntrySql('movement.destination_lot_id is null'),
+  withLot: firstEntrySql("movement.destination_lot_id = asked.lot_id"),
+  withoutLot: firstEntrySql("movement.destination_lot_id is null"),
 });
 
 /**
@@ -107,8 +107,8 @@ export class PgLotArrivalReader implements LotArrivalReader {
     const withLot = keys.filter((key) => key.lotId !== null);
     const withoutLot = keys.filter((key) => key.lotId === null);
     const rows = [
-      ...(await this.#firstEntryOf(withLot, 'withLot')),
-      ...(await this.#firstEntryOf(withoutLot, 'withoutLot')),
+      ...(await this.#firstEntryOf(withLot, "withLot")),
+      ...(await this.#firstEntryOf(withoutLot, "withoutLot")),
     ];
 
     return new Map(

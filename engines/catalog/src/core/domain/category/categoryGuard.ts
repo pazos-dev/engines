@@ -18,9 +18,7 @@ export default class CategoryGuard {
   static validAttributeIds(attributeIds: readonly string[]): void {
     for (const attributeId of attributeIds) {
       if (attributeId.trim() === "") {
-        throw new InvalidCategoryError(
-          "los ids de atributo no pueden estar vacíos",
-        );
+        throw new InvalidCategoryError("los ids de atributo no pueden estar vacíos");
       }
     }
   }

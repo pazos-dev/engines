@@ -1,14 +1,19 @@
-import { describeValue } from '../describe-value.js';
-import { Currency } from './currency.js';
-import type { MoneyJSON } from './dto/money-dto.js';
-import { MoneyFactor } from './factor.js';
-import { currencyMismatch, divisionByZero, invalidMoney, invalidRoundingMode } from './money-errors.js';
-import { DEFAULT_ROUNDING_MODE } from './rounding-mode.js';
-import type { RoundingMode } from './rounding-mode.js';
+import { describeValue } from "../describe-value.js";
+import { Currency } from "./currency.js";
+import type { MoneyJSON } from "./dto/money-dto.js";
+import { MoneyFactor } from "./factor.js";
+import {
+  currencyMismatch,
+  divisionByZero,
+  invalidMoney,
+  invalidRoundingMode,
+} from "./money-errors.js";
+import { DEFAULT_ROUNDING_MODE } from "./rounding-mode.js";
+import type { RoundingMode } from "./rounding-mode.js";
 
 const DECIMAL_PATTERN = /^-?(0|[1-9][0-9]*)(\.[0-9]+)?$/;
 const CANONICAL_MINOR_UNITS_PATTERN = /^(0|[1-9][0-9]*|-?[1-9][0-9]*)$/;
-const ROUNDING_MODES: readonly RoundingMode[] = ['HALF_UP', 'HALF_EVEN', 'DOWN'];
+const ROUNDING_MODES: readonly RoundingMode[] = ["HALF_UP", "HALF_EVEN", "DOWN"];
 
 /**
  * Immutable monetary amount expressed in minor units of its Currency.
@@ -25,7 +30,7 @@ export class Money {
   }
 
   static fromMinorUnits(value: bigint, currency: Currency): Money {
-    if (typeof value !== 'bigint') {
+    if (typeof value !== "bigint") {
       throw invalidMoney(`minorUnits must be a bigint, received ${describeValue(value)}`);
     }
     return new Money(value, requireCurrency(currency));
@@ -38,32 +43,36 @@ export class Money {
    */
   static fromDecimal(text: string, currency: Currency): Money {
     const target = requireCurrency(currency);
-    if (typeof text !== 'string' || !DECIMAL_PATTERN.test(text)) {
+    if (typeof text !== "string" || !DECIMAL_PATTERN.test(text)) {
       throw invalidMoney(`decimal ${describeValue(text)} must match ${DECIMAL_PATTERN.source}`);
     }
 
-    const negative = text.startsWith('-');
-    const [integerPart = '', fractionPart = ''] = (negative ? text.slice(1) : text).split('.');
+    const negative = text.startsWith("-");
+    const [integerPart = "", fractionPart = ""] = (negative ? text.slice(1) : text).split(".");
     if (fractionPart.length > target.scale) {
-      throw invalidMoney(`decimal ${describeValue(text)} has more than ${target.scale} decimal places`);
+      throw invalidMoney(
+        `decimal ${describeValue(text)} has more than ${target.scale} decimal places`,
+      );
     }
 
     const scale = target.scale;
-    const magnitude = BigInt(`${integerPart}${fractionPart.padEnd(scale, '0')}`);
+    const magnitude = BigInt(`${integerPart}${fractionPart.padEnd(scale, "0")}`);
     return new Money(negative ? -magnitude : magnitude, target);
   }
 
   static fromJSON(value: unknown): Money {
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
       throw invalidMoney(`expected an object, received ${describeValue(value)}`);
     }
-    if (!('minorUnits' in value) || !('currency' in value)) {
+    if (!("minorUnits" in value) || !("currency" in value)) {
       throw invalidMoney(`expected "minorUnits" and "currency", received ${describeValue(value)}`);
     }
 
     const minorUnits = value.minorUnits;
-    if (typeof minorUnits !== 'string' || !CANONICAL_MINOR_UNITS_PATTERN.test(minorUnits)) {
-      throw invalidMoney(`minorUnits ${describeValue(minorUnits)} must be a canonical integer string`);
+    if (typeof minorUnits !== "string" || !CANONICAL_MINOR_UNITS_PATTERN.test(minorUnits)) {
+      throw invalidMoney(
+        `minorUnits ${describeValue(minorUnits)} must be a canonical integer string`,
+      );
     }
 
     return new Money(BigInt(minorUnits), Currency.fromJSON(value.currency));
@@ -94,7 +103,11 @@ export class Money {
       throw invalidMoney(`expected a MoneyFactor, received ${describeValue(factor)}`);
     }
 
-    const rounded = round(this.#minorUnits * factor.numerator, factor.denominator, requireMode(mode));
+    const rounded = round(
+      this.#minorUnits * factor.numerator,
+      factor.denominator,
+      requireMode(mode),
+    );
 
     return new Money(rounded, this.#currency);
   }
@@ -104,11 +117,11 @@ export class Money {
    * Dividing between amounts is not an amount: the divisor is a plain integer, not a Money.
    */
   divide(divisor: bigint, mode?: RoundingMode): Money {
-    if (typeof divisor !== 'bigint') {
+    if (typeof divisor !== "bigint") {
       throw invalidMoney(`divisor must be a bigint, received ${describeValue(divisor)}`);
     }
     if (divisor === 0n) {
-      throw divisionByZero('a divisor cannot be zero');
+      throw divisionByZero("a divisor cannot be zero");
     }
 
     // The rounding helper works with a positive denominator; a negative divisor only flips the sign.
@@ -156,12 +169,13 @@ export class Money {
     }
 
     const allocated = quotients.map(
-      (quotient, index) => new Money(boosted.has(index) ? quotient + step : quotient, this.#currency),
+      (quotient, index) =>
+        new Money(boosted.has(index) ? quotient + step : quotient, this.#currency),
     );
 
     const allocatedTotal = allocated.reduce((sum, part) => sum + part.minorUnits, 0n);
     if (allocatedTotal !== this.#minorUnits) {
-      throw new Error('Invariant violated: an allocation must add up to the total.');
+      throw new Error("Invariant violated: an allocation must add up to the total.");
     }
 
     return allocated;
@@ -176,7 +190,9 @@ export class Money {
 
   equals(other: Money): boolean {
     return (
-      other instanceof Money && this.#currency.equals(other.#currency) && this.#minorUnits === other.#minorUnits
+      other instanceof Money &&
+      this.#currency.equals(other.#currency) &&
+      this.#minorUnits === other.#minorUnits
     );
   }
 
@@ -187,8 +203,8 @@ export class Money {
     const digits = (negative ? -this.#minorUnits : this.#minorUnits).toString();
     if (scale === 0) return negative ? `-${digits}` : digits;
 
-    const padded = digits.padStart(scale + 1, '0');
-    return `${negative ? '-' : ''}${padded.slice(0, -scale)}.${padded.slice(-scale)}`;
+    const padded = digits.padStart(scale + 1, "0");
+    return `${negative ? "-" : ""}${padded.slice(0, -scale)}.${padded.slice(-scale)}`;
   }
 
   toJSON(): MoneyJSON {
@@ -218,7 +234,9 @@ function requireCurrency(value: unknown): Currency {
 function requireMode(mode: RoundingMode | undefined): RoundingMode {
   if (mode === undefined) return DEFAULT_ROUNDING_MODE;
   if (!ROUNDING_MODES.includes(mode)) {
-    throw invalidRoundingMode(`expected ${ROUNDING_MODES.join(', ')} or none, received ${describeValue(mode)}`);
+    throw invalidRoundingMode(
+      `expected ${ROUNDING_MODES.join(", ")} or none, received ${describeValue(mode)}`,
+    );
   }
   return mode;
 }
@@ -231,20 +249,20 @@ function requireMode(mode: RoundingMode | undefined): RoundingMode {
  */
 function round(numerator: bigint, denominator: bigint, mode: RoundingMode): bigint {
   const quotient = numerator / denominator;
-  if (mode === 'DOWN') return quotient;
+  if (mode === "DOWN") return quotient;
 
   const remainder = numerator % denominator;
   const magnitude = remainder < 0n ? -remainder : remainder;
   const doubled = 2n * magnitude;
 
   if (doubled < denominator) return quotient;
-  if (doubled === denominator && mode === 'HALF_EVEN' && quotient % 2n === 0n) return quotient;
+  if (doubled === denominator && mode === "HALF_EVEN" && quotient % 2n === 0n) return quotient;
 
   return numerator < 0n ? quotient - 1n : quotient + 1n;
 }
 
 function requireWeights(parts: number | readonly bigint[]): readonly bigint[] {
-  if (typeof parts === 'number') {
+  if (typeof parts === "number") {
     if (!Number.isSafeInteger(parts) || parts < 1) {
       throw invalidMoney(`part count ${describeValue(parts)} must be a positive safe integer`);
     }
@@ -252,11 +270,13 @@ function requireWeights(parts: number | readonly bigint[]): readonly bigint[] {
   }
 
   if (!Array.isArray(parts) || parts.length === 0) {
-    throw invalidMoney(`parts ${describeValue(parts)} must be a positive count or a non-empty list of weights`);
+    throw invalidMoney(
+      `parts ${describeValue(parts)} must be a positive count or a non-empty list of weights`,
+    );
   }
 
   for (const weight of parts) {
-    if (typeof weight !== 'bigint' || weight <= 0n) {
+    if (typeof weight !== "bigint" || weight <= 0n) {
       throw invalidMoney(`weight ${describeValue(weight)} must be a positive bigint`);
     }
   }

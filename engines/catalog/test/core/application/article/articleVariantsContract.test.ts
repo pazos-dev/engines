@@ -3,9 +3,7 @@ import { describe, expect, it } from "vitest";
 import ArticleCommands, {
   type CreateArticleInput,
 } from "../../../../src/core/application/article/articleCommands.js";
-import Article, {
-  type ArticleData,
-} from "../../../../src/core/domain/article/article.js";
+import Article, { type ArticleData } from "../../../../src/core/domain/article/article.js";
 import type { ArticleVariantData } from "../../../../src/core/domain/article/articleVariant.js";
 import Attribute from "../../../../src/core/domain/attribute/attribute.js";
 import Category from "../../../../src/core/domain/category/category.js";
@@ -56,9 +54,7 @@ const scenario = async () => {
   };
 };
 
-const rejectionOf = async (
-  operation: () => Promise<unknown>,
-): Promise<Error> => {
+const rejectionOf = async (operation: () => Promise<unknown>): Promise<Error> => {
   try {
     await operation();
   } catch (error) {
@@ -93,9 +89,7 @@ describe("Article: contrato de variantes", () => {
       name: "Remera",
       categoryId: "cat-ejes",
       values: [{ attribute: "Marca", value: "Nike" }],
-      variants: [
-        { sku: "SKU-1", values: [{ attribute: "Talle", value: "M" }] },
-      ],
+      variants: [{ sku: "SKU-1", values: [{ attribute: "Talle", value: "M" }] }],
       type: "simple",
     } as unknown as CreateArticleInput;
 
@@ -136,17 +130,13 @@ describe("Article: contrato de variantes", () => {
       name: "Remera",
       categoryId: "cat-ejes",
       values: [{ attribute: "Marca", value: "Nike" }],
-      variants: [
-        { sku: "SKU-M", values: [{ attribute: "Talle", value: "M" }] },
-      ],
+      variants: [{ sku: "SKU-M", values: [{ attribute: "Talle", value: "M" }] }],
     });
 
     const replaced = await commands.update(
       created.id,
       {
-        variants: [
-          { sku: "SKU-L", values: [{ attribute: "Talle", value: "L" }] },
-        ],
+        variants: [{ sku: "SKU-L", values: [{ attribute: "Talle", value: "L" }] }],
       },
       { expectedRevision: await revisionOf(articles, created.id) },
     );
@@ -162,9 +152,7 @@ describe("Article: contrato de variantes", () => {
       name: "Remera",
       categoryId: "cat-ejes",
       values: [{ attribute: "Marca", value: "Nike" }],
-      variants: [
-        { sku: "SKU-LIBRE", values: [{ attribute: "Talle", value: "M" }] },
-      ],
+      variants: [{ sku: "SKU-LIBRE", values: [{ attribute: "Talle", value: "M" }] }],
     });
 
     await commands.remove(created.id);
@@ -175,9 +163,7 @@ describe("Article: contrato de variantes", () => {
       name: "Remera",
       categoryId: "cat-ejes",
       values: [{ attribute: "Marca", value: "Nike" }],
-      variants: [
-        { sku: "SKU-LIBRE", values: [{ attribute: "Talle", value: "M" }] },
-      ],
+      variants: [{ sku: "SKU-LIBRE", values: [{ attribute: "Talle", value: "M" }] }],
     });
 
     expect(again.variants[0]?.sku).toBe("SKU-LIBRE");
@@ -189,9 +175,7 @@ describe("Article: contrato de variantes", () => {
       name: "Remera",
       categoryId: "cat-ejes",
       values: [{ attribute: "Marca", value: "Nike" }],
-      variants: [
-        { sku: "SKU-UNICO", values: [{ attribute: "Talle", value: "M" }] },
-      ],
+      variants: [{ sku: "SKU-UNICO", values: [{ attribute: "Talle", value: "M" }] }],
     });
 
     const rejection = await rejectionOf(() =>
@@ -199,28 +183,22 @@ describe("Article: contrato de variantes", () => {
         name: "Otra",
         categoryId: "cat-ejes",
         values: [{ attribute: "Marca", value: "Adidas" }],
-        variants: [
-          { sku: "SKU-UNICO", values: [{ attribute: "Talle", value: "L" }] },
-        ],
+        variants: [{ sku: "SKU-UNICO", values: [{ attribute: "Talle", value: "L" }] }],
       }),
     );
 
     expect(rejection).toMatchObject({ code: "SKU_ALREADY_EXISTS" });
     expect((await articles.findByVariantSku("SKU-UNICO"))?.id).toBe(first.id);
-    expect((await articles.search({ offset: 0, limit: 20 })).catalogTotal).toBe(
-      1,
-    );
+    expect((await articles.search({ offset: 0, limit: 20 })).catalogTotal).toBe(1);
   });
 
   it("una lista vacía de variantes en la actualización es ARTICLE_INVALID", async () => {
-    const { articles, commands } = await scenario();
+    const { commands } = await scenario();
     const created = await commands.create({
       name: "Remera",
       categoryId: "cat-ejes",
       values: [{ attribute: "Marca", value: "Nike" }],
-      variants: [
-        { sku: "SKU-M", values: [{ attribute: "Talle", value: "M" }] },
-      ],
+      variants: [{ sku: "SKU-M", values: [{ attribute: "Talle", value: "M" }] }],
     });
 
     const rejection = await rejectionOf(() =>
@@ -240,9 +218,6 @@ describe("Article: contrato de variantes", () => {
     });
 
     expect(article.type).toBe("simple");
-    expect(article.variants.map((variant) => variant.sku)).toEqual([
-      "SKU-A",
-      "SKU-B",
-    ]);
+    expect(article.variants.map((variant) => variant.sku)).toEqual(["SKU-A", "SKU-B"]);
   });
 });

@@ -6,9 +6,7 @@ import { describe, expect, it } from "vitest";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 /** `package.json` tal cual se publica: la prueba juzga el archivo real. */
-const manifest = JSON.parse(
-  readFileSync(resolve(root, "package.json"), "utf8"),
-) as {
+const manifest = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8")) as {
   exports: Record<string, Record<string, string>>;
   files: readonly string[];
   scripts: Record<string, string>;
@@ -34,11 +32,7 @@ describe("package.json", () => {
   });
 
   it("publica solo los puntos de entrada que existen", () => {
-    expect(Object.keys(manifest.exports)).toEqual([
-      ".",
-      "./in-memory",
-      "./postgres",
-    ]);
+    expect(Object.keys(manifest.exports)).toEqual([".", "./in-memory", "./postgres"]);
   });
 
   it("publica la carpeta que compila el build", () => {

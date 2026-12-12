@@ -1,6 +1,6 @@
-import type { UnitOfWork, UnitOfWorkScope } from '../../core/application/ports.js';
-import { createPorts, type StoreHolder } from './repositories.js';
-import { copyMaps, emptyMaps, snapshotOf, type InMemorySnapshot } from './store.js';
+import type { UnitOfWork, UnitOfWorkScope } from "../../core/application/ports.js";
+import { createPorts, type StoreHolder } from "./repositories.js";
+import { copyMaps, emptyMaps, snapshotOf, type InMemorySnapshot } from "./store.js";
 
 /**
  * In-memory adapter for development and tests.
@@ -24,7 +24,9 @@ export interface InMemoryAccounting {
   snapshot(): InMemorySnapshot;
 }
 
-export function createInMemoryAccounting(options: InMemoryAccountingOptions = {}): InMemoryAccounting {
+export function createInMemoryAccounting(
+  options: InMemoryAccountingOptions = {},
+): InMemoryAccounting {
   const store: StoreHolder = { maps: emptyMaps() };
   const ports = createPorts(store);
 

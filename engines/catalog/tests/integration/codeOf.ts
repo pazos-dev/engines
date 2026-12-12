@@ -17,9 +17,7 @@ const codeOf = async (promise: Promise<unknown>): Promise<string> => {
 };
 
 /** El error con el que rechazó, o `null` si cumplió: la clase se juzga sobre él. */
-export const rejectionOf = async (
-  promise: Promise<unknown>,
-): Promise<unknown> => {
+export const rejectionOf = async (promise: Promise<unknown>): Promise<unknown> => {
   try {
     await promise;
   } catch (error) {

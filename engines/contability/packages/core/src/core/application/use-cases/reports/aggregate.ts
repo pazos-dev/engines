@@ -1,9 +1,9 @@
-import type { Account } from '../../../domain/account/index.js';
-import type { JournalEntryLine } from '../../../domain/entries/index.js';
-import { Money, MoneyError, type Currency } from '../../../domain/shared/money/index.js';
-import type { AccountBalanceRow } from '../../dto.js';
-import type { UnitOfWorkScope } from '../../ports.js';
-import { isReportEntry, type ReportRange } from './rules.js';
+import type { Account } from "../../../domain/account/index.js";
+import type { JournalEntryLine } from "../../../domain/entries/index.js";
+import { Money, MoneyError, type Currency } from "../../../domain/shared/money/index.js";
+import type { AccountBalanceRow } from "../../dto.js";
+import type { UnitOfWorkScope } from "../../ports.js";
+import { isReportEntry, type ReportRange } from "./rules.js";
 
 /**
  * The single aggregation both balance reports share.
@@ -41,7 +41,7 @@ export function functionalAmountOf(line: JournalEntryLine): Money {
   const amount = line.functionalAmount;
   if (amount === undefined) {
     throw new MoneyError(
-      'CURRENCY_MISMATCH',
+      "CURRENCY_MISMATCH",
       `Currency mismatch: posted line ${JSON.stringify(line.id)} carries no functional amount, so it cannot be reported.`,
     );
   }
@@ -92,7 +92,7 @@ export async function totalsByAccount(
         }
 
         const amount = functionalAmountOf(line);
-        if (line.side === 'DEBIT') totalsOfAccount.debit = totalsOfAccount.debit.add(amount);
+        if (line.side === "DEBIT") totalsOfAccount.debit = totalsOfAccount.debit.add(amount);
         else totalsOfAccount.credit = totalsOfAccount.credit.add(amount);
       }
     }
@@ -128,7 +128,10 @@ export function aggregateRows(
   let credit = zero;
 
   const rows = [...accounts]
-    .sort((left, right) => compareText(left.code.value, right.code.value) || compareText(left.id, right.id))
+    .sort(
+      (left, right) =>
+        compareText(left.code.value, right.code.value) || compareText(left.id, right.id),
+    )
     .map((account): AccountBalanceRow => {
       const totalsOfAccount = totals.get(account.id);
       const accountDebit = totalsOfAccount?.debit ?? zero;
@@ -161,8 +164,8 @@ function compareText(left: string, right: string): number {
 }
 
 /** The signed balance already says the side; this only names it for whoever does not want to read a sign. */
-function sideOf(minorUnits: bigint): 'DEBIT' | 'CREDIT' | 'ZERO' {
-  if (minorUnits > 0n) return 'DEBIT';
-  if (minorUnits < 0n) return 'CREDIT';
-  return 'ZERO';
+function sideOf(minorUnits: bigint): "DEBIT" | "CREDIT" | "ZERO" {
+  if (minorUnits > 0n) return "DEBIT";
+  if (minorUnits < 0n) return "CREDIT";
+  return "ZERO";
 }

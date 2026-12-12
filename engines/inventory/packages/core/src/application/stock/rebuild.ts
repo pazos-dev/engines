@@ -1,11 +1,11 @@
-import type { MovementId } from '../../domain/movement/index.js';
-import { MovementRules } from '../../domain/movement/rules.js';
-import { Stock, StockError } from '../../domain/stock/index.js';
-import type { MovementReader, UnitOfWork } from '../movement/index.js';
-import { PaginationRules } from '../shared/pagination/rules.js';
-import { StockRebuildError } from './errors.js';
-import { stockIdentity } from './identity.js';
-import type { StockRepository } from './ports.js';
+import type { MovementId } from "../../domain/movement/index.js";
+import { MovementRules } from "../../domain/movement/rules.js";
+import { Stock, StockError } from "../../domain/stock/index.js";
+import type { MovementReader, UnitOfWork } from "../movement/index.js";
+import { PaginationRules } from "../shared/pagination/rules.js";
+import { StockRebuildError } from "./errors.js";
+import { stockIdentity } from "./identity.js";
+import type { StockRepository } from "./ports.js";
 
 /** Lo que la reconstruccion necesita: el historial, las existencias y la transaccion que las escribe. */
 export interface StockRebuildDependencies {
@@ -61,58 +61,61 @@ export class StockRebuild {
     // solo se compone si todas las paginas son el mismo instante. Y lo pide en exclusiva, porque el
     // snapshot no impide que otro commitee: el que entra en el medio queda en el historial y no en la
     // proyeccion que se escribe.
-    return deps.unitOfWork.run<StockRebuildResult>(async () => {
-      const rebuilt = new Map<string, Stock>();
-      let movements = 0;
-      let cursor: MovementId | null = null;
+    return deps.unitOfWork.run<StockRebuildResult>(
+      async () => {
+        const rebuilt = new Map<string, Stock>();
+        let movements = 0;
+        let cursor: MovementId | null = null;
 
-      for (;;) {
-        const page = await deps.movements.listAfter(cursor, pageSize);
+        for (;;) {
+          const page = await deps.movements.listAfter(cursor, pageSize);
 
-        for (const movement of page) {
-          movements += 1;
+          for (const movement of page) {
+            movements += 1;
 
-          for (const effect of movement.effects) {
-            const key = stockIdentity(movement.articleId, effect);
-            const current =
-              rebuilt.get(key) ??
-              Stock.zero(movement.articleId, effect.warehouseId, effect.lotId, effect.locationId);
+            for (const effect of movement.effects) {
+              const key = stockIdentity(movement.articleId, effect);
+              const current =
+                rebuilt.get(key) ??
+                Stock.zero(movement.articleId, effect.warehouseId, effect.lotId, effect.locationId);
 
-            try {
-              rebuilt.set(key, MovementRules.applyTo(effect, current, movement.quantity));
-            } catch (error) {
-              if (error instanceof StockError && error.name === 'InsufficientStockError') {
-                throw StockRebuildError.inconsistentHistory(movement.id, error);
+              try {
+                rebuilt.set(key, MovementRules.applyTo(effect, current, movement.quantity));
+              } catch (error) {
+                if (error instanceof StockError && error.name === "InsufficientStockError") {
+                  throw StockRebuildError.inconsistentHistory(movement.id, error);
+                }
+
+                throw error;
               }
-
-              throw error;
             }
           }
+
+          if (page.length < pageSize) {
+            break;
+          }
+
+          const last = page[page.length - 1];
+
+          // El cursor es el ultimo movimiento aplicado: la proxima pagina arranca donde esta termino y
+          // no recorre el indice desde el principio para descartar lo ya leido.
+          if (last === undefined) {
+            break;
+          }
+
+          cursor = last.id;
         }
 
-        if (page.length < pageSize) {
-          break;
-        }
+        const stocks = [...rebuilt.values()];
 
-        const last = page[page.length - 1];
+        // La version de cada existencia la conto el recorrido, asi que se escribe tal cual: `replaceAll`
+        // no la compara porque aca el valor lo decide la reconstruccion.
+        // Reconstruir es reemplazar: lo que el historial no produce no existe, historial vacio incluido.
+        await deps.stocks.replaceAll(stocks);
 
-        // El cursor es el ultimo movimiento aplicado: la proxima pagina arranca donde esta termino y
-        // no recorre el indice desde el principio para descartar lo ya leido.
-        if (last === undefined) {
-          break;
-        }
-
-        cursor = last.id;
-      }
-
-      const stocks = [...rebuilt.values()];
-
-      // La version de cada existencia la conto el recorrido, asi que se escribe tal cual: `replaceAll`
-      // no la compara porque aca el valor lo decide la reconstruccion.
-      // Reconstruir es reemplazar: lo que el historial no produce no existe, historial vacio incluido.
-      await deps.stocks.replaceAll(stocks);
-
-      return { movements, stocks };
-    }, { isolation: 'snapshot', exclusive: true });
+        return { movements, stocks };
+      },
+      { isolation: "snapshot", exclusive: true },
+    );
   }
 }

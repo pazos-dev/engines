@@ -1,12 +1,9 @@
-import Attribute from "../../core/domain/attribute/attribute.js";
+import type Attribute from "../../core/domain/attribute/attribute.js";
 import type AttributeRepository from "../../core/domain/attribute/attributeRepository.js";
 import { assertSchemaName } from "../createSchema.js";
 import type { CatalogSchemas } from "../schemas/index.js";
 import { diagnoseRows, type SqlSession } from "../session.js";
-import {
-  foreignKeyViolation,
-  PostgresConstraintError,
-} from "../shared/index.js";
+import { foreignKeyViolation, PostgresConstraintError } from "../shared/index.js";
 import PostgresAttributeQueries from "./queries.js";
 
 /**
@@ -66,10 +63,7 @@ export default class PostgresAttributeRepository implements AttributeRepository 
   async remove(id: string): Promise<void> {
     try {
       await this.session.transaction(async () => {
-        await this.session.query(
-          `delete from ${this.own}.attributes where id = $1`,
-          [id],
-        );
+        await this.session.query(`delete from ${this.own}.attributes where id = $1`, [id]);
       });
     } catch (error) {
       throw await this.translateRemoval(error, id);

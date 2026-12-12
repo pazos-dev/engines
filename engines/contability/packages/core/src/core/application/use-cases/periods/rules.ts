@@ -1,6 +1,6 @@
-import type { AccountingPeriod } from '../../../domain/period/index.js';
-import * as errors from '../../errors.js';
-import type { UnitOfWorkScope } from '../../ports.js';
+import type { AccountingPeriod } from "../../../domain/period/index.js";
+import * as errors from "../../errors.js";
+import type { UnitOfWorkScope } from "../../ports.js";
 
 /**
  * Preconditions of the periods area.
@@ -16,7 +16,8 @@ export async function requireFreePeriodId(
   ledgerId: string,
   periodId: string,
 ): Promise<void> {
-  if ((await scope.periods.findById(ledgerId, periodId)) !== undefined) throw errors.periodAlreadyExists(periodId);
+  if ((await scope.periods.findById(ledgerId, periodId)) !== undefined)
+    throw errors.periodAlreadyExists(periodId);
 }
 
 /** No two periods of one ledger may share a day (P07). The overlap query runs in the same unit of work. */
@@ -25,7 +26,11 @@ export async function requireNoOverlap(
   ledgerId: string,
   period: AccountingPeriod,
 ): Promise<void> {
-  const overlapping = await scope.periods.findOverlapping(ledgerId, period.startDate, period.endDate);
+  const overlapping = await scope.periods.findOverlapping(
+    ledgerId,
+    period.startDate,
+    period.endDate,
+  );
   if (overlapping.length > 0) {
     throw errors.periodOverlap(
       ledgerId,

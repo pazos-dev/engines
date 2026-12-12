@@ -147,35 +147,27 @@ describe("errores traducidos del adaptador Postgres", () => {
     const error = await rejectionOf(harness.articles.findById("p-1"));
 
     expect(error).toBeInstanceOf(PostgresStoreInconsistentError);
-    expect((error as { code?: string }).code).toBe(
-      "POSTGRES_STORE_INCONSISTENT",
-    );
+    expect((error as { code?: string }).code).toBe("POSTGRES_STORE_INCONSISTENT");
   });
 });
 
 describe("mapa de errores de infraestructura", () => {
-  const cases: readonly (readonly [
-    new (message: string) => InfrastructureError,
-    string,
-  ])[] = [
+  const cases: readonly (readonly [new (message: string) => InfrastructureError, string])[] = [
     [PostgresConstraintError, "POSTGRES_CONSTRAINT"],
     [PostgresSchemaMismatchError, "POSTGRES_SCHEMA_MISMATCH"],
     [PostgresStoreInconsistentError, "POSTGRES_STORE_INCONSISTENT"],
     [PostgresTransactionCloseError, "POSTGRES_TRANSACTION_CLOSE"],
   ];
 
-  it.each(cases)(
-    "%o se distingue por clase y por código",
-    (ErrorClass, code) => {
-      const error = new ErrorClass("falla de prueba");
+  it.each(cases)("%o se distingue por clase y por código", (ErrorClass, code) => {
+    const error = new ErrorClass("falla de prueba");
 
-      expect(error).toBeInstanceOf(InfrastructureError);
-      expect(error).toBeInstanceOf(Error);
-      expect(error.name).toBe(ErrorClass.name);
-      expect(error.code).toBe(code);
-      expect(error.message).toBe("falla de prueba");
-    },
-  );
+    expect(error).toBeInstanceOf(InfrastructureError);
+    expect(error).toBeInstanceOf(Error);
+    expect(error.name).toBe(ErrorClass.name);
+    expect(error.code).toBe(code);
+    expect(error.message).toBe("falla de prueba");
+  });
 
   it("los errores de negocio reenvían la causa que reciben", () => {
     const cause = new Error("causa original");

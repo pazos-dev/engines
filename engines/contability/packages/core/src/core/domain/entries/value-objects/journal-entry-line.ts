@@ -1,22 +1,22 @@
-import { describeValue } from '../../shared/describe-value.js';
-import { Currency, ExchangeRate, Money, MoneyFactor } from '../../shared/money/index.js';
-import type { ExchangeRateJSON, MoneyJSON } from '../../shared/money/index.js';
+import { describeValue } from "../../shared/describe-value.js";
+import { Currency, ExchangeRate, Money, MoneyFactor } from "../../shared/money/index.js";
+import type { ExchangeRateJSON, MoneyJSON } from "../../shared/money/index.js";
 import type {
   JournalEntryLineFields,
   JournalEntryLineFunctionalInput,
   JournalEntryLineInput,
   JournalEntryLineRestoreInput,
-} from '../dto/journal-entry-line-dto.js';
-import { invalidEntryLine } from '../errors/entry-errors.js';
-import { requireOptionalText, requireText } from '../entry-text.js';
-import type { PostingSide } from '../types/posting-side.js';
+} from "../dto/journal-entry-line-dto.js";
+import { invalidEntryLine } from "../errors/entry-errors.js";
+import { requireOptionalText, requireText } from "../entry-text.js";
+import type { PostingSide } from "../types/posting-side.js";
 
 /**
  * Module-private proof that construction went through the validating factory.
  * A TypeScript-private constructor is a normal public constructor at runtime, so the token is what
  * actually stops a plain JavaScript caller from building a line that skipped validation.
  */
-const CONSTRUCTION_TOKEN = Symbol('JournalEntryLine');
+const CONSTRUCTION_TOKEN = Symbol("JournalEntryLine");
 
 /**
  * Module-private proof that a functional amount came from the aggregate's posting step.
@@ -24,7 +24,7 @@ const CONSTRUCTION_TOKEN = Symbol('JournalEntryLine');
  * ledger's currency, which is the one value only the entry is allowed to derive from a rate.
  * The barrel does not export this symbol, so outside the domain it is not reachable.
  */
-export const FUNCTIONAL_AMOUNT_TOKEN = Symbol('JournalEntryLine.functionalAmount');
+export const FUNCTIONAL_AMOUNT_TOKEN = Symbol("JournalEntryLine.functionalAmount");
 
 /**
  * Immutable line of a journal entry: one account, one side and a strictly positive amount.
@@ -52,7 +52,7 @@ export class JournalEntryLine {
 
   private constructor(fields: JournalEntryLineFields, token: typeof CONSTRUCTION_TOKEN) {
     if (token !== CONSTRUCTION_TOKEN) {
-      throw invalidEntryLine('a line is created with JournalEntryLine.create, never with new');
+      throw invalidEntryLine("a line is created with JournalEntryLine.create, never with new");
     }
 
     this.#id = fields.id;
@@ -66,19 +66,22 @@ export class JournalEntryLine {
   }
 
   static create(input: JournalEntryLineInput): JournalEntryLine {
-    if (typeof input !== 'object' || input === null) {
+    if (typeof input !== "object" || input === null) {
       throw invalidEntryLine(`expected an input object, received ${describeValue(input)}`);
     }
 
-    return new JournalEntryLine({
-      id: requireText(input.id, 'id', invalidEntryLine),
-      accountId: requireText(input.accountId, 'accountId', invalidEntryLine),
-      side: requireSide(input.side),
-      amount: requirePositiveAmount(input.amount),
-      functionalAmount: undefined,
-      rate: undefined,
-      description: requireOptionalText(input.description, 'description', invalidEntryLine),
-    }, CONSTRUCTION_TOKEN);
+    return new JournalEntryLine(
+      {
+        id: requireText(input.id, "id", invalidEntryLine),
+        accountId: requireText(input.accountId, "accountId", invalidEntryLine),
+        side: requireSide(input.side),
+        amount: requirePositiveAmount(input.amount),
+        functionalAmount: undefined,
+        rate: undefined,
+        description: requireOptionalText(input.description, "description", invalidEntryLine),
+      },
+      CONSTRUCTION_TOKEN,
+    );
   }
 
   get id(): string {
@@ -100,25 +103,30 @@ export class JournalEntryLine {
    * currency.
    */
   static restore(input: JournalEntryLineRestoreInput): JournalEntryLine {
-    if (typeof input !== 'object' || input === null) {
+    if (typeof input !== "object" || input === null) {
       throw invalidEntryLine(`expected an input object, received ${describeValue(input)}`);
     }
 
     const functionalAmount = requireRestoredFunctionalAmount(input.functionalAmount);
     const rate = requireRestoredRate(input.rate);
     if (rate !== undefined && functionalAmount === undefined) {
-      throw invalidEntryLine('a rate is restored only together with the functional amount it converted');
+      throw invalidEntryLine(
+        "a rate is restored only together with the functional amount it converted",
+      );
     }
 
-    return new JournalEntryLine({
-      id: requireText(input.id, 'id', invalidEntryLine),
-      accountId: requireText(input.accountId, 'accountId', invalidEntryLine),
-      side: requireSide(input.side),
-      amount: requirePositiveAmount(input.amount),
-      functionalAmount,
-      rate,
-      description: requireOptionalText(input.description, 'description', invalidEntryLine),
-    }, CONSTRUCTION_TOKEN);
+    return new JournalEntryLine(
+      {
+        id: requireText(input.id, "id", invalidEntryLine),
+        accountId: requireText(input.accountId, "accountId", invalidEntryLine),
+        side: requireSide(input.side),
+        amount: requirePositiveAmount(input.amount),
+        functionalAmount,
+        rate,
+        description: requireOptionalText(input.description, "description", invalidEntryLine),
+      },
+      CONSTRUCTION_TOKEN,
+    );
   }
 
   get accountId(): string {
@@ -163,33 +171,42 @@ export class JournalEntryLine {
     token: typeof FUNCTIONAL_AMOUNT_TOKEN,
   ): JournalEntryLine {
     if (token !== FUNCTIONAL_AMOUNT_TOKEN) {
-      throw invalidEntryLine('a functional amount is attached by the entry when it posts, never by a caller');
+      throw invalidEntryLine(
+        "a functional amount is attached by the entry when it posts, never by a caller",
+      );
     }
-    if (typeof input !== 'object' || input === null) {
-      throw invalidEntryLine(`expected a functional input object, received ${describeValue(input)}`);
+    if (typeof input !== "object" || input === null) {
+      throw invalidEntryLine(
+        `expected a functional input object, received ${describeValue(input)}`,
+      );
     }
     // The functional amount is not required to be positive: a conversion can round down to zero.
     if (!(input.functionalAmount instanceof Money)) {
-      throw invalidEntryLine(`functionalAmount must be a Money, received ${describeValue(input.functionalAmount)}`);
+      throw invalidEntryLine(
+        `functionalAmount must be a Money, received ${describeValue(input.functionalAmount)}`,
+      );
     }
     if (input.rate !== undefined && !(input.rate instanceof ExchangeRate)) {
       throw invalidEntryLine(`rate must be an ExchangeRate, received ${describeValue(input.rate)}`);
     }
 
-    return new JournalEntryLine({
-      id: this.#id,
-      accountId: this.#accountId,
-      side: this.#side,
-      amount: this.#amount,
-      functionalAmount: input.functionalAmount,
-      rate: input.rate,
-      description: this.#description,
-    }, CONSTRUCTION_TOKEN);
+    return new JournalEntryLine(
+      {
+        id: this.#id,
+        accountId: this.#accountId,
+        side: this.#side,
+        amount: this.#amount,
+        functionalAmount: input.functionalAmount,
+        rate: input.rate,
+        description: this.#description,
+      },
+      CONSTRUCTION_TOKEN,
+    );
   }
 }
 
 function requireSide(value: unknown): PostingSide {
-  if (value !== 'DEBIT' && value !== 'CREDIT') {
+  if (value !== "DEBIT" && value !== "CREDIT") {
     throw invalidEntryLine(`side ${describeValue(value)} must be DEBIT or CREDIT`);
   }
   return value;
@@ -218,7 +235,7 @@ function requireRestoredFunctionalAmount(value: MoneyJSON | undefined): Money | 
  */
 function requireRestoredRate(value: ExchangeRateJSON | undefined): ExchangeRate | undefined {
   if (value === undefined) return undefined;
-  if (typeof value !== 'object' || value === null) {
+  if (typeof value !== "object" || value === null) {
     throw invalidEntryLine(`rate must be an exchange rate, received ${describeValue(value)}`);
   }
 

@@ -93,20 +93,10 @@ describe("PostgresArticleRepository", () => {
     expect(found?.name).toBe("Remera");
     expect(found?.type).toBe("variable");
     expect(found?.categoryId).toBe("cat-ropa");
-    expect(found?.attributes).toEqual([
-      { attributeId: "a-marca", value: "Nike" },
-    ]);
-    expect(found?.variants.map((variant) => variant.id)).toEqual([
-      "v-1",
-      "v-2",
-    ]);
-    expect(found?.variants.map((variant) => variant.sku)).toEqual([
-      "REM-S",
-      "REM-M",
-    ]);
-    expect(found?.variants[0]?.attributes).toEqual([
-      { attributeId: "a-talle", value: "S" },
-    ]);
+    expect(found?.attributes).toEqual([{ attributeId: "a-marca", value: "Nike" }]);
+    expect(found?.variants.map((variant) => variant.id)).toEqual(["v-1", "v-2"]);
+    expect(found?.variants.map((variant) => variant.sku)).toEqual(["REM-S", "REM-M"]);
+    expect(found?.variants[0]?.attributes).toEqual([{ attributeId: "a-talle", value: "S" }]);
   });
 
   it("devuelve null cuando no lo tiene", async () => {
@@ -137,9 +127,7 @@ describe("PostgresArticleRepository", () => {
   it("rechaza con ARTICLE_STALE y no escribe nada cuando la revisión no es la guardada", async () => {
     await harness.articles.insert(shirt());
 
-    expect(await codeOf(harness.articles.update(shirt("Otra"), 7))).toBe(
-      "ARTICLE_STALE",
-    );
+    expect(await codeOf(harness.articles.update(shirt("Otra"), 7))).toBe("ARTICLE_STALE");
 
     const state = await harness.articles.stateOf("p-1");
 
@@ -148,25 +136,21 @@ describe("PostgresArticleRepository", () => {
   });
 
   it("rechaza con ARTICLE_NOT_FOUND cuando el artículo no existe", async () => {
-    expect(await codeOf(harness.articles.update(shirt(), 1))).toBe(
-      "ARTICLE_NOT_FOUND",
-    );
+    expect(await codeOf(harness.articles.update(shirt(), 1))).toBe("ARTICLE_NOT_FOUND");
   });
 
   it("rechaza con ARTICLE_ALREADY_EXISTS cuando el id ya está guardado", async () => {
     await harness.articles.insert(shirt());
 
-    expect(await codeOf(harness.articles.insert(shirt()))).toBe(
-      "ARTICLE_ALREADY_EXISTS",
-    );
+    expect(await codeOf(harness.articles.insert(shirt()))).toBe("ARTICLE_ALREADY_EXISTS");
   });
 
   it("rechaza con SKU_ALREADY_EXISTS el sku de otro artículo", async () => {
     await harness.articles.insert(shirt());
 
-    expect(
-      await codeOf(harness.articles.insert(phone("p-2", "Otro", "REM-S"))),
-    ).toBe("SKU_ALREADY_EXISTS");
+    expect(await codeOf(harness.articles.insert(phone("p-2", "Otro", "REM-S")))).toBe(
+      "SKU_ALREADY_EXISTS",
+    );
     expect(await harness.articles.findById("p-2")).toBeNull();
   });
 
@@ -186,9 +170,7 @@ describe("PostgresArticleRepository", () => {
     const page = await harness.articles.search({ offset: 0, limit: 10 });
 
     expect(page.catalogTotal).toBe(1);
-    expect(page.items[0]?.variants.map((variant) => variant.sku)).toEqual([
-      "MISMO-SKU",
-    ]);
+    expect(page.items[0]?.variants.map((variant) => variant.sku)).toEqual(["MISMO-SKU"]);
   });
 
   it("nombra el rechazo de la clave primaria cuando el pre-chequeo ya pasó", async () => {
@@ -210,9 +192,7 @@ describe("PostgresArticleRepository", () => {
     const page = await harness.articles.search({ offset: 0, limit: 10 });
 
     expect(page.catalogTotal).toBe(1);
-    expect(page.items[0]?.variants.map((variant) => variant.sku)).toEqual([
-      "SKU-A",
-    ]);
+    expect(page.items[0]?.variants.map((variant) => variant.sku)).toEqual(["SKU-A"]);
   });
 
   it("nombra el rechazo del índice único cuando el pre-chequeo ya pasó", async () => {
@@ -228,9 +208,9 @@ describe("PostgresArticleRepository", () => {
       harness.catalogName,
     );
 
-    expect(
-      await codeOf(late.insert(phone("p-a", "Celular A", "MISMO-SKU"))),
-    ).toBe("SKU_ALREADY_EXISTS");
+    expect(await codeOf(late.insert(phone("p-a", "Celular A", "MISMO-SKU")))).toBe(
+      "SKU_ALREADY_EXISTS",
+    );
 
     const page = await harness.articles.search({ offset: 0, limit: 10 });
 
@@ -241,11 +221,9 @@ describe("PostgresArticleRepository", () => {
     await harness.articles.insert(shirt());
     await harness.articles.insert(phone("p-2", "Celular", "CEL-1"));
 
-    expect(
-      await codeOf(
-        harness.articles.update(phone("p-2", "Celular", "REM-S"), 1),
-      ),
-    ).toBe("SKU_ALREADY_EXISTS");
+    expect(await codeOf(harness.articles.update(phone("p-2", "Celular", "REM-S"), 1))).toBe(
+      "SKU_ALREADY_EXISTS",
+    );
 
     const state = await harness.articles.stateOf("p-2");
 
@@ -257,11 +235,9 @@ describe("PostgresArticleRepository", () => {
     await harness.articles.insert(shirt());
     await harness.articles.insert(phone("p-2", "Celular", "CEL-1"));
 
-    expect(
-      await codeOf(
-        harness.articles.update(phone("p-2", "Celular", "REM-S"), 9),
-      ),
-    ).toBe("ARTICLE_STALE");
+    expect(await codeOf(harness.articles.update(phone("p-2", "Celular", "REM-S"), 9))).toBe(
+      "ARTICLE_STALE",
+    );
   });
 
   it("dos escritores con la misma revisión: uno gana y el otro no pisa", async () => {
@@ -271,14 +247,10 @@ describe("PostgresArticleRepository", () => {
       harness.articles.update(shirt("Remera A"), 1),
       harness.articles.update(shirt("Remera B"), 1),
     ]);
-    const rejected = [first, second].filter(
-      (result) => result.status === "rejected",
-    );
+    const rejected = [first, second].filter((result) => result.status === "rejected");
 
     expect(rejected).toHaveLength(1);
-    expect((rejected[0] as PromiseRejectedResult).reason.code).toBe(
-      "ARTICLE_STALE",
-    );
+    expect((rejected[0] as PromiseRejectedResult).reason.code).toBe("ARTICLE_STALE");
     expect((await harness.articles.stateOf("p-1"))?.revision).toBe(2);
   });
 
@@ -311,11 +283,7 @@ describe("PostgresArticleRepository", () => {
 
     const page = await harness.articles.search({ offset: 0, limit: 10 });
 
-    expect(page.items.map((article) => article.id)).toEqual([
-      "p-c",
-      "p-a",
-      "p-b",
-    ]);
+    expect(page.items.map((article) => article.id)).toEqual(["p-c", "p-a", "p-b"]);
   });
 
   it("cuenta el total y el del catálogo sin filtro", async () => {
@@ -352,9 +320,7 @@ describe("PostgresArticleRepository", () => {
 
     const found = await harness.articles.findById("p-1");
 
-    expect(found?.attributes).toEqual([
-      { attributeId: "a-marca", value: "Adidas" },
-    ]);
+    expect(found?.attributes).toEqual([{ attributeId: "a-marca", value: "Adidas" }]);
     expect(found?.variants.map((variant) => variant.id)).toEqual(["v-1"]);
   });
 
@@ -381,13 +347,8 @@ describe("PostgresArticleRepository", () => {
     const found = await articles.findById("p-1");
 
     expect(found?.name).toBe("Remera");
-    expect(found?.attributes).toEqual([
-      { attributeId: "a-marca", value: "Nike" },
-    ]);
-    expect(found?.variants.map((variant) => variant.id)).toEqual([
-      "v-1",
-      "v-2",
-    ]);
+    expect(found?.attributes).toEqual([{ attributeId: "a-marca", value: "Nike" }]);
+    expect(found?.variants.map((variant) => variant.id)).toEqual(["v-1", "v-2"]);
   });
 
   it("devuelve la página con el artículo del mismo instante", async () => {
@@ -401,13 +362,8 @@ describe("PostgresArticleRepository", () => {
     const page = await articles.search({ offset: 0, limit: 10 });
 
     expect(page.items.map((article) => article.name)).toEqual(["Remera"]);
-    expect(page.items[0]?.attributes).toEqual([
-      { attributeId: "a-marca", value: "Nike" },
-    ]);
-    expect(page.items[0]?.variants.map((variant) => variant.id)).toEqual([
-      "v-1",
-      "v-2",
-    ]);
+    expect(page.items[0]?.attributes).toEqual([{ attributeId: "a-marca", value: "Nike" }]);
+    expect(page.items[0]?.variants.map((variant) => variant.id)).toEqual(["v-1", "v-2"]);
   });
 
   it("guarda el orden nuevo de los valores y de las variantes al actualizar", async () => {
@@ -477,10 +433,7 @@ describe("PostgresArticleRepository", () => {
       { attributeId: "a-color", value: "Azul" },
       { attributeId: "a-material", value: "Acero" },
     ]);
-    expect(found?.variants.map((variant) => variant.id)).toEqual([
-      "v-2",
-      "v-1",
-    ]);
+    expect(found?.variants.map((variant) => variant.id)).toEqual(["v-2", "v-1"]);
     expect(found?.variants[0]?.attributes).toEqual([
       { attributeId: "a-volumen", value: "1L" },
       { attributeId: "a-cierre", value: "Rosca" },
@@ -514,9 +467,7 @@ describe("PostgresArticleRepository", () => {
 
     expect(state?.revision).toBe(2);
     expect(state?.article.name).toBe("Remera nueva");
-    expect(state?.article.attributes).toEqual([
-      { attributeId: "a-marca", value: "Nike" },
-    ]);
+    expect(state?.article.attributes).toEqual([{ attributeId: "a-marca", value: "Nike" }]);
     expect(
       state?.article.variants.map((variant) => ({
         id: variant.id,
@@ -527,9 +478,7 @@ describe("PostgresArticleRepository", () => {
       { id: "v-1", name: "Remera S", sku: "REM-S" },
       { id: "v-2", name: "Remera M", sku: "REM-M" },
     ]);
-    expect(
-      state?.article.variants.map((variant) => variant.attributes),
-    ).toEqual([
+    expect(state?.article.variants.map((variant) => variant.attributes)).toEqual([
       [{ attributeId: "a-talle", value: "S" }],
       [{ attributeId: "a-talle", value: "M" }],
     ]);
@@ -540,16 +489,12 @@ describe("PostgresArticleRepository", () => {
     // filas: el update tiene que dejar las dos posiciones y el orden informado.
     const color = new Attribute("a-color", "Color");
     const finish = new Attribute("a-acabado", "Acabado");
-    const painted = new Category("cat-pintado", "Pintado", [
-      "a-color",
+    const painted = new Category("cat-pintado", "Pintado", ["a-color", "a-acabado", "a-talle"]);
+    const paintedBackwards = new Category("cat-pintado-alreves", "Pintado al revés", [
       "a-acabado",
+      "a-color",
       "a-talle",
     ]);
-    const paintedBackwards = new Category(
-      "cat-pintado-alreves",
-      "Pintado al revés",
-      ["a-acabado", "a-color", "a-talle"],
-    );
 
     await harness.attributes.save(color);
     await harness.attributes.save(finish);
@@ -579,13 +524,8 @@ describe("PostgresArticleRepository", () => {
         })),
       });
 
-    await harness.articles.insert(
-      can(painted, [color, finish, size], ["v-1", "v-2"]),
-    );
-    await harness.articles.update(
-      can(paintedBackwards, [finish, color, size], ["v-2", "v-1"]),
-      1,
-    );
+    await harness.articles.insert(can(painted, [color, finish, size], ["v-1", "v-2"]));
+    await harness.articles.update(can(paintedBackwards, [finish, color, size], ["v-2", "v-1"]), 1);
 
     const found = await harness.articles.findById("p-lata");
 
@@ -640,24 +580,15 @@ describe("PostgresArticleRepository", () => {
 
     expect(found?.variants.map((variant) => variant.id)).toEqual(["v-1"]);
     expect(found?.variants[0]?.sku).toBe("REM-S");
-    expect(found?.variants[0]?.attributes).toEqual([
-      { attributeId: "a-talle", value: "S" },
-    ]);
+    expect(found?.variants[0]?.attributes).toEqual([{ attributeId: "a-talle", value: "S" }]);
     // La que salió se fue con su sku y su valor: no queda nada que la nombre.
     expect(await harness.articles.findByVariantSku("REM-M")).toBeNull();
   });
 
   it("deja a la variante con menos valores cuando la categoría tiene menos ejes", async () => {
     const color = new Attribute("a-color", "Color", true);
-    const twoAxes = new Category("cat-dos-ejes", "Dos ejes", [
-      "a-marca",
-      "a-talle",
-      "a-color",
-    ]);
-    const oneAxis = new Category("cat-un-eje", "Un eje", [
-      "a-marca",
-      "a-talle",
-    ]);
+    const twoAxes = new Category("cat-dos-ejes", "Dos ejes", ["a-marca", "a-talle", "a-color"]);
+    const oneAxis = new Category("cat-un-eje", "Un eje", ["a-marca", "a-talle"]);
 
     await harness.attributes.save(color);
     await harness.categories.save(twoAxes);
@@ -693,10 +624,7 @@ describe("PostgresArticleRepository", () => {
 
     const found = await harness.articles.findById("p-caja");
 
-    expect(found?.variants.map((variant) => variant.sku)).toEqual([
-      "CAJA-S",
-      "CAJA-M",
-    ]);
+    expect(found?.variants.map((variant) => variant.sku)).toEqual(["CAJA-S", "CAJA-M"]);
     expect(found?.variants.map((variant) => variant.attributes)).toEqual([
       [{ attributeId: "a-talle", value: "S" }],
       [{ attributeId: "a-talle", value: "M" }],
@@ -736,10 +664,7 @@ describe("PostgresArticleRepository", () => {
     const found = await harness.articles.findById("p-1");
 
     expect(found?.attributes).toEqual([]);
-    expect(found?.variants.map((variant) => variant.sku)).toEqual([
-      "REM-S",
-      "REM-M",
-    ]);
+    expect(found?.variants.map((variant) => variant.sku)).toEqual(["REM-S", "REM-M"]);
   });
 
   it("deja sin valores a la variante cuando la categoría no tiene ejes", async () => {
@@ -767,13 +692,8 @@ describe("PostgresArticleRepository", () => {
     const found = await harness.articles.findById("p-1");
 
     expect(found?.type).toBe("simple");
-    expect(found?.attributes).toEqual([
-      { attributeId: "a-marca", value: "Nike" },
-    ]);
-    expect(found?.variants.map((variant) => variant.attributes)).toEqual([
-      [],
-      [],
-    ]);
+    expect(found?.attributes).toEqual([{ attributeId: "a-marca", value: "Nike" }]);
+    expect(found?.variants.map((variant) => variant.attributes)).toEqual([[], []]);
   });
 
   // R3-003: la única lectura con foto que no tenía prueba de carrera.
@@ -815,9 +735,7 @@ describe("PostgresArticleRepository", () => {
     const found = await articles.findByVariantSku("REM-M");
 
     expect(found?.id).toBe("p-1");
-    expect(found?.variants.some((variant) => variant.sku === "REM-M")).toBe(
-      true,
-    );
+    expect(found?.variants.some((variant) => variant.sku === "REM-M")).toBe(true);
   });
 
   it("quita el artículo con sus variantes y sus valores", async () => {
@@ -827,9 +745,7 @@ describe("PostgresArticleRepository", () => {
 
     expect(await harness.articles.findById("p-1")).toBeNull();
     const variants = await harness.pool.query("select * from article_variants");
-    const variantsValues = await harness.pool.query(
-      "select * from article_variant_values",
-    );
+    const variantsValues = await harness.pool.query("select * from article_variant_values");
 
     expect(variants.rowCount).toBe(0);
     expect(variantsValues.rowCount).toBe(0);

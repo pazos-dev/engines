@@ -1,5 +1,5 @@
-import type { ExchangeRate, ExchangeRateJSON, Money, MoneyJSON } from '../../shared/money/index.js';
-import type { PostingSide } from '../types/posting-side.js';
+import type { ExchangeRate, ExchangeRateJSON, Money, MoneyJSON } from "../../shared/money/index.js";
+import type { PostingSide } from "../types/posting-side.js";
 
 /** Input data of a new entry line; ids are opaque values received from the caller. */
 export interface JournalEntryLineInput {

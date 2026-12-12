@@ -43,9 +43,7 @@ const idsOf = (result: CategorySearchResult): readonly string[] =>
   result.items.map((category) => category.id);
 
 /** Captura el rechazo: la página inválida se distingue por su código. */
-const rejectionOf = async (
-  operation: () => Promise<unknown>,
-): Promise<Error> => {
+const rejectionOf = async (operation: () => Promise<unknown>): Promise<Error> => {
   try {
     await operation();
   } catch (error) {
@@ -96,13 +94,7 @@ describe("CategoryQueries", () => {
     expect(result.offset).toBe(20);
     expect(result.limit).toBe(20);
     expect(result.total).toBe(25);
-    expect(idsOf(result)).toEqual([
-      "cat-21",
-      "cat-22",
-      "cat-23",
-      "cat-24",
-      "cat-25",
-    ]);
+    expect(idsOf(result)).toEqual(["cat-21", "cat-22", "cat-23", "cat-24", "cat-25"]);
   });
 
   it("devuelve una página vacía cuando se pasa del total, sin tocar el total", async () => {
@@ -155,9 +147,7 @@ describe("CategoryQueries", () => {
   it("rechaza el límite 0 como página inválida", async () => {
     const { queries } = await scenario(manySeeds(3));
 
-    const rejection = await rejectionOf(() =>
-      queries.search({ page: { limit: 0 } }),
-    );
+    const rejection = await rejectionOf(() => queries.search({ page: { limit: 0 } }));
 
     expect(rejection).toBeInstanceOf(InvalidPageError);
     expect(rejection).toMatchObject({ code: "PAGE_INVALID" });
@@ -167,9 +157,7 @@ describe("CategoryQueries", () => {
   it("rechaza el límite 101 como página inválida", async () => {
     const { queries } = await scenario(manySeeds(3));
 
-    const rejection = await rejectionOf(() =>
-      queries.search({ page: { limit: 101 } }),
-    );
+    const rejection = await rejectionOf(() => queries.search({ page: { limit: 101 } }));
 
     expect(rejection).toBeInstanceOf(InvalidPageError);
     expect(rejection).toMatchObject({ code: "PAGE_INVALID" });
@@ -179,9 +167,7 @@ describe("CategoryQueries", () => {
   it("rechaza el offset negativo como página inválida", async () => {
     const { queries } = await scenario(manySeeds(3));
 
-    const rejection = await rejectionOf(() =>
-      queries.search({ page: { offset: -1 } }),
-    );
+    const rejection = await rejectionOf(() => queries.search({ page: { offset: -1 } }));
 
     expect(rejection).toBeInstanceOf(InvalidPageError);
     expect(rejection).toMatchObject({ code: "PAGE_INVALID" });
@@ -191,12 +177,8 @@ describe("CategoryQueries", () => {
   it("rechaza un offset o un límite que no sean enteros", async () => {
     const { queries } = await scenario(manySeeds(3));
 
-    const offsetRejection = await rejectionOf(() =>
-      queries.search({ page: { offset: 1.5 } }),
-    );
-    const limitRejection = await rejectionOf(() =>
-      queries.search({ page: { limit: 2.5 } }),
-    );
+    const offsetRejection = await rejectionOf(() => queries.search({ page: { offset: 1.5 } }));
+    const limitRejection = await rejectionOf(() => queries.search({ page: { limit: 2.5 } }));
 
     expect(offsetRejection).toBeInstanceOf(InvalidPageError);
     expect(offsetRejection).toMatchObject({ code: "PAGE_INVALID" });

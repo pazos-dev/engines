@@ -1,12 +1,12 @@
-import { Client, Pool } from 'pg';
+import { Client, Pool } from "pg";
 
-import { ensureDatabase } from '../../packages/postgres/scripts/ensure-database.mjs';
-import { readSchemaSql } from '../../packages/postgres/scripts/schema-sql.mjs';
+import { ensureDatabase } from "../../packages/postgres/scripts/ensure-database.mjs";
+import { readSchemaSql } from "../../packages/postgres/scripts/schema-sql.mjs";
 
 // La base del bench es propia y vive en el mismo cluster descartable que levantan los contratos:
 // `inventory_bench` al lado de `inventory_test`. Asi el bench nunca borra ni carga filas que una
 // suite de contrato este mirando, y tirar el cluster se lleva las dos.
-const BENCH_DATABASE = process.env.INVENTORY_BENCH_DATABASE ?? 'inventory_bench';
+const BENCH_DATABASE = process.env.INVENTORY_BENCH_DATABASE ?? "inventory_bench";
 const SAFE_NAME = /^[a-z_][a-z0-9_]*$/i;
 
 /**
@@ -17,7 +17,7 @@ const SAFE_NAME = /^[a-z_][a-z0-9_]*$/i;
  * nada. Todo lo que el bench escribe la lleva y el SQL del modo `direct` filtra por ella, igual que
  * el adaptador.
  */
-export const BENCH_COMPANY = 'BENCH';
+export const BENCH_COMPANY = "BENCH";
 
 /**
  * La URL de la base del bench.
@@ -29,7 +29,7 @@ export const BENCH_COMPANY = 'BENCH';
 export async function benchDatabaseUrl() {
   const explicit = process.env.BENCH_DATABASE_URL;
 
-  if (explicit !== undefined && explicit !== '') {
+  if (explicit !== undefined && explicit !== "") {
     return explicit;
   }
 
@@ -51,7 +51,7 @@ async function createIfMissing(maintenanceUrl, database) {
   await client.connect();
 
   try {
-    const { rows } = await client.query('select 1 from pg_database where datname = $1', [database]);
+    const { rows } = await client.query("select 1 from pg_database where datname = $1", [database]);
 
     if (rows.length === 0) {
       await client.query(`create database "${database}"`);
@@ -78,7 +78,7 @@ export function openPool(url, max) {
  * con sus indices no es gratis— y el numero que dice si el tamano siguiente entra.
  */
 export async function databaseSize(pool) {
-  const { rows } = await pool.query('select pg_database_size(current_database()) as bytes');
+  const { rows } = await pool.query("select pg_database_size(current_database()) as bytes");
 
   return Number(rows[0].bytes);
 }

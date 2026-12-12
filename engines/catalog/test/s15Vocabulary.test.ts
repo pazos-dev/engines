@@ -50,19 +50,13 @@ describe("S15: vocabulario Article sin alias", () => {
       expect(file, file).not.toMatch(legacy);
     }
 
-    for (const parent of [
-      "src/core/domain",
-      "src/core/application",
-      "test/core/domain",
-    ]) {
+    for (const parent of ["src/core/domain", "src/core/application", "test/core/domain"]) {
       expect(existsSync(join(root, parent, LEGACY_SEGMENT))).toBe(false);
     }
   });
 
   it("publica el vocabulario Article por catalog y catalog/in-memory", () => {
-    expect(Object.keys(catalog).filter((name) => legacy.test(name))).toEqual(
-      [],
-    );
+    expect(Object.keys(catalog).filter((name) => legacy.test(name))).toEqual([]);
     expect(catalog.Article).toBeTypeOf("function");
     expect(catalog.ArticleCommands).toBeTypeOf("function");
     expect(catalog.ArticleQueries).toBeTypeOf("function");
@@ -74,11 +68,7 @@ describe("S15: vocabulario Article sin alias", () => {
 
   it("usa los códigos ARTICLE_ sin alias", () => {
     expect(new catalog.InvalidArticleError("x").code).toBe("ARTICLE_INVALID");
-    expect(new catalog.ArticleNotFoundError("a").code).toBe(
-      "ARTICLE_NOT_FOUND",
-    );
-    expect(new catalog.ArticleAlreadyExistsError("a").code).toBe(
-      "ARTICLE_ALREADY_EXISTS",
-    );
+    expect(new catalog.ArticleNotFoundError("a").code).toBe("ARTICLE_NOT_FOUND");
+    expect(new catalog.ArticleAlreadyExistsError("a").code).toBe("ARTICLE_ALREADY_EXISTS");
   });
 });

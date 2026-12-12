@@ -1,8 +1,8 @@
-import type { LocationId } from '../../domain/location/index.js';
-import type { ArticleId } from '../../domain/shared/index.js';
-import type { LotId, Stock, StockMinimum } from '../../domain/stock/index.js';
-import type { WarehouseId } from '../../domain/warehouse/index.js';
-import type { PageQuery } from '../shared/index.js';
+import type { LocationId } from "../../domain/location/index.js";
+import type { ArticleId } from "../../domain/shared/index.js";
+import type { LotId, Stock, StockMinimum } from "../../domain/stock/index.js";
+import type { WarehouseId } from "../../domain/warehouse/index.js";
+import type { PageQuery } from "../shared/index.js";
 
 /**
  * Clave de una existencia: articulo, almacen, lote y ubicacion.

@@ -3,31 +3,28 @@ import {
   LocationId,
   type CreateLocationDto,
   type UpdateLocationDto,
-} from '../../domain/location/index.js';
-import type { StockReader } from '../stock/index.js';
-import { LocationInUseError } from './errors.js';
-import type { LocationReader, LocationWriter } from './ports.js';
+} from "../../domain/location/index.js";
+import type { StockReader } from "../stock/index.js";
+import { LocationInUseError } from "./errors.js";
+import type { LocationReader, LocationWriter } from "./ports.js";
 
 /** Repetir el alta no es un hecho nuevo: `idTaken` devuelve la ubicacion que ya estaba. */
 export type LocationCreation =
-  | { readonly status: 'created'; readonly location: Location }
-  | { readonly status: 'idTaken'; readonly location: Location };
+  | { readonly status: "created"; readonly location: Location }
+  | { readonly status: "idTaken"; readonly location: Location };
 
 export class LocationCommands {
   private constructor() {}
 
-  static async create(
-    writer: LocationWriter,
-    dto: CreateLocationDto,
-  ): Promise<LocationCreation> {
+  static async create(writer: LocationWriter, dto: CreateLocationDto): Promise<LocationCreation> {
     const location = new Location(dto);
 
     const insertion = await writer.insert(location);
-    if (insertion.status === 'idTaken') {
-      return { status: 'idTaken', location: insertion.location };
+    if (insertion.status === "idTaken") {
+      return { status: "idTaken", location: insertion.location };
     }
 
-    return { status: 'created', location };
+    return { status: "created", location };
   }
 
   /**
@@ -63,11 +60,7 @@ export class LocationCommands {
    * una ubicacion que ya no esta. La identidad se valida antes de preguntar, y se pregunta antes de
    * borrar porque el adaptador no puede ver las existencias desde su puerto.
    */
-  static async remove(
-    stocks: StockReader,
-    writer: LocationWriter,
-    id: string,
-  ): Promise<boolean> {
+  static async remove(stocks: StockReader, writer: LocationWriter, id: string): Promise<boolean> {
     const locationId = new LocationId(id);
     const held = await stocks.findByLocation(locationId);
 

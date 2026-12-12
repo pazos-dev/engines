@@ -1,9 +1,9 @@
-import type { Account } from '../../core/domain/account/index.js';
-import type { JournalEntry } from '../../core/domain/entries/index.js';
-import type { Journal } from '../../core/domain/journal/index.js';
-import type { Ledger } from '../../core/domain/ledger/index.js';
-import type { AccountingPeriod } from '../../core/domain/period/index.js';
-import type { StoredOperation } from '../../core/application/dto.js';
+import type { Account } from "../../core/domain/account/index.js";
+import type { JournalEntry } from "../../core/domain/entries/index.js";
+import type { Journal } from "../../core/domain/journal/index.js";
+import type { Ledger } from "../../core/domain/ledger/index.js";
+import type { AccountingPeriod } from "../../core/domain/period/index.js";
+import type { StoredOperation } from "../../core/application/dto.js";
 
 /** Idempotency record as the snapshot exposes it: the fingerprint, never the stored result. */
 export interface InMemoryIdempotencyRecord {
@@ -103,11 +103,13 @@ export function snapshotOf(maps: MemoryMaps): InMemorySnapshot {
     journals: [...maps.journals.values()],
     periods: [...maps.periods.values()],
     entries: [...maps.entries.values()],
-    idempotency: [...maps.idempotency.values()].map(({ ledgerId, operation, key, fingerprint }) => ({
-      ledgerId,
-      operation,
-      key,
-      fingerprint,
-    })),
+    idempotency: [...maps.idempotency.values()].map(
+      ({ ledgerId, operation, key, fingerprint }) => ({
+        ledgerId,
+        operation,
+        key,
+        fingerprint,
+      }),
+    ),
   };
 }

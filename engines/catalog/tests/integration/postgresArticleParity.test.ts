@@ -54,9 +54,7 @@ describe("Lectura del artículo frente a las bajas entre agregados", () => {
 
     expect(found?.name).toBe("Remera");
     expect(found?.categoryId).toBe("cat-ropa");
-    expect(found?.attributes).toEqual([
-      { attributeId: "a-marca", value: "Nike" },
-    ]);
+    expect(found?.attributes).toEqual([{ attributeId: "a-marca", value: "Nike" }]);
     expect(found?.variants.map((variant) => variant.sku)).toEqual(["REM-S"]);
     expect(page.items.map((article) => article.id)).toEqual(["p-1"]);
     expect(page.total).toBe(1);
@@ -76,9 +74,7 @@ describe("Lectura del artículo frente a las bajas entre agregados", () => {
     expect((error as { code?: string }).code).toBe("POSTGRES_CONSTRAINT");
     expect(causeCodeOf(error)).toBe("23503");
 
-    expect((await harness.categories.findById("cat-ropa"))?.id).toBe(
-      "cat-ropa",
-    );
+    expect((await harness.categories.findById("cat-ropa"))?.id).toBe("cat-ropa");
     await expectReadable();
   });
 
@@ -101,9 +97,7 @@ describe("Lectura del artículo frente a las bajas entre agregados", () => {
       category: new Category("cat-fantasma", "Fantasma", ["a-marca"]),
       attributes: [brand],
       values: [{ attributeId: "a-marca", value: "Nike" }],
-      variants: [
-        { id: "v-2", name: "Otra única", sku: "OTRA-1", attributes: [] },
-      ],
+      variants: [{ id: "v-2", name: "Otra única", sku: "OTRA-1", attributes: [] }],
     });
 
     const error = await rejectionOf(harness.articles.insert(stray));

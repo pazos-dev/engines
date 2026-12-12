@@ -1,6 +1,6 @@
-import { ReservationId, type Reservation } from '../../domain/reservation/index.js';
-import { ReservationRules } from '../../domain/reservation/rules.js';
-import type { ReservationReader } from './ports.js';
+import { ReservationId, type Reservation } from "../../domain/reservation/index.js";
+import { ReservationRules } from "../../domain/reservation/rules.js";
+import type { ReservationReader } from "./ports.js";
 
 export class ReservationQueries {
   private constructor() {}

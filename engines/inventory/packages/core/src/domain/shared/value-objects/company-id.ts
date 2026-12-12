@@ -1,5 +1,5 @@
-import { CompanyIdError } from '../errors/company-id-errors.js';
-import { TextRules } from '../rules/text.js';
+import { CompanyIdError } from "../errors/company-id-errors.js";
+import { TextRules } from "../rules/text.js";
 
 /**
  * Referencia a la empresa del motor de empresas.

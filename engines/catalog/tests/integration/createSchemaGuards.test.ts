@@ -10,15 +10,10 @@ import {
   schemaNamesOf,
 } from "../../src/postgres/index.js";
 import { rejectionOf } from "./codeOf.js";
-import {
-  openHarness,
-  pgConnectionString,
-  type PostgresHarness,
-} from "./postgresHarness.js";
+import { openHarness, pgConnectionString, type PostgresHarness } from "./postgresHarness.js";
 
 /** Un sufijo propio: los nombres de estos rechazos no se repiten entre corridas. */
-const suffix = (): string =>
-  Math.random().toString(36).slice(2, 8).padEnd(6, "0");
+const suffix = (): string => Math.random().toString(36).slice(2, 8).padEnd(6, "0");
 
 describe("createSchema", () => {
   let harness: PostgresHarness;
@@ -55,9 +50,7 @@ describe("createSchema", () => {
 
   /** ¿Existe alguno de los cuatro esquemas de ese catálogo? */
   const anySchemaExists = async (catalogName: string): Promise<boolean> => {
-    const existing = await Promise.all(
-      schemaNamesOf(catalogName).map(schemaExists),
-    );
+    const existing = await Promise.all(schemaNamesOf(catalogName).map(schemaExists));
 
     return existing.some(Boolean);
   };
@@ -65,9 +58,7 @@ describe("createSchema", () => {
   it("rechaza public sin tocar nada", async () => {
     // El nombre lo elige el llamador: es un argumento inválido, no una falla del
     // almacén, así que la clase es de JavaScript (S18).
-    const error = await rejectionOf(
-      Postgres.createSchema(harness.pool, "public"),
-    );
+    const error = await rejectionOf(Postgres.createSchema(harness.pool, "public"));
 
     expect(error).toBeInstanceOf(RangeError);
     expect((error as Error).message).toMatch(/public/);
@@ -138,18 +129,14 @@ describe("createSchema", () => {
       }
     } finally {
       await pool.end();
-      await harness.pool.query(
-        `drop schema if exists ${schemas.join(", ")} cascade`,
-      );
+      await harness.pool.query(`drop schema if exists ${schemas.join(", ")} cascade`);
     }
   });
 });
 
 describe("assertCatalogName", () => {
   it("acepta un nombre base y lo devuelve", () => {
-    expect(assertCatalogName("catalog_test_articulos")).toBe(
-      "catalog_test_articulos",
-    );
+    expect(assertCatalogName("catalog_test_articulos")).toBe("catalog_test_articulos");
   });
 
   it("acepta el nombre base más largo que todavía deja lugar al sufijo", () => {
@@ -167,17 +154,13 @@ describe("assertCatalogName", () => {
 
   it("hereda las guardas de assertSchemaName", () => {
     expect(() => assertCatalogName("public")).toThrow(/sistema/);
-    expect(() => assertCatalogName("catalog; drop schema public")).toThrow(
-      /inválido/,
-    );
+    expect(() => assertCatalogName("catalog; drop schema public")).toThrow(/inválido/);
   });
 });
 
 describe("assertSchemaName", () => {
   it("acepta un nombre de prueba y lo devuelve", () => {
-    expect(assertSchemaName("catalog_test_articulos")).toBe(
-      "catalog_test_articulos",
-    );
+    expect(assertSchemaName("catalog_test_articulos")).toBe("catalog_test_articulos");
   });
 
   it.each(["public", "pg_catalog", "information_schema", "pg_temp_3"])(
@@ -189,11 +172,7 @@ describe("assertSchemaName", () => {
   );
 
   it("rechaza un nombre que no es un identificador simple", () => {
-    expect(() => assertSchemaName("catalog; drop schema public")).toThrow(
-      RangeError,
-    );
-    expect(() => assertSchemaName("catalog; drop schema public")).toThrow(
-      /inválido/,
-    );
+    expect(() => assertSchemaName("catalog; drop schema public")).toThrow(RangeError);
+    expect(() => assertSchemaName("catalog; drop schema public")).toThrow(/inválido/);
   });
 });

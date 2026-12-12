@@ -1,5 +1,5 @@
-import { ArticleIdError } from '../errors/article-id-errors.js';
-import { TextRules } from '../rules/text.js';
+import { ArticleIdError } from "../errors/article-id-errors.js";
+import { TextRules } from "../rules/text.js";
 
 /**
  * Referencia al articulo del motor de catalogo.

@@ -12,15 +12,9 @@ import PostgresAttributeRepository from "../../src/postgres/attributes/repositor
 import PostgresCategoryRepository from "../../src/postgres/categories/repository.js";
 import PostgresCompatibilityRepository from "../../src/postgres/compatibilities/repository.js";
 import { catalogSchemasOf } from "../../src/postgres/index.js";
-import PostgresSession, {
-  type SqlSession,
-} from "../../src/postgres/session.js";
+import PostgresSession, { type SqlSession } from "../../src/postgres/session.js";
 import { rejectionOf } from "./codeOf.js";
-import {
-  openHarness,
-  pgConnectionString,
-  type PostgresHarness,
-} from "./postgresHarness.js";
+import { openHarness, pgConnectionString, type PostgresHarness } from "./postgresHarness.js";
 
 const brand = new Attribute("a-marca", "Marca");
 
@@ -46,18 +40,14 @@ const portsOf = (
 
 /** El backend que atiende la consulta: dos consultas con el mismo pid son la misma conexión. */
 const backendOf = async (session: SqlSession): Promise<number> => {
-  const { rows } = await session.query<{ pid: number }>(
-    "select pg_backend_pid() as pid",
-  );
+  const { rows } = await session.query<{ pid: number }>("select pg_backend_pid() as pid");
 
   return rows[0]?.pid ?? 0;
 };
 
 /** La transacción que el servidor le asignó a la sentencia, en su forma estable. */
 const transactionOf = async (session: SqlSession): Promise<string> => {
-  const { rows } = await session.query<{ xid: string }>(
-    "select pg_current_xact_id()::text as xid",
-  );
+  const { rows } = await session.query<{ xid: string }>("select pg_current_xact_id()::text as xid");
 
   return rows[0]?.xid ?? "";
 };
@@ -82,16 +72,10 @@ const countingPool = (pool: Pool, counter: { begins: number }): Pool =>
 
         return new Proxy(client, {
           get(connection, name, connectionReceiver) {
-            const value: unknown = Reflect.get(
-              connection,
-              name,
-              connectionReceiver,
-            );
+            const value: unknown = Reflect.get(connection, name, connectionReceiver);
 
             if (name !== "query" || typeof value !== "function") {
-              return typeof value === "function"
-                ? value.bind(connection)
-                : value;
+              return typeof value === "function" ? value.bind(connection) : value;
             }
 
             return (text: unknown, ...rest: unknown[]) => {
@@ -99,11 +83,7 @@ const countingPool = (pool: Pool, counter: { begins: number }): Pool =>
                 counter.begins += 1;
               }
 
-              return (value as (...args: unknown[]) => unknown).call(
-                connection,
-                text,
-                ...rest,
-              );
+              return (value as (...args: unknown[]) => unknown).call(connection, text, ...rest);
             };
           },
         });
@@ -180,16 +160,10 @@ describe("sesión de PostgreSQL", () => {
     const reader = new PostgresSession(harness.pool);
 
     await writer.transaction(async () => {
-      await portsOf(writer, harness.catalogName).attributes.save(
-        new Attribute("a-color", "Color"),
-      );
+      await portsOf(writer, harness.catalogName).attributes.save(new Attribute("a-color", "Color"));
 
       // La otra sesión tiene su propia conexión: la fila todavía no existe para ella.
-      expect(
-        await portsOf(reader, harness.catalogName).attributes.findById(
-          "a-color",
-        ),
-      ).toBeNull();
+      expect(await portsOf(reader, harness.catalogName).attributes.findById("a-color")).toBeNull();
     });
 
     expect(

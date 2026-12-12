@@ -35,22 +35,13 @@ const inRange = (value: number, min: number, max?: number): boolean =>
   value >= min && (max === undefined || value <= max);
 
 /** Un entero válido o error: la página nunca se recorta en silencio. */
-const resolveBound = ({
-  requested,
-  fallback,
-  min,
-  max,
-  field,
-  range,
-}: PageBound): number => {
+const resolveBound = ({ requested, fallback, min, max, field, range }: PageBound): number => {
   if (requested === undefined) {
     return fallback;
   }
 
   if (!Number.isInteger(requested) || !inRange(requested, min, max)) {
-    throw new InvalidPageError(
-      `el ${field} ${requested} debe ser un entero ${range}`,
-    );
+    throw new InvalidPageError(`el ${field} ${requested} debe ser un entero ${range}`);
   }
 
   return requested;
@@ -62,9 +53,7 @@ const resolveBound = ({
  * Es la única regla de paginación del motor: la comparten las consultas de
  * categoría y de artículo, que solo le pasan su propia página.
  */
-export const resolvePage = (
-  page: SearchPageBounds | undefined,
-): ResolvedPage => ({
+export const resolvePage = (page: SearchPageBounds | undefined): ResolvedPage => ({
   offset: resolveBound({
     requested: page?.offset,
     fallback: DEFAULT_OFFSET,

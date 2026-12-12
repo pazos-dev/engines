@@ -31,9 +31,7 @@ const idsOf = (result: ArticleSearchResult): readonly string[] =>
   result.items.map((item) => item.article.id);
 
 /** Captura el rechazo: hay reglas que se distinguen por clase y por código. */
-const rejectionOf = async (
-  operation: () => Promise<unknown>,
-): Promise<Error> => {
+const rejectionOf = async (operation: () => Promise<unknown>): Promise<Error> => {
   try {
     await operation();
   } catch (error) {
@@ -107,10 +105,7 @@ const scenarioWith = async (seeds: readonly Article[]): Promise<Scenario> => {
 
   return {
     repository,
-    queries: new ArticleQueries(
-      repository,
-      new InMemoryCompatibilityRepository(),
-    ),
+    queries: new ArticleQueries(repository, new InMemoryCompatibilityRepository()),
   };
 };
 
@@ -179,10 +174,7 @@ describe("ArticleQueries: cursor (S4, S5)", () => {
   });
 
   it("no hay página siguiente cuando la ventana queda justa", async () => {
-    const { queries } = await scenarioWith([
-      articleOf("p-1", "Cable"),
-      articleOf("p-2", "Disco"),
-    ]);
+    const { queries } = await scenarioWith([articleOf("p-1", "Cable"), articleOf("p-2", "Disco")]);
 
     const result = await queries.search({ page: { limit: 2 } });
 

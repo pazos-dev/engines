@@ -1,5 +1,5 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
+import assert from "node:assert/strict";
+import test from "node:test";
 
 import {
   articleCatalogContract,
@@ -18,7 +18,7 @@ import {
   unitOfWorkContract,
   warehouseReaderContract,
   warehouseWriterContract,
-} from '../../dist/contracts/index.js';
+} from "../../dist/contracts/index.js";
 import {
   CompanyId,
   lotIdentity,
@@ -26,27 +26,27 @@ import {
   Stock,
   StockVersionConflictError,
   Warehouse,
-} from '../../dist/index.js';
+} from "../../dist/index.js";
 
 // Dobles en memoria: existen solo para ejecutar las suites de contrato una vez. Un adaptador real
 // corre las mismas suites contra su motor.
 
-const occurredAt = new Date('2026-01-15T10:00:00.000Z');
+const occurredAt = new Date("2026-01-15T10:00:00.000Z");
 
-const movementSeed = ['MOV-1', 'MOV-2', 'MOV-3'].map(
+const movementSeed = ["MOV-1", "MOV-2", "MOV-3"].map(
   (id, index) =>
     new Movement({
       id,
-      articleId: 'ART-1',
+      articleId: "ART-1",
       originWarehouseId: null,
-      destinationWarehouseId: 'WH-1',
+      destinationWarehouseId: "WH-1",
       quantity: index + 1,
       occurredAt,
-      reason: 'purchase',
+      reason: "purchase",
     }),
 );
 
-const warehouseSeed = ['WH-1', 'WH-2', 'WH-3'].map(
+const warehouseSeed = ["WH-1", "WH-2", "WH-3"].map(
   (id) => new Warehouse({ id, name: `Almacen ${id}` }),
 );
 
@@ -91,11 +91,11 @@ function createMovementWriter() {
     insert: async (movement) => {
       const stored = movements.get(movement.id.value);
       if (stored !== undefined) {
-        return { status: 'alreadyRecorded', movement: stored };
+        return { status: "alreadyRecorded", movement: stored };
       }
 
       movements.set(movement.id.value, movement);
-      return { status: 'inserted' };
+      return { status: "inserted" };
     },
   };
 }
@@ -137,10 +137,10 @@ function createArticleCatalog(seed = []) {
   const articles = new Map(seed.map((item) => [item.articleId, item.lotPolicy]));
 
   return {
-    company: new CompanyId('catalog-contract'),
+    company: new CompanyId("catalog-contract"),
     describe: async (id) => ({
       exists: articles.has(id.value),
-      lotPolicy: articles.get(id.value) ?? 'none',
+      lotPolicy: articles.get(id.value) ?? "none",
     }),
   };
 }
@@ -238,8 +238,7 @@ function createStockRepository(initial = []) {
           stock.articleId.value === articleId.value &&
           (filter?.warehouseId === undefined ||
             stock.warehouseId.value === filter.warehouseId.value) &&
-          (filter?.locationId === undefined ||
-            stock.locationId?.value === filter.locationId.value),
+          (filter?.locationId === undefined || stock.locationId?.value === filter.locationId.value),
       )
       .sort(compareStockOrder);
 
@@ -281,7 +280,9 @@ function createStockRepository(initial = []) {
       // El cursor es una clave de este articulo: comparar solo almacen, lote y ubicacion aceptaria la
       // clave de otro articulo, que es un valor legal aca, y la pagina arrancaria en el medio.
       if (after.articleId.value !== articleId.value) {
-        throw new Error(`there is no stock of ${articleId.value} with the key of ${after.articleId.value}`);
+        throw new Error(
+          `there is no stock of ${articleId.value} with the key of ${after.articleId.value}`,
+        );
       }
 
       const cursor = ordered.findIndex((stock) => hasStockKey(stock, after));
@@ -335,7 +336,10 @@ function createStockRepository(initial = []) {
 function createStockMinimums(initial = []) {
   const pairKey = (articleId, warehouseId) => JSON.stringify([articleId, warehouseId]);
   const minimums = new Map(
-    initial.map((minimum) => [pairKey(minimum.articleId.value, minimum.warehouseId.value), minimum]),
+    initial.map((minimum) => [
+      pairKey(minimum.articleId.value, minimum.warehouseId.value),
+      minimum,
+    ]),
   );
   const save = async (minimum) => {
     minimums.set(pairKey(minimum.articleId.value, minimum.warehouseId.value), minimum);
@@ -373,11 +377,11 @@ function createWarehouseWriter() {
     insert: async (warehouse) => {
       const stored = warehouses.get(warehouse.id.value);
       if (stored !== undefined) {
-        return { status: 'idTaken', warehouse: stored };
+        return { status: "idTaken", warehouse: stored };
       }
 
       warehouses.set(warehouse.id.value, warehouse);
-      return { status: 'inserted' };
+      return { status: "inserted" };
     },
     update: async (warehouse) => {
       if (!warehouses.has(warehouse.id.value)) return false;
@@ -409,7 +413,7 @@ function createReservationStore() {
   return {
     findById: async (id) => reservations.get(id.value) ?? null,
     findActiveFor: async (pairs, options) => {
-      const counted = options?.includeExpired === true ? ['active', 'expired'] : ['active'];
+      const counted = options?.includeExpired === true ? ["active", "expired"] : ["active"];
 
       return [...reservations.values()].filter(
         (reservation) =>
@@ -422,17 +426,15 @@ function createReservationStore() {
       );
     },
     findByReference: async (reference) =>
-      [...reservations.values()].filter(
-        (reservation) => reservation.reference === reference,
-      ),
+      [...reservations.values()].filter((reservation) => reservation.reference === reference),
     insert: async (reservation) => {
       const stored = reservations.get(reservation.id.value);
       if (stored !== undefined) {
-        return { status: 'idTaken', reservation: stored };
+        return { status: "idTaken", reservation: stored };
       }
 
       reservations.set(reservation.id.value, reservation);
-      return { status: 'inserted' };
+      return { status: "inserted" };
     },
     updateStatus: async (id, status) => {
       const stored = reservations.get(id.value);
@@ -490,17 +492,15 @@ function createLocationStore() {
       return all.slice(cursor + 1, cursor + 1 + limit);
     },
     existsInWarehouse: async (warehouseId) =>
-      [...locations.values()].some(
-        (location) => location.warehouseId.value === warehouseId.value,
-      ),
+      [...locations.values()].some((location) => location.warehouseId.value === warehouseId.value),
     insert: async (location) => {
       const stored = locations.get(location.id.value);
       if (stored !== undefined) {
-        return { status: 'idTaken', location: stored };
+        return { status: "idTaken", location: stored };
       }
 
       locations.set(location.id.value, location);
-      return { status: 'inserted' };
+      return { status: "inserted" };
     },
     update: async (location) => {
       if (!locations.has(location.id.value)) return false;
@@ -658,25 +658,25 @@ lotArrivalReaderContract({
 
 unitOfWorkContract({ createUnitOfWork, requests: () => unitOfWorkRequests });
 
-test('the contracts subpath exposes exactly the sixteen suites', async () => {
-  const contracts = await import('@pazos-dev/inventory-core/contracts');
+test("the contracts subpath exposes exactly the sixteen suites", async () => {
+  const contracts = await import("@pazos-dev/inventory-core/contracts");
 
   assert.deepEqual(Object.keys(contracts).sort(), [
-    'articleCatalogContract',
-    'locationDirectoryContract',
-    'locationReaderContract',
-    'locationWriterContract',
-    'lotArrivalReaderContract',
-    'movementReaderContract',
-    'movementWriterContract',
-    'reservationReaderContract',
-    'reservationWriterContract',
-    'stockMinimumReaderContract',
-    'stockMinimumWriterContract',
-    'stockReaderContract',
-    'stockRepositoryContract',
-    'unitOfWorkContract',
-    'warehouseReaderContract',
-    'warehouseWriterContract',
+    "articleCatalogContract",
+    "locationDirectoryContract",
+    "locationReaderContract",
+    "locationWriterContract",
+    "lotArrivalReaderContract",
+    "movementReaderContract",
+    "movementWriterContract",
+    "reservationReaderContract",
+    "reservationWriterContract",
+    "stockMinimumReaderContract",
+    "stockMinimumWriterContract",
+    "stockReaderContract",
+    "stockRepositoryContract",
+    "unitOfWorkContract",
+    "warehouseReaderContract",
+    "warehouseWriterContract",
   ]);
 });

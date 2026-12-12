@@ -1,20 +1,23 @@
-import test from 'node:test';
-import assert from 'node:assert/strict';
+import test from "node:test";
+import assert from "node:assert/strict";
 
 import {
   Accounting,
   ApplicationError,
   EntryError,
   createInMemoryAccounting,
-} from '../../dist/index.js';
+} from "../../dist/index.js";
 
-import { seedLedgers } from './seed.mjs';
+import { seedLedgers } from "./seed.mjs";
 
-const LEDGERS = { 'ledger-1': 'chart-1', 'ledger-2': 'chart-2' };
+const LEDGERS = { "ledger-1": "chart-1", "ledger-2": "chart-2" };
 
 function assertCode(code) {
   return (error) => {
-    assert.ok(error instanceof ApplicationError, `expected ApplicationError, got ${error?.name}: ${error?.message}`);
+    assert.ok(
+      error instanceof ApplicationError,
+      `expected ApplicationError, got ${error?.name}: ${error?.message}`,
+    );
     assert.equal(error.code, code, error.message);
     return true;
   };
@@ -22,22 +25,25 @@ function assertCode(code) {
 
 function assertEntryCode(code) {
   return (error) => {
-    assert.ok(error instanceof EntryError, `expected EntryError, got ${error?.name}: ${error?.message}`);
+    assert.ok(
+      error instanceof EntryError,
+      `expected EntryError, got ${error?.name}: ${error?.message}`,
+    );
     assert.equal(error.code, code, error.message);
     return true;
   };
 }
 
 function amount(minorUnits) {
-  return { minorUnits, currency: { code: 'UYU', scale: 2 } };
+  return { minorUnits, currency: { code: "UYU", scale: 2 } };
 }
 
-function debit(lineId, minorUnits = '100000') {
-  return { lineId, accountId: 'acc-cash', side: 'DEBIT', amount: amount(minorUnits) };
+function debit(lineId, minorUnits = "100000") {
+  return { lineId, accountId: "acc-cash", side: "DEBIT", amount: amount(minorUnits) };
 }
 
-function credit(lineId, minorUnits = '100000') {
-  return { lineId, accountId: 'acc-rev', side: 'CREDIT', amount: amount(minorUnits) };
+function credit(lineId, minorUnits = "100000") {
+  return { lineId, accountId: "acc-rev", side: "CREDIT", amount: amount(minorUnits) };
 }
 
 async function harness({ ledgers = LEDGERS, ...memoryOptions } = {}) {
@@ -47,93 +53,130 @@ async function harness({ ledgers = LEDGERS, ...memoryOptions } = {}) {
 
   await seedLedgers(app, ledgers);
 
-  await app.registerAccount({ ledgerId: 'ledger-1', accountId: 'acc-cash', code: '1.1.01', name: 'Caja', type: 'ASSET', postingAllowed: true });
-  await app.registerAccount({ ledgerId: 'ledger-1', accountId: 'acc-rev', code: '4.1.01', name: 'Ventas', type: 'REVENUE', postingAllowed: true });
-  await app.registerJournal({ ledgerId: 'ledger-1', journalId: 'jrn-1', code: 'VENTAS', name: 'Ventas' });
-  await app.registerPeriod({ ledgerId: 'ledger-1', periodId: 'per-2026', name: 'Ejercicio 2026', startDate: '2026-01-01', endDate: '2026-12-31' });
+  await app.registerAccount({
+    ledgerId: "ledger-1",
+    accountId: "acc-cash",
+    code: "1.1.01",
+    name: "Caja",
+    type: "ASSET",
+    postingAllowed: true,
+  });
+  await app.registerAccount({
+    ledgerId: "ledger-1",
+    accountId: "acc-rev",
+    code: "4.1.01",
+    name: "Ventas",
+    type: "REVENUE",
+    postingAllowed: true,
+  });
+  await app.registerJournal({
+    ledgerId: "ledger-1",
+    journalId: "jrn-1",
+    code: "VENTAS",
+    name: "Ventas",
+  });
+  await app.registerPeriod({
+    ledgerId: "ledger-1",
+    periodId: "per-2026",
+    name: "Ejercicio 2026",
+    startDate: "2026-01-01",
+    endDate: "2026-12-31",
+  });
 
   return { memory, deps, app };
 }
 
 function draftInput(lines) {
   return {
-    ledgerId: 'ledger-1',
-    entryId: 'entry-1',
-    journalId: 'jrn-1',
-    periodId: 'per-2026',
-    accountingDate: '2026-03-15',
-    description: 'Venta de contado',
+    ledgerId: "ledger-1",
+    entryId: "entry-1",
+    journalId: "jrn-1",
+    periodId: "per-2026",
+    accountingDate: "2026-03-15",
+    description: "Venta de contado",
     lines,
   };
 }
 
 function stored(memory) {
-  return memory.snapshot().entries.find((entry) => entry.id === 'entry-1');
+  return memory.snapshot().entries.find((entry) => entry.id === "entry-1");
 }
 
-test('L01: adding a line returns the draft with both lines and stores it', async () => {
+test("L01: adding a line returns the draft with both lines and stores it", async () => {
   const { memory, app } = await harness();
-  await app.createEntryDraft(draftInput([debit('line-1')]));
+  await app.createEntryDraft(draftInput([debit("line-1")]));
 
-  const result = await app.addEntryLine({ ledgerId: 'ledger-1', entryId: 'entry-1', line: credit('line-2') });
+  const result = await app.addEntryLine({
+    ledgerId: "ledger-1",
+    entryId: "entry-1",
+    line: credit("line-2"),
+  });
 
-  assert.equal(result.status, 'DRAFT');
+  assert.equal(result.status, "DRAFT");
   assert.deepEqual(
     result.lines.map((line) => [line.lineId, line.side]),
     [
-      ['line-1', 'DEBIT'],
-      ['line-2', 'CREDIT'],
+      ["line-1", "DEBIT"],
+      ["line-2", "CREDIT"],
     ],
   );
   assert.equal(stored(memory).lines.length, 2);
 });
 
-test('L02: adding the balancing line turns an incomplete draft into a postable one', async () => {
+test("L02: adding the balancing line turns an incomplete draft into a postable one", async () => {
   const { memory, app } = await harness();
-  await app.createEntryDraft(draftInput([debit('line-1')]));
+  await app.createEntryDraft(draftInput([debit("line-1")]));
 
-  await app.addEntryLine({ ledgerId: 'ledger-1', entryId: 'entry-1', line: credit('line-2') });
-  const posted = await app.postEntry({ ledgerId: 'ledger-1', entryId: 'entry-1', idempotencyKey: 'post-1' });
+  await app.addEntryLine({ ledgerId: "ledger-1", entryId: "entry-1", line: credit("line-2") });
+  const posted = await app.postEntry({
+    ledgerId: "ledger-1",
+    entryId: "entry-1",
+    idempotencyKey: "post-1",
+  });
 
-  assert.equal(posted.status, 'POSTED');
-  assert.equal(stored(memory).status, 'POSTED');
+  assert.equal(posted.status, "POSTED");
+  assert.equal(stored(memory).status, "POSTED");
 });
 
-test('L03: a posted entry rejects a new line', async () => {
+test("L03: a posted entry rejects a new line", async () => {
   const { memory, app } = await harness();
-  await app.createEntryDraft(draftInput([debit('line-1'), credit('line-2')]));
-  await app.postEntry({ ledgerId: 'ledger-1', entryId: 'entry-1', idempotencyKey: 'post-1' });
+  await app.createEntryDraft(draftInput([debit("line-1"), credit("line-2")]));
+  await app.postEntry({ ledgerId: "ledger-1", entryId: "entry-1", idempotencyKey: "post-1" });
 
   await assert.rejects(
-    app.addEntryLine({ ledgerId: 'ledger-1', entryId: 'entry-1', line: debit('line-3', '1') }),
-    assertEntryCode('ENTRY_STATE'),
+    app.addEntryLine({ ledgerId: "ledger-1", entryId: "entry-1", line: debit("line-3", "1") }),
+    assertEntryCode("ENTRY_STATE"),
   );
 
   const after = stored(memory);
-  assert.equal(after.status, 'POSTED');
+  assert.equal(after.status, "POSTED");
   assert.equal(after.lines.length, 2);
 });
 
-test('L04: a repeated line id is rejected and nothing changes', async () => {
+test("L04: a repeated line id is rejected and nothing changes", async () => {
   const { memory, app } = await harness();
-  await app.createEntryDraft(draftInput([debit('line-1')]));
+  await app.createEntryDraft(draftInput([debit("line-1")]));
 
   await assert.rejects(
-    app.addEntryLine({ ledgerId: 'ledger-1', entryId: 'entry-1', line: credit('line-1') }),
-    assertEntryCode('DUPLICATE_LINE_ID'),
+    app.addEntryLine({ ledgerId: "ledger-1", entryId: "entry-1", line: credit("line-1") }),
+    assertEntryCode("DUPLICATE_LINE_ID"),
   );
 
   assert.equal(stored(memory).lines.length, 1);
 });
 
-test('L05: a zero or negative amount is rejected by the domain', async () => {
+test("L05: a zero or negative amount is rejected by the domain", async () => {
   const { memory, app } = await harness();
-  await app.createEntryDraft(draftInput([debit('line-1')]));
+  await app.createEntryDraft(draftInput([debit("line-1")]));
 
-  for (const minorUnits of ['0', '-100000']) {
+  for (const minorUnits of ["0", "-100000"]) {
     await assert.rejects(
-      app.addEntryLine({ ledgerId: 'ledger-1', entryId: 'entry-1', line: credit('line-2', minorUnits) }),
-      assertEntryCode('INVALID_ENTRY_LINE'),
+      app.addEntryLine({
+        ledgerId: "ledger-1",
+        entryId: "entry-1",
+        line: credit("line-2", minorUnits),
+      }),
+      assertEntryCode("INVALID_ENTRY_LINE"),
       minorUnits,
     );
   }
@@ -141,79 +184,93 @@ test('L05: a zero or negative amount is rejected by the domain', async () => {
   assert.equal(stored(memory).lines.length, 1);
 });
 
-test('L06: a line with an unknown account or one of another plan is rejected', async () => {
+test("L06: a line with an unknown account or one of another plan is rejected", async () => {
   const { memory, app } = await harness();
-  await app.createEntryDraft(draftInput([debit('line-1')]));
+  await app.createEntryDraft(draftInput([debit("line-1")]));
 
   await assert.rejects(
     app.addEntryLine({
-      ledgerId: 'ledger-1',
-      entryId: 'entry-1',
-      line: { lineId: 'line-2', accountId: 'acc-nowhere', side: 'CREDIT', amount: amount('100000') },
+      ledgerId: "ledger-1",
+      entryId: "entry-1",
+      line: {
+        lineId: "line-2",
+        accountId: "acc-nowhere",
+        side: "CREDIT",
+        amount: amount("100000"),
+      },
     }),
-    assertCode('ACCOUNT_NOT_FOUND'),
+    assertCode("ACCOUNT_NOT_FOUND"),
   );
 
   assert.equal(stored(memory).lines.length, 1);
 });
 
-test('L07: removing a line returns the draft with the rest in order', async () => {
+test("L07: removing a line returns the draft with the rest in order", async () => {
   const { memory, app } = await harness();
-  await app.createEntryDraft(draftInput([debit('line-1'), credit('line-2'), debit('line-3', '1')]));
+  await app.createEntryDraft(draftInput([debit("line-1"), credit("line-2"), debit("line-3", "1")]));
 
-  const result = await app.removeEntryLine({ ledgerId: 'ledger-1', entryId: 'entry-1', lineId: 'line-1' });
+  const result = await app.removeEntryLine({
+    ledgerId: "ledger-1",
+    entryId: "entry-1",
+    lineId: "line-1",
+  });
 
   assert.deepEqual(
     result.lines.map((line) => line.lineId),
-    ['line-2', 'line-3'],
+    ["line-2", "line-3"],
   );
   assert.equal(stored(memory).lines.length, 2);
 });
 
-test('L08: removing an unknown line is rejected and nothing changes', async () => {
+test("L08: removing an unknown line is rejected and nothing changes", async () => {
   const { memory, app } = await harness();
-  await app.createEntryDraft(draftInput([debit('line-1'), credit('line-2')]));
+  await app.createEntryDraft(draftInput([debit("line-1"), credit("line-2")]));
 
   await assert.rejects(
-    app.removeEntryLine({ ledgerId: 'ledger-1', entryId: 'entry-1', lineId: 'line-9' }),
-    assertEntryCode('ENTRY_LINE_NOT_FOUND'),
+    app.removeEntryLine({ ledgerId: "ledger-1", entryId: "entry-1", lineId: "line-9" }),
+    assertEntryCode("ENTRY_LINE_NOT_FOUND"),
   );
 
   assert.equal(stored(memory).lines.length, 2);
 });
 
-test('L09: a posted entry rejects a removal', async () => {
+test("L09: a posted entry rejects a removal", async () => {
   const { memory, app } = await harness();
-  await app.createEntryDraft(draftInput([debit('line-1'), credit('line-2')]));
-  await app.postEntry({ ledgerId: 'ledger-1', entryId: 'entry-1', idempotencyKey: 'post-1' });
+  await app.createEntryDraft(draftInput([debit("line-1"), credit("line-2")]));
+  await app.postEntry({ ledgerId: "ledger-1", entryId: "entry-1", idempotencyKey: "post-1" });
 
   await assert.rejects(
-    app.removeEntryLine({ ledgerId: 'ledger-1', entryId: 'entry-1', lineId: 'line-1' }),
-    assertEntryCode('ENTRY_STATE'),
+    app.removeEntryLine({ ledgerId: "ledger-1", entryId: "entry-1", lineId: "line-1" }),
+    assertEntryCode("ENTRY_STATE"),
   );
 
   assert.equal(stored(memory).lines.length, 2);
 });
 
-test('L10: an entry of another ledger or an unknown one is not reachable', async () => {
+test("L10: an entry of another ledger or an unknown one is not reachable", async () => {
   const { app } = await harness();
-  await app.createEntryDraft(draftInput([debit('line-1')]));
+  await app.createEntryDraft(draftInput([debit("line-1")]));
 
   await assert.rejects(
-    app.addEntryLine({ ledgerId: 'ledger-2', entryId: 'entry-1', line: credit('line-2') }),
-    assertCode('ENTRY_NOT_FOUND'),
+    app.addEntryLine({ ledgerId: "ledger-2", entryId: "entry-1", line: credit("line-2") }),
+    assertCode("ENTRY_NOT_FOUND"),
   );
   await assert.rejects(
-    app.removeEntryLine({ ledgerId: 'ledger-1', entryId: 'entry-9', lineId: 'line-1' }),
-    assertCode('ENTRY_NOT_FOUND'),
+    app.removeEntryLine({ ledgerId: "ledger-1", entryId: "entry-9", lineId: "line-1" }),
+    assertCode("ENTRY_NOT_FOUND"),
   );
 });
 
-test('L11: the same key and the same edit replay without a second line', async () => {
+test("L11: the same key and the same edit replay without a second line", async () => {
   const { memory, app } = await harness();
-  await app.createEntryDraft(draftInput([debit('line-1')]));
+  await app.createEntryDraft(draftInput([debit("line-1")]));
 
-  const input = { ledgerId: 'ledger-1', entryId: 'entry-1', line: credit('line-2'), idempotencyKey: 'key-1' };
+  const input = {
+    ledgerId: "ledger-1",
+    entryId: "entry-1",
+    line: credit("line-2"),
+    idempotencyKey: "key-1",
+  };
   const first = await app.addEntryLine(input);
   const second = await app.addEntryLine(input);
 
@@ -221,28 +278,33 @@ test('L11: the same key and the same edit replay without a second line', async (
   assert.equal(stored(memory).lines.length, 2);
 });
 
-test('L12: the same key with another line is a conflict', async () => {
+test("L12: the same key with another line is a conflict", async () => {
   const { memory, app } = await harness();
-  await app.createEntryDraft(draftInput([debit('line-1')]));
-  const input = { ledgerId: 'ledger-1', entryId: 'entry-1', line: credit('line-2'), idempotencyKey: 'key-1' };
+  await app.createEntryDraft(draftInput([debit("line-1")]));
+  const input = {
+    ledgerId: "ledger-1",
+    entryId: "entry-1",
+    line: credit("line-2"),
+    idempotencyKey: "key-1",
+  };
   await app.addEntryLine(input);
 
   await assert.rejects(
-    app.addEntryLine({ ...input, line: credit('line-3', '50000') }),
-    assertCode('IDEMPOTENCY_CONFLICT'),
+    app.addEntryLine({ ...input, line: credit("line-3", "50000") }),
+    assertCode("IDEMPOTENCY_CONFLICT"),
   );
 
   assert.equal(stored(memory).lines.length, 2);
 });
 
-test('L13: a failing save leaves the stored draft untouched', async () => {
+test("L13: a failing save leaves the stored draft untouched", async () => {
   const memory = createInMemoryAccounting({
     overrides: (scope) => ({
       entries: {
         ...scope.entries,
         save: async (entry) => {
           // Only the edit has to fail; seeding writes a one-line draft first.
-          if (entry.lines.length > 1) throw new Error('storage unavailable');
+          if (entry.lines.length > 1) throw new Error("storage unavailable");
           await scope.entries.save(entry);
         },
       },
@@ -253,14 +315,44 @@ test('L13: a failing save leaves the stored draft untouched', async () => {
 
   await seedLedgers(app, LEDGERS);
 
-  await app.registerAccount({ ledgerId: 'ledger-1', accountId: 'acc-cash', code: '1.1.01', name: 'Caja', type: 'ASSET', postingAllowed: true });
-  await app.registerAccount({ ledgerId: 'ledger-1', accountId: 'acc-rev', code: '4.1.01', name: 'Ventas', type: 'REVENUE', postingAllowed: true });
-  await app.registerJournal({ ledgerId: 'ledger-1', journalId: 'jrn-1', code: 'VENTAS', name: 'Ventas' });
-  await app.registerPeriod({ ledgerId: 'ledger-1', periodId: 'per-2026', name: 'Ejercicio 2026', startDate: '2026-01-01', endDate: '2026-12-31' });
-  await app.createEntryDraft(draftInput([debit('line-1')]));
+  await app.registerAccount({
+    ledgerId: "ledger-1",
+    accountId: "acc-cash",
+    code: "1.1.01",
+    name: "Caja",
+    type: "ASSET",
+    postingAllowed: true,
+  });
+  await app.registerAccount({
+    ledgerId: "ledger-1",
+    accountId: "acc-rev",
+    code: "4.1.01",
+    name: "Ventas",
+    type: "REVENUE",
+    postingAllowed: true,
+  });
+  await app.registerJournal({
+    ledgerId: "ledger-1",
+    journalId: "jrn-1",
+    code: "VENTAS",
+    name: "Ventas",
+  });
+  await app.registerPeriod({
+    ledgerId: "ledger-1",
+    periodId: "per-2026",
+    name: "Ejercicio 2026",
+    startDate: "2026-01-01",
+    endDate: "2026-12-31",
+  });
+  await app.createEntryDraft(draftInput([debit("line-1")]));
 
   await assert.rejects(
-    app.addEntryLine({ ledgerId: 'ledger-1', entryId: 'entry-1', line: credit('line-2'), idempotencyKey: 'key-1' }),
+    app.addEntryLine({
+      ledgerId: "ledger-1",
+      entryId: "entry-1",
+      line: credit("line-2"),
+      idempotencyKey: "key-1",
+    }),
     /storage unavailable/,
   );
 

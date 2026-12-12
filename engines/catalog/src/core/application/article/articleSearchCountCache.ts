@@ -12,14 +12,8 @@ import type { ArticleSearchCounts } from "./articleQueries.js";
  * cosa de la otra, porque en los dos casos tiene que contar.
  */
 export default interface ArticleSearchCountCache {
-  read(
-    key: string,
-  ): ArticleSearchCounts | null | Promise<ArticleSearchCounts | null>;
-  write(
-    key: string,
-    value: ArticleSearchCounts,
-    ttlSeconds: number,
-  ): void | Promise<void>;
+  read(key: string): ArticleSearchCounts | null | Promise<ArticleSearchCounts | null>;
+  write(key: string, value: ArticleSearchCounts, ttlSeconds: number): void | Promise<void>;
 }
 
 /** Lo que recibe `ArticleQueries` para cachear conteos: el puerto y su TTL (S8). */
@@ -36,5 +30,4 @@ export interface ArticleSearchCountCacheOptions {
  * "a15 dis" son la misma entrada. Tampoco dependen de la clave el cursor ni la
  * ventana: la misma entrada sirve para todas las páginas del mismo texto.
  */
-export const countCacheKeyOf = (tokens: readonly string[]): string =>
-  [...tokens].sort().join(" ");
+export const countCacheKeyOf = (tokens: readonly string[]): string => [...tokens].sort().join(" ");

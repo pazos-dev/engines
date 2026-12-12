@@ -34,6 +34,9 @@ carpeta. Mudarlo es un cambio estructural de ese motor y se hace aparte, no en l
 pnpm install
 pnpm check          # build, typecheck y test de todos los motores
 pnpm -r run test    # solo las pruebas
+pnpm lint           # oxlint sobre todo el repo
+pnpm format         # prettier sobre el codigo
+pnpm format:check   # lo mismo, sin escribir: es el gate
 ```
 
 **El orden de `check` no es alfabetico, es causal**: cada adaptador typechequea contra las
@@ -41,4 +44,12 @@ declaraciones ya construidas del core de su motor, asi que primero se construye 
 typechequea. En los repos separados esto quedaba escondido por un `dist/` de corridas anteriores; en
 un clon limpio, no.
 
-El repositorio **no tiene CI**: la verificacion es la de esa corrida y la declara quien la hizo.
+Esa corrida es tambien la de CI: `.github/workflows/check.yml` corre `pnpm lint`, `pnpm check` y
+`pnpm format:check` en cada push a `main` y en cada pull request, con un PostgreSQL 18 como servicio para
+los adaptadores que prueban contra un motor de verdad.
+
+**Un solo estandar para los tres motores**: `docs/engineering-standard.md` tiene las reglas de escritura,
+las que impone el linter y el paso obligatorio por la ingenieria pragmatica del motor antes de proponer
+un cambio. `pnpm lint` es `oxlint`, no `eslint`: `catalog` compila con TypeScript 7 y `typescript-eslint`
+todavia no lo soporta. El formato cubre el codigo de todos los paquetes desde una configuracion en la
+raiz; el Markdown queda afuera a proposito.

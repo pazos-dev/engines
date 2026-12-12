@@ -1,11 +1,11 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
+import assert from "node:assert/strict";
+import test from "node:test";
 
-import { DomainError, Quantity, Stock, StockError } from '../../dist/index.js';
+import { DomainError, Quantity, Stock, StockError } from "../../dist/index.js";
 
-const dto = { articleId: 'ART-1', warehouseId: 'WH-1', quantity: 3 };
+const dto = { articleId: "ART-1", warehouseId: "WH-1", quantity: 3 };
 
-test('an insufficient stock error is also a stock and domain error', () => {
+test("an insufficient stock error is also a stock and domain error", () => {
   let thrown;
 
   try {
@@ -16,18 +16,18 @@ test('an insufficient stock error is also a stock and domain error', () => {
 
   assert.ok(thrown instanceof StockError);
   assert.ok(thrown instanceof DomainError);
-  assert.equal(thrown.name, 'InsufficientStockError');
+  assert.equal(thrown.name, "InsufficientStockError");
   assert.match(thrown.message, /insufficient stock/i);
 });
 
-test('a decrease never leaves a negative balance', () => {
+test("a decrease never leaves a negative balance", () => {
   const stock = new Stock(dto);
 
   assert.throws(
     () => stock.decrease(new Quantity(4)),
     (error) =>
       error instanceof StockError &&
-      error.name === 'InsufficientStockError' &&
+      error.name === "InsufficientStockError" &&
       /available 3/.test(error.message),
   );
   assert.equal(stock.quantity.value, 3);

@@ -1,7 +1,7 @@
-import type { LocationId } from '../../domain/location/index.js';
-import type { ArticleId } from '../../domain/shared/index.js';
-import type { LotId } from '../../domain/stock/value-objects/lot-id.js';
-import type { WarehouseId } from '../../domain/warehouse/index.js';
+import type { LocationId } from "../../domain/location/index.js";
+import type { ArticleId } from "../../domain/shared/index.js";
+import type { LotId } from "../../domain/stock/value-objects/lot-id.js";
+import type { WarehouseId } from "../../domain/warehouse/index.js";
 
 /** Lo que la identidad de una existencia lleva ademas del articulo. */
 export interface StockIdentityParts {

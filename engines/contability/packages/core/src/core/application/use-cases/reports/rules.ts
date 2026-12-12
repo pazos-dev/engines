@@ -1,8 +1,8 @@
-import type { JournalEntry } from '../../../domain/entries/index.js';
-import type { Ledger } from '../../../domain/ledger/index.js';
-import { AccountingDate } from '../../../domain/period/index.js';
-import * as errors from '../../errors.js';
-import type { UnitOfWorkScope } from '../../ports.js';
+import type { JournalEntry } from "../../../domain/entries/index.js";
+import type { Ledger } from "../../../domain/ledger/index.js";
+import { AccountingDate } from "../../../domain/period/index.js";
+import * as errors from "../../errors.js";
+import type { UnitOfWorkScope } from "../../ports.js";
 
 /**
  * Preconditions of the report area.
@@ -23,7 +23,10 @@ export interface ReportRange {
  * It deliberately is not `requireActiveLedger`: deactivating a ledger closes writing, not access to its
  * history, so an `INACTIVE` ledger is reported like any other.
  */
-export async function requireReportLedger(scope: UnitOfWorkScope, ledgerId: string): Promise<Ledger> {
+export async function requireReportLedger(
+  scope: UnitOfWorkScope,
+  ledgerId: string,
+): Promise<Ledger> {
   const ledger = await scope.ledgers.findById(ledgerId);
   if (ledger === undefined) throw errors.ledgerNotFound(ledgerId);
   return ledger;
@@ -35,12 +38,15 @@ export async function requireReportLedger(scope: UnitOfWorkScope, ledgerId: stri
  * compared. A `from` after a `to` is `INVALID_APPLICATION_INPUT`, so an impossible `from` wins over a
  * reversed range.
  */
-export function requireReportRange(input: { readonly from?: string; readonly to?: string }): ReportRange {
+export function requireReportRange(input: {
+  readonly from?: string;
+  readonly to?: string;
+}): ReportRange {
   const from = input.from === undefined ? undefined : AccountingDate.create(input.from);
   const to = input.to === undefined ? undefined : AccountingDate.create(input.to);
 
   if (from !== undefined && to !== undefined && from.compare(to) > 0) {
-    throw errors.invalidApplicationInput('from', input.from);
+    throw errors.invalidApplicationInput("from", input.from);
   }
 
   return { from, to };
@@ -60,7 +66,7 @@ const MAX_MOVEMENTS_LIMIT = 1000;
 export function requireReportLimit(limit: number | undefined): number {
   if (limit === undefined) return DEFAULT_MOVEMENTS_LIMIT;
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_MOVEMENTS_LIMIT) {
-    throw errors.invalidApplicationInput('limit', limit);
+    throw errors.invalidApplicationInput("limit", limit);
   }
   return limit;
 }
@@ -79,7 +85,7 @@ export function requireReportLimit(limit: number | undefined): number {
  * can correct by ignoring the excess, and a report may not fail over data it never requested.
  */
 export function isReportEntry(entry: JournalEntry, ledgerId: string, range: ReportRange): boolean {
-  if (entry.status !== 'POSTED' || entry.ledgerId !== ledgerId) return false;
+  if (entry.status !== "POSTED" || entry.ledgerId !== ledgerId) return false;
   if (range.from !== undefined && entry.accountingDate.compare(range.from) < 0) return false;
   if (range.to !== undefined && entry.accountingDate.compare(range.to) > 0) return false;
   return true;

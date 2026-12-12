@@ -1,7 +1,7 @@
-import type { JournalEntry } from '../../../domain/entries/index.js';
-import type { Ledger } from '../../../domain/ledger/index.js';
-import * as errors from '../../errors.js';
-import type { UnitOfWorkScope } from '../../ports.js';
+import type { JournalEntry } from "../../../domain/entries/index.js";
+import type { Ledger } from "../../../domain/ledger/index.js";
+import * as errors from "../../errors.js";
+import type { UnitOfWorkScope } from "../../ports.js";
 
 /**
  * Preconditions of the entries area.
@@ -27,7 +27,9 @@ export async function requireNoPostedReversal(
   if (entry.reversalOfEntryId === undefined) return;
 
   const reversals = await scope.entries.findReversalsOf(ledgerId, entry.reversalOfEntryId);
-  const alreadyPosted = reversals.some((reversal) => reversal.id !== entry.id && reversal.status === 'POSTED');
+  const alreadyPosted = reversals.some(
+    (reversal) => reversal.id !== entry.id && reversal.status === "POSTED",
+  );
   if (alreadyPosted) throw errors.entryAlreadyReversed(entry.reversalOfEntryId);
 }
 
@@ -64,7 +66,11 @@ export function requireLedgerCurrency(ledger: Ledger, entry: JournalEntry): void
   for (const line of entry.lines) {
     const amount = line.functionalAmount ?? line.amount;
     if (!amount.currency.equals(ledger.currency)) {
-      throw errors.ledgerCurrencyMismatch(ledger.id, ledger.currency.toJSON(), amount.currency.toJSON());
+      throw errors.ledgerCurrencyMismatch(
+        ledger.id,
+        ledger.currency.toJSON(),
+        amount.currency.toJSON(),
+      );
     }
   }
 }

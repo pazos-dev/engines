@@ -1,9 +1,9 @@
-import type { Account } from '../domain/account/index.js';
-import type { JournalEntry } from '../domain/entries/index.js';
-import type { Journal } from '../domain/journal/index.js';
-import type { Ledger } from '../domain/ledger/index.js';
-import type { AccountingDate, AccountingPeriod } from '../domain/period/index.js';
-import type { StoredOperation } from './dto.js';
+import type { Account } from "../domain/account/index.js";
+import type { JournalEntry } from "../domain/entries/index.js";
+import type { Journal } from "../domain/journal/index.js";
+import type { Ledger } from "../domain/ledger/index.js";
+import type { AccountingDate, AccountingPeriod } from "../domain/period/index.js";
+import type { StoredOperation } from "./dto.js";
 
 /**
  * The ledger is the accounting scope and the owner of its chart of accounts. The application layer never

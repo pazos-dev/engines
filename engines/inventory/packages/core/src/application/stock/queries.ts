@@ -1,16 +1,16 @@
-import { LocationId } from '../../domain/location/index.js';
-import { ArticleId } from '../../domain/shared/index.js';
-import type { Quantity } from '../../domain/shared/value-objects/quantity.js';
-import { StockRules } from '../../domain/stock/rules.js';
-import type { Stock } from '../../domain/stock/index.js';
-import { WarehouseId } from '../../domain/warehouse/index.js';
-import type { ReservationReader } from '../reservation/index.js';
-import { totalQuantity } from '../shared/quantity-total.js';
-import type { Page, PageQuery } from '../shared/index.js';
-import { PaginationRules } from '../shared/pagination/rules.js';
-import { AvailabilityQueries } from './availability.js';
-import type { StockLevels } from './levels.js';
-import type { StockFilter, StockKey, StockReader } from './ports.js';
+import { LocationId } from "../../domain/location/index.js";
+import { ArticleId } from "../../domain/shared/index.js";
+import type { Quantity } from "../../domain/shared/value-objects/quantity.js";
+import { StockRules } from "../../domain/stock/rules.js";
+import type { Stock } from "../../domain/stock/index.js";
+import { WarehouseId } from "../../domain/warehouse/index.js";
+import type { ReservationReader } from "../reservation/index.js";
+import { totalQuantity } from "../shared/quantity-total.js";
+import type { Page, PageQuery } from "../shared/index.js";
+import { PaginationRules } from "../shared/pagination/rules.js";
+import { AvailabilityQueries } from "./availability.js";
+import type { StockLevels } from "./levels.js";
+import type { StockFilter, StockKey, StockReader } from "./ports.js";
 
 /**
  * El articulo llega como texto y los filtros son opcionales.

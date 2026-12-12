@@ -1,7 +1,7 @@
-const INTEGER = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 0 });
+const INTEGER = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 0 });
 
 /** Las operaciones de registro que sacan unidades: son las que pueden quedarse sin existencia. */
-const DECREASING = ['register-out', 'register-transfer'];
+const DECREASING = ["register-out", "register-transfer"];
 
 /** Percentil por rango mas cercano: el indice no se interpola, es la latencia de una llamada real. */
 export function percentile(sorted, fraction) {
@@ -40,7 +40,7 @@ export function summarize(result) {
     elapsedMs: result.elapsedMs,
     rows,
     total: {
-      name: 'total',
+      name: "total",
       weight: result.stats.reduce((sum, stat) => sum + stat.weight, 0),
       total,
       errors,
@@ -53,11 +53,20 @@ export function summarize(result) {
   };
 }
 
-export function printSetup({ mode, plan, seeding, options, samples, url, poolSize, databaseBytes }) {
+export function printSetup({
+  mode,
+  plan,
+  seeding,
+  options,
+  samples,
+  url,
+  poolSize,
+  databaseBytes,
+}) {
   const seeded = seeding.seeded
     ? `sembradas ahora en ${(seeding.elapsedMs / 1000).toFixed(1)} s`
-    : 'ya estaban sembradas';
-  const quantity = plan.quantity > 0 ? INTEGER.format(plan.quantity) : '1-500';
+    : "ya estaban sembradas";
+  const quantity = plan.quantity > 0 ? INTEGER.format(plan.quantity) : "1-500";
 
   console.log(`base: ${url}  tamano: ${megabytes(databaseBytes)}`);
   console.log(
@@ -67,10 +76,10 @@ export function printSetup({ mode, plan, seeding, options, samples, url, poolSiz
   );
   console.log(
     `claves: ${options.keys}  concurrencia: ${options.concurrency}  pool: ${poolSize}  ` +
-      `duracion: ${options.durationSeconds} s  iteraciones: ${options.iterations || 'sin cota'}`,
+      `duracion: ${options.durationSeconds} s  iteraciones: ${options.iterations || "sin cota"}`,
   );
   console.log(
-    `operaciones: ${options.operations.map(({ name, weight }) => `${name} x${weight}`).join(', ')}`,
+    `operaciones: ${options.operations.map(({ name, weight }) => `${name} x${weight}`).join(", ")}`,
   );
   console.log(
     `muestras: ${samples.keys.length} existencias, ${samples.pairs.length} pares, ` +
@@ -83,38 +92,38 @@ export function printSetup({ mode, plan, seeding, options, samples, url, poolSiz
 
   if (plan.quantity === 0 && decreasing.length > 0) {
     console.log(
-      `aviso: ${decreasing.map(({ name }) => name).join(', ')} consume existencias sembradas de 1 ` +
-        'a 500; con --quantity=N ninguna identidad se queda sin stock (ver README)',
+      `aviso: ${decreasing.map(({ name }) => name).join(", ")} consume existencias sembradas de 1 ` +
+        "a 500; con --quantity=N ninguna identidad se queda sin stock (ver README)",
     );
   }
 
-  console.log('');
+  console.log("");
 }
 
 const COLUMNS = [
-  ['operacion', 18, (row) => row.name],
-  ['peso', 5, (row) => String(row.weight)],
-  ['llamadas', 10, (row) => INTEGER.format(row.total)],
-  ['ops/s', 10, (row) => row.opsPerSecond.toFixed(1)],
-  ['errores', 8, (row) => INTEGER.format(row.errors)],
-  ['p50', 8, (row) => row.p50.toFixed(3)],
-  ['p95', 8, (row) => row.p95.toFixed(3)],
-  ['p99', 8, (row) => row.p99.toFixed(3)],
-  ['p999', 8, (row) => row.p999.toFixed(3)],
+  ["operacion", 18, (row) => row.name],
+  ["peso", 5, (row) => String(row.weight)],
+  ["llamadas", 10, (row) => INTEGER.format(row.total)],
+  ["ops/s", 10, (row) => row.opsPerSecond.toFixed(1)],
+  ["errores", 8, (row) => INTEGER.format(row.errors)],
+  ["p50", 8, (row) => row.p50.toFixed(3)],
+  ["p95", 8, (row) => row.p95.toFixed(3)],
+  ["p99", 8, (row) => row.p99.toFixed(3)],
+  ["p999", 8, (row) => row.p999.toFixed(3)],
 ];
 
 export function printTable(summary) {
-  const header = COLUMNS.map(([title, width]) => title.padStart(width)).join('  ');
-  const rule = COLUMNS.map(([, width]) => '-'.repeat(width)).join('  ');
+  const header = COLUMNS.map(([title, width]) => title.padStart(width)).join("  ");
+  const rule = COLUMNS.map(([, width]) => "-".repeat(width)).join("  ");
 
   console.log(header);
   console.log(rule);
 
   for (const row of [...summary.rows, summary.total]) {
-    console.log(COLUMNS.map(([, width, value]) => value(row).padStart(width)).join('  '));
+    console.log(COLUMNS.map(([, width, value]) => value(row).padStart(width)).join("  "));
   }
 
-  console.log('');
+  console.log("");
   console.log(
     `medido: ${(summary.elapsedMs / 1000).toFixed(2)} s  ` +
       `latencia en ms; percentiles sobre las llamadas que terminaron`,
@@ -122,13 +131,13 @@ export function printTable(summary) {
 
   const failed = [...summary.rows, summary.total].filter((row) => row.errors > 0);
   for (const row of failed) {
-    const first = row.firstError === undefined ? '' : ` — primera: ${row.firstError}`;
+    const first = row.firstError === undefined ? "" : ` — primera: ${row.firstError}`;
     console.log(`errores de ${row.name}: ${row.errors}${first}`);
   }
 }
 
 function megabytes(bytes) {
-  return bytes === null ? 'sin medir' : `${INTEGER.format(Math.round(bytes / 1024 ** 2))} MB`;
+  return bytes === null ? "sin medir" : `${INTEGER.format(Math.round(bytes / 1024 ** 2))} MB`;
 }
 
 /**
@@ -159,7 +168,7 @@ export function printRebuild({ results, pageSize }) {
     console.log(`  memoria: ${megabytes(last.rssBytes)} de RSS del proceso al terminar`);
   }
 
-  console.log('');
+  console.log("");
 }
 
 function seconds(elapsedMs) {

@@ -7,10 +7,11 @@
 // Cada consulta lleva la empresa adelante, como la del adaptador: el bench simula una sola empresa y
 // el primer predicado es el mismo que el adaptador manda en produccion, asi que lo que se mide es la
 // consulta completa y no una version sin alcance.
-import { BENCH_COMPANY } from './database.mjs';
+import { BENCH_COMPANY } from "./database.mjs";
 
 /** `SELECT_STOCK` del adaptador: las columnas se nombran una por una, nunca `select *`. */
-export const SELECT_STOCK = 'select article_id, warehouse_id, lot_id, location_id, quantity from stock';
+export const SELECT_STOCK =
+  "select article_id, warehouse_id, lot_id, location_id, quantity from stock";
 
 /** `PgStockReader.findMany`: las claves completas en cuatro arreglos, con `is not distinct from`. */
 export const FIND_MANY = `${SELECT_STOCK}
@@ -46,7 +47,7 @@ export const FIND_BY_ARTICLE = `${SELECT_STOCK} where company_id = $1 and articl
 
 /** `PgStockReader.existsInWarehouse`: la pregunta es por la fila, no por la cantidad. */
 export const EXISTS_IN_WAREHOUSE =
-  'select exists (select 1 from stock where company_id = $1 and warehouse_id = $2) as present';
+  "select exists (select 1 from stock where company_id = $1 and warehouse_id = $2) as present";
 
 export function findManyValues(keys) {
   return [
@@ -74,8 +75,8 @@ export async function explainAll(pool, { keys, pairs, articleId, warehouseId }) 
   const plans = [
     [FIND_MANY, findManyValues(keys), `findMany (${keys.length} claves)`],
     [FIND_BY_PAIRS, findByPairsValues(pairs), `findByPairs (${pairs.length} pares)`],
-    [FIND_BY_ARTICLE, [BENCH_COMPANY, articleId], 'findByArticle'],
-    [EXISTS_IN_WAREHOUSE, [BENCH_COMPANY, warehouseId], 'existsInWarehouse'],
+    [FIND_BY_ARTICLE, [BENCH_COMPANY, articleId], "findByArticle"],
+    [EXISTS_IN_WAREHOUSE, [BENCH_COMPANY, warehouseId], "existsInWarehouse"],
   ];
 
   for (const [sql, values, title] of plans) {
@@ -83,7 +84,7 @@ export async function explainAll(pool, { keys, pairs, articleId, warehouseId }) 
 
     console.log(`\n=== ${title}`);
     for (const row of rows) {
-      console.log(row['QUERY PLAN']);
+      console.log(row["QUERY PLAN"]);
     }
   }
 }

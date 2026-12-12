@@ -3,11 +3,11 @@ import {
   ReservationId,
   type CreateReservationDto,
   type ReservationStatus,
-} from '../../domain/reservation/index.js';
-import { totalQuantity } from '../shared/quantity-total.js';
-import type { StockPair, StockReader } from '../stock/index.js';
-import { InsufficientAvailableStockError } from './errors.js';
-import type { ReservationReader, ReservationWriter } from './ports.js';
+} from "../../domain/reservation/index.js";
+import { totalQuantity } from "../shared/quantity-total.js";
+import type { StockPair, StockReader } from "../stock/index.js";
+import { InsufficientAvailableStockError } from "./errors.js";
+import type { ReservationReader, ReservationWriter } from "./ports.js";
 
 export class ReservationCommands {
   private constructor() {}
@@ -51,7 +51,7 @@ export class ReservationCommands {
     const insertion = await writer.insert(reservation);
 
     // Repetir el alta no es un hecho nuevo: la reserva que existe es la que ya estaba guardada.
-    return insertion.status === 'idTaken' ? insertion.reservation : reservation;
+    return insertion.status === "idTaken" ? insertion.reservation : reservation;
   }
 
   /** Libera una reserva activa. Responde si habia una reserva con ese id. */
@@ -60,7 +60,7 @@ export class ReservationCommands {
     writer: ReservationWriter,
     id: string,
   ): Promise<boolean> {
-    return ReservationCommands.moveTo(reservations, writer, id, 'released');
+    return ReservationCommands.moveTo(reservations, writer, id, "released");
   }
 
   /** Consume una reserva activa: la existencia comprometida pasa a ser salida. */
@@ -69,7 +69,7 @@ export class ReservationCommands {
     writer: ReservationWriter,
     id: string,
   ): Promise<boolean> {
-    return ReservationCommands.moveTo(reservations, writer, id, 'consumed');
+    return ReservationCommands.moveTo(reservations, writer, id, "consumed");
   }
 
   /**

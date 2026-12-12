@@ -1,5 +1,5 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
+import assert from "node:assert/strict";
+import test from "node:test";
 
 import {
   ArticleIdError,
@@ -7,12 +7,12 @@ import {
   StockMinimumCommands,
   StockMinimumQueries,
   WarehouseError,
-} from '../../dist/index.js';
+} from "../../dist/index.js";
 
-const article = 'ART-1';
-const otherArticle = 'ART-2';
-const first = 'WH-1';
-const second = 'WH-2';
+const article = "ART-1";
+const otherArticle = "ART-2";
+const first = "WH-1";
+const second = "WH-2";
 
 function key(articleId, warehouseId) {
   return JSON.stringify([articleId, warehouseId]);
@@ -66,18 +66,18 @@ function createStore(initial = []) {
 /** Puertos que fallan si los tocan: la identidad se valida antes de pedirle algo al adaptador. */
 function createForbiddenStore() {
   const refuse = () => {
-    throw new Error('the port must not be asked with an invalid identity');
+    throw new Error("the port must not be asked with an invalid identity");
   };
 
   return { reader: { findMany: refuse }, writer: { save: refuse, remove: refuse } };
 }
 
-test('setting a minimum saves it once and reading it back returns it', async () => {
+test("setting a minimum saves it once and reading it back returns it", async () => {
   const store = createStore();
 
   const saved = await StockMinimumCommands.set(store.writer, {
-    articleId: ' ART-1 ',
-    warehouseId: ' WH-1 ',
+    articleId: " ART-1 ",
+    warehouseId: " WH-1 ",
     minimum: 5,
   });
   const found = await StockMinimumQueries.get(store.reader, {
@@ -93,7 +93,7 @@ test('setting a minimum saves it once and reading it back returns it', async () 
   assert.deepEqual(store.calls, { findMany: 1, save: 1, remove: 0 });
 });
 
-test('setting the same pair twice keeps the last minimum and does not duplicate it', async () => {
+test("setting the same pair twice keeps the last minimum and does not duplicate it", async () => {
   const store = createStore();
 
   await StockMinimumCommands.set(store.writer, {
@@ -111,7 +111,7 @@ test('setting the same pair twice keeps the last minimum and does not duplicate 
   assert.equal(store.size(), 1);
 });
 
-test('a pair without a minimum answers null', async () => {
+test("a pair without a minimum answers null", async () => {
   const store = createStore([minimum(article, first, 5)]);
 
   const found = await StockMinimumQueries.get(store.reader, {
@@ -122,7 +122,7 @@ test('a pair without a minimum answers null', async () => {
   assert.equal(found, null);
 });
 
-test('removing a minimum deletes it', async () => {
+test("removing a minimum deletes it", async () => {
   const store = createStore([minimum(article, first, 5)]);
 
   await StockMinimumCommands.remove(store.writer, { articleId: article, warehouseId: first });
@@ -136,7 +136,7 @@ test('removing a minimum deletes it', async () => {
   assert.deepEqual(store.calls, { findMany: 1, save: 0, remove: 1 });
 });
 
-test('listing minimums asks the reader once for the whole set of keys', async () => {
+test("listing minimums asks the reader once for the whole set of keys", async () => {
   const store = createStore([minimum(article, first, 5), minimum(otherArticle, first, 7)]);
 
   const found = await StockMinimumQueries.list(store.reader, [
@@ -152,28 +152,28 @@ test('listing minimums asks the reader once for the whole set of keys', async ()
   assert.deepEqual(store.calls, { findMany: 1, save: 0, remove: 0 });
 });
 
-test('an invalid identity is rejected before the port is asked', async () => {
+test("an invalid identity is rejected before the port is asked", async () => {
   const store = createForbiddenStore();
 
   await assert.rejects(
     () =>
       StockMinimumCommands.set(store.writer, {
-        articleId: '   ',
+        articleId: "   ",
         warehouseId: first,
         minimum: 5,
       }),
-    (error) => error instanceof ArticleIdError && error.name === 'InvalidArticleIdError',
+    (error) => error instanceof ArticleIdError && error.name === "InvalidArticleIdError",
   );
   await assert.rejects(
-    () => StockMinimumCommands.remove(store.writer, { articleId: article, warehouseId: '' }),
-    (error) => error instanceof WarehouseError && error.name === 'InvalidWarehouseIdError',
+    () => StockMinimumCommands.remove(store.writer, { articleId: article, warehouseId: "" }),
+    (error) => error instanceof WarehouseError && error.name === "InvalidWarehouseIdError",
   );
   await assert.rejects(
-    () => StockMinimumQueries.get(store.reader, { articleId: '  ', warehouseId: first }),
-    (error) => error instanceof ArticleIdError && error.name === 'InvalidArticleIdError',
+    () => StockMinimumQueries.get(store.reader, { articleId: "  ", warehouseId: first }),
+    (error) => error instanceof ArticleIdError && error.name === "InvalidArticleIdError",
   );
   await assert.rejects(
-    () => StockMinimumQueries.list(store.reader, [{ articleId: article, warehouseId: ' ' }]),
-    (error) => error instanceof WarehouseError && error.name === 'InvalidWarehouseIdError',
+    () => StockMinimumQueries.list(store.reader, [{ articleId: article, warehouseId: " " }]),
+    (error) => error instanceof WarehouseError && error.name === "InvalidWarehouseIdError",
   );
 });

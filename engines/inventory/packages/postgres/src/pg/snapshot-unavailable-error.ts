@@ -1,4 +1,4 @@
-import { ApplicationError } from '@pazos-dev/inventory-core';
+import { ApplicationError } from "@pazos-dev/inventory-core";
 
 /**
  * Una transaccion abierta no puede cambiar de nivel de aislamiento: pedir `snapshot` adentro de una
@@ -11,8 +11,8 @@ import { ApplicationError } from '@pazos-dev/inventory-core';
 export class SnapshotUnavailableError extends ApplicationError {
   constructor() {
     super(
-      'a snapshot unit of work cannot join a transaction that did not open as snapshot',
-      'SnapshotUnavailableError',
+      "a snapshot unit of work cannot join a transaction that did not open as snapshot",
+      "SnapshotUnavailableError",
     );
   }
 }
