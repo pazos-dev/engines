@@ -1,10 +1,10 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import type { Pool, PoolClient } from 'pg';
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { Pool, PoolClient } from "pg";
 
 /** Where the published package keeps the schema creation, resolved from the compiled module. */
-export const SCHEMA_DIRECTORY = fileURLToPath(new URL('../schema/', import.meta.url));
+export const SCHEMA_DIRECTORY = fileURLToPath(new URL("../schema/", import.meta.url));
 
 /**
  * The files the creator accepts: an ordered prefix and a lowercase slug, so the application order is not a
@@ -14,24 +14,24 @@ export const SCHEMA_FILE_PATTERN = /^\d{2,3}-[a-z0-9-]+\.sql$/;
 
 /** The eight tables of the schema. The guard and its message both read this list, so they cannot drift. */
 export const SCHEMA_TABLES = [
-  'ledger',
-  'account',
-  'journal',
-  'accounting_period',
-  'journal_entry',
-  'journal_entry_line',
-  'entry_number_counter',
-  'idempotency_record',
+  "ledger",
+  "account",
+  "journal",
+  "accounting_period",
+  "journal_entry",
+  "journal_entry_line",
+  "entry_number_counter",
+  "idempotency_record",
 ] as const;
 
-export type SchemaErrorCode = 'SCHEMA_FILE_INVALID' | 'SCHEMA_ALREADY_PRESENT';
+export type SchemaErrorCode = "SCHEMA_FILE_INVALID" | "SCHEMA_ALREADY_PRESENT";
 
 export class SchemaError extends Error {
   readonly code: SchemaErrorCode;
 
   constructor(code: SchemaErrorCode, message: string) {
     super(message);
-    this.name = 'SchemaError';
+    this.name = "SchemaError";
     this.code = code;
   }
 }
@@ -47,7 +47,7 @@ export interface CreateSchemaOptions {
 }
 
 /** Anything that can run a statement: a `Pool`, a `PoolClient` or a client from the tests. */
-export type Queryable = Pick<PoolClient, 'query'>;
+export type Queryable = Pick<PoolClient, "query">;
 
 /** Schema creation takes a pool and pins a connection, or a connection the caller already owns. */
 export type SchemaTarget = Queryable | Pool;
@@ -65,13 +65,13 @@ interface ExistingTable {
  */
 export function readSchema(directory: string = SCHEMA_DIRECTORY): readonly SchemaFile[] {
   const files = readdirSync(directory, { withFileTypes: true })
-    .filter((entry) => entry.isFile() && entry.name.endsWith('.sql'))
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".sql"))
     .map((entry) => entry.name)
     .sort();
 
   if (files.length === 0) {
     throw new SchemaError(
-      'SCHEMA_FILE_INVALID',
+      "SCHEMA_FILE_INVALID",
       `El directorio ${directory} no contiene archivos .sql para crear el esquema.`,
     );
   }
@@ -79,11 +79,11 @@ export function readSchema(directory: string = SCHEMA_DIRECTORY): readonly Schem
   return files.map((name) => {
     if (!SCHEMA_FILE_PATTERN.test(name)) {
       throw new SchemaError(
-        'SCHEMA_FILE_INVALID',
+        "SCHEMA_FILE_INVALID",
         `El archivo ${name} no respeta el formato NN-NNN-nombre.sql del directorio de creación del esquema.`,
       );
     }
-    const sql = readFileSync(join(directory, name), 'utf8');
+    const sql = readFileSync(join(directory, name), "utf8");
     return { name, sql };
   });
 }
@@ -115,13 +115,13 @@ export async function createSchema(
 // A pool is the only thing here that counts its connections: a `Client` and a `PoolClient` both have
 // `connect`, so that marker cannot tell them apart from a pool.
 function isPool(target: SchemaTarget): target is Pool {
-  return 'totalCount' in target;
+  return "totalCount" in target;
 }
 
 async function run(client: Queryable, options: CreateSchemaOptions): Promise<readonly string[]> {
   const files = readSchema(options.directory);
 
-  await client.query('begin');
+  await client.query("begin");
   try {
     const existing = await client.query<ExistingTable>(
       `select t.name
@@ -135,7 +135,7 @@ async function run(client: Queryable, options: CreateSchemaOptions): Promise<rea
     const found = existing.rows[0];
     if (found !== undefined) {
       throw new SchemaError(
-        'SCHEMA_ALREADY_PRESENT',
+        "SCHEMA_ALREADY_PRESENT",
         `El esquema ya existe: la tabla ${found.name} está presente. createSchema sólo crea un esquema vacío.`,
       );
     }
@@ -144,10 +144,10 @@ async function run(client: Queryable, options: CreateSchemaOptions): Promise<rea
       await client.query(file.sql);
     }
 
-    await client.query('commit');
+    await client.query("commit");
     return files.map((file) => file.name);
   } catch (error) {
-    await client.query('rollback').catch(() => {});
+    await client.query("rollback").catch(() => {});
     throw error;
   }
 }

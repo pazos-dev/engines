@@ -1,11 +1,11 @@
-import type { JournalEntry, JournalEntryLine } from '../../../domain/entries/index.js';
-import { AccountingDate } from '../../../domain/period/index.js';
-import { Money, type Currency } from '../../../domain/shared/money/index.js';
-import type { AccountMovementRow } from '../../dto.js';
-import * as errors from '../../errors.js';
-import type { UnitOfWorkScope } from '../../ports.js';
-import { isReportEntry, type ReportRange } from './rules.js';
-import { functionalAmountOf } from './aggregate.js';
+import type { JournalEntry, JournalEntryLine } from "../../../domain/entries/index.js";
+import { AccountingDate } from "../../../domain/period/index.js";
+import { Money, type Currency } from "../../../domain/shared/money/index.js";
+import type { AccountMovementRow } from "../../dto.js";
+import * as errors from "../../errors.js";
+import type { UnitOfWorkScope } from "../../ports.js";
+import { isReportEntry, type ReportRange } from "./rules.js";
+import { functionalAmountOf } from "./aggregate.js";
 
 /**
  * The account ledger: one account, its movements in chronological order and the balance after each one.
@@ -30,7 +30,7 @@ import { functionalAmountOf } from './aggregate.js';
 const PAGE_SIZE = 200;
 
 /** The version mark of the cursor, so a cursor of another report is refused instead of misread. */
-const CURSOR_VERSION = 'am1';
+const CURSOR_VERSION = "am1";
 
 /**
  * Where a row sits in the ordered stream: the accounting date, the entry and the line.
@@ -120,9 +120,13 @@ export async function movementRows(
     // The report is kept in the book's currency: the functional amount is what it adds, and a line without one
     // —host data written before 009d— fails the report closed instead of producing a sum of two currencies.
     const amount = functionalAmountOf(line);
-    running = line.side === 'DEBIT' ? running.add(amount) : running.subtract(amount);
+    running = line.side === "DEBIT" ? running.add(amount) : running.subtract(amount);
 
-    const position: MovementPosition = { date: entry.accountingDate.value, entryId: entry.id, lineId: line.id };
+    const position: MovementPosition = {
+      date: entry.accountingDate.value,
+      entryId: entry.id,
+      lineId: line.id,
+    };
 
     return {
       position,
@@ -137,7 +141,9 @@ export async function movementRows(
         side: line.side,
         amount: amount.toJSON(),
         runningBalance: running.toJSON(),
-        ...(entry.reversalOfEntryId === undefined ? {} : { reversalOfEntryId: entry.reversalOfEntryId }),
+        ...(entry.reversalOfEntryId === undefined
+          ? {}
+          : { reversalOfEntryId: entry.reversalOfEntryId }),
       },
     };
   });
@@ -196,8 +202,10 @@ export function movementPage(
  * trusted. The check costs nothing extra: the page already needed the ordered rows to cut them.
  */
 function positionAfter(rows: readonly MovementRow[], cursor: MovementsCursor): number {
-  const index = rows.findIndex((candidate) => comparePosition(candidate.position, cursor.position) === 0);
-  if (index === -1) throw errors.invalidApplicationInput('cursor', cursor.raw);
+  const index = rows.findIndex(
+    (candidate) => comparePosition(candidate.position, cursor.position) === 0,
+  );
+  if (index === -1) throw errors.invalidApplicationInput("cursor", cursor.raw);
   return index + 1;
 }
 
@@ -221,7 +229,7 @@ export function encodeCursor(position: MovementPosition): string {
  */
 export function decodeCursor(raw: string): MovementsCursor {
   const refuse = (): never => {
-    throw errors.invalidApplicationInput('cursor', raw);
+    throw errors.invalidApplicationInput("cursor", raw);
   };
 
   let parsed: unknown;
@@ -231,10 +239,12 @@ export function decodeCursor(raw: string): MovementsCursor {
     return refuse();
   }
 
-  if (!Array.isArray(parsed) || parsed.length !== 4 || parsed[0] !== CURSOR_VERSION) return refuse();
+  if (!Array.isArray(parsed) || parsed.length !== 4 || parsed[0] !== CURSOR_VERSION)
+    return refuse();
 
   const [, date, entryId, lineId] = parsed;
-  if (typeof date !== 'string' || typeof entryId !== 'string' || typeof lineId !== 'string') return refuse();
+  if (typeof date !== "string" || typeof entryId !== "string" || typeof lineId !== "string")
+    return refuse();
   if (entryId.length === 0 || lineId.length === 0) return refuse();
   try {
     AccountingDate.create(date);
@@ -248,7 +258,7 @@ export function decodeCursor(raw: string): MovementsCursor {
 /** The signed movement of one line in the book's currency: debit adds, credit subtracts. */
 function signed(balance: Money, line: JournalEntryLine): Money {
   const amount = functionalAmountOf(line);
-  return line.side === 'DEBIT' ? balance.add(amount) : balance.subtract(amount);
+  return line.side === "DEBIT" ? balance.add(amount) : balance.subtract(amount);
 }
 
 /**
@@ -262,7 +272,11 @@ function signed(balance: Money, line: JournalEntryLine): Money {
 async function* postedEntries(
   scope: UnitOfWorkScope,
   ledgerId: string,
-  criteria: { readonly from?: AccountingDate; readonly to?: AccountingDate; readonly accountId?: string },
+  criteria: {
+    readonly from?: AccountingDate;
+    readonly to?: AccountingDate;
+    readonly accountId?: string;
+  },
 ): AsyncGenerator<JournalEntry> {
   // The criteria are also the window of the report, so the discard below re-checks the dates the port was asked
   // for and not only the status and the ledger.
@@ -270,11 +284,10 @@ async function* postedEntries(
   let cursor: string | undefined;
 
   for (;;) {
-    const page = await scope.postedEntries.findPostedMovements(
-      ledgerId,
-      criteria,
-      { limit: PAGE_SIZE, ...(cursor === undefined ? {} : { cursor }) },
-    );
+    const page = await scope.postedEntries.findPostedMovements(ledgerId, criteria, {
+      limit: PAGE_SIZE,
+      ...(cursor === undefined ? {} : { cursor }),
+    });
 
     for (const entry of page.entries) {
       if (isReportEntry(entry, ledgerId, range)) yield entry;

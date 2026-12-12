@@ -1,9 +1,9 @@
-import { describeValue } from '../shared/describe-value.js';
-import { AccountCode } from './value-objects/account-code.js';
-import { accountSelfParent, invalidAccount } from './errors/account-errors.js';
-import type { AccountStatus } from './types/account-status.js';
-import { ACCOUNT_TYPES, isAccountType, type AccountType } from './types/account-type.js';
-import type { AccountFields, AccountInput } from './dto/account-dto.js';
+import { describeValue } from "../shared/describe-value.js";
+import { AccountCode } from "./value-objects/account-code.js";
+import { accountSelfParent, invalidAccount } from "./errors/account-errors.js";
+import type { AccountStatus } from "./types/account-status.js";
+import { ACCOUNT_TYPES, isAccountType, type AccountType } from "./types/account-type.js";
+import type { AccountFields, AccountInput } from "./dto/account-dto.js";
 
 /**
  * Immutable accounting account. It only enforces local invariants: hierarchy
@@ -33,19 +33,28 @@ export class Account {
   }
 
   static create(input: AccountInput): Account {
-    if (typeof input !== 'object' || input === null) {
+    if (typeof input !== "object" || input === null) {
       throw invalidAccount(`expected an input object, received ${describeValue(input)}`);
     }
 
-    const id = requireIdentifier(input.id, 'id');
-    const chartOfAccountsId = requireIdentifier(input.chartOfAccountsId, 'chartOfAccountsId');
+    const id = requireIdentifier(input.id, "id");
+    const chartOfAccountsId = requireIdentifier(input.chartOfAccountsId, "chartOfAccountsId");
     const code = AccountCode.create(input.code);
     const name = requireName(input.name);
     const type = requireType(input.type);
     const parentId = input.parentId === undefined ? undefined : requireParentId(input.parentId, id);
     const postingAllowed = requirePostingAllowed(input.postingAllowed);
 
-    return new Account({ id, chartOfAccountsId, code, name, type, parentId, postingAllowed, status: 'ACTIVE' });
+    return new Account({
+      id,
+      chartOfAccountsId,
+      code,
+      name,
+      type,
+      parentId,
+      postingAllowed,
+      status: "ACTIVE",
+    });
   }
 
   get id(): string {
@@ -81,7 +90,7 @@ export class Account {
   }
 
   isActive(): boolean {
-    return this.#status === 'ACTIVE';
+    return this.#status === "ACTIVE";
   }
 
   /** Returns a renamed copy; the original instance stays unchanged. */
@@ -91,12 +100,12 @@ export class Account {
 
   /** Returns an inactive copy; deactivation keeps history and is idempotent. */
   deactivate(): Account {
-    return this.#copyWith({ status: 'INACTIVE' });
+    return this.#copyWith({ status: "INACTIVE" });
   }
 
   /** Returns an active copy; reactivation keeps identity and history. */
   activate(): Account {
-    return this.#copyWith({ status: 'ACTIVE' });
+    return this.#copyWith({ status: "ACTIVE" });
   }
 
   #copyWith(changes: { readonly name?: string; readonly status?: AccountStatus }): Account {
@@ -114,34 +123,38 @@ export class Account {
 }
 
 function requireIdentifier(value: unknown, field: string): string {
-  if (typeof value !== 'string' || value.trim().length === 0) {
+  if (typeof value !== "string" || value.trim().length === 0) {
     throw invalidAccount(`${field} must be a non-empty string, received ${describeValue(value)}`);
   }
   if (value !== value.trim()) {
-    throw invalidAccount(`${field} must not have leading or trailing whitespace, received ${describeValue(value)}`);
+    throw invalidAccount(
+      `${field} must not have leading or trailing whitespace, received ${describeValue(value)}`,
+    );
   }
   return value;
 }
 
 function requireName(value: unknown): string {
-  if (typeof value !== 'string' || value.trim().length === 0) {
+  if (typeof value !== "string" || value.trim().length === 0) {
     throw invalidAccount(`name must be a non-empty string, received ${describeValue(value)}`);
   }
   if (value !== value.trim()) {
-    throw invalidAccount(`name must not have leading or trailing whitespace, received ${describeValue(value)}`);
+    throw invalidAccount(
+      `name must not have leading or trailing whitespace, received ${describeValue(value)}`,
+    );
   }
   return value;
 }
 
 function requireType(value: unknown): AccountType {
   if (!isAccountType(value)) {
-    throw invalidAccount(`type ${describeValue(value)} must be one of ${ACCOUNT_TYPES.join(', ')}`);
+    throw invalidAccount(`type ${describeValue(value)} must be one of ${ACCOUNT_TYPES.join(", ")}`);
   }
   return value;
 }
 
 function requireParentId(value: unknown, id: string): string {
-  const parentId = requireIdentifier(value, 'parentId');
+  const parentId = requireIdentifier(value, "parentId");
   if (parentId === id) {
     throw accountSelfParent(id);
   }
@@ -149,7 +162,7 @@ function requireParentId(value: unknown, id: string): string {
 }
 
 function requirePostingAllowed(value: unknown): boolean {
-  if (typeof value !== 'boolean') {
+  if (typeof value !== "boolean") {
     throw invalidAccount(`postingAllowed must be a boolean, received ${describeValue(value)}`);
   }
   return value;

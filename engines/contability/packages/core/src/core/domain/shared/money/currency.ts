@@ -1,7 +1,7 @@
-import { describeValue } from '../describe-value.js';
-import { isoHasNoMinorUnit, isoScaleOf } from './currency-catalog.js';
-import type { CurrencyJSON } from './dto/currency-dto.js';
-import { invalidCurrency } from './money-errors.js';
+import { describeValue } from "../describe-value.js";
+import { isoHasNoMinorUnit, isoScaleOf } from "./currency-catalog.js";
+import type { CurrencyJSON } from "./dto/currency-dto.js";
+import { invalidCurrency } from "./money-errors.js";
 
 const CODE_PATTERN = /^[A-Z]{3}$/;
 const MIN_SCALE = 0;
@@ -29,10 +29,10 @@ export class Currency {
   }
 
   static fromJSON(value: unknown): Currency {
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
       throw invalidCurrency(`expected an object, received ${describeValue(value)}`);
     }
-    if (!('code' in value) || !('scale' in value)) {
+    if (!("code" in value) || !("scale" in value)) {
       throw invalidCurrency(`expected "code" and "scale", received ${describeValue(value)}`);
     }
 
@@ -59,26 +59,37 @@ export class Currency {
 }
 
 function validateCode(code: unknown): string {
-  if (typeof code !== 'string' || !CODE_PATTERN.test(code)) {
+  if (typeof code !== "string" || !CODE_PATTERN.test(code)) {
     throw invalidCurrency(`code ${describeValue(code)} must be three uppercase letters A-Z`);
   }
   return code;
 }
 
 function validateScale(scale: unknown, code: string): number {
-  if (typeof scale !== 'number' || !Number.isInteger(scale) || scale < MIN_SCALE || scale > MAX_SCALE) {
-    throw invalidCurrency(`scale ${describeValue(scale)} must be an integer between ${MIN_SCALE} and ${MAX_SCALE}`);
+  if (
+    typeof scale !== "number" ||
+    !Number.isInteger(scale) ||
+    scale < MIN_SCALE ||
+    scale > MAX_SCALE
+  ) {
+    throw invalidCurrency(
+      `scale ${describeValue(scale)} must be an integer between ${MIN_SCALE} and ${MAX_SCALE}`,
+    );
   }
 
   // An ISO code without a decimal minor unit has no own-currency regime: the core cannot represent
   // a currency that has no minor unit at all.
   if (isoHasNoMinorUnit(code)) {
-    throw invalidCurrency(`code ${describeValue(code)} is an ISO 4217 currency without a decimal minor unit`);
+    throw invalidCurrency(
+      `code ${describeValue(code)} is an ISO 4217 currency without a decimal minor unit`,
+    );
   }
 
   const official = isoScaleOf(code);
   if (official !== undefined && scale !== official) {
-    throw invalidCurrency(`scale ${scale} does not match ISO 4217 scale ${official} for code ${describeValue(code)}`);
+    throw invalidCurrency(
+      `scale ${scale} does not match ISO 4217 scale ${official} for code ${describeValue(code)}`,
+    );
   }
 
   return scale;

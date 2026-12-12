@@ -1,7 +1,7 @@
-import type { AccountingDate } from '../../period/index.js';
-import type { Currency, ExchangeRate } from '../../shared/money/index.js';
-import type { EntryStatus } from '../types/entry-status.js';
-import type { JournalEntryLine } from '../value-objects/journal-entry-line.js';
+import type { AccountingDate } from "../../period/index.js";
+import type { Currency, ExchangeRate } from "../../shared/money/index.js";
+import type { EntryStatus } from "../types/entry-status.js";
+import type { JournalEntryLine } from "../value-objects/journal-entry-line.js";
 
 /** Input data of a new draft; ids, date and period are opaque values received from the caller. */
 export interface JournalEntryInput {

@@ -1,8 +1,8 @@
-import { describeValue } from '../shared/describe-value.js';
-import { AccountingDate } from './value-objects/accounting-date.js';
-import type { AccountingPeriodFields, AccountingPeriodInput } from './dto/accounting-period-dto.js';
-import { invalidPeriod, periodAlreadyClosed } from './errors/period-errors.js';
-import type { PeriodStatus } from './types/period-status.js';
+import { describeValue } from "../shared/describe-value.js";
+import { AccountingDate } from "./value-objects/accounting-date.js";
+import type { AccountingPeriodFields, AccountingPeriodInput } from "./dto/accounting-period-dto.js";
+import { invalidPeriod, periodAlreadyClosed } from "./errors/period-errors.js";
+import type { PeriodStatus } from "./types/period-status.js";
 
 /**
  * Immutable accounting period over inclusive calendar boundaries.
@@ -28,21 +28,23 @@ export class AccountingPeriod {
   }
 
   static create(input: AccountingPeriodInput): AccountingPeriod {
-    if (typeof input !== 'object' || input === null) {
+    if (typeof input !== "object" || input === null) {
       throw invalidPeriod(`expected an input object, received ${describeValue(input)}`);
     }
 
-    const id = requireText(input.id, 'id');
-    const ledgerId = requireText(input.ledgerId, 'ledgerId');
-    const name = requireText(input.name, 'name');
-    const startDate = requireDate(input.startDate, 'startDate');
-    const endDate = requireDate(input.endDate, 'endDate');
+    const id = requireText(input.id, "id");
+    const ledgerId = requireText(input.ledgerId, "ledgerId");
+    const name = requireText(input.name, "name");
+    const startDate = requireDate(input.startDate, "startDate");
+    const endDate = requireDate(input.endDate, "endDate");
 
     if (startDate.compare(endDate) > 0) {
-      throw invalidPeriod(`startDate ${startDate.value} must not be after endDate ${endDate.value}`);
+      throw invalidPeriod(
+        `startDate ${startDate.value} must not be after endDate ${endDate.value}`,
+      );
     }
 
-    return new AccountingPeriod({ id, ledgerId, name, startDate, endDate, status: 'OPEN' });
+    return new AccountingPeriod({ id, ledgerId, name, startDate, endDate, status: "OPEN" });
   }
 
   get id(): string {
@@ -70,12 +72,12 @@ export class AccountingPeriod {
   }
 
   isOpen(): boolean {
-    return this.#status === 'OPEN';
+    return this.#status === "OPEN";
   }
 
   /** Inclusive on both boundaries: the start and the end date belong to the period. */
   contains(date: AccountingDate): boolean {
-    const target = requireDate(date, 'date');
+    const target = requireDate(date, "date");
     return this.#startDate.compare(target) <= 0 && this.#endDate.compare(target) >= 0;
   }
 
@@ -91,17 +93,19 @@ export class AccountingPeriod {
       name: this.#name,
       startDate: this.#startDate,
       endDate: this.#endDate,
-      status: 'CLOSED',
+      status: "CLOSED",
     });
   }
 }
 
 function requireText(value: unknown, field: string): string {
-  if (typeof value !== 'string' || value.trim().length === 0) {
+  if (typeof value !== "string" || value.trim().length === 0) {
     throw invalidPeriod(`${field} must be a non-empty string, received ${describeValue(value)}`);
   }
   if (value !== value.trim()) {
-    throw invalidPeriod(`${field} must not have leading or trailing whitespace, received ${describeValue(value)}`);
+    throw invalidPeriod(
+      `${field} must not have leading or trailing whitespace, received ${describeValue(value)}`,
+    );
   }
   return value;
 }

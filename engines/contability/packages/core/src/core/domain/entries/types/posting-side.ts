@@ -1,2 +1,2 @@
 /** Side of a journal entry line. */
-export type PostingSide = 'DEBIT' | 'CREDIT';
+export type PostingSide = "DEBIT" | "CREDIT";

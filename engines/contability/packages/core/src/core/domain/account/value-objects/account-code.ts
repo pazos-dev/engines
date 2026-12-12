@@ -1,5 +1,5 @@
-import { describeValue } from '../../shared/describe-value.js';
-import { invalidAccountCode } from '../errors/account-errors.js';
+import { describeValue } from "../../shared/describe-value.js";
+import { invalidAccountCode } from "../errors/account-errors.js";
 
 /**
  * Immutable account code as text: leading zeros and separators are part of the
@@ -14,14 +14,16 @@ export class AccountCode {
   }
 
   static create(value: string): AccountCode {
-    if (typeof value !== 'string') {
+    if (typeof value !== "string") {
       throw invalidAccountCode(`expected a string, received ${describeValue(value)}`);
     }
     if (value.length === 0) {
-      throw invalidAccountCode('must not be empty');
+      throw invalidAccountCode("must not be empty");
     }
     if (value !== value.trim()) {
-      throw invalidAccountCode(`must not have leading or trailing whitespace, received ${describeValue(value)}`);
+      throw invalidAccountCode(
+        `must not have leading or trailing whitespace, received ${describeValue(value)}`,
+      );
     }
 
     return new AccountCode(value);

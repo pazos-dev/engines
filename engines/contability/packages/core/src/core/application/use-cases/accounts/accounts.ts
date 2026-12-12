@@ -1,20 +1,19 @@
-import { Account } from '../../../domain/account/index.js';
-import * as errors from '../../errors.js';
-import type { ApplicationDeps } from '../../ports.js';
+import { Account } from "../../../domain/account/index.js";
+import * as errors from "../../errors.js";
+import type { ApplicationDeps } from "../../ports.js";
 import type {
   RegisterAccountInput,
   RegisterAccountResult,
   SetAccountStatusInput,
   SetAccountStatusResult,
-} from '../../dto.js';
-import { requireAccountOfPlan, requireChartOfAccountsId } from '../shared/rules.js';
-import { fingerprintOf, Idempotency } from '../shared/index.js';
-import { requireFreeAccountCode, requireFreeAccountId, requireGroupingParent } from './rules.js';
+} from "../../dto.js";
+import { requireAccountOfPlan, requireChartOfAccountsId } from "../shared/rules.js";
+import { fingerprintOf, Idempotency } from "../shared/index.js";
+import { requireFreeAccountCode, requireFreeAccountId, requireGroupingParent } from "./rules.js";
 
-const REGISTER_OPERATION = 'registerAccount';
+const REGISTER_OPERATION = "registerAccount";
 
 export class Accounts {
-
   /**
    * Registers an account inside the chart of accounts the ledger resolves.
    *
@@ -23,9 +22,21 @@ export class Accounts {
    * movements (A06 precondition). A cycle is not reachable here: `parentId` never changes and a new id
    * has no descendants, so hierarchy stays acyclic by construction.
    */
-  static async register(deps: ApplicationDeps, input: RegisterAccountInput): Promise<RegisterAccountResult> {
-    const { ledgerId, accountId, code, name, type, parentId, postingAllowed, idempotencyKey } = input;
-    const fingerprint = fingerprintOf({ ledgerId, accountId, code, name, type, parentId, postingAllowed });
+  static async register(
+    deps: ApplicationDeps,
+    input: RegisterAccountInput,
+  ): Promise<RegisterAccountResult> {
+    const { ledgerId, accountId, code, name, type, parentId, postingAllowed, idempotencyKey } =
+      input;
+    const fingerprint = fingerprintOf({
+      ledgerId,
+      accountId,
+      code,
+      name,
+      type,
+      parentId,
+      postingAllowed,
+    });
 
     return deps.unitOfWork.run(async (scope) => {
       const idempotency = Idempotency.of(scope, REGISTER_OPERATION, ledgerId);
@@ -68,16 +79,20 @@ export class Accounts {
    * flag, so its history stays readable (A07). Repeating the same status is a no-op, which is why this
    * use case does not ask for an idempotency key.
    */
-  static async setStatus(deps: ApplicationDeps, input: SetAccountStatusInput): Promise<SetAccountStatusResult> {
+  static async setStatus(
+    deps: ApplicationDeps,
+    input: SetAccountStatusInput,
+  ): Promise<SetAccountStatusResult> {
     const { ledgerId, accountId, status } = input;
     // A wrong value would otherwise fall into the "activate" branch and look like a successful call.
-    if (status !== 'ACTIVE' && status !== 'INACTIVE') throw errors.invalidApplicationInput('status', status);
+    if (status !== "ACTIVE" && status !== "INACTIVE")
+      throw errors.invalidApplicationInput("status", status);
 
     return deps.unitOfWork.run(async (scope) => {
       const chartOfAccountsId = await requireChartOfAccountsId(scope, ledgerId);
       const account = await requireAccountOfPlan(scope, accountId, chartOfAccountsId);
 
-      const next = status === 'INACTIVE' ? account.deactivate() : account.activate();
+      const next = status === "INACTIVE" ? account.deactivate() : account.activate();
       await scope.accounts.save(next);
 
       return { ledgerId, accountId: next.id, status: next.status };

@@ -1,17 +1,17 @@
-import { Ledger } from '../../../domain/ledger/index.js';
-import { Currency } from '../../../domain/shared/money/index.js';
+import { Ledger } from "../../../domain/ledger/index.js";
+import { Currency } from "../../../domain/shared/money/index.js";
 import type {
   RegisterLedgerInput,
   RegisterLedgerResult,
   SetLedgerStatusInput,
   SetLedgerStatusResult,
-} from '../../dto.js';
-import * as errors from '../../errors.js';
-import type { ApplicationDeps } from '../../ports.js';
-import { fingerprintOf, Idempotency } from '../shared/index.js';
-import { requireFreeLedgerId, requireLedger } from './rules.js';
+} from "../../dto.js";
+import * as errors from "../../errors.js";
+import type { ApplicationDeps } from "../../ports.js";
+import { fingerprintOf, Idempotency } from "../shared/index.js";
+import { requireFreeLedgerId, requireLedger } from "./rules.js";
 
-const REGISTER_OPERATION = 'registerLedger';
+const REGISTER_OPERATION = "registerLedger";
 
 export class Ledgers {
   /**
@@ -26,7 +26,10 @@ export class Ledgers {
    * goes into the idempotency fingerprint because it is part of the request; leaving it out would answer a
    * retry that changes the ledger's unit of account with the stored result.
    */
-  static async register(deps: ApplicationDeps, input: RegisterLedgerInput): Promise<RegisterLedgerResult> {
+  static async register(
+    deps: ApplicationDeps,
+    input: RegisterLedgerInput,
+  ): Promise<RegisterLedgerResult> {
     const { ledgerId, name, chartOfAccountsId, currency, idempotencyKey } = input;
 
     // Hydrated before the fingerprint and before the idempotency lookup, for two reasons. The fingerprint has
@@ -76,15 +79,19 @@ export class Ledgers {
    * Repeating the current status is a no-op, which is why this operation takes no idempotency key: there is
    * no second effect to avoid.
    */
-  static async setStatus(deps: ApplicationDeps, input: SetLedgerStatusInput): Promise<SetLedgerStatusResult> {
+  static async setStatus(
+    deps: ApplicationDeps,
+    input: SetLedgerStatusInput,
+  ): Promise<SetLedgerStatusResult> {
     const { ledgerId, status } = input;
     // Without this guard an unknown status would fall into the activation branch and look like a success.
-    if (status !== 'ACTIVE' && status !== 'INACTIVE') throw errors.invalidApplicationInput('status', status);
+    if (status !== "ACTIVE" && status !== "INACTIVE")
+      throw errors.invalidApplicationInput("status", status);
 
     return deps.unitOfWork.run(async (scope) => {
       const ledger = await requireLedger(scope, ledgerId);
 
-      const next = status === 'INACTIVE' ? ledger.deactivate() : ledger.activate();
+      const next = status === "INACTIVE" ? ledger.deactivate() : ledger.activate();
       await scope.ledgers.save(next);
 
       return { ledgerId: next.id, status: next.status };

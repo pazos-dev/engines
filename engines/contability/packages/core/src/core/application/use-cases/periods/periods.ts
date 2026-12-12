@@ -1,20 +1,19 @@
-import { AccountingDate, AccountingPeriod } from '../../../domain/period/index.js';
-import type { ApplicationDeps } from '../../ports.js';
+import { AccountingDate, AccountingPeriod } from "../../../domain/period/index.js";
+import type { ApplicationDeps } from "../../ports.js";
 import type {
   ClosePeriodInput,
   ClosePeriodResult,
   RegisterPeriodInput,
   RegisterPeriodResult,
-} from '../../dto.js';
-import { requireChartOfAccountsId, requirePeriod } from '../shared/rules.js';
-import { fingerprintOf, Idempotency } from '../shared/index.js';
-import { requireFreePeriodId, requireNoOverlap } from './rules.js';
+} from "../../dto.js";
+import { requireChartOfAccountsId, requirePeriod } from "../shared/rules.js";
+import { fingerprintOf, Idempotency } from "../shared/index.js";
+import { requireFreePeriodId, requireNoOverlap } from "./rules.js";
 
-const REGISTER_OPERATION = 'registerPeriod';
-const CLOSE_OPERATION = 'closePeriod';
+const REGISTER_OPERATION = "registerPeriod";
+const CLOSE_OPERATION = "closePeriod";
 
 export class Periods {
-
   /**
    * Registers a period inside its ledger.
    *
@@ -22,7 +21,10 @@ export class Periods {
    * this use case owns the cross-entity rule: no two periods of one ledger may share a day (P07). The
    * overlap query and the write share the unit of work so persistence can back it with a constraint.
    */
-  static async register(deps: ApplicationDeps, input: RegisterPeriodInput): Promise<RegisterPeriodResult> {
+  static async register(
+    deps: ApplicationDeps,
+    input: RegisterPeriodInput,
+  ): Promise<RegisterPeriodResult> {
     const { ledgerId, periodId, name, startDate, endDate, idempotencyKey } = input;
     const fingerprint = fingerprintOf({ ledgerId, periodId, name, startDate, endDate });
 
@@ -79,7 +81,7 @@ export class Periods {
 
         // Closing an already closed period fails here, with the domain code, and nothing is written.
         const closed = period.close();
-        const result: ClosePeriodResult = { ledgerId, periodId: closed.id, status: 'CLOSED' };
+        const result: ClosePeriodResult = { ledgerId, periodId: closed.id, status: "CLOSED" };
 
         await scope.periods.save(closed);
 

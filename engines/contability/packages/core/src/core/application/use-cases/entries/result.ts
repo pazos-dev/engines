@@ -1,7 +1,17 @@
-import { JournalEntryLine, type JournalEntry, type PostingSide } from '../../../domain/entries/index.js';
-import { Currency, ExchangeRate, Money, MoneyFactor } from '../../../domain/shared/money/index.js';
-import type { EntryDraftResult, EntryLineInput, ExchangeRateInput, PostedLineResult, PostEntryResult } from '../../dto.js';
-import * as errors from '../../errors.js';
+import {
+  JournalEntryLine,
+  type JournalEntry,
+  type PostingSide,
+} from "../../../domain/entries/index.js";
+import { Currency, ExchangeRate, Money, MoneyFactor } from "../../../domain/shared/money/index.js";
+import type {
+  EntryDraftResult,
+  EntryLineInput,
+  ExchangeRateInput,
+  PostedLineResult,
+  PostEntryResult,
+} from "../../dto.js";
+import * as errors from "../../errors.js";
 
 /** Serializes one line: a domain value never leaves the module raw. */
 export function serializeLine(line: JournalEntryLine): PostedLineResult {
@@ -10,7 +20,9 @@ export function serializeLine(line: JournalEntryLine): PostedLineResult {
     accountId: line.accountId,
     side: line.side,
     amount: line.amount.toJSON(),
-    ...(line.functionalAmount === undefined ? {} : { functionalAmount: line.functionalAmount.toJSON() }),
+    ...(line.functionalAmount === undefined
+      ? {}
+      : { functionalAmount: line.functionalAmount.toJSON() }),
     ...(line.rate === undefined ? {} : { rate: line.rate.toJSON() }),
     ...(line.description === undefined ? {} : { description: line.description }),
   };
@@ -75,14 +87,16 @@ export function rateOf(input: ExchangeRateInput, functionalCurrency: Currency): 
  * (`ExchangeRate.equals`), so they have to produce the same fingerprint or a replay would be mistaken for
  * `IDEMPOTENCY_CONFLICT`.
  */
-export function normalizedRates(rates: readonly ExchangeRateInput[] | undefined): readonly string[] | undefined {
+export function normalizedRates(
+  rates: readonly ExchangeRateInput[] | undefined,
+): readonly string[] | undefined {
   if (rates === undefined) return undefined;
-  if (!Array.isArray(rates)) throw errors.invalidApplicationInput('rates', rates);
+  if (!Array.isArray(rates)) throw errors.invalidApplicationInput("rates", rates);
   if (rates.length === 0) return undefined;
 
   return rates
     .map((rate) => {
-      if (!isExchangeRateInput(rate)) throw errors.invalidApplicationInput('rates', rate);
+      if (!isExchangeRateInput(rate)) throw errors.invalidApplicationInput("rates", rate);
       return `${rate.currency.code}/${rate.currency.scale}/${canonicalFactor(rate.factor)}`;
     })
     .sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
@@ -95,14 +109,14 @@ export function normalizedRates(rates: readonly ExchangeRateInput[] | undefined)
  * `CurrencyJSON`, and both are hydrated by the domain, which rejects what it does not accept.
  */
 function isExchangeRateInput(value: unknown): value is ExchangeRateInput {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
 
   const candidate = value as { readonly currency?: unknown; readonly factor?: unknown };
-  if (typeof candidate.factor !== 'string') return false;
-  if (typeof candidate.currency !== 'object' || candidate.currency === null) return false;
+  if (typeof candidate.factor !== "string") return false;
+  if (typeof candidate.currency !== "object" || candidate.currency === null) return false;
 
   const currency = candidate.currency as { readonly code?: unknown; readonly scale?: unknown };
-  return typeof currency.code === 'string' && typeof currency.scale === 'number';
+  return typeof currency.code === "string" && typeof currency.scale === "number";
 }
 
 /**
@@ -112,7 +126,7 @@ function isExchangeRateInput(value: unknown): value is ExchangeRateInput {
  * an invalid factor has to reach that validation unchanged instead of failing here with another error.
  */
 function canonicalFactor(factor: string): string {
-  return factor.includes('.') ? factor.replace(/0+$/, '').replace(/\.$/, '') : factor;
+  return factor.includes(".") ? factor.replace(/0+$/, "").replace(/\.$/, "") : factor;
 }
 
 /**
@@ -128,7 +142,7 @@ export function sumSide(lines: readonly JournalEntryLine[], side: PostingSide): 
     if (line.side !== side) continue;
     const amount = line.functionalAmount;
     if (amount === undefined) {
-      throw new Error('Invariant violated: a posted line must carry its functional amount.');
+      throw new Error("Invariant violated: a posted line must carry its functional amount.");
     }
     total = total === undefined ? amount : total.add(amount);
   }
@@ -144,7 +158,7 @@ export function postedResultOf(entry: JournalEntry): PostEntryResult {
   // absent number is an invariant violation, not a user-facing condition.
   const number = entry.number;
   if (number === undefined) {
-    throw new Error('Invariant violated: a posted entry must have a number.');
+    throw new Error("Invariant violated: a posted entry must have a number.");
   }
   return {
     ledgerId: entry.ledgerId,
@@ -152,13 +166,15 @@ export function postedResultOf(entry: JournalEntry): PostEntryResult {
     journalId: entry.journalId,
     periodId: entry.periodId,
     // `post()` is the only path here, so the status is POSTED by construction.
-    status: 'POSTED',
+    status: "POSTED",
     number,
     accountingDate: entry.accountingDate.value,
-    ...(entry.reversalOfEntryId === undefined ? {} : { reversalOfEntryId: entry.reversalOfEntryId }),
+    ...(entry.reversalOfEntryId === undefined
+      ? {}
+      : { reversalOfEntryId: entry.reversalOfEntryId }),
     lines: entry.lines.map(serializeLine),
-    totalDebit: sumSide(entry.lines, 'DEBIT').toJSON(),
-    totalCredit: sumSide(entry.lines, 'CREDIT').toJSON(),
+    totalDebit: sumSide(entry.lines, "DEBIT").toJSON(),
+    totalCredit: sumSide(entry.lines, "CREDIT").toJSON(),
   };
 }
 
@@ -173,7 +189,7 @@ export function draftResultOf(entry: JournalEntry): EntryDraftResult {
     entryId: entry.id,
     journalId: entry.journalId,
     periodId: entry.periodId,
-    status: 'DRAFT',
+    status: "DRAFT",
     number: null,
     accountingDate: entry.accountingDate.value,
     description: entry.description,

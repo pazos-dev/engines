@@ -1,8 +1,8 @@
-import { describeValue } from '../describe-value.js';
-import { Currency } from './currency.js';
-import type { CurrencyJSON } from './dto/currency-dto.js';
-import { MoneyFactor } from './factor.js';
-import { invalidExchangeRate } from './money-errors.js';
+import { describeValue } from "../describe-value.js";
+import { Currency } from "./currency.js";
+import type { CurrencyJSON } from "./dto/currency-dto.js";
+import { MoneyFactor } from "./factor.js";
+import { invalidExchangeRate } from "./money-errors.js";
 
 /**
  * Serialized exchange rate: both currencies and the exact decimal factor as text, never a number.
@@ -49,12 +49,12 @@ export class ExchangeRate {
     readonly to: Currency;
     readonly factor: MoneyFactor;
   }): ExchangeRate {
-    if (typeof input !== 'object' || input === null) {
+    if (typeof input !== "object" || input === null) {
       throw invalidExchangeRate(`expected an input object, received ${describeValue(input)}`);
     }
 
-    const from = requireCurrency(input.from, 'from');
-    const to = requireCurrency(input.to, 'to');
+    const from = requireCurrency(input.from, "from");
+    const to = requireCurrency(input.to, "to");
     if (from.equals(to)) {
       throw invalidExchangeRate(`${currencyText(from)} into itself converts nothing`);
     }
@@ -83,7 +83,8 @@ export class ExchangeRate {
       other instanceof ExchangeRate &&
       this.#from.equals(other.#from) &&
       this.#to.equals(other.#to) &&
-      this.#factor.numerator * other.#factor.denominator === other.#factor.numerator * this.#factor.denominator
+      this.#factor.numerator * other.#factor.denominator ===
+        other.#factor.numerator * this.#factor.denominator
     );
   }
 
@@ -105,7 +106,9 @@ function requirePositiveFactor(value: unknown, from: Currency, to: Currency): Mo
     throw invalidExchangeRate(`factor must be a MoneyFactor, received ${describeValue(value)}`);
   }
   if (value.numerator <= 0n) {
-    throw invalidExchangeRate(`factor ${value.toDecimal()} from ${currencyText(from)} to ${currencyText(to)} is not positive`);
+    throw invalidExchangeRate(
+      `factor ${value.toDecimal()} from ${currencyText(from)} to ${currencyText(to)} is not positive`,
+    );
   }
   return value;
 }

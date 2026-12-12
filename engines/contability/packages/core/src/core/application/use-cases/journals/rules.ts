@@ -1,5 +1,5 @@
-import * as errors from '../../errors.js';
-import type { UnitOfWorkScope } from '../../ports.js';
+import * as errors from "../../errors.js";
+import type { UnitOfWorkScope } from "../../ports.js";
 
 /**
  * Preconditions of the journals area.
@@ -15,7 +15,8 @@ export async function requireFreeJournalId(
   ledgerId: string,
   journalId: string,
 ): Promise<void> {
-  if ((await scope.journals.findById(ledgerId, journalId)) !== undefined) throw errors.journalAlreadyExists(journalId);
+  if ((await scope.journals.findById(ledgerId, journalId)) !== undefined)
+    throw errors.journalAlreadyExists(journalId);
 }
 
 /** Code uniqueness is scoped by ledger (J03): the same code in another ledger is a different journal. */

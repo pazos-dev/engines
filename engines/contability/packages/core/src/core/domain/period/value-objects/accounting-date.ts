@@ -1,5 +1,5 @@
-import { describeValue } from '../../shared/describe-value.js';
-import { invalidDate } from '../errors/period-errors.js';
+import { describeValue } from "../../shared/describe-value.js";
+import { invalidDate } from "../errors/period-errors.js";
 
 const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 const FIRST_YEAR = 1;
@@ -23,7 +23,7 @@ export class AccountingDate {
   }
 
   static create(text: string): AccountingDate {
-    if (typeof text !== 'string') {
+    if (typeof text !== "string") {
       throw invalidDate(`expected a YYYY-MM-DD string, received ${describeValue(text)}`);
     }
 
@@ -32,13 +32,15 @@ export class AccountingDate {
       throw invalidDate(`expected the exact form YYYY-MM-DD, received ${describeValue(text)}`);
     }
 
-    const [, yearText = '', monthText = '', dayText = ''] = match;
+    const [, yearText = "", monthText = "", dayText = ""] = match;
     const year = Number(yearText);
     const month = Number(monthText);
     const day = Number(dayText);
 
     if (year < FIRST_YEAR || year > LAST_YEAR) {
-      throw invalidDate(`year must be between ${FIRST_YEAR} and ${LAST_YEAR}, received ${yearText}`);
+      throw invalidDate(
+        `year must be between ${FIRST_YEAR} and ${LAST_YEAR}, received ${yearText}`,
+      );
     }
     if (month < 1 || month > 12) {
       throw invalidDate(`month must be between 01 and 12, received ${monthText}`);
@@ -46,7 +48,9 @@ export class AccountingDate {
 
     const lastDay = daysInMonth(year, month);
     if (day < 1 || day > lastDay) {
-      throw invalidDate(`day must be between 01 and ${lastDay} for ${yearText}-${monthText}, received ${dayText}`);
+      throw invalidDate(
+        `day must be between 01 and ${lastDay} for ${yearText}-${monthText}, received ${dayText}`,
+      );
     }
 
     return new AccountingDate(year, month, day);
@@ -108,5 +112,5 @@ function isLeapYear(year: number): boolean {
 }
 
 function pad(value: number, length: number): string {
-  return value.toString().padStart(length, '0');
+  return value.toString().padStart(length, "0");
 }

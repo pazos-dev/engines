@@ -1,7 +1,7 @@
-import { describeValue } from '../shared/describe-value.js';
-import type { JournalFields, JournalInput } from './dto/journal-dto.js';
-import { invalidJournal } from './errors/journal-errors.js';
-import type { JournalStatus } from './types/journal-status.js';
+import { describeValue } from "../shared/describe-value.js";
+import type { JournalFields, JournalInput } from "./dto/journal-dto.js";
+import { invalidJournal } from "./errors/journal-errors.js";
+import type { JournalStatus } from "./types/journal-status.js";
 
 /**
  * Immutable journal that identifies a journal inside its ledger.
@@ -26,16 +26,16 @@ export class Journal {
   }
 
   static create(input: JournalInput): Journal {
-    if (typeof input !== 'object' || input === null) {
+    if (typeof input !== "object" || input === null) {
       throw invalidJournal(`expected an input object, received ${describeValue(input)}`);
     }
 
     return new Journal({
-      id: requireText(input.id, 'id'),
-      ledgerId: requireText(input.ledgerId, 'ledgerId'),
-      code: requireText(input.code, 'code'),
-      name: requireText(input.name, 'name'),
-      status: 'ACTIVE',
+      id: requireText(input.id, "id"),
+      ledgerId: requireText(input.ledgerId, "ledgerId"),
+      code: requireText(input.code, "code"),
+      name: requireText(input.name, "name"),
+      status: "ACTIVE",
     });
   }
 
@@ -60,17 +60,17 @@ export class Journal {
   }
 
   isActive(): boolean {
-    return this.#status === 'ACTIVE';
+    return this.#status === "ACTIVE";
   }
 
   /** Returns an inactive copy that keeps identity, ledger, code and name. */
   deactivate(): Journal {
-    return this.#copyWith('INACTIVE');
+    return this.#copyWith("INACTIVE");
   }
 
   /** Returns an active copy that keeps identity, ledger, code and name. */
   activate(): Journal {
-    return this.#copyWith('ACTIVE');
+    return this.#copyWith("ACTIVE");
   }
 
   #copyWith(status: JournalStatus): Journal {
@@ -85,11 +85,13 @@ export class Journal {
 }
 
 function requireText(value: unknown, field: string): string {
-  if (typeof value !== 'string' || value.trim().length === 0) {
+  if (typeof value !== "string" || value.trim().length === 0) {
     throw invalidJournal(`${field} must be a non-empty string, received ${describeValue(value)}`);
   }
   if (value !== value.trim()) {
-    throw invalidJournal(`${field} must not have leading or trailing whitespace, received ${describeValue(value)}`);
+    throw invalidJournal(
+      `${field} must not have leading or trailing whitespace, received ${describeValue(value)}`,
+    );
   }
   return value;
 }

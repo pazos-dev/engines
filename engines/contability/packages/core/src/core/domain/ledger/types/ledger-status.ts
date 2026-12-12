@@ -1,1 +1,1 @@
-export type LedgerStatus = 'ACTIVE' | 'INACTIVE';
+export type LedgerStatus = "ACTIVE" | "INACTIVE";

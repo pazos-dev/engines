@@ -1,1 +1,1 @@
-export type JournalStatus = 'ACTIVE' | 'INACTIVE';
+export type JournalStatus = "ACTIVE" | "INACTIVE";

@@ -1,4 +1,4 @@
-import type { CurrencyJSON } from './currency-dto.js';
+import type { CurrencyJSON } from "./currency-dto.js";
 
 /** Serialized representation of a Money value. */
 export interface MoneyJSON {

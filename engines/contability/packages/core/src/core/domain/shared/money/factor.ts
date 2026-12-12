@@ -1,5 +1,5 @@
-import { describeValue } from '../describe-value.js';
-import { invalidFactor } from './money-errors.js';
+import { describeValue } from "../describe-value.js";
+import { invalidFactor } from "./money-errors.js";
 
 const DECIMAL_PATTERN = /^-?(0|[1-9][0-9]*)(\.[0-9]+)?$/;
 const MAX_DECIMALS = 12;
@@ -24,14 +24,16 @@ export class MoneyFactor {
    * Rejects whitespace, sign prefixes, leading zeros, exponents, commas and more than 12 decimals.
    */
   static fromDecimal(text: string): MoneyFactor {
-    if (typeof text !== 'string' || !DECIMAL_PATTERN.test(text)) {
+    if (typeof text !== "string" || !DECIMAL_PATTERN.test(text)) {
       throw invalidFactor(`factor ${describeValue(text)} must match ${DECIMAL_PATTERN.source}`);
     }
 
-    const negative = text.startsWith('-');
-    const [integerPart = '', fractionPart = ''] = (negative ? text.slice(1) : text).split('.');
+    const negative = text.startsWith("-");
+    const [integerPart = "", fractionPart = ""] = (negative ? text.slice(1) : text).split(".");
     if (fractionPart.length > MAX_DECIMALS) {
-      throw invalidFactor(`factor ${describeValue(text)} has more than ${MAX_DECIMALS} decimal places`);
+      throw invalidFactor(
+        `factor ${describeValue(text)} has more than ${MAX_DECIMALS} decimal places`,
+      );
     }
 
     const magnitude = BigInt(`${integerPart}${fractionPart}`);
@@ -60,7 +62,7 @@ export class MoneyFactor {
     const digits = (negative ? -this.#numerator : this.#numerator).toString();
     if (decimals === 0) return negative ? `-${digits}` : digits;
 
-    const padded = digits.padStart(decimals + 1, '0');
-    return `${negative ? '-' : ''}${padded.slice(0, -decimals)}.${padded.slice(-decimals)}`;
+    const padded = digits.padStart(decimals + 1, "0");
+    return `${negative ? "-" : ""}${padded.slice(0, -decimals)}.${padded.slice(-decimals)}`;
   }
 }

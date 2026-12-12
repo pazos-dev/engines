@@ -1,9 +1,9 @@
-import type { AccountStatus, AccountType } from '../domain/account/index.js';
-import type { PostingSide } from '../domain/entries/index.js';
-import type { JournalStatus } from '../domain/journal/index.js';
-import type { LedgerStatus } from '../domain/ledger/index.js';
-import type { PeriodStatus } from '../domain/period/index.js';
-import type { CurrencyJSON, ExchangeRateJSON, MoneyJSON } from '../domain/shared/money/index.js';
+import type { AccountStatus, AccountType } from "../domain/account/index.js";
+import type { PostingSide } from "../domain/entries/index.js";
+import type { JournalStatus } from "../domain/journal/index.js";
+import type { LedgerStatus } from "../domain/ledger/index.js";
+import type { PeriodStatus } from "../domain/period/index.js";
+import type { CurrencyJSON, ExchangeRateJSON, MoneyJSON } from "../domain/shared/money/index.js";
 
 /**
  * Data shapes of this layer: the inputs and outputs of every use case, plus the record the idempotency port
@@ -147,7 +147,7 @@ export interface ClosePeriodInput {
 export interface ClosePeriodResult {
   readonly ledgerId: string;
   readonly periodId: string;
-  readonly status: 'CLOSED';
+  readonly status: "CLOSED";
 }
 
 // ── Entries ──────────────────────────────────────────────────────────────────────────────────────────
@@ -240,7 +240,7 @@ export interface EntryDraftResult {
   readonly entryId: string;
   readonly journalId: string;
   readonly periodId: string;
-  readonly status: 'DRAFT';
+  readonly status: "DRAFT";
   readonly number: number | null;
   readonly accountingDate: string;
   readonly description: string;
@@ -269,7 +269,7 @@ export interface PostEntryResult {
   readonly entryId: string;
   readonly journalId: string;
   readonly periodId: string;
-  readonly status: 'POSTED';
+  readonly status: "POSTED";
   readonly number: number;
   readonly accountingDate: string;
   readonly reversalOfEntryId?: string;
@@ -320,7 +320,7 @@ export interface AccountBalanceRow {
   readonly debit: MoneyJSON;
   readonly credit: MoneyJSON;
   readonly balance: MoneyJSON;
-  readonly side: 'DEBIT' | 'CREDIT' | 'ZERO';
+  readonly side: "DEBIT" | "CREDIT" | "ZERO";
 }
 
 /**
