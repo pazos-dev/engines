@@ -5,16 +5,16 @@
  * guarda o la lista necesita una lista de valores sobre la que pueda cerrar un tipo.
  */
 export const RESERVATION_STATUSES = Object.freeze([
-  'active',
-  'consumed',
-  'released',
-  'expired',
+  "active",
+  "consumed",
+  "released",
+  "expired",
 ] as const);
 
 export type ReservationStatus = (typeof RESERVATION_STATUSES)[number];
 
 /** Toda reserva nace activa: el estado no viaja en el DTO de alta. */
-export const RESERVATION_INITIAL_STATUS: ReservationStatus = 'active';
+export const RESERVATION_INITIAL_STATUS: ReservationStatus = "active";
 
 /**
  * Transiciones permitidas, por estado de origen.
@@ -26,7 +26,7 @@ export const RESERVATION_INITIAL_STATUS: ReservationStatus = 'active';
  */
 export const RESERVATION_TRANSITIONS: Record<ReservationStatus, readonly ReservationStatus[]> =
   Object.freeze({
-    active: Object.freeze(['consumed', 'released', 'expired'] as const),
+    active: Object.freeze(["consumed", "released", "expired"] as const),
     consumed: Object.freeze([] as const),
     released: Object.freeze([] as const),
     expired: Object.freeze([] as const),

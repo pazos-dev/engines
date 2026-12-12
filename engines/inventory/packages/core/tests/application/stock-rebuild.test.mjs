@@ -1,5 +1,5 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
+import assert from "node:assert/strict";
+import test from "node:test";
 
 import {
   ApplicationError,
@@ -9,13 +9,13 @@ import {
   Stock,
   StockError,
   StockRebuild,
-} from '../../dist/index.js';
+} from "../../dist/index.js";
 
-const article = 'ART-1';
-const otherArticle = 'ART-2';
-const first = 'WH-1';
-const second = 'WH-2';
-const lot = 'LOT-1';
+const article = "ART-1";
+const otherArticle = "ART-2";
+const first = "WH-1";
+const second = "WH-2";
+const lot = "LOT-1";
 
 function stock(articleId, warehouseId, lotId, quantity, locationId = null) {
   return new Stock({ articleId, warehouseId, lotId, locationId, quantity });
@@ -35,7 +35,7 @@ function describeLocatedStocks(items) {
   return items
     .map(
       (item) =>
-        `${item.warehouseId.value}|${item.lotId?.value ?? 'none'}|${item.locationId?.value ?? 'none'}|${item.quantity.value}`,
+        `${item.warehouseId.value}|${item.lotId?.value ?? "none"}|${item.locationId?.value ?? "none"}|${item.quantity.value}`,
     )
     .sort();
 }
@@ -44,7 +44,7 @@ function describeStocks(items) {
   return items
     .map(
       (item) =>
-        `${item.articleId.value}|${item.warehouseId.value}|${item.lotId?.value ?? 'none'}|${item.quantity.value}`,
+        `${item.articleId.value}|${item.warehouseId.value}|${item.lotId?.value ?? "none"}|${item.quantity.value}`,
     )
     .sort();
 }
@@ -54,7 +54,7 @@ function movementOf(id, occurredAt, changes = {}) {
   return new Movement({
     id,
     articleId: article,
-    reason: 'purchase',
+    reason: "purchase",
     originWarehouseId: null,
     destinationWarehouseId: first,
     quantity: 1,
@@ -94,8 +94,7 @@ function createHistory(seed, { isTransactionOpen = () => true } = {}) {
 
       return ordered.slice(cursor + 1, cursor + 1 + limit);
     },
-    findByReference: async (reference) =>
-      ordered.filter((item) => item.reference === reference),
+    findByReference: async (reference) => ordered.filter((item) => item.reference === reference),
     findByArticle: async (articleId, query) =>
       ordered
         .filter((item) => item.articleId.equals(articleId))
@@ -152,7 +151,7 @@ function createStore({ refuseWrite = false, isTransactionOpen = () => true } = {
     saveMany: async (batch) => {
       calls.saveMany += 1;
       if (refuseWrite) {
-        throw new Error('an inconsistent history must not write stocks');
+        throw new Error("an inconsistent history must not write stocks");
       }
       for (const item of batch) {
         stored.set(stockKey(item), item);
@@ -162,7 +161,7 @@ function createStore({ refuseWrite = false, isTransactionOpen = () => true } = {
       calls.replaceAll += 1;
       replacements.push({ open: isTransactionOpen() });
       if (refuseWrite) {
-        throw new Error('an inconsistent history must not write stocks');
+        throw new Error("an inconsistent history must not write stocks");
       }
       stored.clear();
       for (const item of batch) {
@@ -218,11 +217,11 @@ function rebuild(dependencies, query) {
   return StockRebuild.run(dependencies, query);
 }
 
-test('rebuilding an empty history clears the stored stocks and reports zero movements', async () => {
+test("rebuilding an empty history clears the stored stocks and reports zero movements", async () => {
   const history = createHistory([]);
   const store = createStore();
   const unitOfWork = createUnitOfWork();
-  store.seed([new Stock({ articleId: 'ART-1', warehouseId: 'WH-1', quantity: 999 })]);
+  store.seed([new Stock({ articleId: "ART-1", warehouseId: "WH-1", quantity: 999 })]);
 
   const result = await rebuild(rebuildDeps({ history, store, unitOfWork: unitOfWork.unitOfWork }));
 
@@ -235,14 +234,14 @@ test('rebuilding an empty history clears the stored stocks and reports zero move
   assert.deepEqual(history.reads(), [{ after: null, limit: 1000 }]);
 });
 
-test('rebuilding removes a stored stock the history does not produce', async () => {
+test("rebuilding removes a stored stock the history does not produce", async () => {
   const history = createHistory([
-    movementOf('MOV-1', new Date('2026-01-01T00:00:00.000Z'), { quantity: 10 }),
+    movementOf("MOV-1", new Date("2026-01-01T00:00:00.000Z"), { quantity: 10 }),
   ]);
   const store = createStore();
   store.seed([
-    new Stock({ articleId: 'ART-1', warehouseId: 'WH-1', quantity: 999 }),
-    new Stock({ articleId: 'ART-2', warehouseId: 'WH-1', quantity: 5 }),
+    new Stock({ articleId: "ART-1", warehouseId: "WH-1", quantity: 999 }),
+    new Stock({ articleId: "ART-2", warehouseId: "WH-1", quantity: 5 }),
   ]);
   const unitOfWork = createUnitOfWork();
 
@@ -251,26 +250,28 @@ test('rebuilding removes a stored stock the history does not produce', async () 
   assert.equal(result.stocks.length, 1);
   assert.deepEqual(
     store.all().map((item) => [item.articleId.value, item.quantity.value]),
-    [['ART-1', 10]],
+    [["ART-1", 10]],
   );
 });
 
-test('the history is read inside the unit of work, so the snapshot and the write are one instant', async () => {
+test("the history is read inside the unit of work, so the snapshot and the write are one instant", async () => {
   const unitOfWork = createUnitOfWork();
   const history = createHistory(
-    [movementOf('MOV-1', new Date('2026-01-01T00:00:00.000Z'), { quantity: 10 })],
+    [movementOf("MOV-1", new Date("2026-01-01T00:00:00.000Z"), { quantity: 10 })],
     { isTransactionOpen: unitOfWork.isOpen },
   );
   const store = createStore();
 
-  await rebuild(rebuildDeps({ history, store, unitOfWork: unitOfWork.unitOfWork }), { pageSize: 1 });
+  await rebuild(rebuildDeps({ history, store, unitOfWork: unitOfWork.unitOfWork }), {
+    pageSize: 1,
+  });
 
   assert.equal(history.readsOutsideTransaction(), 0);
 });
 
-test('the rebuild asks the unit of work for a consistent snapshot of the history', async () => {
+test("the rebuild asks the unit of work for a consistent snapshot of the history", async () => {
   const history = createHistory([
-    movementOf('MOV-1', new Date('2026-01-01T00:00:00.000Z'), { quantity: 10 }),
+    movementOf("MOV-1", new Date("2026-01-01T00:00:00.000Z"), { quantity: 10 }),
   ]);
   const store = createStore();
   const unitOfWork = createUnitOfWork();
@@ -279,13 +280,13 @@ test('the rebuild asks the unit of work for a consistent snapshot of the history
 
   // Pagina a pagina solo es la historia completa si todas las paginas son el mismo instante, y la
   // reescritura no se cruza con una escritura concurrente solo si la ventana es exclusiva.
-  assert.deepEqual(unitOfWork.requests(), [{ isolation: 'snapshot', exclusive: true }]);
+  assert.deepEqual(unitOfWork.requests(), [{ isolation: "snapshot", exclusive: true }]);
 });
 
-test('the rebuilt stocks are written inside the unit of work', async () => {
+test("the rebuilt stocks are written inside the unit of work", async () => {
   const unitOfWork = createUnitOfWork();
   const history = createHistory([
-    movementOf('MOV-1', new Date('2026-01-01T00:00:00.000Z'), { quantity: 10 }),
+    movementOf("MOV-1", new Date("2026-01-01T00:00:00.000Z"), { quantity: 10 }),
   ]);
   const store = createStore({ isTransactionOpen: unitOfWork.isOpen });
 
@@ -296,22 +297,22 @@ test('the rebuilt stocks are written inside the unit of work', async () => {
   assert.equal(store.calls.replaceAll, 1);
 });
 
-test('rebuilding applies an inbound, an outbound, a transfer and a lot-carrying movement in order', async () => {
+test("rebuilding applies an inbound, an outbound, a transfer and a lot-carrying movement in order", async () => {
   const history = createHistory([
-    movementOf('MOV-1', new Date('2026-01-01T00:00:00.000Z'), { quantity: 10 }),
-    movementOf('MOV-2', new Date('2026-01-02T00:00:00.000Z'), {
-      reason: 'sale',
+    movementOf("MOV-1", new Date("2026-01-01T00:00:00.000Z"), { quantity: 10 }),
+    movementOf("MOV-2", new Date("2026-01-02T00:00:00.000Z"), {
+      reason: "sale",
       originWarehouseId: first,
       destinationWarehouseId: null,
       quantity: 4,
     }),
-    movementOf('MOV-3', new Date('2026-01-03T00:00:00.000Z'), {
-      reason: 'adjustment',
+    movementOf("MOV-3", new Date("2026-01-03T00:00:00.000Z"), {
+      reason: "adjustment",
       originWarehouseId: first,
       destinationWarehouseId: second,
       quantity: 3,
     }),
-    movementOf('MOV-4', new Date('2026-01-04T00:00:00.000Z'), {
+    movementOf("MOV-4", new Date("2026-01-04T00:00:00.000Z"), {
       destinationLotId: lot,
       quantity: 6,
     }),
@@ -331,18 +332,18 @@ test('rebuilding applies an inbound, an outbound, a transfer and a lot-carrying 
   assert.equal(store.calls.replaceAll, 1);
 });
 
-test('rebuilding keeps two articles and two warehouses apart', async () => {
+test("rebuilding keeps two articles and two warehouses apart", async () => {
   const history = createHistory([
-    movementOf('MOV-1', new Date('2026-01-01T00:00:00.000Z'), { quantity: 5 }),
-    movementOf('MOV-2', new Date('2026-01-02T00:00:00.000Z'), {
+    movementOf("MOV-1", new Date("2026-01-01T00:00:00.000Z"), { quantity: 5 }),
+    movementOf("MOV-2", new Date("2026-01-02T00:00:00.000Z"), {
       destinationWarehouseId: second,
       quantity: 7,
     }),
-    movementOf('MOV-3', new Date('2026-01-03T00:00:00.000Z'), {
+    movementOf("MOV-3", new Date("2026-01-03T00:00:00.000Z"), {
       articleId: otherArticle,
       quantity: 11,
     }),
-    movementOf('MOV-4', new Date('2026-01-04T00:00:00.000Z'), {
+    movementOf("MOV-4", new Date("2026-01-04T00:00:00.000Z"), {
       articleId: otherArticle,
       destinationWarehouseId: second,
       quantity: 13,
@@ -362,9 +363,9 @@ test('rebuilding keeps two articles and two warehouses apart', async () => {
   ]);
 });
 
-test('rebuilding replaces a drifted stock instead of adding to it', async () => {
+test("rebuilding replaces a drifted stock instead of adding to it", async () => {
   const history = createHistory([
-    movementOf('MOV-1', new Date('2026-01-01T00:00:00.000Z'), { quantity: 10 }),
+    movementOf("MOV-1", new Date("2026-01-01T00:00:00.000Z"), { quantity: 10 }),
   ]);
   const store = createStore();
   const unitOfWork = createUnitOfWork();
@@ -377,17 +378,17 @@ test('rebuilding replaces a drifted stock instead of adding to it', async () => 
   assert.deepEqual(store.calls, { findMany: 0, findByArticle: 0, saveMany: 0, replaceAll: 1 });
 });
 
-test('the rebuilt stocks carry the version the history counts', async () => {
+test("the rebuilt stocks carry the version the history counts", async () => {
   const history = createHistory([
-    movementOf('MOV-1', new Date('2026-01-01T00:00:00.000Z'), { quantity: 10 }),
-    movementOf('MOV-2', new Date('2026-01-02T00:00:00.000Z'), { quantity: 5 }),
-    movementOf('MOV-3', new Date('2026-01-03T00:00:00.000Z'), {
-      reason: 'sale',
+    movementOf("MOV-1", new Date("2026-01-01T00:00:00.000Z"), { quantity: 10 }),
+    movementOf("MOV-2", new Date("2026-01-02T00:00:00.000Z"), { quantity: 5 }),
+    movementOf("MOV-3", new Date("2026-01-03T00:00:00.000Z"), {
+      reason: "sale",
       originWarehouseId: first,
       destinationWarehouseId: null,
       quantity: 4,
     }),
-    movementOf('MOV-4', new Date('2026-01-04T00:00:00.000Z'), {
+    movementOf("MOV-4", new Date("2026-01-04T00:00:00.000Z"), {
       destinationWarehouseId: second,
       quantity: 7,
     }),
@@ -414,12 +415,12 @@ test('the rebuilt stocks carry the version the history counts', async () => {
   assert.deepEqual(summary(store.all()), summary(result.stocks));
 });
 
-test('rebuilding a history that drives a stock below zero fails with the movement id and writes nothing', async () => {
+test("rebuilding a history that drives a stock below zero fails with the movement id and writes nothing", async () => {
   const history = createHistory([
-    movementOf('MOV-1', new Date('2026-01-01T00:00:00.000Z'), { quantity: 3 }),
-    movementOf('MOV-2', new Date('2026-01-02T00:00:00.000Z'), { quantity: 2 }),
-    movementOf('MOV-3', new Date('2026-01-03T00:00:00.000Z'), {
-      reason: 'sale',
+    movementOf("MOV-1", new Date("2026-01-01T00:00:00.000Z"), { quantity: 3 }),
+    movementOf("MOV-2", new Date("2026-01-02T00:00:00.000Z"), { quantity: 2 }),
+    movementOf("MOV-3", new Date("2026-01-03T00:00:00.000Z"), {
+      reason: "sale",
       originWarehouseId: first,
       destinationWarehouseId: null,
       quantity: 6,
@@ -433,20 +434,20 @@ test('rebuilding a history that drives a stock below zero fails with the movemen
       rebuild(rebuildDeps({ history, store, unitOfWork: unitOfWork.unitOfWork }), { pageSize: 1 }),
     (error) =>
       error instanceof ApplicationError &&
-      error.name === 'InconsistentStockHistoryError' &&
-      error.movementId.value === 'MOV-3' &&
+      error.name === "InconsistentStockHistoryError" &&
+      error.movementId.value === "MOV-3" &&
       error.cause instanceof StockError &&
-      error.cause.name === 'InsufficientStockError' &&
-      error.cause.message === 'insufficient stock: available 5, requested 6' &&
+      error.cause.name === "InsufficientStockError" &&
+      error.cause.message === "insufficient stock: available 5, requested 6" &&
       error.message ===
-        'the movement MOV-3 does not have the stock to cover it: insufficient stock: available 5, requested 6',
+        "the movement MOV-3 does not have the stock to cover it: insufficient stock: available 5, requested 6",
   );
 
   // La incoherencia aparece en la tercera pagina, despues de aplicar las dos primeras.
   assert.deepEqual(history.reads(), [
     { after: null, limit: 1 },
-    { after: 'MOV-1', limit: 1 },
-    { after: 'MOV-2', limit: 1 },
+    { after: "MOV-1", limit: 1 },
+    { after: "MOV-2", limit: 1 },
   ]);
   // Ni media reconstruccion ni un reemplazo viejo: el guardado queda intacto.
   assert.deepEqual(store.calls, {
@@ -461,7 +462,7 @@ test('rebuilding a history that drives a stock below zero fails with the movemen
   assert.equal(unitOfWork.calls().run, 1);
 });
 
-test('rebuilding the history reads it in pages until a page comes back short', async () => {
+test("rebuilding the history reads it in pages until a page comes back short", async () => {
   const history = createHistory(
     [1, 2, 3, 4, 5].map((day) =>
       movementOf(`MOV-${day}`, new Date(`2026-01-0${day}T00:00:00.000Z`)),
@@ -478,18 +479,18 @@ test('rebuilding the history reads it in pages until a page comes back short', a
   // Cada pagina arranca despues del ultimo movimiento aplicado: el cursor es ese id, no un salto.
   assert.deepEqual(history.reads(), [
     { after: null, limit: 2 },
-    { after: 'MOV-2', limit: 2 },
-    { after: 'MOV-4', limit: 2 },
+    { after: "MOV-2", limit: 2 },
+    { after: "MOV-4", limit: 2 },
   ]);
   assert.deepEqual(describeStocks(result.stocks), [`${article}|${first}|none|5`]);
 });
 
-test('the rebuild streams the history in pages of a thousand, not in pages of a screen', async () => {
+test("the rebuild streams the history in pages of a thousand, not in pages of a screen", async () => {
   // Mil quinientos movimientos: con el techo de los listados serian dieciseis viajes; con la pagina
   // del flujo son dos, y la segunda vuelve corta y termina la historia.
   const history = createHistory(
     Array.from({ length: 1500 }, (_, index) =>
-      movementOf(`MOV-${String(index + 1).padStart(4, '0')}`, new Date('2026-01-01T00:00:00.000Z')),
+      movementOf(`MOV-${String(index + 1).padStart(4, "0")}`, new Date("2026-01-01T00:00:00.000Z")),
     ),
   );
   const store = createStore();
@@ -500,12 +501,12 @@ test('the rebuild streams the history in pages of a thousand, not in pages of a 
   assert.equal(result.movements, 1500);
   assert.deepEqual(history.reads(), [
     { after: null, limit: 1000 },
-    { after: 'MOV-1000', limit: 1000 },
+    { after: "MOV-1000", limit: 1000 },
   ]);
   assert.deepEqual(describeStocks(result.stocks), [`${article}|${first}|none|1500`]);
 });
 
-test('a page size from the caller still overrides the stream default', async () => {
+test("a page size from the caller still overrides the stream default", async () => {
   const history = createHistory(
     [1, 2, 3, 4, 5, 6, 7].map((day) =>
       movementOf(`MOV-${day}`, new Date(`2026-01-0${day}T00:00:00.000Z`)),
@@ -522,62 +523,63 @@ test('a page size from the caller still overrides the stream default', async () 
   assert.equal(result.movements, 7);
   assert.deepEqual(history.reads(), [
     { after: null, limit: 3 },
-    { after: 'MOV-3', limit: 3 },
-    { after: 'MOV-6', limit: 3 },
+    { after: "MOV-3", limit: 3 },
+    { after: "MOV-6", limit: 3 },
   ]);
 });
 
-test('rebuilding with a page size that cannot be a page fails before reading the history', async () => {
+test("rebuilding with a page size that cannot be a page fails before reading the history", async () => {
   const history = createHistory([]);
   const store = createStore();
   const unitOfWork = createUnitOfWork();
 
   await assert.rejects(
-    () => rebuild(rebuildDeps({ history, store, unitOfWork: unitOfWork.unitOfWork }), { pageSize: 0 }),
+    () =>
+      rebuild(rebuildDeps({ history, store, unitOfWork: unitOfWork.unitOfWork }), { pageSize: 0 }),
     (error) =>
       error instanceof PaginationError &&
-      error.name === 'InvalidPageLimitError' &&
-      error.message === 'limit must be an integer between 1 and 1000',
+      error.name === "InvalidPageLimitError" &&
+      error.message === "limit must be an integer between 1 and 1000",
   );
 
   assert.deepEqual(history.reads(), []);
   assert.equal(store.calls.replaceAll, 0);
 });
 
-test('rebuilding the history after registering the movements reproduces the stored stocks', async () => {
+test("rebuilding the history after registering the movements reproduces the stored stocks", async () => {
   const occurred = (day) => new Date(`2026-01-0${day}T00:00:00.000Z`);
 
   const inbound = {
-    id: 'MOV-1',
+    id: "MOV-1",
     articleId: article,
-    reason: 'purchase',
+    reason: "purchase",
     originWarehouseId: null,
     destinationWarehouseId: first,
     quantity: 10,
     occurredAt: occurred(2),
   };
   const outbound = {
-    id: 'MOV-2',
+    id: "MOV-2",
     articleId: article,
-    reason: 'sale',
+    reason: "sale",
     originWarehouseId: first,
     destinationWarehouseId: null,
     quantity: 4,
     occurredAt: occurred(3),
   };
   const transfer = {
-    id: 'MOV-3',
+    id: "MOV-3",
     articleId: article,
-    reason: 'adjustment',
+    reason: "adjustment",
     originWarehouseId: first,
     destinationWarehouseId: second,
     quantity: 3,
     occurredAt: occurred(4),
   };
   const withLot = {
-    id: 'MOV-4',
+    id: "MOV-4",
     articleId: otherArticle,
-    reason: 'purchase',
+    reason: "purchase",
     originWarehouseId: null,
     destinationWarehouseId: first,
     destinationLotId: lot,
@@ -586,9 +588,9 @@ test('rebuilding the history after registering the movements reproduces the stor
   };
   // El hecho mas viejo se registra ultimo: la reconstruccion reordena por `occurredAt`, no por alta.
   const older = {
-    id: 'MOV-5',
+    id: "MOV-5",
     articleId: article,
-    reason: 'purchase',
+    reason: "purchase",
     originWarehouseId: null,
     destinationWarehouseId: first,
     quantity: 5,
@@ -597,7 +599,10 @@ test('rebuilding the history after registering the movements reproduces the stor
 
   const ledger = createLedger();
   const articles = {
-    describe: async (id) => ({ exists: true, lotPolicy: id.value === otherArticle ? 'required' : 'none' }),
+    describe: async (id) => ({
+      exists: true,
+      lotPolicy: id.value === otherArticle ? "required" : "none",
+    }),
   };
 
   // La reconstruccion no depende de los minimos: este registro no declara ninguno.
@@ -656,15 +661,14 @@ function createLedger() {
     insert: async (item) => {
       const stored = movements.get(item.id.value);
       if (stored !== undefined) {
-        return { status: 'alreadyRecorded', movement: stored };
+        return { status: "alreadyRecorded", movement: stored };
       }
 
       movements.set(item.id.value, item);
-      return { status: 'inserted' };
+      return { status: "inserted" };
     },
     findById: async (id) => movements.get(id.value) ?? null,
-    list: async (query) =>
-      [...movements.values()].slice(query.offset, query.offset + query.limit),
+    list: async (query) => [...movements.values()].slice(query.offset, query.offset + query.limit),
     listAfter: async (after, limit) => {
       const all = [...movements.values()];
       const from = after === null ? 0 : all.findIndex((item) => item.id.equals(after)) + 1;
@@ -724,13 +728,18 @@ function createLedger() {
   };
 }
 
-test('the replay follows the recording order, so a tie on the business date cannot invert the balance', async () => {
-  const at = new Date('2026-05-01T09:00:00.000Z');
+test("the replay follows the recording order, so a tie on the business date cannot invert the balance", async () => {
+  const at = new Date("2026-05-01T09:00:00.000Z");
   // Misma fecha del negocio: primero se registra la compra, despues la venta. El id de la venta
   // ordena antes alfabeticamente, asi que ordenar por fecha + id invertiria la historia.
   const history = createHistory([
-    movementOf('ZPURCHASE', at, { quantity: 10 }),
-    movementOf('ASALE', at, { reason: 'sale', originWarehouseId: first, destinationWarehouseId: null, quantity: 4 }),
+    movementOf("ZPURCHASE", at, { quantity: 10 }),
+    movementOf("ASALE", at, {
+      reason: "sale",
+      originWarehouseId: first,
+      destinationWarehouseId: null,
+      quantity: 4,
+    }),
   ]);
   const store = createStore();
   const unitOfWork = createUnitOfWork();
@@ -742,22 +751,22 @@ test('the replay follows the recording order, so a tie on the business date cann
   assert.equal(store.all()[0].quantity.value, 6);
 });
 
-test('rebuilding keeps two locations of the same pair apart', async () => {
+test("rebuilding keeps two locations of the same pair apart", async () => {
   const history = createHistory([
-    movementOf('MOV-1', new Date('2026-01-01T00:00:00.000Z'), {
+    movementOf("MOV-1", new Date("2026-01-01T00:00:00.000Z"), {
       quantity: 10,
-      destinationLocationId: 'LOC-1',
+      destinationLocationId: "LOC-1",
     }),
-    movementOf('MOV-2', new Date('2026-01-02T00:00:00.000Z'), {
+    movementOf("MOV-2", new Date("2026-01-02T00:00:00.000Z"), {
       quantity: 4,
-      destinationLocationId: 'LOC-2',
+      destinationLocationId: "LOC-2",
     }),
-    movementOf('MOV-3', new Date('2026-01-03T00:00:00.000Z'), {
-      reason: 'adjustment',
+    movementOf("MOV-3", new Date("2026-01-03T00:00:00.000Z"), {
+      reason: "adjustment",
       originWarehouseId: first,
-      originLocationId: 'LOC-1',
+      originLocationId: "LOC-1",
       destinationWarehouseId: first,
-      destinationLocationId: 'LOC-2',
+      destinationLocationId: "LOC-2",
       quantity: 6,
     }),
   ]);
@@ -775,11 +784,11 @@ test('rebuilding keeps two locations of the same pair apart', async () => {
   assert.deepEqual(describeLocatedStocks(store.all()), describeLocatedStocks(result.stocks));
 });
 
-test('the rebuild never asks for the locations: the history already carries them', async () => {
+test("the rebuild never asks for the locations: the history already carries them", async () => {
   const history = createHistory([
-    movementOf('MOV-1', new Date('2026-01-01T00:00:00.000Z'), {
+    movementOf("MOV-1", new Date("2026-01-01T00:00:00.000Z"), {
       quantity: 10,
-      destinationLocationId: 'LOC-1',
+      destinationLocationId: "LOC-1",
     }),
   ]);
   const store = createStore();
@@ -801,32 +810,32 @@ test('the rebuild never asks for the locations: the history already carries them
   assert.deepEqual(describeLocatedStocks(result.stocks), [`${first}|none|LOC-1|10`]);
 });
 
-test('rebuilding after registering located movements reproduces the stored stocks', async () => {
+test("rebuilding after registering located movements reproduces the stored stocks", async () => {
   const occurred = (day) => new Date(`2026-01-0${day}T00:00:00.000Z`);
   const inbound = {
-    id: 'MOV-1',
+    id: "MOV-1",
     articleId: article,
-    reason: 'purchase',
+    reason: "purchase",
     originWarehouseId: null,
     destinationWarehouseId: first,
-    destinationLocationId: 'LOC-1',
+    destinationLocationId: "LOC-1",
     quantity: 10,
     occurredAt: occurred(2),
   };
   const moved = {
-    id: 'MOV-2',
+    id: "MOV-2",
     articleId: article,
-    reason: 'adjustment',
+    reason: "adjustment",
     originWarehouseId: first,
-    originLocationId: 'LOC-1',
+    originLocationId: "LOC-1",
     destinationWarehouseId: first,
-    destinationLocationId: 'LOC-2',
+    destinationLocationId: "LOC-2",
     quantity: 4,
     occurredAt: occurred(3),
   };
 
   const ledger = createLedger();
-  const articles = { describe: async () => ({ exists: true, lotPolicy: 'none' }) };
+  const articles = { describe: async () => ({ exists: true, lotPolicy: "none" }) };
   const minimums = { findMany: async () => [] };
   const reservations = { findActiveFor: async () => [] };
   const reservationWriter = { updateStatus: async () => false };

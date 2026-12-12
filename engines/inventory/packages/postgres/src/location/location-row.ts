@@ -1,4 +1,4 @@
-import { Location } from '@pazos-dev/inventory-core';
+import { Location } from "@pazos-dev/inventory-core";
 
 /**
  * Columnas de `location` que el adaptador mapea. `code` no esta: se guarda derivado de los
@@ -10,7 +10,7 @@ import { Location } from '@pazos-dev/inventory-core';
  * `company_id` va primero porque encabeza la clave y acota toda consulta. La entidad no lo lleva: la
  * empresa es el alcance del motor, no un dato de la ubicacion.
  */
-export const LOCATION_COLUMNS = 'company_id, id, warehouse_id, segments';
+export const LOCATION_COLUMNS = "company_id, id, warehouse_id, segments";
 
 /** Fila cruda de `location`, sin interpretar. */
 export type LocationRow = {

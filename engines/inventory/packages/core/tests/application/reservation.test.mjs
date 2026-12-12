@@ -1,5 +1,5 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
+import assert from "node:assert/strict";
+import test from "node:test";
 
 import {
   ApplicationError,
@@ -11,10 +11,10 @@ import {
   ReservationQueries,
   Stock,
   WarehouseError,
-} from '../../dist/index.js';
+} from "../../dist/index.js";
 
-const article = 'ART-1';
-const first = 'WH-1';
+const article = "ART-1";
+const first = "WH-1";
 
 function stockOf(lotId, quantity) {
   return new Stock({ articleId: article, warehouseId: first, lotId, locationId: null, quantity });
@@ -33,10 +33,10 @@ function reservationDto(id, reference, quantity = 1) {
   };
 }
 
-function reservationOf(id, reference, quantity = 1, status = 'active') {
+function reservationOf(id, reference, quantity = 1, status = "active") {
   const reservation = new Reservation(reservationDto(id, reference, quantity));
 
-  return status === 'active' ? reservation : reservation.withStatus(status);
+  return status === "active" ? reservation : reservation.withStatus(status);
 }
 
 /** Doble del lector de existencias: solo responde por pares y cuenta cada lectura. */
@@ -81,7 +81,7 @@ function createReservationStore(initial = []) {
       calls.findActiveFor += 1;
       return [...reservations.values()].filter(
         (reservation) =>
-          reservation.status === 'active' &&
+          reservation.status === "active" &&
           pairs.some(
             (pair) =>
               reservation.articleId.value === pair.articleId.value &&
@@ -102,11 +102,11 @@ function createReservationStore(initial = []) {
       calls.insert += 1;
       const stored = reservations.get(reservation.id.value);
       if (stored !== undefined) {
-        return { status: 'idTaken', reservation: stored };
+        return { status: "idTaken", reservation: stored };
       }
 
       reservations.set(reservation.id.value, reservation);
-      return { status: 'inserted' };
+      return { status: "inserted" };
     },
     updateStatus: async (id, status) => {
       calls.updateStatus += 1;
@@ -131,7 +131,7 @@ function createReservationStore(initial = []) {
 /** Puertos que fallan si los tocan: la identidad se valida antes de pedirle algo al adaptador. */
 function createForbiddenPorts() {
   const refuse = () => {
-    throw new Error('the port must not be asked with an invalid identity');
+    throw new Error("the port must not be asked with an invalid identity");
   };
 
   return {
@@ -141,18 +141,18 @@ function createForbiddenPorts() {
   };
 }
 
-test('reserving inserts the reservation and returns it', async () => {
+test("reserving inserts the reservation and returns it", async () => {
   const stocks = createStockReader([stockOf(null, 5)]);
   const store = createReservationStore();
 
   const reserved = await ReservationCommands.reserve(stocks.reader, store.reader, store.writer, {
-    ...reservationDto(' RSV-1 ', '  SALE-9  ', 3),
+    ...reservationDto(" RSV-1 ", "  SALE-9  ", 3),
   });
 
   assert.ok(reserved instanceof Reservation);
-  assert.equal(reserved.id.value, 'RSV-1');
-  assert.equal(reserved.status, 'active');
-  assert.equal(reserved.reference, 'SALE-9');
+  assert.equal(reserved.id.value, "RSV-1");
+  assert.equal(reserved.status, "active");
+  assert.equal(reserved.reference, "SALE-9");
   assert.deepEqual(stocks.calls, { findByPairs: 1 });
   // El alta consulta el id antes de medir la disponible: es lo que hace idempotente al reintento.
   assert.deepEqual(store.calls, {
@@ -163,19 +163,19 @@ test('reserving inserts the reservation and returns it', async () => {
     updateStatus: 0,
   });
 
-  const found = await ReservationQueries.get(store.reader, 'RSV-1');
+  const found = await ReservationQueries.get(store.reader, "RSV-1");
 
   assert.ok(found instanceof Reservation);
   assert.equal(found.quantity.value, 3);
 });
 
-test('reserving counts every active reservation of the pair, whatever its reference', async () => {
-  const stocks = createStockReader([stockOf('LOT-1', 5), stockOf('LOT-2', 7)]);
+test("reserving counts every active reservation of the pair, whatever its reference", async () => {
+  const stocks = createStockReader([stockOf("LOT-1", 5), stockOf("LOT-2", 7)]);
   const store = createReservationStore([
-    reservationOf('RSV-A', 'SALE-1', 3),
-    reservationOf('RSV-B', 'SALE-2', 4),
-    reservationOf('RSV-C', 'SALE-3', 50, 'released'),
-    reservationOf('RSV-D', 'SALE-4', 50, 'consumed'),
+    reservationOf("RSV-A", "SALE-1", 3),
+    reservationOf("RSV-B", "SALE-2", 4),
+    reservationOf("RSV-C", "SALE-3", 50, "released"),
+    reservationOf("RSV-D", "SALE-4", 50, "consumed"),
   ]);
 
   // La existencia fisica es la suma de los lotes del par: 12. Las dos reservas activas suman 7, y
@@ -183,13 +183,13 @@ test('reserving counts every active reservation of the pair, whatever its refere
   await assert.rejects(
     () =>
       ReservationCommands.reserve(stocks.reader, store.reader, store.writer, {
-        ...reservationDto('RSV-NEW', 'SALE-9', 6),
+        ...reservationDto("RSV-NEW", "SALE-9", 6),
       }),
     (error) =>
       error instanceof InsufficientAvailableStockError &&
       error instanceof ApplicationError &&
       error instanceof ReservationError === false &&
-      error.name === 'InsufficientAvailableStockError' &&
+      error.name === "InsufficientAvailableStockError" &&
       error.available === 5 &&
       error.requested === 6 &&
       error.pair.articleId.value === article &&
@@ -199,78 +199,78 @@ test('reserving counts every active reservation of the pair, whatever its refere
   assert.equal(store.calls.insert, 0);
 });
 
-test('reserving exactly the available quantity is allowed', async () => {
-  const stocks = createStockReader([stockOf('LOT-1', 5), stockOf('LOT-2', 7)]);
-  const store = createReservationStore([reservationOf('RSV-A', 'SALE-1', 3)]);
+test("reserving exactly the available quantity is allowed", async () => {
+  const stocks = createStockReader([stockOf("LOT-1", 5), stockOf("LOT-2", 7)]);
+  const store = createReservationStore([reservationOf("RSV-A", "SALE-1", 3)]);
 
   const reserved = await ReservationCommands.reserve(stocks.reader, store.reader, store.writer, {
-    ...reservationDto('RSV-NEW', 'SALE-9', 9),
+    ...reservationDto("RSV-NEW", "SALE-9", 9),
   });
 
   assert.equal(reserved.quantity.value, 9);
   assert.equal(store.size(), 2);
 });
 
-test('reserving a pair with no stock answers nothing available', async () => {
+test("reserving a pair with no stock answers nothing available", async () => {
   const stocks = createStockReader();
   const store = createReservationStore();
 
   await assert.rejects(
     () =>
       ReservationCommands.reserve(stocks.reader, store.reader, store.writer, {
-        ...reservationDto('RSV-NEW', 'SALE-9', 1),
+        ...reservationDto("RSV-NEW", "SALE-9", 1),
       }),
     (error) => error instanceof InsufficientAvailableStockError && error.available === 0,
   );
   assert.equal(store.calls.insert, 0);
 });
 
-test('reserving an invalid identity fails before any port is asked', async () => {
+test("reserving an invalid identity fails before any port is asked", async () => {
   const ports = createForbiddenPorts();
 
   await assert.rejects(
     () =>
       ReservationCommands.reserve(ports.stocks, ports.reader, ports.writer, {
-        ...reservationDto('RSV-NEW', 'SALE-9', 1),
-        articleId: '   ',
+        ...reservationDto("RSV-NEW", "SALE-9", 1),
+        articleId: "   ",
       }),
-    (error) => error instanceof ArticleIdError && error.name === 'InvalidArticleIdError',
+    (error) => error instanceof ArticleIdError && error.name === "InvalidArticleIdError",
   );
   await assert.rejects(
     () =>
       ReservationCommands.reserve(ports.stocks, ports.reader, ports.writer, {
-        ...reservationDto('RSV-NEW', 'SALE-9', 1),
-        warehouseId: '',
+        ...reservationDto("RSV-NEW", "SALE-9", 1),
+        warehouseId: "",
       }),
-    (error) => error instanceof WarehouseError && error.name === 'InvalidWarehouseIdError',
+    (error) => error instanceof WarehouseError && error.name === "InvalidWarehouseIdError",
   );
   await assert.rejects(
     () =>
       ReservationCommands.reserve(ports.stocks, ports.reader, ports.writer, {
-        ...reservationDto('  ', 'SALE-9', 1),
+        ...reservationDto("  ", "SALE-9", 1),
       }),
-    (error) => error instanceof ReservationError && error.name === 'InvalidReservationIdError',
+    (error) => error instanceof ReservationError && error.name === "InvalidReservationIdError",
   );
   await assert.rejects(
     () =>
       ReservationCommands.reserve(ports.stocks, ports.reader, ports.writer, {
-        ...reservationDto('RSV-NEW', 'SALE-9', 0),
+        ...reservationDto("RSV-NEW", "SALE-9", 0),
       }),
     (error) =>
-      error instanceof ReservationError && error.name === 'InvalidReservationQuantityError',
+      error instanceof ReservationError && error.name === "InvalidReservationQuantityError",
   );
 });
 
-test('releasing an active reservation moves it to released', async () => {
-  const store = createReservationStore([reservationOf('RSV-1', 'SALE-9', 3)]);
+test("releasing an active reservation moves it to released", async () => {
+  const store = createReservationStore([reservationOf("RSV-1", "SALE-9", 3)]);
 
-  const released = await ReservationCommands.release(store.reader, store.writer, 'RSV-1');
+  const released = await ReservationCommands.release(store.reader, store.writer, "RSV-1");
 
   assert.equal(released, true);
-  const found = await ReservationQueries.get(store.reader, 'RSV-1');
+  const found = await ReservationQueries.get(store.reader, "RSV-1");
 
   assert.ok(found instanceof Reservation);
-  assert.equal(found.status, 'released');
+  assert.equal(found.status, "released");
   assert.deepEqual(store.calls, {
     findById: 2,
     findActiveFor: 0,
@@ -280,53 +280,54 @@ test('releasing an active reservation moves it to released', async () => {
   });
 });
 
-test('consuming an active reservation moves it to consumed', async () => {
-  const store = createReservationStore([reservationOf('RSV-1', 'SALE-9', 3)]);
+test("consuming an active reservation moves it to consumed", async () => {
+  const store = createReservationStore([reservationOf("RSV-1", "SALE-9", 3)]);
 
-  const consumed = await ReservationCommands.consume(store.reader, store.writer, 'RSV-1');
+  const consumed = await ReservationCommands.consume(store.reader, store.writer, "RSV-1");
 
   assert.equal(consumed, true);
-  const found = await ReservationQueries.get(store.reader, 'RSV-1');
+  const found = await ReservationQueries.get(store.reader, "RSV-1");
 
-  assert.equal(found.status, 'consumed');
+  assert.equal(found.status, "consumed");
 });
 
-test('moving a reservation away from a status it already left fails without writing', async () => {
-  const store = createReservationStore([reservationOf('RSV-1', 'SALE-9', 3, 'released')]);
+test("moving a reservation away from a status it already left fails without writing", async () => {
+  const store = createReservationStore([reservationOf("RSV-1", "SALE-9", 3, "released")]);
 
   // Repetir el estado pedido es exito; consumir una liberada es una transicion invalida.
-  assert.equal(await ReservationCommands.release(store.reader, store.writer, 'RSV-1'), true);
+  assert.equal(await ReservationCommands.release(store.reader, store.writer, "RSV-1"), true);
   await assert.rejects(
-    () => ReservationCommands.consume(store.reader, store.writer, 'RSV-1'),
+    () => ReservationCommands.consume(store.reader, store.writer, "RSV-1"),
     (error) =>
-      error instanceof ReservationError && error.name === 'InvalidReservationTransitionError',
+      error instanceof ReservationError && error.name === "InvalidReservationTransitionError",
   );
   assert.equal(store.calls.updateStatus, 0);
-  assert.equal((await ReservationQueries.get(store.reader, 'RSV-1')).status, 'released');
+  assert.equal((await ReservationQueries.get(store.reader, "RSV-1")).status, "released");
 });
 
-test('releasing or consuming an unknown reservation answers false', async () => {
+test("releasing or consuming an unknown reservation answers false", async () => {
   const store = createReservationStore();
 
-  assert.equal(await ReservationCommands.release(store.reader, store.writer, 'RSV-404'), false);
-  assert.equal(await ReservationCommands.consume(store.reader, store.writer, 'RSV-404'), false);
+  assert.equal(await ReservationCommands.release(store.reader, store.writer, "RSV-404"), false);
+  assert.equal(await ReservationCommands.consume(store.reader, store.writer, "RSV-404"), false);
   assert.equal(store.calls.updateStatus, 0);
 });
 
-test('listing by reference returns every reservation of that reference', async () => {
+test("listing by reference returns every reservation of that reference", async () => {
   const store = createReservationStore([
-    reservationOf('RSV-1', 'SALE-9', 1),
-    reservationOf('RSV-2', 'SALE-9', 2, 'released'),
-    reservationOf('RSV-3', 'SALE-9', 3, 'consumed'),
-    reservationOf('RSV-4', 'SALE-8', 4),
+    reservationOf("RSV-1", "SALE-9", 1),
+    reservationOf("RSV-2", "SALE-9", 2, "released"),
+    reservationOf("RSV-3", "SALE-9", 3, "consumed"),
+    reservationOf("RSV-4", "SALE-8", 4),
   ]);
 
-  const found = await ReservationQueries.listByReference(store.reader, '  SALE-9  ');
+  const found = await ReservationQueries.listByReference(store.reader, "  SALE-9  ");
 
-  assert.deepEqual(
-    found.map((reservation) => reservation.id.value).sort(),
-    ['RSV-1', 'RSV-2', 'RSV-3'],
-  );
+  assert.deepEqual(found.map((reservation) => reservation.id.value).sort(), [
+    "RSV-1",
+    "RSV-2",
+    "RSV-3",
+  ]);
   assert.deepEqual(store.calls, {
     findById: 0,
     findActiveFor: 0,
@@ -336,25 +337,26 @@ test('listing by reference returns every reservation of that reference', async (
   });
 });
 
-test('listing by a blank reference fails before the port is asked', async () => {
+test("listing by a blank reference fails before the port is asked", async () => {
   const store = createReservationStore();
 
   await assert.rejects(
-    () => ReservationQueries.listByReference(store.reader, '   '),
-    (error) => error instanceof ReservationError && error.name === 'InvalidReservationReferenceError',
+    () => ReservationQueries.listByReference(store.reader, "   "),
+    (error) =>
+      error instanceof ReservationError && error.name === "InvalidReservationReferenceError",
   );
   assert.equal(store.calls.findByReference, 0);
 });
 
-test('repeating a reservation answers the stored one even when the available no longer covers it', async () => {
+test("repeating a reservation answers the stored one even when the available no longer covers it", async () => {
   const stocks = createStockReader([stockOf(null, 5)]);
   const store = createReservationStore([]);
   const dto = {
-    id: 'RSV-1',
-    articleId: 'ART-1',
-    warehouseId: 'WH-1',
+    id: "RSV-1",
+    articleId: "ART-1",
+    warehouseId: "WH-1",
     quantity: 5,
-    reference: 'SALE-9',
+    reference: "SALE-9",
   };
 
   const first = await ReservationCommands.reserve(stocks.reader, store.reader, store.writer, dto);
@@ -362,7 +364,7 @@ test('repeating a reservation answers the stored one even when the available no 
   const second = await ReservationCommands.reserve(stocks.reader, store.reader, store.writer, dto);
 
   assert.equal(second.id.value, first.id.value);
-  assert.equal(second.status, 'active');
+  assert.equal(second.status, "active");
   assert.deepEqual(store.calls, {
     findById: 2,
     findActiveFor: 1,
@@ -372,17 +374,17 @@ test('repeating a reservation answers the stored one even when the available no 
   });
 });
 
-test('consuming or releasing twice answers true both times', async () => {
-  const store = createReservationStore([reservationOf('RSV-1', 'SALE-9', 3)]);
+test("consuming or releasing twice answers true both times", async () => {
+  const store = createReservationStore([reservationOf("RSV-1", "SALE-9", 3)]);
 
-  assert.equal(await ReservationCommands.consume(store.reader, store.writer, 'RSV-1'), true);
-  assert.equal(await ReservationCommands.consume(store.reader, store.writer, 'RSV-1'), true);
+  assert.equal(await ReservationCommands.consume(store.reader, store.writer, "RSV-1"), true);
+  assert.equal(await ReservationCommands.consume(store.reader, store.writer, "RSV-1"), true);
   await assert.rejects(
-    () => ReservationCommands.release(store.reader, store.writer, 'RSV-1'),
+    () => ReservationCommands.release(store.reader, store.writer, "RSV-1"),
     (error) =>
-      error instanceof ReservationError && error.name === 'InvalidReservationTransitionError',
+      error instanceof ReservationError && error.name === "InvalidReservationTransitionError",
   );
-  assert.equal((await ReservationQueries.get(store.reader, 'RSV-1')).status, 'consumed');
+  assert.equal((await ReservationQueries.get(store.reader, "RSV-1")).status, "consumed");
   // El segundo consume no vuelve a escribir: ya estaba en el estado pedido.
   assert.equal(store.calls.updateStatus, 1);
 });

@@ -1,5 +1,5 @@
-import { TextRules } from '../../shared/rules/text.js';
-import { LotIdError } from '../errors.js';
+import { TextRules } from "../../shared/rules/text.js";
+import { LotIdError } from "../errors.js";
 
 /**
  * Referencia al lote de un articulo.

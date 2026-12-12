@@ -2,8 +2,8 @@ import type {
   Reservation,
   ReservationId,
   ReservationStatus,
-} from '../../domain/reservation/index.js';
-import type { StockPair } from '../stock/index.js';
+} from "../../domain/reservation/index.js";
+import type { StockPair } from "../stock/index.js";
 
 /**
  * Que estados comprometen existencia.
@@ -43,8 +43,8 @@ export interface ReservationReader {
 
 /** `idTaken` trae la guardada: el conflicto de identidad no es un error. */
 export type ReservationInsertion =
-  | { readonly status: 'inserted' }
-  | { readonly status: 'idTaken'; readonly reservation: Reservation };
+  | { readonly status: "inserted" }
+  | { readonly status: "idTaken"; readonly reservation: Reservation };
 
 /**
  * Escritura sin lectura previa.

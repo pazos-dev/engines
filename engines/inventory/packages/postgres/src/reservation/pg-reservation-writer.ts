@@ -4,10 +4,10 @@ import type {
   ReservationInsertion,
   ReservationStatus,
   ReservationWriter,
-} from '@pazos-dev/inventory-core';
+} from "@pazos-dev/inventory-core";
 
-import type { PgSession } from '../pg/index.js';
-import { PgReservationReader } from './pg-reservation-reader.js';
+import type { PgSession } from "../pg/index.js";
+import { PgReservationReader } from "./pg-reservation-reader.js";
 
 /**
  * Escritura de reservas.
@@ -47,7 +47,7 @@ export class PgReservationWriter implements ReservationWriter {
     );
 
     if (rows.length > 0) {
-      return { status: 'inserted' };
+      return { status: "inserted" };
     }
 
     // El choque de identidad no es un error: la reserva que ya estaba es la respuesta. Se lee
@@ -60,14 +60,14 @@ export class PgReservationWriter implements ReservationWriter {
       );
     }
 
-    return { status: 'idTaken', reservation: stored };
+    return { status: "idTaken", reservation: stored };
   }
 
   async updateStatus(id: ReservationId, status: ReservationStatus): Promise<boolean> {
     const company = this.#session.requireCompany();
 
     const { rowCount } = await this.#session.query(
-      'update reservation set status = $3 where company_id = $1 and id = $2',
+      "update reservation set status = $3 where company_id = $1 and id = $2",
       [company.value, id.value, status],
     );
 

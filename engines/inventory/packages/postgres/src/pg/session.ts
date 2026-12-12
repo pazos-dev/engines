@@ -1,11 +1,11 @@
-import { AsyncLocalStorage } from 'node:async_hooks';
-import type { CompanyId } from '@pazos-dev/inventory-core';
-import type { Pool, PoolClient, QueryResult, QueryResultRow } from 'pg';
+import { AsyncLocalStorage } from "node:async_hooks";
+import type { CompanyId } from "@pazos-dev/inventory-core";
+import type { Pool, PoolClient, QueryResult, QueryResultRow } from "pg";
 
-import { ApplicationRoleReachesAllError } from './application-role-reaches-all-error.js';
-import { CompanyScopeError } from './company-scope-error.js';
-import { ExclusiveWindowUnavailableError } from './exclusive-window-unavailable-error.js';
-import { SnapshotUnavailableError } from './snapshot-unavailable-error.js';
+import { ApplicationRoleReachesAllError } from "./application-role-reaches-all-error.js";
+import { CompanyScopeError } from "./company-scope-error.js";
+import { ExclusiveWindowUnavailableError } from "./exclusive-window-unavailable-error.js";
+import { SnapshotUnavailableError } from "./snapshot-unavailable-error.js";
 
 /**
  * Si el rol de la conexion tiene que estar fuera del alcance de las politicas de la base.
@@ -14,7 +14,7 @@ import { SnapshotUnavailableError } from './snapshot-unavailable-error.js';
  * pruebas, que comparten una conexion de dueno con la suite entera y no tienen por que crear un rol
  * por cada caso; en un despliegue significa quedarse sin la segunda capa de aislamiento.
  */
-export type ApplicationRolePolicy = 'required' | 'not-checked';
+export type ApplicationRolePolicy = "required" | "not-checked";
 
 /**
  * La consulta que decide si el rol de la conexion ve todas las filas.
@@ -31,11 +31,11 @@ export const REACHES_ALL_SQL = `select (role.rolsuper or role.rolbypassrls or (t
  where role.rolname = current_user`;
 type OpenTransaction = {
   readonly client: PoolClient;
-  readonly isolation: 'snapshot' | undefined;
+  readonly isolation: "snapshot" | undefined;
   readonly exclusive: boolean;
   readonly company: CompanyId | null;
   /** La ventana de empresa que esta transaccion ya tomo: se toma una sola vez y no se repite. */
-  window: 'none' | 'shared' | 'exclusive';
+  window: "none" | "shared" | "exclusive";
 };
 
 /**
@@ -65,7 +65,7 @@ export class PgSession {
   constructor(
     pool: Pool,
     company: CompanyId | null = null,
-    applicationRole: ApplicationRolePolicy = 'required',
+    applicationRole: ApplicationRolePolicy = "required",
   ) {
     this.#pool = pool;
     this.#company = company;
@@ -205,7 +205,7 @@ export class PgSession {
    * que impide que la conexion vuelva al pool con la ventana de esa empresa puesta.
    */
   async transaction<T>(
-    isolation: 'snapshot' | undefined,
+    isolation: "snapshot" | undefined,
     work: () => Promise<T>,
     exclusive = false,
     company?: CompanyId,
@@ -213,7 +213,7 @@ export class PgSession {
     const open = this.#open.getStore();
 
     if (open !== undefined) {
-      if (isolation === 'snapshot' && open.isolation !== 'snapshot') {
+      if (isolation === "snapshot" && open.isolation !== "snapshot") {
         throw new SnapshotUnavailableError();
       }
 
@@ -246,7 +246,7 @@ export class PgSession {
     // —es lo que hace `rebuildAll`—, porque para eso necesita justamente ese rol. Va antes de la ventana
     // para no tomarla cuando la instancia no puede usarse, y se suelta el cliente a mano porque el
     // `finally` de abajo todavia no esta puesto.
-    if (this.#company !== null && this.#applicationRole === 'required') {
+    if (this.#company !== null && this.#applicationRole === "required") {
       try {
         await this.#assertApplicationRole(client);
       } catch (error) {
@@ -261,24 +261,22 @@ export class PgSession {
     // la foto quedaria tomada antes de que el que tenia la ventana commitee: el que espero leeria el
     // mundo de antes y podria pisar lo que el otro acaba de escribir. La de sistema sigue siendo un
     // `lock table`, que no toma foto y lo pide quien la necesita adentro de la transaccion.
-    const window = scope === null ? null : exclusive ? 'exclusive' : 'shared';
+    const window = scope === null ? null : exclusive ? "exclusive" : "shared";
     let releaseFailure: Error | undefined;
 
     try {
-      if (window === 'exclusive') {
-        await client.query('select pg_advisory_lock(hashtextextended($1, 0))', [
-          windowKey(scope!),
-        ]);
+      if (window === "exclusive") {
+        await client.query("select pg_advisory_lock(hashtextextended($1, 0))", [windowKey(scope!)]);
       }
 
-      if (window === 'shared') {
-        await client.query('select pg_advisory_lock_shared(hashtextextended($1, 0))', [
+      if (window === "shared") {
+        await client.query("select pg_advisory_lock_shared(hashtextextended($1, 0))", [
           windowKey(scope!),
         ]);
       }
 
       await client.query(
-        isolation === 'snapshot' ? 'begin isolation level repeatable read' : 'begin',
+        isolation === "snapshot" ? "begin isolation level repeatable read" : "begin",
       );
 
       // `set local` y no `select set_config(..., true)`: las dos duran la transaccion, pero `set_config`
@@ -292,20 +290,19 @@ export class PgSession {
       }
 
       const value = await this.#open.run(
-        { client, isolation, exclusive, company: scope, window: window ?? 'none' },
+        { client, isolation, exclusive, company: scope, window: window ?? "none" },
         work,
       );
-      await client.query('commit');
+      await client.query("commit");
       return value;
     } catch (error) {
-      await client.query('rollback').catch(() => undefined);
+      await client.query("rollback").catch(() => undefined);
       throw error;
     } finally {
       if (window !== null) {
         // El `commit` no suelta un bloqueo de sesion. Si tampoco se puede soltar aca, la conexion no
         // puede volver al pool sujeta a una ventana que nadie va a abrir: se descarta con el error.
-        const release =
-          window === 'exclusive' ? 'pg_advisory_unlock' : 'pg_advisory_unlock_shared';
+        const release = window === "exclusive" ? "pg_advisory_unlock" : "pg_advisory_unlock_shared";
 
         releaseFailure = await client
           .query(`select ${release}(hashtextextended($1, 0))`, [windowKey(scope!)])

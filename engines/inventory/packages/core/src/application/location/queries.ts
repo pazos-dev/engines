@@ -1,8 +1,8 @@
-import { LocationId, type Location } from '../../domain/location/index.js';
-import { WarehouseId } from '../../domain/warehouse/index.js';
-import type { Page, PageQuery } from '../shared/index.js';
-import { PaginationRules } from '../shared/pagination/rules.js';
-import type { LocationReader } from './ports.js';
+import { LocationId, type Location } from "../../domain/location/index.js";
+import { WarehouseId } from "../../domain/warehouse/index.js";
+import type { Page, PageQuery } from "../shared/index.js";
+import { PaginationRules } from "../shared/pagination/rules.js";
+import type { LocationReader } from "./ports.js";
 
 export class LocationQueries {
   private constructor() {}

@@ -1,12 +1,12 @@
-import type { Reservation } from '../../domain/reservation/index.js';
-import type { LotId, Stock } from '../../domain/stock/index.js';
-import { Quantity } from '../../domain/shared/value-objects/quantity.js';
-import type { ReservationReader, ReservationReadOptions } from '../reservation/index.js';
-import { totalQuantity } from '../shared/quantity-total.js';
-import { pairOf, type AvailabilityPairInput } from './availability.js';
-import { lotIdentity } from './identity.js';
-import { availableLevel, type StockLevels } from './levels.js';
-import type { LotArrivalKey, LotArrivalReader, StockPair, StockReader } from './ports.js';
+import type { Reservation } from "../../domain/reservation/index.js";
+import type { LotId, Stock } from "../../domain/stock/index.js";
+import { Quantity } from "../../domain/shared/value-objects/quantity.js";
+import type { ReservationReader, ReservationReadOptions } from "../reservation/index.js";
+import { totalQuantity } from "../shared/quantity-total.js";
+import { pairOf, type AvailabilityPairInput } from "./availability.js";
+import { lotIdentity } from "./identity.js";
+import { availableLevel, type StockLevels } from "./levels.js";
+import type { LotArrivalKey, LotArrivalReader, StockPair, StockReader } from "./ports.js";
 
 /**
  * Los niveles de una identidad del par: un lote, o la existencia sin lote cuando `lotId` es `null`.

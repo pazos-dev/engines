@@ -1,5 +1,5 @@
-import type { Warehouse, WarehouseId } from '../../domain/warehouse/index.js';
-import type { PageQuery } from '../shared/index.js';
+import type { Warehouse, WarehouseId } from "../../domain/warehouse/index.js";
+import type { PageQuery } from "../shared/index.js";
 
 /** Lectura: el core conoce la interfaz, el adaptador decide el motor. */
 export interface WarehouseReader {
@@ -11,8 +11,7 @@ export interface WarehouseReader {
 
 /** `idTaken` trae el guardado: el conflicto de identidad no es un error. */
 export type WarehouseInsertion =
-  | { readonly status: 'inserted' }
-  | { readonly status: 'idTaken'; readonly warehouse: Warehouse };
+  { readonly status: "inserted" } | { readonly status: "idTaken"; readonly warehouse: Warehouse };
 
 /**
  * Escritura sin lectura previa. `update` responde si el almacen existia, no si cambio algo: un

@@ -1,5 +1,5 @@
-import { TextRules } from '../../shared/rules/text.js';
-import { WarehouseError } from '../errors.js';
+import { TextRules } from "../../shared/rules/text.js";
+import { WarehouseError } from "../errors.js";
 
 /** Identidad del almacen: dos identificadores con el mismo texto son el mismo almacen. */
 export class WarehouseId {

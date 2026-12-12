@@ -1,9 +1,9 @@
-import { MovementError, MovementId, type Movement } from '../../domain/movement/index.js';
-import { MovementRules } from '../../domain/movement/rules.js';
-import { ArticleId } from '../../domain/shared/index.js';
-import type { Page, PageQuery } from '../shared/index.js';
-import { PaginationRules } from '../shared/pagination/rules.js';
-import type { MovementReader } from './ports.js';
+import { MovementError, MovementId, type Movement } from "../../domain/movement/index.js";
+import { MovementRules } from "../../domain/movement/rules.js";
+import { ArticleId } from "../../domain/shared/index.js";
+import type { Page, PageQuery } from "../shared/index.js";
+import { PaginationRules } from "../shared/pagination/rules.js";
+import type { MovementReader } from "./ports.js";
 
 export class MovementQueries {
   private constructor() {}

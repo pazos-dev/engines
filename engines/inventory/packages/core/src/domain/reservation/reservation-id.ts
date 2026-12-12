@@ -1,5 +1,5 @@
-import { TextRules } from '../shared/rules/text.js';
-import { ReservationError } from './errors.js';
+import { TextRules } from "../shared/rules/text.js";
+import { ReservationError } from "./errors.js";
 
 /** Identidad de la reserva: dos identificadores con el mismo texto son la misma reserva. */
 export class ReservationId {

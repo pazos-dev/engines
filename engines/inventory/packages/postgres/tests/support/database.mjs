@@ -1,7 +1,7 @@
-import { Pool } from 'pg';
+import { Pool } from "pg";
 
-import { ensureDatabase } from '../../scripts/ensure-database.mjs';
-import { readSchemaSql } from '../../scripts/schema-sql.mjs';
+import { ensureDatabase } from "../../scripts/ensure-database.mjs";
+import { readSchemaSql } from "../../scripts/schema-sql.mjs";
 
 // La base de los contratos es descartable: `schema.sql` la reconstruye entera y cada caso arranca
 // vacio. No hay datos que conservar y por eso no hay migraciones. El cliente no entiende `\ir`, asi
@@ -17,7 +17,7 @@ export const databaseUrl = ensureDatabase();
  * red —`application-role`, `isolation`, `isolation-app-role`— arman su propia conexion y deciden
  * por caso. En un despliegue este valor significa quedarse sin la segunda capa de aislamiento.
  */
-export const TEST_APPLICATION_ROLE = 'not-checked';
+export const TEST_APPLICATION_ROLE = "not-checked";
 
 let schemaApplied = false;
 
@@ -44,8 +44,8 @@ export async function ensureSchema(pool) {
   } catch (error) {
     throw new Error(
       `no se pudo aplicar schema.sql en ${databaseUrl}: ${error.message}\n` +
-        'Define DATABASE_URL apuntando a una base descartable, o deja que el paquete levante la suya: ' +
-        'con el Postgres del sistema instalado, la primera corrida crea un cluster en /tmp/inventory-pg.',
+        "Define DATABASE_URL apuntando a una base descartable, o deja que el paquete levante la suya: " +
+        "con el Postgres del sistema instalado, la primera corrida crea un cluster en /tmp/inventory-pg.",
       { cause: error },
     );
   }
@@ -56,6 +56,6 @@ export async function ensureSchema(pool) {
 export async function resetDatabase(pool) {
   await ensureSchema(pool);
   await pool.query(
-    'truncate warehouse, location, movement, stock, stock_minimum, reservation restart identity cascade',
+    "truncate warehouse, location, movement, stock, stock_minimum, reservation restart identity cascade",
   );
 }

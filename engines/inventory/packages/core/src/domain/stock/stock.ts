@@ -1,10 +1,10 @@
-import type { LocationId } from '../location/index.js';
-import { ArticleId } from '../shared/index.js';
-import { Quantity } from '../shared/value-objects/quantity.js';
-import { WarehouseId } from '../warehouse/index.js';
-import type { CreateStockDto } from './dto.js';
-import { StockRules } from './rules.js';
-import type { LotId } from './value-objects/lot-id.js';
+import type { LocationId } from "../location/index.js";
+import { ArticleId } from "../shared/index.js";
+import { Quantity } from "../shared/value-objects/quantity.js";
+import { WarehouseId } from "../warehouse/index.js";
+import type { CreateStockDto } from "./dto.js";
+import { StockRules } from "./rules.js";
+import type { LotId } from "./value-objects/lot-id.js";
 
 /**
  * Existencia de un articulo dentro de un almacen, de un lote y de una ubicacion fisica.

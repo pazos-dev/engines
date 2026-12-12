@@ -1,31 +1,31 @@
-import { CompanyId, StockRebuild } from '@pazos-dev/inventory-core';
+import { CompanyId, StockRebuild } from "@pazos-dev/inventory-core";
 import type {
   ArticleCatalog,
   MovementDependencies,
   StockRebuildDependencies,
-} from '@pazos-dev/inventory-core';
-import { Pool } from 'pg';
-import type { PoolConfig } from 'pg';
+} from "@pazos-dev/inventory-core";
+import { Pool } from "pg";
+import type { PoolConfig } from "pg";
 
-import { PgLocationDirectory } from './location/location-directory.js';
-import { PgLocationReader } from './location/location-reader.js';
-import { PgLocationWriter } from './location/location-writer.js';
-import { PgMovementReader } from './movement/pg-movement-reader.js';
-import { PgMovementWriter } from './movement/pg-movement-writer.js';
-import { CatalogScopeMismatchError } from './pg/catalog-scope-mismatch-error.js';
-import { MaintenanceConnectionRequiredError } from './pg/maintenance-connection-required-error.js';
-import { PgSession } from './pg/session.js';
-import type { ApplicationRolePolicy } from './pg/session.js';
-import { SystemRebuildRequiredError } from './pg/system-rebuild-required-error.js';
-import { PgUnitOfWork } from './pg/unit-of-work.js';
-import { PgReservationReader } from './reservation/pg-reservation-reader.js';
-import { PgReservationWriter } from './reservation/pg-reservation-writer.js';
-import { PgStockMinimumReader } from './stock/pg-stock-minimum-reader.js';
-import { PgStockMinimumWriter } from './stock/pg-stock-minimum-writer.js';
-import { PgStockReader } from './stock/pg-stock-reader.js';
-import { PgStockRepository } from './stock/pg-stock-repository.js';
-import { PgWarehouseReader } from './warehouse/warehouse-reader.js';
-import { PgWarehouseWriter } from './warehouse/warehouse-writer.js';
+import { PgLocationDirectory } from "./location/location-directory.js";
+import { PgLocationReader } from "./location/location-reader.js";
+import { PgLocationWriter } from "./location/location-writer.js";
+import { PgMovementReader } from "./movement/pg-movement-reader.js";
+import { PgMovementWriter } from "./movement/pg-movement-writer.js";
+import { CatalogScopeMismatchError } from "./pg/catalog-scope-mismatch-error.js";
+import { MaintenanceConnectionRequiredError } from "./pg/maintenance-connection-required-error.js";
+import { PgSession } from "./pg/session.js";
+import type { ApplicationRolePolicy } from "./pg/session.js";
+import { SystemRebuildRequiredError } from "./pg/system-rebuild-required-error.js";
+import { PgUnitOfWork } from "./pg/unit-of-work.js";
+import { PgReservationReader } from "./reservation/pg-reservation-reader.js";
+import { PgReservationWriter } from "./reservation/pg-reservation-writer.js";
+import { PgStockMinimumReader } from "./stock/pg-stock-minimum-reader.js";
+import { PgStockMinimumWriter } from "./stock/pg-stock-minimum-writer.js";
+import { PgStockReader } from "./stock/pg-stock-reader.js";
+import { PgStockRepository } from "./stock/pg-stock-repository.js";
+import { PgWarehouseReader } from "./warehouse/warehouse-reader.js";
+import { PgWarehouseWriter } from "./warehouse/warehouse-writer.js";
 
 // Una fachada que no acota sus esperas puede colgarse para siempre: el pool esperando un cliente
 // libre y una consulta reteniendo el suyo. Son defaults y no constantes del pool porque quien llama
@@ -61,7 +61,7 @@ export interface ScopedEngineOptions {
 
 /** El pool de una instancia que lo abre ella: acotado, y lo que venga en la config gana. */
 function openPool(config: PoolConfig | string): Pool {
-  const options: PoolConfig = typeof config === 'string' ? { connectionString: config } : config;
+  const options: PoolConfig = typeof config === "string" ? { connectionString: config } : config;
 
   return new Pool({
     ...options,
@@ -262,9 +262,9 @@ export class InventoryDb {
    * sin `app.company_id`, esa lectura no devuelve ninguna fila y la reconstruccion global no hace
    * nada en silencio; por eso una instancia acotada a una empresa rechaza el pedido de entrada.
    */
-  async rebuildAll(
-    query?: { readonly pageSize?: number },
-  ): Promise<readonly CompanyRebuildSummary[]> {
+  async rebuildAll(query?: {
+    readonly pageSize?: number;
+  }): Promise<readonly CompanyRebuildSummary[]> {
     const company = this.session.company;
 
     if (company !== null) {
@@ -305,7 +305,7 @@ export class InventoryDb {
     }
 
     const { rows } = await this.session.query<{ company_id: string }>(
-      'select distinct company_id from warehouse order by company_id',
+      "select distinct company_id from warehouse order by company_id",
     );
 
     return rows.map((row) => new CompanyId(row.company_id));

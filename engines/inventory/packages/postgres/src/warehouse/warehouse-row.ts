@@ -1,4 +1,4 @@
-import { Warehouse } from '@pazos-dev/inventory-core';
+import { Warehouse } from "@pazos-dev/inventory-core";
 
 /**
  * Columnas de `warehouse` que el adaptador mapea. Van listadas y no con `select *` para que lector y
@@ -8,7 +8,7 @@ import { Warehouse } from '@pazos-dev/inventory-core';
  * `company_id` va primero porque encabeza la clave y acota toda consulta. La entidad no lo lleva: la
  * empresa es el alcance del motor, no un dato del almacen.
  */
-export const WAREHOUSE_COLUMNS = 'company_id, id, name';
+export const WAREHOUSE_COLUMNS = "company_id, id, name";
 
 /** Fila cruda de `warehouse`, sin interpretar. */
 export type WarehouseRow = {

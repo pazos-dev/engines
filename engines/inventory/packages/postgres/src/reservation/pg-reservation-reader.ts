@@ -4,10 +4,10 @@ import type {
   ReservationReadOptions,
   ReservationStatus,
   StockPair,
-} from '@pazos-dev/inventory-core';
-import { Reservation } from '@pazos-dev/inventory-core';
+} from "@pazos-dev/inventory-core";
+import { Reservation } from "@pazos-dev/inventory-core";
 
-import type { PgSession } from '../pg/index.js';
+import type { PgSession } from "../pg/index.js";
 
 /** Fila de `reservation`: las columnas se nombran una por una y el estado viaja como texto. */
 type ReservationRow = {
@@ -23,7 +23,7 @@ type ReservationRow = {
 };
 
 const SELECT_RESERVATION =
-  'select id, article_id, warehouse_id, lot_id, location_id, quantity, status, reference, expires_at from reservation';
+  "select id, article_id, warehouse_id, lot_id, location_id, quantity, status, reference, expires_at from reservation";
 
 /** Rehidrata la reserva con el constructor y el estado guardado, sin validar transiciones. */
 function toReservation(row: ReservationRow): Reservation {
@@ -76,7 +76,7 @@ export class PgReservationReader implements ReservationReader {
     // referencia: sumar lo comprometido es cosa de quien pregunta. La vencida cuenta solo si la
     // piden: sigue apartando mercaderia hasta que alguien la libere.
     const company = this.#session.requireCompany();
-    const statuses = options?.includeExpired === true ? ['active', 'expired'] : ['active'];
+    const statuses = options?.includeExpired === true ? ["active", "expired"] : ["active"];
 
     const { rows } = await this.#session.query<ReservationRow>(
       `${SELECT_RESERVATION}

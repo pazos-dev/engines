@@ -1,8 +1,8 @@
-import { LocationId } from '../location/index.js';
-import { NumberRules } from '../shared/rules/number.js';
-import { Quantity } from '../shared/value-objects/quantity.js';
-import { StockError } from './errors.js';
-import { LotId } from './value-objects/lot-id.js';
+import { LocationId } from "../location/index.js";
+import { NumberRules } from "../shared/rules/number.js";
+import { Quantity } from "../shared/value-objects/quantity.js";
+import { StockError } from "./errors.js";
+import { LotId } from "./value-objects/lot-id.js";
 
 /** Reglas de la existencia. */
 export class StockRules {

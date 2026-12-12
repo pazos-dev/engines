@@ -3,11 +3,11 @@ import type {
   LocationId,
   LocationInsertion,
   LocationWriter,
-} from '@pazos-dev/inventory-core';
+} from "@pazos-dev/inventory-core";
 
-import type { PgSession } from '../pg/index.js';
-import { LOCATION_COLUMNS, type LocationRow } from './location-row.js';
-import { PgLocationReader } from './location-reader.js';
+import type { PgSession } from "../pg/index.js";
+import { LOCATION_COLUMNS, type LocationRow } from "./location-row.js";
+import { PgLocationReader } from "./location-reader.js";
 
 export class PgLocationWriter implements LocationWriter {
   readonly #session: PgSession;
@@ -38,7 +38,7 @@ export class PgLocationWriter implements LocationWriter {
 
     const [inserted] = rows;
     if (inserted !== undefined) {
-      return { status: 'inserted' };
+      return { status: "inserted" };
     }
 
     // El conflicto dice que la fila existia; se lee la guardada, no la intentada. Si ya no esta, otra
@@ -50,7 +50,7 @@ export class PgLocationWriter implements LocationWriter {
       );
     }
 
-    return { status: 'idTaken', location: stored };
+    return { status: "idTaken", location: stored };
   }
 
   /**
@@ -61,7 +61,7 @@ export class PgLocationWriter implements LocationWriter {
     const company = this.#session.requireCompany();
 
     const { rowCount } = await this.#session.query(
-      'update location set segments = $3, code = $4 where company_id = $1 and id = $2',
+      "update location set segments = $3, code = $4 where company_id = $1 and id = $2",
       [company.value, location.id.value, [...location.segments], location.code],
     );
 
@@ -72,7 +72,7 @@ export class PgLocationWriter implements LocationWriter {
     const company = this.#session.requireCompany();
 
     const { rowCount } = await this.#session.query(
-      'delete from location where company_id = $1 and id = $2',
+      "delete from location where company_id = $1 and id = $2",
       [company.value, id.value],
     );
 

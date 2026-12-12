@@ -1,5 +1,5 @@
-import { TextRules } from '../../shared/rules/text.js';
-import { MovementError } from '../errors.js';
+import { TextRules } from "../../shared/rules/text.js";
+import { MovementError } from "../errors.js";
 
 /** Identidad del movimiento: cada entrada del historial es un hecho distinto e irrepetible. */
 export class MovementId {

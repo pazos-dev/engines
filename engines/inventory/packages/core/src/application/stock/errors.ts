@@ -1,7 +1,7 @@
-import type { MovementId } from '../../domain/movement/index.js';
-import type { StockError } from '../../domain/stock/index.js';
-import { ApplicationError } from '../shared/errors/application-error.js';
-import type { StockKey } from './ports.js';
+import type { MovementId } from "../../domain/movement/index.js";
+import type { StockError } from "../../domain/stock/index.js";
+import { ApplicationError } from "../shared/errors/application-error.js";
+import type { StockKey } from "./ports.js";
 
 /**
  * La reconstruccion no pudo aplicar el historial.
@@ -15,12 +15,7 @@ export class StockRebuildError extends ApplicationError {
   // `override` porque `Error` ya declara `cause`: aca lleva el error de dominio que se conserva.
   override readonly cause: StockError;
 
-  private constructor(
-    message: string,
-    name: string,
-    movementId: MovementId,
-    cause: StockError,
-  ) {
+  private constructor(message: string, name: string, movementId: MovementId, cause: StockError) {
     super(message, name);
     this.movementId = movementId;
     this.cause = cause;
@@ -29,7 +24,7 @@ export class StockRebuildError extends ApplicationError {
   static inconsistentHistory(movementId: MovementId, cause: StockError): StockRebuildError {
     return new StockRebuildError(
       `the movement ${movementId.value} does not have the stock to cover it: ${cause.message}`,
-      'InconsistentStockHistoryError',
+      "InconsistentStockHistoryError",
       movementId,
       cause,
     );
@@ -57,7 +52,7 @@ export class StockVersionConflictError extends ApplicationError {
     version: number,
     storedVersion: number | null,
   ) {
-    super(message, 'StockVersionConflictError');
+    super(message, "StockVersionConflictError");
     this.key = key;
     this.version = version;
     this.storedVersion = storedVersion;
@@ -76,7 +71,7 @@ export class StockVersionConflictError extends ApplicationError {
   static withoutRow(key: StockKey, version: number): StockVersionConflictError {
     return new StockVersionConflictError(
       `there is no stock ${describeKey(key)} and the write carries version ${version}: ` +
-        'the first write carries one, because the absence counts as zero',
+        "the first write carries one, because the absence counts as zero",
       key,
       version,
       null,
@@ -87,6 +82,6 @@ export class StockVersionConflictError extends ApplicationError {
 function describeKey(key: StockKey): string {
   return (
     `for article ${key.articleId.value}, warehouse ${key.warehouseId.value}, ` +
-    `lot ${key.lotId?.value ?? 'none'} and location ${key.locationId?.value ?? 'none'}`
+    `lot ${key.lotId?.value ?? "none"} and location ${key.locationId?.value ?? "none"}`
   );
 }

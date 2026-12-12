@@ -1,4 +1,4 @@
-import { ApplicationError } from '@pazos-dev/inventory-core';
+import { ApplicationError } from "@pazos-dev/inventory-core";
 
 /**
  * Raiz de los errores del alcance de una conexion.
@@ -11,9 +11,9 @@ import { ApplicationError } from '@pazos-dev/inventory-core';
 export class CompanyScopeError extends ApplicationError {
   /** Una fila sin empresa no es de nadie: ni se lee ni se escribe. */
   static required(
-    message = 'this connection has no company scope: a row written here would belong to nobody',
+    message = "this connection has no company scope: a row written here would belong to nobody",
   ): CompanyScopeError {
-    return new CompanyScopeError(message, 'CompanyScopeRequiredError');
+    return new CompanyScopeError(message, "CompanyScopeRequiredError");
   }
 
   /**
@@ -25,7 +25,7 @@ export class CompanyScopeError extends ApplicationError {
    * llamada.
    */
   static cannotBeRescoped(open: string | null, asked: string, nested = false): CompanyScopeError {
-    const scope = open ?? 'the whole system';
+    const scope = open ?? "the whole system";
 
     // Dos casos, dos mensajes: una transaccion anidada conserva el que ya tenia, y una conexion
     // acotada que intenta trabajar para otra empresa —el caso que suma este cambio— dice el suyo.
@@ -33,7 +33,7 @@ export class CompanyScopeError extends ApplicationError {
       nested
         ? `this transaction is scoped to ${scope}: a nested one cannot be scoped to ${asked}`
         : `this connection is scoped to ${scope}: it cannot work for ${asked}`,
-      'CompanyScopeChangeError',
+      "CompanyScopeChangeError",
     );
   }
 }

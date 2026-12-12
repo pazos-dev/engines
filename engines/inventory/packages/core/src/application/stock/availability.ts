@@ -1,11 +1,11 @@
-import { ArticleId } from '../../domain/shared/index.js';
-import type { Reservation } from '../../domain/reservation/index.js';
-import { StockRules } from '../../domain/stock/rules.js';
-import { WarehouseId } from '../../domain/warehouse/index.js';
-import type { ReservationReader, ReservationReadOptions } from '../reservation/index.js';
-import { totalQuantity } from '../shared/quantity-total.js';
-import { availableLevel, type StockLevels } from './levels.js';
-import type { StockKey, StockPair, StockReader } from './ports.js';
+import { ArticleId } from "../../domain/shared/index.js";
+import type { Reservation } from "../../domain/reservation/index.js";
+import { StockRules } from "../../domain/stock/rules.js";
+import { WarehouseId } from "../../domain/warehouse/index.js";
+import type { ReservationReader, ReservationReadOptions } from "../reservation/index.js";
+import { totalQuantity } from "../shared/quantity-total.js";
+import { availableLevel, type StockLevels } from "./levels.js";
+import type { StockKey, StockPair, StockReader } from "./ports.js";
 
 /**
  * La existencia sobre la que se pregunta, tal como llega del borde.
@@ -108,7 +108,10 @@ export class AvailabilityQueries {
    * Es la pregunta de quien solo conoce el almacen. El reparto de lo comprometido por lote no se
    * responde aca.
    */
-  async byPair(input: AvailabilityPairInput, options?: ReservationReadOptions): Promise<StockLevels> {
+  async byPair(
+    input: AvailabilityPairInput,
+    options?: ReservationReadOptions,
+  ): Promise<StockLevels> {
     // Igual que en `exact`: una sola lectura del par para las dos consultas.
     const pair = pairOf(input);
     const physical = totalQuantity(await this.#stocks.findByPairs([pair]));

@@ -1,6 +1,6 @@
-import type { StockMinimum, StockMinimumKey, StockMinimumWriter } from '@pazos-dev/inventory-core';
+import type { StockMinimum, StockMinimumKey, StockMinimumWriter } from "@pazos-dev/inventory-core";
 
-import type { PgSession } from '../pg/index.js';
+import type { PgSession } from "../pg/index.js";
 
 /** Escritura de minimos: la clave es el par, asi que `save` es un upsert y no un alta. */
 export class PgStockMinimumWriter implements StockMinimumWriter {
@@ -33,7 +33,7 @@ export class PgStockMinimumWriter implements StockMinimumWriter {
 
     // Borrar lo que no esta no es un error: el par sin minimo es el estado que ya se pedia.
     await this.#session.query(
-      'delete from stock_minimum where company_id = $1 and article_id = $2 and warehouse_id = $3',
+      "delete from stock_minimum where company_id = $1 and article_id = $2 and warehouse_id = $3",
       [company.value, key.articleId.value, key.warehouseId.value],
     );
   }

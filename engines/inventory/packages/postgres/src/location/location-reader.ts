@@ -4,10 +4,10 @@ import type {
   LocationReader,
   PageQuery,
   WarehouseId,
-} from '@pazos-dev/inventory-core';
+} from "@pazos-dev/inventory-core";
 
-import type { PgSession } from '../pg/index.js';
-import { toLocation, LOCATION_COLUMNS, type LocationRow } from './location-row.js';
+import type { PgSession } from "../pg/index.js";
+import { toLocation, LOCATION_COLUMNS, type LocationRow } from "./location-row.js";
 
 /**
  * Un cursor que no existe no puede responder una pagina vacia: el que recorre el listado leeria ese
@@ -20,7 +20,7 @@ export class UnknownLocationCursorError extends Error {
   constructor(cursor: string) {
     super(`there is no location with id ${cursor}: the listing cannot continue from it`);
 
-    this.name = 'UnknownLocationCursorError';
+    this.name = "UnknownLocationCursorError";
     this.cursor = cursor;
   }
 }
@@ -61,15 +61,12 @@ export class PgLocationReader implements LocationReader {
    * El orden es explicito porque lo comparte con `listByWarehouseAfter`: una pagina sin orden depende
    * del plan y las dos lecturas dejarian de dar el mismo recorrido.
    */
-  async listByWarehouse(
-    warehouseId: WarehouseId,
-    query: PageQuery,
-  ): Promise<readonly Location[]> {
+  async listByWarehouse(warehouseId: WarehouseId, query: PageQuery): Promise<readonly Location[]> {
     const company = this.#session.requireCompany();
 
     const { rows } = await this.#session.query<LocationRow>(
       `select ${LOCATION_COLUMNS} from location where company_id = $1 and warehouse_id = $2 ` +
-        'order by id limit $3 offset $4',
+        "order by id limit $3 offset $4",
       [company.value, warehouseId.value, query.limit, query.offset],
     );
 
@@ -87,7 +84,7 @@ export class PgLocationReader implements LocationReader {
     if (after === null) {
       const { rows } = await this.#session.query<LocationRow>(
         `select ${LOCATION_COLUMNS} from location where company_id = $1 and warehouse_id = $2 ` +
-          'order by id limit $3',
+          "order by id limit $3",
         [company.value, warehouseId.value, limit],
       );
 
@@ -104,9 +101,9 @@ export class PgLocationReader implements LocationReader {
 
     const { rows } = await this.#session.query<LocationRow>(
       `select ${LOCATION_COLUMNS} from location ` +
-        'where company_id = $1 and warehouse_id = $2 ' +
-        'and id > (select id from location where company_id = $1 and warehouse_id = $2 and id = $3) ' +
-        'order by id limit $4',
+        "where company_id = $1 and warehouse_id = $2 " +
+        "and id > (select id from location where company_id = $1 and warehouse_id = $2 and id = $3) " +
+        "order by id limit $4",
       [company.value, warehouseId.value, after.value, limit],
     );
 
@@ -117,7 +114,7 @@ export class PgLocationReader implements LocationReader {
     const company = this.#session.requireCompany();
 
     const { rowCount } = await this.#session.query(
-      'select 1 from location where company_id = $1 and warehouse_id = $2 and id = $3',
+      "select 1 from location where company_id = $1 and warehouse_id = $2 and id = $3",
       [company.value, warehouseId.value, after.value],
     );
 
@@ -130,7 +127,7 @@ export class PgLocationReader implements LocationReader {
     const company = this.#session.requireCompany();
 
     const { rowCount } = await this.#session.query(
-      'select 1 from location where company_id = $1 and warehouse_id = $2 limit 1',
+      "select 1 from location where company_id = $1 and warehouse_id = $2 limit 1",
       [company.value, warehouseId.value],
     );
 

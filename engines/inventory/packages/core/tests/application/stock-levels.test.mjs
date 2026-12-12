@@ -1,5 +1,5 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
+import assert from "node:assert/strict";
+import test from "node:test";
 
 import {
   ArticleIdError,
@@ -8,18 +8,18 @@ import {
   Stock,
   StockQueries,
   WarehouseError,
-} from '../../dist/index.js';
+} from "../../dist/index.js";
 
-const article = 'ART-1';
-const otherArticle = 'ART-2';
-const first = 'WH-1';
-const second = 'WH-2';
+const article = "ART-1";
+const otherArticle = "ART-2";
+const first = "WH-1";
+const second = "WH-2";
 
 function stock(lotId, quantity, locationId = null) {
   return new Stock({ articleId: article, warehouseId: first, lotId, locationId, quantity });
 }
 
-function reservationOf(id, quantity, { reference = `REF-${id}`, status = 'active' } = {}) {
+function reservationOf(id, quantity, { reference = `REF-${id}`, status = "active" } = {}) {
   const reservation = new Reservation({
     id,
     articleId: article,
@@ -31,7 +31,7 @@ function reservationOf(id, quantity, { reference = `REF-${id}`, status = 'active
     expiresAt: null,
   });
 
-  return status === 'active' ? reservation : reservation.withStatus(status);
+  return status === "active" ? reservation : reservation.withStatus(status);
 }
 
 /** Doble del lector de existencias: solo responde por pares y cuenta cada lectura. */
@@ -74,7 +74,7 @@ function createReservationReader(initial = []) {
         asked = pairs;
         return reservations.filter(
           (reservation) =>
-            reservation.status === 'active' &&
+            reservation.status === "active" &&
             pairs.some(
               (pair) =>
                 reservation.articleId.value === pair.articleId.value &&
@@ -105,15 +105,15 @@ function seeded() {
   return {
     stocks: [
       stock(null, 5),
-      stock('LOT-1', 7),
-      stock('LOT-2', 11),
+      stock("LOT-1", 7),
+      stock("LOT-2", 11),
       new Stock({ articleId: otherArticle, warehouseId: first, lotId: null, quantity: 13 }),
       new Stock({ articleId: article, warehouseId: second, lotId: null, quantity: 17 }),
     ],
   };
 }
 
-test('levels without reservations answer the physical quantity as available', async () => {
+test("levels without reservations answer the physical quantity as available", async () => {
   const stored = seeded();
   const stockReader = createStockReader(stored.stocks);
   const reservationReader = createReservationReader();
@@ -132,13 +132,13 @@ test('levels without reservations answer the physical quantity as available', as
   assert.equal(levels.available.value, 23);
 });
 
-test('levels of a pair without stock answer zero on every level', async () => {
+test("levels of a pair without stock answer zero on every level", async () => {
   const stockReader = createStockReader(seeded().stocks);
   const reservationReader = createReservationReader();
 
   const levels = await StockQueries.levels(stockReader.reader, reservationReader.reader, {
     articleId: article,
-    warehouseId: 'WH-9',
+    warehouseId: "WH-9",
   });
 
   assert.equal(levels.physical.value, 0);
@@ -146,11 +146,11 @@ test('levels of a pair without stock answer zero on every level', async () => {
   assert.equal(levels.available.value, 0);
 });
 
-test('levels add the active reservations of every reference', async () => {
+test("levels add the active reservations of every reference", async () => {
   const stockReader = createStockReader(seeded().stocks);
   const reservationReader = createReservationReader([
-    reservationOf('RES-1', 4, { reference: 'SALE-1' }),
-    reservationOf('RES-2', 6, { reference: 'SALE-2' }),
+    reservationOf("RES-1", 4, { reference: "SALE-1" }),
+    reservationOf("RES-2", 6, { reference: "SALE-2" }),
   ]);
 
   const levels = await StockQueries.levels(stockReader.reader, reservationReader.reader, {
@@ -163,12 +163,12 @@ test('levels add the active reservations of every reference', async () => {
   assert.equal(levels.available.value, 13);
 });
 
-test('a released or consumed reservation does not count as reserved', async () => {
+test("a released or consumed reservation does not count as reserved", async () => {
   const stockReader = createStockReader(seeded().stocks);
   const reservationReader = createReservationReader([
-    reservationOf('RES-1', 4, { status: 'released' }),
-    reservationOf('RES-2', 6, { status: 'consumed' }),
-    reservationOf('RES-3', 2),
+    reservationOf("RES-1", 4, { status: "released" }),
+    reservationOf("RES-2", 6, { status: "consumed" }),
+    reservationOf("RES-3", 2),
   ]);
 
   const levels = await StockQueries.levels(stockReader.reader, reservationReader.reader, {
@@ -180,9 +180,9 @@ test('a released or consumed reservation does not count as reserved', async () =
   assert.equal(levels.available.value, 21);
 });
 
-test('an over-reserved pair answers zero available and keeps the raw reserved', async () => {
+test("an over-reserved pair answers zero available and keeps the raw reserved", async () => {
   const stockReader = createStockReader([stock(null, 5)]);
-  const reservationReader = createReservationReader([reservationOf('RES-1', 9)]);
+  const reservationReader = createReservationReader([reservationOf("RES-1", 9)]);
 
   const levels = await StockQueries.levels(stockReader.reader, reservationReader.reader, {
     articleId: article,
@@ -195,27 +195,27 @@ test('an over-reserved pair answers zero available and keeps the raw reserved', 
   assert.equal(levels.available.value, 0);
 });
 
-test('levels with an invalid article id fail before asking any port', async () => {
-  const { stocks, reservations } = forbiddenReader('stock');
+test("levels with an invalid article id fail before asking any port", async () => {
+  const { stocks, reservations } = forbiddenReader("stock");
 
   await assert.rejects(
-    StockQueries.levels(stocks, reservations, { articleId: ' ', warehouseId: first }),
-    (error) => error instanceof ArticleIdError && error.name === 'InvalidArticleIdError',
+    StockQueries.levels(stocks, reservations, { articleId: " ", warehouseId: first }),
+    (error) => error instanceof ArticleIdError && error.name === "InvalidArticleIdError",
   );
 });
 
-test('levels with an invalid warehouse id fail before asking any port', async () => {
-  const { stocks, reservations } = forbiddenReader('reservation');
+test("levels with an invalid warehouse id fail before asking any port", async () => {
+  const { stocks, reservations } = forbiddenReader("reservation");
 
   await assert.rejects(
-    StockQueries.levels(stocks, reservations, { articleId: article, warehouseId: '' }),
-    (error) => error instanceof WarehouseError && error.name === 'InvalidWarehouseIdError',
+    StockQueries.levels(stocks, reservations, { articleId: article, warehouseId: "" }),
+    (error) => error instanceof WarehouseError && error.name === "InvalidWarehouseIdError",
   );
 });
 
-test('levels read each port exactly once for the pair', async () => {
+test("levels read each port exactly once for the pair", async () => {
   const stockReader = createStockReader(seeded().stocks);
-  const reservationReader = createReservationReader([reservationOf('RES-1', 4)]);
+  const reservationReader = createReservationReader([reservationOf("RES-1", 4)]);
 
   await StockQueries.levels(stockReader.reader, reservationReader.reader, {
     articleId: article,

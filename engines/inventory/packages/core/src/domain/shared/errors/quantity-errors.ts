@@ -1,4 +1,4 @@
-import { DomainError } from './domain-error.js';
+import { DomainError } from "./domain-error.js";
 
 /**
  * Raiz de los errores de las cantidades.
@@ -8,7 +8,7 @@ import { DomainError } from './domain-error.js';
  * Una sola clase con constructores nombrados: un import, y cada error conserva su nombre.
  */
 export class QuantityError extends DomainError {
-  static invalid(message = 'quantity must be a non-negative safe integer'): QuantityError {
-    return new QuantityError(message, 'InvalidQuantityError');
+  static invalid(message = "quantity must be a non-negative safe integer"): QuantityError {
+    return new QuantityError(message, "InvalidQuantityError");
   }
 }

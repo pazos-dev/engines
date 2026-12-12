@@ -1,4 +1,4 @@
-import { Quantity } from '../../domain/shared/value-objects/quantity.js';
+import { Quantity } from "../../domain/shared/value-objects/quantity.js";
 
 /**
  * Suma de cantidades de lo ya leido: el listado entero, un par o lo comprometido se cuentan igual.

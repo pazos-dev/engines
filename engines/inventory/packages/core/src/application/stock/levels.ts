@@ -1,4 +1,4 @@
-import { Quantity } from '../../domain/shared/value-objects/quantity.js';
+import { Quantity } from "../../domain/shared/value-objects/quantity.js";
 
 /**
  * Los tres niveles de un par articulo + almacen: lo fisico que hay, lo que las reservas activas

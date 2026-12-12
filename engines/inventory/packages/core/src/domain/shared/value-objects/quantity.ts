@@ -1,5 +1,5 @@
-import { QuantityError } from '../errors/quantity-errors.js';
-import { NumberRules } from '../rules/number.js';
+import { QuantityError } from "../errors/quantity-errors.js";
+import { NumberRules } from "../rules/number.js";
 
 /**
  * Cantidad de unidades de un articulo.

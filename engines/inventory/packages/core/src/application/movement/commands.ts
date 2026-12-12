@@ -1,17 +1,17 @@
-import { Movement, MovementError, type CreateMovementDto } from '../../domain/movement/index.js';
-import { MovementRules } from '../../domain/movement/rules.js';
-import type { Reservation } from '../../domain/reservation/index.js';
-import type { ArticleId } from '../../domain/shared/index.js';
-import { Quantity } from '../../domain/shared/value-objects/quantity.js';
-import { Stock, type StockMinimum } from '../../domain/stock/index.js';
-import { StockRules } from '../../domain/stock/rules.js';
-import type { WarehouseId } from '../../domain/warehouse/index.js';
-import { InsufficientAvailableStockError } from '../reservation/index.js';
-import { totalQuantity } from '../shared/quantity-total.js';
-import type { StockMinimumKey, StockPair } from '../stock/index.js';
-import { pairIdentity, stockIdentity } from '../stock/index.js';
-import { availableLevel } from '../stock/levels.js';
-import type { MovementDependencies } from './ports.js';
+import { Movement, MovementError, type CreateMovementDto } from "../../domain/movement/index.js";
+import { MovementRules } from "../../domain/movement/rules.js";
+import type { Reservation } from "../../domain/reservation/index.js";
+import type { ArticleId } from "../../domain/shared/index.js";
+import { Quantity } from "../../domain/shared/value-objects/quantity.js";
+import { Stock, type StockMinimum } from "../../domain/stock/index.js";
+import { StockRules } from "../../domain/stock/rules.js";
+import type { WarehouseId } from "../../domain/warehouse/index.js";
+import { InsufficientAvailableStockError } from "../reservation/index.js";
+import { totalQuantity } from "../shared/quantity-total.js";
+import type { StockMinimumKey, StockPair } from "../stock/index.js";
+import { pairIdentity, stockIdentity } from "../stock/index.js";
+import { availableLevel } from "../stock/levels.js";
+import type { MovementDependencies } from "./ports.js";
 
 /**
  * Aviso de minimo: la disponible del par articulo + almacen quedo por debajo del minimo.
@@ -29,12 +29,12 @@ export interface StockMinimumAlert {
 /** Registrar dos veces el mismo hecho no aplica el efecto dos veces: el estado lo dice. */
 export type MovementRegistration =
   | {
-      readonly status: 'recorded';
+      readonly status: "recorded";
       readonly movement: Movement;
       readonly stocks: readonly Stock[];
       readonly alerts: readonly StockMinimumAlert[];
     }
-  | { readonly status: 'alreadyRecorded'; readonly movement: Movement };
+  | { readonly status: "alreadyRecorded"; readonly movement: Movement };
 
 /** Pares que el movimiento toca, sin repetir: un traslado entre lotes de un almacen toca uno solo. */
 function affectedPairs(movement: Movement): readonly StockMinimumKey[] {
@@ -78,7 +78,7 @@ function pairTotals(
  * unico cuyo par puede consumir la reserva de la referencia. Una entrada no tiene ninguno.
  */
 function outboundPair(movement: Movement): StockPair | null {
-  const outbound = movement.effects.find((effect) => effect.direction === 'out');
+  const outbound = movement.effects.find((effect) => effect.direction === "out");
 
   if (outbound === undefined) {
     return null;
@@ -237,8 +237,8 @@ export class MovementCommands {
 
     return deps.unitOfWork.run<MovementRegistration>(async () => {
       const insertion = await deps.movements.insert(movement);
-      if (insertion.status === 'alreadyRecorded') {
-        return { status: 'alreadyRecorded', movement: insertion.movement };
+      if (insertion.status === "alreadyRecorded") {
+        return { status: "alreadyRecorded", movement: insertion.movement };
       }
 
       const pairs = affectedPairs(movement);
@@ -263,7 +263,9 @@ export class MovementCommands {
       // las demas son lo que la salida no puede tocar. El aviso de abajo deriva de esta lectura y no
       // la repite, porque el consumo es lo unico que el registro cambia en reservas.
       const active =
-        outbound === null && asking.length === 0 ? [] : await deps.reservations.findActiveFor(pairs);
+        outbound === null && asking.length === 0
+          ? []
+          : await deps.reservations.findActiveFor(pairs);
       const current = new Map(
         pairStocks.map((stock) => [stockIdentity(stock.articleId, stock), stock] as const),
       );
@@ -290,12 +292,16 @@ export class MovementCommands {
         );
 
         if (movement.quantity.value > available) {
-          throw InsufficientAvailableStockError.exceeds(outbound, available, movement.quantity.value);
+          throw InsufficientAvailableStockError.exceeds(
+            outbound,
+            available,
+            movement.quantity.value,
+          );
         }
       }
 
       if (consumed !== null) {
-        await deps.reservationWriter.updateStatus(consumed.id, 'consumed');
+        await deps.reservationWriter.updateStatus(consumed.id, "consumed");
       }
 
       const stocks = movement.effects.map((effect) =>
@@ -311,7 +317,7 @@ export class MovementCommands {
 
       const alerts = await minimumAlerts(deps, asking, active, consumed);
 
-      return { status: 'recorded', movement, stocks, alerts };
+      return { status: "recorded", movement, stocks, alerts };
     });
   }
 }

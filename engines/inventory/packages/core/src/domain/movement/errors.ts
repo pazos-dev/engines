@@ -1,5 +1,5 @@
-import { DomainError } from '../shared/errors/domain-error.js';
-import { MOVEMENT_REASONS } from './reason.js';
+import { DomainError } from "../shared/errors/domain-error.js";
+import { MOVEMENT_REASONS } from "./reason.js";
 
 /**
  * Raiz de los errores del agregado movimiento.
@@ -9,58 +9,58 @@ import { MOVEMENT_REASONS } from './reason.js';
  * cantidad, la fecha o la identidad.
  */
 export class MovementError extends DomainError {
-  static invalidId(message = 'movement id must be a non-empty string'): MovementError {
-    return new MovementError(message, 'InvalidMovementIdError');
+  static invalidId(message = "movement id must be a non-empty string"): MovementError {
+    return new MovementError(message, "InvalidMovementIdError");
   }
 
-  static invalidQuantity(message = 'movement quantity must be a positive integer'): MovementError {
-    return new MovementError(message, 'InvalidMovementQuantityError');
+  static invalidQuantity(message = "movement quantity must be a positive integer"): MovementError {
+    return new MovementError(message, "InvalidMovementQuantityError");
   }
 
-  static invalidOccurredAt(message = 'occurredAt must be a valid Date'): MovementError {
-    return new MovementError(message, 'InvalidMovementOccurredAtError');
+  static invalidOccurredAt(message = "occurredAt must be a valid Date"): MovementError {
+    return new MovementError(message, "InvalidMovementOccurredAtError");
   }
 
   static missingWarehouse(
-    message = 'a movement needs an origin warehouse, a destination warehouse, or both',
+    message = "a movement needs an origin warehouse, a destination warehouse, or both",
   ): MovementError {
-    return new MovementError(message, 'InvalidMovementWarehousesError');
+    return new MovementError(message, "InvalidMovementWarehousesError");
   }
 
   static selfTransfer(
-    message = 'a transfer needs an origin warehouse different from its destination',
+    message = "a transfer needs an origin warehouse different from its destination",
   ): MovementError {
-    return new MovementError(message, 'InvalidMovementSelfTransferError');
+    return new MovementError(message, "InvalidMovementSelfTransferError");
   }
 
   static invalidReason(
-    message = `movement reason must be one of: ${MOVEMENT_REASONS.join(', ')}`,
+    message = `movement reason must be one of: ${MOVEMENT_REASONS.join(", ")}`,
   ): MovementError {
-    return new MovementError(message, 'InvalidMovementReasonError');
+    return new MovementError(message, "InvalidMovementReasonError");
   }
 
   static invalidReference(
-    message = 'movement reference must be a non-empty string or null',
+    message = "movement reference must be a non-empty string or null",
   ): MovementError {
-    return new MovementError(message, 'InvalidMovementReferenceError');
+    return new MovementError(message, "InvalidMovementReferenceError");
   }
 
   static lotRequired(
-    message = 'the article requires a lot on every effect of the movement',
+    message = "the article requires a lot on every effect of the movement",
   ): MovementError {
-    return new MovementError(message, 'MovementLotRequiredError');
+    return new MovementError(message, "MovementLotRequiredError");
   }
 
   static lotNotAllowed(
-    message = 'the article does not accept lots, so the movement cannot declare one',
+    message = "the article does not accept lots, so the movement cannot declare one",
   ): MovementError {
-    return new MovementError(message, 'MovementLotNotAllowedError');
+    return new MovementError(message, "MovementLotNotAllowedError");
   }
 
   static reasonDirectionMismatch(
-    message = 'the movement reason does not allow the direction of its effects',
+    message = "the movement reason does not allow the direction of its effects",
   ): MovementError {
-    return new MovementError(message, 'MovementReasonDirectionMismatchError');
+    return new MovementError(message, "MovementReasonDirectionMismatchError");
   }
 
   /**
@@ -70,8 +70,8 @@ export class MovementError extends DomainError {
    * por el catalogo. Vive aca porque el hecho fallido es un movimiento, y quien atrapa
    * `MovementError` no necesita conocer una clase mas.
    */
-  static unknownArticle(message = 'the movement article does not exist'): MovementError {
-    return new MovementError(message, 'UnknownMovementArticleError');
+  static unknownArticle(message = "the movement article does not exist"): MovementError {
+    return new MovementError(message, "UnknownMovementArticleError");
   }
 
   /**
@@ -84,7 +84,7 @@ export class MovementError extends DomainError {
   static locationNotInWarehouse(locationId: string, warehouseId: string): MovementError {
     return new MovementError(
       `the movement location ${locationId} does not belong to warehouse ${warehouseId}`,
-      'MovementLocationNotInWarehouseError',
+      "MovementLocationNotInWarehouseError",
     );
   }
 }

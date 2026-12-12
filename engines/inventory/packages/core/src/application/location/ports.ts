@@ -1,6 +1,6 @@
-import type { Location, LocationId } from '../../domain/location/index.js';
-import type { WarehouseId } from '../../domain/warehouse/index.js';
-import type { PageQuery } from '../shared/index.js';
+import type { Location, LocationId } from "../../domain/location/index.js";
+import type { WarehouseId } from "../../domain/warehouse/index.js";
+import type { PageQuery } from "../shared/index.js";
 
 /** Lectura: el core conoce la interfaz, el adaptador decide el motor. */
 export interface LocationReader {
@@ -64,8 +64,7 @@ export interface LocationDirectory {
 
 /** `idTaken` trae la guardada: el conflicto de identidad no es un error. */
 export type LocationInsertion =
-  | { readonly status: 'inserted' }
-  | { readonly status: 'idTaken'; readonly location: Location };
+  { readonly status: "inserted" } | { readonly status: "idTaken"; readonly location: Location };
 
 /**
  * Escritura sin lectura previa. `update` responde si la ubicacion existia, no si cambio algo: un

@@ -1,6 +1,6 @@
-import { Bench } from 'tinybench';
+import { Bench } from "tinybench";
 
-import { Stock, StockQueries } from '@pazos-dev/inventory-core';
+import { Stock, StockQueries } from "@pazos-dev/inventory-core";
 
 // Lo que el camino de lectura paga ademas de Postgres, medido sin I/O: mapear la fila a la entidad,
 // o pedir la existencia por el caso de uso con un lector falso. La diferencia entre las dos columnas
@@ -9,38 +9,38 @@ import { Stock, StockQueries } from '@pazos-dev/inventory-core';
 
 const ROWS = [
   {
-    article_id: 'ART-1',
-    warehouse_id: 'WH-1',
-    lot_id: 'LOT-1',
-    location_id: 'LOC-1-1',
+    article_id: "ART-1",
+    warehouse_id: "WH-1",
+    lot_id: "LOT-1",
+    location_id: "LOC-1-1",
     quantity: 42,
   },
   {
-    article_id: 'ART-1',
-    warehouse_id: 'WH-1',
+    article_id: "ART-1",
+    warehouse_id: "WH-1",
     lot_id: null,
-    location_id: 'LOC-1-2',
+    location_id: "LOC-1-2",
     quantity: 7,
   },
   {
-    article_id: 'ART-1',
-    warehouse_id: 'WH-2',
-    lot_id: 'LOT-2',
+    article_id: "ART-1",
+    warehouse_id: "WH-2",
+    lot_id: "LOT-2",
     location_id: null,
     quantity: 13,
   },
   {
-    article_id: 'ART-2',
-    warehouse_id: 'WH-1',
+    article_id: "ART-2",
+    warehouse_id: "WH-1",
     lot_id: null,
     location_id: null,
     quantity: 0,
   },
   {
-    article_id: 'ART-3',
-    warehouse_id: 'WH-3',
-    lot_id: 'LOT-3',
-    location_id: 'LOC-3-1',
+    article_id: "ART-3",
+    warehouse_id: "WH-3",
+    lot_id: "LOT-3",
+    location_id: "LOC-3-1",
     quantity: 250,
   },
 ];
@@ -74,15 +74,15 @@ function benchOptions(argv) {
 
   for (const argument of argv) {
     // `pnpm run inproc -- --time=500` llega con el separador adentro de los argumentos.
-    if (argument === '--') {
+    if (argument === "--") {
       continue;
     }
 
-    const [name, value] = argument.replace(/^--/, '').split('=');
+    const [name, value] = argument.replace(/^--/, "").split("=");
 
-    if (name === 'time') {
+    if (name === "time") {
       time = Number(value);
-    } else if (name === 'iterations') {
+    } else if (name === "iterations") {
       iterations = Number(value);
     } else {
       throw new Error(`flag desconocido: ${argument}`);
@@ -90,11 +90,11 @@ function benchOptions(argv) {
   }
 
   if (!Number.isFinite(time) || time <= 0) {
-    throw new Error('--time espera milisegundos por tarea');
+    throw new Error("--time espera milisegundos por tarea");
   }
 
   if (!Number.isFinite(iterations) || iterations < 0) {
-    throw new Error('--iterations espera un entero, 0 para que mande --time');
+    throw new Error("--iterations espera un entero, 0 para que mande --time");
   }
 
   return { time, iterations };
@@ -105,20 +105,20 @@ async function main(argv) {
   const bench = new Bench({ ...options, retainSamples: false });
 
   bench
-    .add('row -> plain object (5 filas)', () => {
+    .add("row -> plain object (5 filas)", () => {
       const mapped = ROWS.map(toPlainObject);
       return mapped.length;
     })
-    .add('row -> Stock (5 filas)', () => {
+    .add("row -> Stock (5 filas)", () => {
       const mapped = ROWS.map(toStock);
       return mapped.length;
     })
-    .add('StockQueries.get (lector falso)', async () => {
+    .add("StockQueries.get (lector falso)", async () => {
       await StockQueries.get(reader, {
-        articleId: 'ART-1',
-        warehouseId: 'WH-1',
-        lotId: 'LOT-1',
-        locationId: 'LOC-1-1',
+        articleId: "ART-1",
+        warehouseId: "WH-1",
+        lotId: "LOT-1",
+        locationId: "LOC-1-1",
       });
     });
 
@@ -126,24 +126,34 @@ async function main(argv) {
 
   console.log(
     `tinybench: ${bench.tasks.length} tareas in-process, ${options.iterations || options.time} ` +
-      `${options.iterations ? 'iteraciones' : 'ms'} cada una`,
+      `${options.iterations ? "iteraciones" : "ms"} cada una`,
   );
-  console.log('');
+  console.log("");
   console.log(
-    ['tarea'.padEnd(34), 'ops/s'.padStart(12), 'p50'.padStart(9), 'p99'.padStart(9), 'p999'.padStart(9), 'muestras'.padStart(10)].join(
-      '  ',
-    ),
+    [
+      "tarea".padEnd(34),
+      "ops/s".padStart(12),
+      "p50".padStart(9),
+      "p99".padStart(9),
+      "p999".padStart(9),
+      "muestras".padStart(10),
+    ].join("  "),
   );
   console.log(
-    ['-'.repeat(34), '-'.repeat(12), '-'.repeat(9), '-'.repeat(9), '-'.repeat(9), '-'.repeat(10)].join(
-      '  ',
-    ),
+    [
+      "-".repeat(34),
+      "-".repeat(12),
+      "-".repeat(9),
+      "-".repeat(9),
+      "-".repeat(9),
+      "-".repeat(10),
+    ].join("  "),
   );
 
   for (const task of bench.tasks) {
     const result = task.result;
 
-    if (result.state !== 'completed') {
+    if (result.state !== "completed") {
       console.log(`${task.name.padEnd(34)}  ${result.state}`);
       continue;
     }
@@ -156,12 +166,14 @@ async function main(argv) {
         result.latency.p99.toFixed(3).padStart(9),
         result.latency.p999.toFixed(3).padStart(9),
         String(result.latency.samplesCount).padStart(10),
-      ].join('  '),
+      ].join("  "),
     );
   }
 
-  console.log('');
-  console.log('latencia en ms. Sin base de datos: el bench no mide I/O, mide lo que corre en el proceso.');
+  console.log("");
+  console.log(
+    "latencia en ms. Sin base de datos: el bench no mide I/O, mide lo que corre en el proceso.",
+  );
 }
 
 main(process.argv.slice(2)).catch((error) => {

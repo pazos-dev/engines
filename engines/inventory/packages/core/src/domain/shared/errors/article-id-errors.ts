@@ -1,4 +1,4 @@
-import { DomainError } from './domain-error.js';
+import { DomainError } from "./domain-error.js";
 
 /**
  * Raiz de los errores de la referencia de articulo.
@@ -9,7 +9,7 @@ import { DomainError } from './domain-error.js';
  * un import, y cada error conserva su nombre.
  */
 export class ArticleIdError extends DomainError {
-  static invalid(message = 'article id must be a non-empty string'): ArticleIdError {
-    return new ArticleIdError(message, 'InvalidArticleIdError');
+  static invalid(message = "article id must be a non-empty string"): ArticleIdError {
+    return new ArticleIdError(message, "InvalidArticleIdError");
   }
 }

@@ -1,4 +1,4 @@
-import { DomainError } from './domain-error.js';
+import { DomainError } from "./domain-error.js";
 
 /**
  * Raiz de los errores de la referencia de empresa.
@@ -8,7 +8,7 @@ import { DomainError } from './domain-error.js';
  * problema de almacen ni de existencia, es un problema de la referencia misma.
  */
 export class CompanyIdError extends DomainError {
-  static invalid(message = 'company id must be a non-empty string'): CompanyIdError {
-    return new CompanyIdError(message, 'InvalidCompanyIdError');
+  static invalid(message = "company id must be a non-empty string"): CompanyIdError {
+    return new CompanyIdError(message, "InvalidCompanyIdError");
   }
 }

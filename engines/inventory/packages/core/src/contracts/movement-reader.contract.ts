@@ -1,10 +1,10 @@
-import { deepEqual, equal, ok } from 'node:assert/strict';
-import test from 'node:test';
+import { deepEqual, equal, ok } from "node:assert/strict";
+import test from "node:test";
 
-import type { PageQuery } from '../application/shared/index.js';
-import type { MovementReader } from '../application/movement/index.js';
-import { ArticleId } from '../domain/shared/index.js';
-import { Movement, type MovementId } from '../domain/movement/index.js';
+import type { PageQuery } from "../application/shared/index.js";
+import type { MovementReader } from "../application/movement/index.js";
+import { ArticleId } from "../domain/shared/index.js";
+import { Movement, type MovementId } from "../domain/movement/index.js";
 
 /**
  * `seed` trae exactamente tres movimientos: los casos piden paginas de a dos.
@@ -18,16 +18,16 @@ export interface MovementReaderContractFactory {
   readonly seed: readonly Movement[];
 }
 
-const JANUARY = new Date('2026-01-15T10:00:00.000Z');
+const JANUARY = new Date("2026-01-15T10:00:00.000Z");
 
 function sampleMovement(id: string, quantity: number, occurredAt: Date = JANUARY): Movement {
   return new Movement({
     id,
-    articleId: 'ART-1',
-    reason: 'purchase',
+    articleId: "ART-1",
+    reason: "purchase",
     originWarehouseId: null,
-    destinationWarehouseId: 'WH-1',
-    destinationLocationId: 'LOC-1',
+    destinationWarehouseId: "WH-1",
+    destinationLocationId: "LOC-1",
     quantity,
     occurredAt,
   });
@@ -43,20 +43,20 @@ function referencedMovement(
     readonly reason?: string;
     readonly reference?: string | null;
     readonly articleId?: string;
-    readonly direction?: 'in' | 'out';
+    readonly direction?: "in" | "out";
   } = {},
 ): Movement {
-  const direction = options.direction ?? 'in';
+  const direction = options.direction ?? "in";
 
   return new Movement({
     id,
-    articleId: options.articleId ?? 'ART-1',
-    reason: options.reason ?? 'purchase',
+    articleId: options.articleId ?? "ART-1",
+    reason: options.reason ?? "purchase",
     reference: options.reference ?? null,
-    originWarehouseId: direction === 'out' ? 'WH-1' : null,
-    originLocationId: direction === 'out' ? 'LOC-1' : null,
-    destinationWarehouseId: direction === 'in' ? 'WH-1' : null,
-    destinationLocationId: direction === 'in' ? 'LOC-1' : null,
+    originWarehouseId: direction === "out" ? "WH-1" : null,
+    originLocationId: direction === "out" ? "LOC-1" : null,
+    destinationWarehouseId: direction === "in" ? "WH-1" : null,
+    destinationLocationId: direction === "in" ? "LOC-1" : null,
     quantity: 1,
     occurredAt: JANUARY,
   });
@@ -68,7 +68,7 @@ function ids(movements: readonly Movement[]): readonly string[] {
 
 /** La secuencia tal como llega, sin ordenar: los casos del cursor comparan posiciones, no conjuntos. */
 function sequenceOf(movements: readonly Movement[]): string {
-  return movements.map((movement) => movement.id.value).join('|');
+  return movements.map((movement) => movement.id.value).join("|");
 }
 
 function page(limit: number, offset: number): PageQuery {
@@ -101,12 +101,15 @@ async function walkAfter(
   }
 }
 
-export function movementReaderContract({ createReader, seed }: MovementReaderContractFactory): void {
-  ok(seed.length === 3, 'the seed needs exactly three movements');
+export function movementReaderContract({
+  createReader,
+  seed,
+}: MovementReaderContractFactory): void {
+  ok(seed.length === 3, "the seed needs exactly three movements");
   const second = seed[1];
   ok(second !== undefined);
 
-  test('movement reader finds a stored movement by id', async () => {
+  test("movement reader finds a stored movement by id", async () => {
     const reader = await createReader();
 
     const found = await reader.findById(second.id);
@@ -115,15 +118,15 @@ export function movementReaderContract({ createReader, seed }: MovementReaderCon
     equal(found.id.value, second.id.value);
   });
 
-  test('movement reader answers null for an unknown id', async () => {
+  test("movement reader answers null for an unknown id", async () => {
     const reader = await createReader();
 
-    const found = await reader.findById(sampleMovement('MOV-UNKNOWN', 1).id);
+    const found = await reader.findById(sampleMovement("MOV-UNKNOWN", 1).id);
 
     equal(found, null);
   });
 
-  test('movement reader lists at most the requested limit and skips the offset', async () => {
+  test("movement reader lists at most the requested limit and skips the offset", async () => {
     const reader = await createReader();
 
     const all = await reader.list(page(seed.length, 0));
@@ -132,11 +135,11 @@ export function movementReaderContract({ createReader, seed }: MovementReaderCon
 
     equal(head.length, 2);
     equal(tail.length, 1);
-    equal(ids([...head, ...tail]).join('|'), ids(all).join('|'));
+    equal(ids([...head, ...tail]).join("|"), ids(all).join("|"));
     equal(new Set(ids([...head, ...tail])).size, seed.length);
   });
 
-  test('movement reader never returns more movements than the limit', async () => {
+  test("movement reader never returns more movements than the limit", async () => {
     const reader = await createReader();
 
     const onlyOne = await reader.list(page(1, 0));
@@ -144,16 +147,16 @@ export function movementReaderContract({ createReader, seed }: MovementReaderCon
     equal(onlyOne.length, 1);
   });
 
-  test('movement reader returns the location of each effect of a stored movement', async () => {
+  test("movement reader returns the location of each effect of a stored movement", async () => {
     const reader = await createReader([
       new Movement({
-        id: 'MOV-LOCATED',
-        articleId: 'ART-1',
-        reason: 'adjustment',
-        originWarehouseId: 'WH-1',
-        originLocationId: 'LOC-1',
-        destinationWarehouseId: 'WH-2',
-        destinationLocationId: 'LOC-2',
+        id: "MOV-LOCATED",
+        articleId: "ART-1",
+        reason: "adjustment",
+        originWarehouseId: "WH-1",
+        originLocationId: "LOC-1",
+        destinationWarehouseId: "WH-2",
+        destinationLocationId: "LOC-2",
         quantity: 1,
         occurredAt: JANUARY,
       }),
@@ -172,41 +175,41 @@ export function movementReaderContract({ createReader, seed }: MovementReaderCon
       ),
       [
         [
-          ['WH-1', 'out', 'LOC-1'],
-          ['WH-2', 'in', 'LOC-2'],
+          ["WH-1", "out", "LOC-1"],
+          ["WH-2", "in", "LOC-2"],
         ],
       ],
     );
   });
 
-  test('movement reader lists in the order the movements were recorded', async () => {
+  test("movement reader lists in the order the movements were recorded", async () => {
     const at = (iso: string): Date => new Date(iso);
 
     // La fecha del negocio esta desordenada a proposito: el orden de la historia es el de registro.
     const history = [
-      sampleMovement('MOV-C', 1, at('2026-02-01T00:00:00.000Z')),
-      sampleMovement('MOV-A', 1, at('2026-03-01T00:00:00.000Z')),
-      sampleMovement('MOV-E', 1, at('2026-01-01T00:00:00.000Z')),
-      sampleMovement('MOV-D', 1, at('2026-02-01T00:00:00.000Z')),
-      sampleMovement('MOV-B', 1, at('2026-01-01T00:00:00.000Z')),
+      sampleMovement("MOV-C", 1, at("2026-02-01T00:00:00.000Z")),
+      sampleMovement("MOV-A", 1, at("2026-03-01T00:00:00.000Z")),
+      sampleMovement("MOV-E", 1, at("2026-01-01T00:00:00.000Z")),
+      sampleMovement("MOV-D", 1, at("2026-02-01T00:00:00.000Z")),
+      sampleMovement("MOV-B", 1, at("2026-01-01T00:00:00.000Z")),
     ];
     const reader = await createReader(history);
 
     const listed = await reader.list(page(history.length, 0));
-    const sequence = listed.map((movement) => movement.id.value).join('|');
+    const sequence = listed.map((movement) => movement.id.value).join("|");
 
-    equal(sequence, 'MOV-C|MOV-A|MOV-E|MOV-D|MOV-B');
+    equal(sequence, "MOV-C|MOV-A|MOV-E|MOV-D|MOV-B");
 
     // Dos paginas consecutivas componen la misma secuencia que una sola: el orden es estable.
     const firstPage = await reader.list(page(2, 0));
     const secondPage = await reader.list(page(2, 2));
     const thirdPage = await reader.list(page(2, 4));
 
-    equal([...firstPage, ...secondPage, ...thirdPage].map((m) => m.id.value).join('|'), sequence);
+    equal([...firstPage, ...secondPage, ...thirdPage].map((m) => m.id.value).join("|"), sequence);
   });
 
-  test('movement reader starting from a null cursor returns the same pages as the list', async () => {
-    const history = ['MOV-1', 'MOV-2', 'MOV-3', 'MOV-4', 'MOV-5'].map((id, index) =>
+  test("movement reader starting from a null cursor returns the same pages as the list", async () => {
+    const history = ["MOV-1", "MOV-2", "MOV-3", "MOV-4", "MOV-5"].map((id, index) =>
       sampleMovement(id, index + 1),
     );
     const reader = await createReader(history);
@@ -221,8 +224,8 @@ export function movementReaderContract({ createReader, seed }: MovementReaderCon
     equal(new Set(streamed.map((movement) => movement.id.value)).size, history.length);
   });
 
-  test('movement reader pages exactly the movements after the cursor, without repeats or gaps', async () => {
-    const history = ['MOV-1', 'MOV-2', 'MOV-3', 'MOV-4', 'MOV-5'].map((id, index) =>
+  test("movement reader pages exactly the movements after the cursor, without repeats or gaps", async () => {
+    const history = ["MOV-1", "MOV-2", "MOV-3", "MOV-4", "MOV-5"].map((id, index) =>
       sampleMovement(id, index + 1),
     );
     const reader = await createReader(history);
@@ -238,7 +241,7 @@ export function movementReaderContract({ createReader, seed }: MovementReaderCon
     equal(rest.length, listed.length - 2);
   });
 
-  test('movement reader answers an empty page after the last movement', async () => {
+  test("movement reader answers an empty page after the last movement", async () => {
     const reader = await createReader();
     const listed = await reader.list(page(seed.length, 0));
     const last = listed[listed.length - 1];
@@ -249,40 +252,40 @@ export function movementReaderContract({ createReader, seed }: MovementReaderCon
     equal(after.length, 0);
   });
 
-  test('movement reader returns every reason of a reference and nothing of another', async () => {
+  test("movement reader returns every reason of a reference and nothing of another", async () => {
     const reader = await createReader([
-      referencedMovement('MOV-PURCHASE', { reference: 'SALE-9' }),
-      referencedMovement('MOV-RETURN', { reason: 'return', reference: 'SALE-9' }),
-      referencedMovement('MOV-SALE', { reason: 'sale', reference: 'SALE-9', direction: 'out' }),
-      referencedMovement('MOV-OTHER', { reference: 'OTHER-1' }),
-      referencedMovement('MOV-UNREFERENCED'),
+      referencedMovement("MOV-PURCHASE", { reference: "SALE-9" }),
+      referencedMovement("MOV-RETURN", { reason: "return", reference: "SALE-9" }),
+      referencedMovement("MOV-SALE", { reason: "sale", reference: "SALE-9", direction: "out" }),
+      referencedMovement("MOV-OTHER", { reference: "OTHER-1" }),
+      referencedMovement("MOV-UNREFERENCED"),
     ]);
 
-    const found = await reader.findByReference('SALE-9');
-    const unknown = await reader.findByReference('NOPE-1');
+    const found = await reader.findByReference("SALE-9");
+    const unknown = await reader.findByReference("NOPE-1");
 
-    equal(ids(found).join('|'), ['MOV-PURCHASE', 'MOV-RETURN', 'MOV-SALE'].join('|'));
+    equal(ids(found).join("|"), ["MOV-PURCHASE", "MOV-RETURN", "MOV-SALE"].join("|"));
     equal(unknown.length, 0);
   });
 
-  test('movement reader pages the movements of an article and keeps another article out', async () => {
+  test("movement reader pages the movements of an article and keeps another article out", async () => {
     const reader = await createReader([
-      referencedMovement('MOV-A'),
-      referencedMovement('MOV-B'),
-      referencedMovement('MOV-C'),
-      referencedMovement('MOV-OTHER', { articleId: 'ART-2' }),
+      referencedMovement("MOV-A"),
+      referencedMovement("MOV-B"),
+      referencedMovement("MOV-C"),
+      referencedMovement("MOV-OTHER", { articleId: "ART-2" }),
     ]);
-    const article = new ArticleId('ART-1');
+    const article = new ArticleId("ART-1");
 
     const head = await reader.findByArticle(article, page(2, 0));
     const tail = await reader.findByArticle(article, page(2, 2));
-    const onlyOther = await reader.findByArticle(new ArticleId('ART-2'), page(10, 0));
+    const onlyOther = await reader.findByArticle(new ArticleId("ART-2"), page(10, 0));
 
     equal(head.length, 2);
     equal(tail.length, 1);
     equal(new Set(ids([...head, ...tail])).size, 3);
     ok([...head, ...tail].every((movement) => movement.articleId.value === article.value));
     equal(onlyOther.length, 1);
-    equal(onlyOther[0]?.id.value, 'MOV-OTHER');
+    equal(onlyOther[0]?.id.value, "MOV-OTHER");
   });
 }

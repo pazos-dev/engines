@@ -1,12 +1,12 @@
-import type { LocationId } from '../location/index.js';
-import { DateRules } from '../shared/rules/date.js';
-import { NumberRules } from '../shared/rules/number.js';
-import { TextRules } from '../shared/rules/text.js';
-import { Quantity } from '../shared/value-objects/quantity.js';
-import { StockRules } from '../stock/rules.js';
-import type { LotId } from '../stock/value-objects/lot-id.js';
-import { ReservationError } from './errors.js';
-import { RESERVATION_STATUSES, RESERVATION_TRANSITIONS, type ReservationStatus } from './status.js';
+import type { LocationId } from "../location/index.js";
+import { DateRules } from "../shared/rules/date.js";
+import { NumberRules } from "../shared/rules/number.js";
+import { TextRules } from "../shared/rules/text.js";
+import { Quantity } from "../shared/value-objects/quantity.js";
+import { StockRules } from "../stock/rules.js";
+import type { LotId } from "../stock/value-objects/lot-id.js";
+import { ReservationError } from "./errors.js";
+import { RESERVATION_STATUSES, RESERVATION_TRANSITIONS, type ReservationStatus } from "./status.js";
 
 /** Reglas de la reserva: cantidad, vencimiento, referencia y transiciones de estado. */
 export class ReservationRules {

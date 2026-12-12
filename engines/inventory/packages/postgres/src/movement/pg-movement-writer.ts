@@ -3,11 +3,11 @@ import type {
   Movement,
   MovementInsertion,
   MovementWriter,
-} from '@pazos-dev/inventory-core';
-import { ApplicationError } from '@pazos-dev/inventory-core';
+} from "@pazos-dev/inventory-core";
+import { ApplicationError } from "@pazos-dev/inventory-core";
 
-import type { PgSession } from '../pg/index.js';
-import { PgMovementReader } from './pg-movement-reader.js';
+import type { PgSession } from "../pg/index.js";
+import { PgMovementReader } from "./pg-movement-reader.js";
 
 /**
  * El conflicto se reintenta porque puede ser el de una transaccion que se deshizo, pero reintentar no
@@ -27,7 +27,7 @@ export class MovementReadBackError extends ApplicationError {
   constructor(movementId: string) {
     super(
       `the movement ${movementId} could not be read back after the insert reported a conflict`,
-      'MovementReadBackError',
+      "MovementReadBackError",
     );
 
     this.movementId = movementId;
@@ -77,10 +77,10 @@ export class PgMovementWriter implements MovementWriter {
         movement.reason,
         movement.reference,
         movement.origin?.value ?? null,
-        lotOf(movement, 'out'),
+        lotOf(movement, "out"),
         movement.originLocation?.value ?? null,
         movement.destination?.value ?? null,
-        lotOf(movement, 'in'),
+        lotOf(movement, "in"),
         movement.destinationLocation?.value ?? null,
         movement.quantity.value,
         // `occurred_at` es `timestamptz`: el instante viaja en UTC para que la zona del proceso que
@@ -89,7 +89,7 @@ export class PgMovementWriter implements MovementWriter {
       ]);
 
       if (rows.length > 0) {
-        return { status: 'inserted' };
+        return { status: "inserted" };
       }
 
       const stored = await this.#movements.findById(movement.id);
@@ -97,7 +97,7 @@ export class PgMovementWriter implements MovementWriter {
       // Un conflicto sin fila guardada es el de una transaccion que se deshizo: el hecho sigue sin
       // registrar, asi que la insercion vuelve a ser de este llamado.
       if (stored !== null) {
-        return { status: 'alreadyRecorded', movement: stored };
+        return { status: "alreadyRecorded", movement: stored };
       }
     }
 
@@ -111,7 +111,7 @@ export class PgMovementWriter implements MovementWriter {
  * La entidad no lo guarda como campo propio: los efectos son la unica via por la que declara el lote
  * de cada almacen que toca, y por direccion hay a lo sumo uno.
  */
-function lotOf(movement: Movement, direction: 'in' | 'out'): string | null {
+function lotOf(movement: Movement, direction: "in" | "out"): string | null {
   const effect = movement.effects.find((each) => each.direction === direction);
 
   return effect?.lotId?.value ?? null;

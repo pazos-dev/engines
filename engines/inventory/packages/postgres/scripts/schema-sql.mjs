@@ -1,10 +1,10 @@
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 // La entrada del esquema. Vive en la raiz del paquete porque la ruta es parte del contrato: `psql -f`
 // y el subcamino exportado `./schema.sql` apuntan ahi.
-const ENTRY = fileURLToPath(new URL('../schema.sql', import.meta.url));
+const ENTRY = fileURLToPath(new URL("../schema.sql", import.meta.url));
 
 // `\ir` resuelve contra el archivo que lo incluye, no contra el directorio desde donde se corre.
 const INCLUDE = /^\s*\\ir\s+(\S+)\s*$/;
@@ -31,7 +31,7 @@ function expand(entry) {
 
   include(entry, files, lines);
 
-  return { files, sql: lines.join('') };
+  return { files, sql: lines.join("") };
 }
 
 function include(file, files, lines) {
@@ -43,8 +43,8 @@ function include(file, files, lines) {
 
   files.push(file);
 
-  readFileSync(file, 'utf8')
-    .split('\n')
+  readFileSync(file, "utf8")
+    .split("\n")
     .forEach((line, index) => {
       const included = INCLUDE.exec(line);
 
@@ -57,7 +57,7 @@ function include(file, files, lines) {
       if (META_COMMAND.test(line)) {
         throw new Error(
           `${file}:${index + 1} usa '${line.trim()}': solo se resuelve '\\ir', el resto de los ` +
-            'meta-comandos de psql no llega al cliente de las pruebas',
+            "meta-comandos de psql no llega al cliente de las pruebas",
         );
       }
 

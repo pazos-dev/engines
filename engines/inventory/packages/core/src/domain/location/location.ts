@@ -1,7 +1,7 @@
-import { WarehouseId } from '../warehouse/index.js';
-import type { CreateLocationDto } from './dto.js';
-import { LocationId } from './location-id.js';
-import { LocationRules } from './rules.js';
+import { WarehouseId } from "../warehouse/index.js";
+import type { CreateLocationDto } from "./dto.js";
+import { LocationId } from "./location-id.js";
+import { LocationRules } from "./rules.js";
 
 /**
  * Ubicacion fisica dentro de un almacen: estante, nivel, hueco.

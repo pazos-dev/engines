@@ -1,5 +1,5 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
+import assert from "node:assert/strict";
+import test from "node:test";
 
 import {
   ArticleId,
@@ -11,10 +11,10 @@ import {
   Stock,
   WarehouseId,
   lotIdentity,
-} from '../../dist/index.js';
+} from "../../dist/index.js";
 
-const article = 'ART-1';
-const first = 'WH-1';
+const article = "ART-1";
+const first = "WH-1";
 
 // En una reserva, la ausencia de lote es «cualquiera»; en una existencia es la que no tiene lote.
 const anyLot = null;
@@ -24,7 +24,11 @@ function stock(lotId, quantity, locationId = null) {
   return new Stock({ articleId: article, warehouseId: first, lotId, locationId, quantity });
 }
 
-function reservationOf(id, quantity, { lotId = anyLot, locationId = null, status = 'active' } = {}) {
+function reservationOf(
+  id,
+  quantity,
+  { lotId = anyLot, locationId = null, status = "active" } = {},
+) {
   return new Reservation(
     {
       id,
@@ -86,7 +90,7 @@ function createReservationReader(initial = []) {
     reader: {
       findActiveFor: async (pairs, options) => {
         calls.findActiveFor += 1;
-        const counted = options?.includeExpired === true ? ['active', 'expired'] : ['active'];
+        const counted = options?.includeExpired === true ? ["active", "expired"] : ["active"];
 
         return reservations.filter(
           (reservation) =>
@@ -157,48 +161,48 @@ function summary(levels) {
   ]);
 }
 
-test('the committed quantity without a lot takes the oldest lot first and spills into the next', async () => {
+test("the committed quantity without a lot takes the oldest lot first and spills into the next", async () => {
   const { queries } = lotAvailabilityOf(
-    [stock('LOT-OLD', 5), stock('LOT-NEW', 5)],
-    [reservationOf('RSV-ANY', 7)],
-    new Map([arrivalOf('LOT-OLD', 1), arrivalOf('LOT-NEW', 2)]),
+    [stock("LOT-OLD", 5), stock("LOT-NEW", 5)],
+    [reservationOf("RSV-ANY", 7)],
+    new Map([arrivalOf("LOT-OLD", 1), arrivalOf("LOT-NEW", 2)]),
   );
 
   const levels = await queries.byPair(pairOf());
 
   // El mas viejo se lleva lo que entra en su fisica y el resto pasa al siguiente.
   assert.deepEqual(summary(levels), [
-    ['LOT-OLD', 5, 5, 0],
-    ['LOT-NEW', 5, 2, 3],
+    ["LOT-OLD", 5, 5, 0],
+    ["LOT-NEW", 5, 2, 3],
   ]);
   assert.equal(levels.physical.value, 10);
   assert.equal(levels.reserved.value, 7);
   assert.equal(levels.available.value, 3);
 });
 
-test('a reservation that names a lot binds to that lot whatever its location', async () => {
+test("a reservation that names a lot binds to that lot whatever its location", async () => {
   const { queries } = lotAvailabilityOf(
     // El mismo lote en dos ubicaciones es una sola identidad para el reparto: el lote es identidad,
     // la ubicacion es donde esta.
-    [stock('LOT-OLD', 5, 'LOC-1'), stock('LOT-OLD', 5, 'LOC-2'), stock('LOT-NEW', 5)],
+    [stock("LOT-OLD", 5, "LOC-1"), stock("LOT-OLD", 5, "LOC-2"), stock("LOT-NEW", 5)],
     // La reserva nombra una ubicacion que no guarda ese lote: igual se imputa al lote.
-    [reservationOf('RSV-LOTED', 4, { lotId: 'LOT-NEW', locationId: 'LOC-9' })],
-    new Map([arrivalOf('LOT-OLD', 1), arrivalOf('LOT-NEW', 2)]),
+    [reservationOf("RSV-LOTED", 4, { lotId: "LOT-NEW", locationId: "LOC-9" })],
+    new Map([arrivalOf("LOT-OLD", 1), arrivalOf("LOT-NEW", 2)]),
   );
 
   const levels = await queries.byPair(pairOf());
 
   assert.deepEqual(summary(levels), [
-    ['LOT-OLD', 10, 0, 10],
-    ['LOT-NEW', 5, 4, 1],
+    ["LOT-OLD", 10, 0, 10],
+    ["LOT-NEW", 5, 4, 1],
   ]);
 });
 
-test('a reservation that names a lot the pair has no stock of still binds to that lot', async () => {
+test("a reservation that names a lot the pair has no stock of still binds to that lot", async () => {
   const { queries } = lotAvailabilityOf(
-    [stock('LOT-OLD', 5)],
-    [reservationOf('RSV-LOTED', 3, { lotId: 'LOT-MISSING' })],
-    new Map([arrivalOf('LOT-OLD', 1)]),
+    [stock("LOT-OLD", 5)],
+    [reservationOf("RSV-LOTED", 3, { lotId: "LOT-MISSING" })],
+    new Map([arrivalOf("LOT-OLD", 1)]),
   );
 
   const levels = await queries.byPair(pairOf());
@@ -206,34 +210,34 @@ test('a reservation that names a lot the pair has no stock of still binds to tha
   // El lote elegido no tiene fisica ni historial, pero lo comprometido es suyo: va al final y el par
   // lo cuenta igual, asi la suma de las entradas sigue siendo el total.
   assert.deepEqual(summary(levels), [
-    ['LOT-OLD', 5, 0, 5],
-    ['LOT-MISSING', 0, 3, 0],
+    ["LOT-OLD", 5, 0, 5],
+    ["LOT-MISSING", 0, 3, 0],
   ]);
   assert.equal(levels.reserved.value, 3);
   assert.equal(levels.available.value, 2);
 });
 
-test('a reservation that names no lot goes through the fifo walk', async () => {
+test("a reservation that names no lot goes through the fifo walk", async () => {
   const { queries } = lotAvailabilityOf(
-    [stock('LOT-OLD', 3), stock('LOT-NEW', 6)],
+    [stock("LOT-OLD", 3), stock("LOT-NEW", 6)],
     // Con ubicacion y sin lote sigue siendo «cualquiera»: la ubicacion no imputa, el lote si.
-    [reservationOf('RSV-ANY', 4, { lotId: anyLot, locationId: 'LOC-1' })],
-    new Map([arrivalOf('LOT-OLD', 1), arrivalOf('LOT-NEW', 2)]),
+    [reservationOf("RSV-ANY", 4, { lotId: anyLot, locationId: "LOC-1" })],
+    new Map([arrivalOf("LOT-OLD", 1), arrivalOf("LOT-NEW", 2)]),
   );
 
   const levels = await queries.byPair(pairOf());
 
   assert.deepEqual(summary(levels), [
-    ['LOT-OLD', 3, 3, 0],
-    ['LOT-NEW', 6, 1, 5],
+    ["LOT-OLD", 3, 3, 0],
+    ["LOT-NEW", 6, 1, 5],
   ]);
 });
 
-test('committed quantity beyond every lot keeps the pair total and clamps each lot available', async () => {
+test("committed quantity beyond every lot keeps the pair total and clamps each lot available", async () => {
   const { queries } = lotAvailabilityOf(
-    [stock('LOT-OLD', 2), stock('LOT-NEW', 3)],
-    [reservationOf('RSV-ANY', 9)],
-    new Map([arrivalOf('LOT-OLD', 1), arrivalOf('LOT-NEW', 2)]),
+    [stock("LOT-OLD", 2), stock("LOT-NEW", 3)],
+    [reservationOf("RSV-ANY", 9)],
+    new Map([arrivalOf("LOT-OLD", 1), arrivalOf("LOT-NEW", 2)]),
   );
 
   const levels = await queries.byPair(pairOf());
@@ -242,8 +246,8 @@ test('committed quantity beyond every lot keeps the pair total and clamps each l
   // Cada lote se lleva su fisica y su disponible se recorta en cero; lo que no entra en ningun lote
   // no se le inventa a un lote: queda como la parte sin lote del par.
   assert.deepEqual(summary(levels), [
-    ['LOT-OLD', 2, 2, 0],
-    ['LOT-NEW', 3, 3, 0],
+    ["LOT-OLD", 2, 2, 0],
+    ["LOT-NEW", 3, 3, 0],
     [null, 0, 4, 0],
   ]);
   assert.equal(levels.physical.value, 5);
@@ -252,12 +256,12 @@ test('committed quantity beyond every lot keeps the pair total and clamps each l
   assert.equal(levels.available.value, 0);
 });
 
-test('a lot the history does not have sorts after every lot that has one', async () => {
+test("a lot the history does not have sorts after every lot that has one", async () => {
   const { queries } = lotAvailabilityOf(
-    [stock('LOT-ZULU', 4), stock('LOT-KNOWN', 4), stock('LOT-ALFA', 4)],
-    [reservationOf('RSV-ANY', 5)],
+    [stock("LOT-ZULU", 4), stock("LOT-KNOWN", 4), stock("LOT-ALFA", 4)],
+    [reservationOf("RSV-ANY", 5)],
     // Solo uno tiene llegada; los otros dos no pueden probar que sean mas viejos.
-    new Map([arrivalOf('LOT-KNOWN', 7)]),
+    new Map([arrivalOf("LOT-KNOWN", 7)]),
   );
 
   const levels = await queries.byPair(pairOf());
@@ -265,40 +269,36 @@ test('a lot the history does not have sorts after every lot that has one', async
   // El de llegada va primero y los sin historial despues, desempatados por el id para que dos
   // corridas den el mismo orden.
   assert.deepEqual(summary(levels), [
-    ['LOT-KNOWN', 4, 4, 0],
-    ['LOT-ALFA', 4, 1, 3],
-    ['LOT-ZULU', 4, 0, 4],
+    ["LOT-KNOWN", 4, 4, 0],
+    ["LOT-ALFA", 4, 1, 3],
+    ["LOT-ZULU", 4, 0, 4],
   ]);
 });
 
-test('stock without a lot is its own entry and takes its place in the arrival order', async () => {
+test("stock without a lot is its own entry and takes its place in the arrival order", async () => {
   const { queries } = lotAvailabilityOf(
-    [stock('LOT-OLD', 2), stock(noLot, 4), stock('LOT-NEW', 6)],
-    [reservationOf('RSV-ANY', 8)],
-    new Map([arrivalOf('LOT-OLD', 1), arrivalOf(noLot, 2), arrivalOf('LOT-NEW', 3)]),
+    [stock("LOT-OLD", 2), stock(noLot, 4), stock("LOT-NEW", 6)],
+    [reservationOf("RSV-ANY", 8)],
+    new Map([arrivalOf("LOT-OLD", 1), arrivalOf(noLot, 2), arrivalOf("LOT-NEW", 3)]),
   );
 
   const levels = await queries.byPair(pairOf());
 
   // La existencia sin lote se informa aparte y participa del reparto en su lugar del orden.
   assert.deepEqual(summary(levels), [
-    ['LOT-OLD', 2, 2, 0],
+    ["LOT-OLD", 2, 2, 0],
     [null, 4, 4, 0],
-    ['LOT-NEW', 6, 2, 4],
+    ["LOT-NEW", 6, 2, 4],
   ]);
 });
 
-test('the entries add up to the pair numbers AvailabilityQueries reports', async () => {
-  const stocks = [stock('LOT-OLD', 5, 'LOC-1'), stock(noLot, 3), stock('LOT-NEW', 4, 'LOC-2')];
+test("the entries add up to the pair numbers AvailabilityQueries reports", async () => {
+  const stocks = [stock("LOT-OLD", 5, "LOC-1"), stock(noLot, 3), stock("LOT-NEW", 4, "LOC-2")];
   const reservations = [
-    reservationOf('RSV-LOTED', 2, { lotId: 'LOT-NEW', locationId: 'LOC-2' }),
-    reservationOf('RSV-ANY', 4, { locationId: 'LOC-1' }),
+    reservationOf("RSV-LOTED", 2, { lotId: "LOT-NEW", locationId: "LOC-2" }),
+    reservationOf("RSV-ANY", 4, { locationId: "LOC-1" }),
   ];
-  const entries = new Map([
-    arrivalOf('LOT-OLD', 1),
-    arrivalOf(noLot, 2),
-    arrivalOf('LOT-NEW', 3),
-  ]);
+  const entries = new Map([arrivalOf("LOT-OLD", 1), arrivalOf(noLot, 2), arrivalOf("LOT-NEW", 3)]);
   const stockReader = createStockReader(stocks);
   const reservationReader = createReservationReader(reservations);
   const arrivalReader = createArrivalReader(entries);
@@ -308,31 +308,30 @@ test('the entries add up to the pair numbers AvailabilityQueries reports', async
     reservationReader.reader,
     arrivalReader.reader,
   ).byPair(pairOf());
-  const pair = await new AvailabilityQueries(
-    stockReader.reader,
-    reservationReader.reader,
-  ).byPair(pairOf());
+  const pair = await new AvailabilityQueries(stockReader.reader, reservationReader.reader).byPair(
+    pairOf(),
+  );
 
   const sum = (field) => levels.lots.reduce((total, entry) => total + entry[field].value, 0);
 
-  assert.equal(sum('physical'), pair.physical.value);
-  assert.equal(sum('reserved'), pair.reserved.value);
+  assert.equal(sum("physical"), pair.physical.value);
+  assert.equal(sum("reserved"), pair.reserved.value);
   assert.deepEqual(
     [levels.physical.value, levels.reserved.value, levels.available.value],
     [pair.physical.value, pair.reserved.value, pair.available.value],
   );
-  assert.deepEqual([sum('physical'), sum('reserved')], [12, 6]);
+  assert.deepEqual([sum("physical"), sum("reserved")], [12, 6]);
   // Una lectura por puerto y una sola del orden de ingreso, para el par que se pidio.
   assert.deepEqual(stockReader.calls, { findByPairs: 2 });
   assert.deepEqual(reservationReader.calls, { findActiveFor: 2 });
   assert.deepEqual(arrivalReader.calls, { firstEntryOrder: 1 });
 });
 
-test('the FIFO leaves out what a named reservation already took from the same lot', async () => {
+test("the FIFO leaves out what a named reservation already took from the same lot", async () => {
   const { queries } = lotAvailabilityOf(
-    [stock('LOT-1', 5), stock('LOT-2', 10)],
-    [reservationOf('RSV-NAMED', 4, { lotId: 'LOT-1' }), reservationOf('RSV-ANY', 3)],
-    new Map([arrivalOf('LOT-1', 1), arrivalOf('LOT-2', 2)]),
+    [stock("LOT-1", 5), stock("LOT-2", 10)],
+    [reservationOf("RSV-NAMED", 4, { lotId: "LOT-1" }), reservationOf("RSV-ANY", 3)],
+    new Map([arrivalOf("LOT-1", 1), arrivalOf("LOT-2", 2)]),
   );
 
   const levels = await queries.byPair(pairOf());
@@ -341,7 +340,7 @@ test('the FIFO leaves out what a named reservation already took from the same lo
   // que sobran caen en LOT-2. Si el FIFO tomara la fisica entera del lote, LOT-1 quedaria comprometido
   // por encima de lo que tiene y el sobrante no llegaria al lote nuevo.
   assert.deepEqual(summary(levels), [
-    ['LOT-1', 5, 5, 0],
-    ['LOT-2', 10, 2, 8],
+    ["LOT-1", 5, 5, 0],
+    ["LOT-2", 10, 2, 8],
   ]);
 });

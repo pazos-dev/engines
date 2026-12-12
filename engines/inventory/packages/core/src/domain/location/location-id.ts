@@ -1,5 +1,5 @@
-import { TextRules } from '../shared/rules/text.js';
-import { LocationError } from './errors.js';
+import { TextRules } from "../shared/rules/text.js";
+import { LocationError } from "./errors.js";
 
 /** Identidad de la ubicacion: dos identificadores con el mismo texto son la misma ubicacion. */
 export class LocationId {

@@ -1,7 +1,7 @@
-import type { StockMinimumKey, StockMinimumReader } from '@pazos-dev/inventory-core';
-import { StockMinimum } from '@pazos-dev/inventory-core';
+import type { StockMinimumKey, StockMinimumReader } from "@pazos-dev/inventory-core";
+import { StockMinimum } from "@pazos-dev/inventory-core";
 
-import type { PgSession } from '../pg/index.js';
+import type { PgSession } from "../pg/index.js";
 
 /** Fila de `stock_minimum`: la clave es el par y `minimum` nulo es «sin minimo». */
 type StockMinimumRow = {

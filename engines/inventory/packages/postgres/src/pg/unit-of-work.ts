@@ -1,6 +1,6 @@
-import type { CompanyId, UnitOfWork, UnitOfWorkRequest } from '@pazos-dev/inventory-core';
+import type { CompanyId, UnitOfWork, UnitOfWorkRequest } from "@pazos-dev/inventory-core";
 
-import type { PgSession } from './session.js';
+import type { PgSession } from "./session.js";
 
 /**
  * Las tablas que una reescritura de la proyeccion lee y reemplaza, para la ventana de sistema. Se
@@ -15,7 +15,7 @@ import type { PgSession } from './session.js';
  * dejar afuera. La ventana de una empresa no lo usa —bloquear las tablas frenaria a las demas, que no
  * tienen nada que ver con esa reconstruccion— y coordina con un bloqueo de asesoramiento de su empresa.
  */
-const SYSTEM_WINDOW = 'lock table movement, stock in access exclusive mode';
+const SYSTEM_WINDOW = "lock table movement, stock in access exclusive mode";
 
 /**
  * La transaccion del adaptador: una conexion, un `begin`, y el trabajo adentro.

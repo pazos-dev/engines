@@ -2,18 +2,21 @@
 // `packages/postgres/tests/contracts/registration-race.test.mjs`: el articulo es de otro modulo, no
 // hay minimos, no hay reservas y la ubicacion del efecto existe en su almacen. El resto —movimientos,
 // existencias y unidad de trabajo— va al adaptador real, que es lo que se quiere medir.
-import { BENCH_COMPANY } from './database.mjs';
+import { BENCH_COMPANY } from "./database.mjs";
 
 export function articleCatalog(identities) {
   const policies = new Map(
-    identities.map((identity) => [identity.articleId, identity.lotId === null ? 'none' : 'required']),
+    identities.map((identity) => [
+      identity.articleId,
+      identity.lotId === null ? "none" : "required",
+    ]),
   );
 
   return {
     company: BENCH_COMPANY,
     describe: async (articleId) => ({
       exists: true,
-      lotPolicy: policies.get(articleId.value) ?? 'none',
+      lotPolicy: policies.get(articleId.value) ?? "none",
     }),
   };
 }
@@ -35,7 +38,7 @@ export function reservations() {
 /** El registro solo consume una reserva de su referencia; este hecho no tiene y no llega a escribir. */
 export function reservationWriter() {
   return {
-    insert: async () => ({ status: 'inserted' }),
+    insert: async () => ({ status: "inserted" }),
     updateStatus: async () => false,
   };
 }

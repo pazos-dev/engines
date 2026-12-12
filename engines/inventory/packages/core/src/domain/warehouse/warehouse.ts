@@ -1,6 +1,6 @@
-import type { CreateWarehouseDto } from './dto.js';
-import { WarehouseRules } from './rules.js';
-import { WarehouseId } from './value-objects/warehouse-id.js';
+import type { CreateWarehouseDto } from "./dto.js";
+import { WarehouseRules } from "./rules.js";
+import { WarehouseId } from "./value-objects/warehouse-id.js";
 
 /**
  * Almacen: el lugar fisico o logico donde un articulo tiene existencia.

@@ -1,17 +1,17 @@
-import { deepEqual, equal, ok, rejects } from 'node:assert/strict';
-import test from 'node:test';
+import { deepEqual, equal, ok, rejects } from "node:assert/strict";
+import test from "node:test";
 
 import type {
   StockFilter,
   StockKey,
   StockReader,
   StockRepository,
-} from '../application/stock/index.js';
-import type { PageQuery } from '../application/shared/index.js';
-import { LocationId } from '../domain/location/index.js';
-import { ArticleId } from '../domain/shared/index.js';
-import { LotId, Stock } from '../domain/stock/index.js';
-import { WarehouseId } from '../domain/warehouse/index.js';
+} from "../application/stock/index.js";
+import type { PageQuery } from "../application/shared/index.js";
+import { LocationId } from "../domain/location/index.js";
+import { ArticleId } from "../domain/shared/index.js";
+import { LotId, Stock } from "../domain/stock/index.js";
+import { WarehouseId } from "../domain/warehouse/index.js";
 
 export interface StockReaderContractFactory {
   readonly createReader: () => StockReader | Promise<StockReader>;
@@ -22,15 +22,15 @@ export interface StockReaderContractFactory {
   readonly seedStocks?: (reader: StockReader, stocks: readonly Stock[]) => Promise<void>;
 }
 
-const article = new ArticleId('ART-1');
-const otherArticle = new ArticleId('ART-2');
-const first = new WarehouseId('WH-1');
-const second = new WarehouseId('WH-2');
-const unknown = new WarehouseId('WH-3');
-const lot = new LotId('LOT-1');
-const otherLot = new LotId('LOT-2');
-const location = new LocationId('LOC-1');
-const otherLocation = new LocationId('LOC-2');
+const article = new ArticleId("ART-1");
+const otherArticle = new ArticleId("ART-2");
+const first = new WarehouseId("WH-1");
+const second = new WarehouseId("WH-2");
+const unknown = new WarehouseId("WH-3");
+const lot = new LotId("LOT-1");
+const otherLot = new LotId("LOT-2");
+const location = new LocationId("LOC-1");
+const otherLocation = new LocationId("LOC-2");
 
 /** Una pagina holgada: mas grande que cualquier siembra de estos casos. */
 const all = 10;
@@ -78,7 +78,7 @@ function keyOf(saved: Stock): StockKey {
 
 /** Lote y cantidad, sin almacen: los casos de la lectura por articulo con almacen ya fijan el par. */
 function label(saved: Stock): string {
-  return `${saved.lotId?.value ?? 'none'}:${saved.quantity.value}`;
+  return `${saved.lotId?.value ?? "none"}:${saved.quantity.value}`;
 }
 
 function sortedLabels(stocks: readonly Stock[]): readonly string[] {
@@ -90,19 +90,19 @@ function describeArticleStocks(stocks: readonly Stock[]): readonly string[] {
   return stocks
     .map(
       (saved) =>
-        `${saved.articleId.value}|${saved.warehouseId.value}|${saved.lotId?.value ?? 'none'}|${saved.locationId?.value ?? 'none'}|${saved.quantity.value}`,
+        `${saved.articleId.value}|${saved.warehouseId.value}|${saved.lotId?.value ?? "none"}|${saved.locationId?.value ?? "none"}|${saved.quantity.value}`,
     )
     .sort();
 }
 
 /** La fila en el orden que declara el puerto: almacen, lote y ubicacion, con los nulos primero. */
 function orderOf(saved: Stock): string {
-  return `${saved.warehouseId.value}|${saved.lotId?.value ?? 'none'}|${saved.locationId?.value ?? 'none'}`;
+  return `${saved.warehouseId.value}|${saved.lotId?.value ?? "none"}|${saved.locationId?.value ?? "none"}`;
 }
 
 /** La secuencia tal como llega, sin ordenar: el contrato promete ese orden. */
 function sequenceOf(stocks: readonly Stock[]): string {
-  return stocks.map(orderOf).join(',');
+  return stocks.map(orderOf).join(",");
 }
 
 /** La identidad de cada fila con su cantidad: una fila repetida o salteada cambia el conjunto. */
@@ -198,13 +198,13 @@ export function stockReaderContract({
     // Un lector de solo lectura no siembra solo: sin el gancho no habria caso que correr.
     const saveMany = (reader as Partial<StockRepository>).saveMany;
     if (saveMany === undefined) {
-      throw new Error('the stock reader writes nothing: pass seedStocks to seed it');
+      throw new Error("the stock reader writes nothing: pass seedStocks to seed it");
     }
 
     await saveMany.call(reader, stocks);
   };
 
-  test('stock reader returns every stock of the pair, one per lot, including the one without lot', async () => {
+  test("stock reader returns every stock of the pair, one per lot, including the one without lot", async () => {
     const reader = await createReader();
     await seed(reader, [
       stock(article, first, null, 5),
@@ -216,12 +216,12 @@ export function stockReaderContract({
 
     equal(found.length, 3);
     equal(
-      sortedLabels(found).join('|'),
-      ['none:5', `${lot.value}:7`, `${otherLot.value}:11`].sort().join('|'),
+      sortedLabels(found).join("|"),
+      ["none:5", `${lot.value}:7`, `${otherLot.value}:11`].sort().join("|"),
     );
   });
 
-  test('stock reader keeps other articles and other warehouses out of the pair', async () => {
+  test("stock reader keeps other articles and other warehouses out of the pair", async () => {
     const reader = await createReader();
     await seed(reader, [
       stock(article, first, null, 5),
@@ -241,7 +241,7 @@ export function stockReaderContract({
     );
   });
 
-  test('stock reader returns an empty list for a pair that has nothing', async () => {
+  test("stock reader returns an empty list for a pair that has nothing", async () => {
     const reader = await createReader();
     await seed(reader, [stock(article, first, null, 5)]);
 
@@ -254,7 +254,7 @@ export function stockReaderContract({
     equal(emptyArticle.length, 0);
   });
 
-  test('stock reader returns every warehouse of the article when no warehouse is asked', async () => {
+  test("stock reader returns every warehouse of the article when no warehouse is asked", async () => {
     const reader = await createReader();
     await seed(reader, [
       stock(article, first, null, 5),
@@ -272,7 +272,7 @@ export function stockReaderContract({
       found
         .map(
           (saved) =>
-            `${saved.warehouseId.value}|${saved.lotId?.value ?? 'none'}|${saved.locationId?.value ?? 'none'}|${saved.quantity.value}`,
+            `${saved.warehouseId.value}|${saved.lotId?.value ?? "none"}|${saved.locationId?.value ?? "none"}|${saved.quantity.value}`,
         )
         .sort(),
       [
@@ -285,7 +285,7 @@ export function stockReaderContract({
     );
   });
 
-  test('stock reader answers an empty list for an article that has nothing in any warehouse', async () => {
+  test("stock reader answers an empty list for an article that has nothing in any warehouse", async () => {
     const reader = await createReader();
     await seed(reader, [stock(article, first, null, 5), stock(article, second, lot, 7)]);
 
@@ -294,7 +294,7 @@ export function stockReaderContract({
     equal(nothing.length, 0);
   });
 
-  test('stock reader lists at most the requested limit and skips the offset', async () => {
+  test("stock reader lists at most the requested limit and skips the offset", async () => {
     const reader = await createReader();
     await seed(reader, walkSample());
 
@@ -304,12 +304,12 @@ export function stockReaderContract({
 
     // El salto es del que pide y el orden es el del contrato: la segunda pagina empieza donde termino
     // la primera, y con offset no hay cursor que copiar.
-    equal(sequenceOf(head), 'WH-1|none|none,WH-1|none|LOC-2,WH-1|LOT-1|none');
-    equal(sequenceOf(tail), 'WH-1|LOT-1|LOC-1,WH-2|none|none,WH-2|none|LOC-1');
-    equal(sequenceOf(rest), 'WH-2|LOT-1|LOC-1,WH-2|LOT-1|LOC-2');
+    equal(sequenceOf(head), "WH-1|none|none,WH-1|none|LOC-2,WH-1|LOT-1|none");
+    equal(sequenceOf(tail), "WH-1|LOT-1|LOC-1,WH-2|none|none,WH-2|none|LOC-1");
+    equal(sequenceOf(rest), "WH-2|LOT-1|LOC-1,WH-2|LOT-1|LOC-2");
   });
 
-  test('stock reader answers the same page twice for the same cursor', async () => {
+  test("stock reader answers the same page twice for the same cursor", async () => {
     const reader = await createReader();
     await seed(reader, [
       stock(article, first, null, 5),
@@ -325,7 +325,7 @@ export function stockReaderContract({
     equal(await answer(), await answer());
   });
 
-  test('stock reader pages the article in warehouse, lot and location order with the nulls first', async () => {
+  test("stock reader pages the article in warehouse, lot and location order with the nulls first", async () => {
     const reader = await createReader();
     await seed(reader, walkSample());
 
@@ -336,20 +336,20 @@ export function stockReaderContract({
     equal(
       sequenceOf(allOfIt),
       [
-        'WH-1|none|none',
-        'WH-1|none|LOC-2',
-        'WH-1|LOT-1|none',
-        'WH-1|LOT-1|LOC-1',
-        'WH-2|none|none',
-        'WH-2|none|LOC-1',
-        'WH-2|LOT-1|LOC-1',
-        'WH-2|LOT-1|LOC-2',
-      ].join(','),
+        "WH-1|none|none",
+        "WH-1|none|LOC-2",
+        "WH-1|LOT-1|none",
+        "WH-1|LOT-1|LOC-1",
+        "WH-2|none|none",
+        "WH-2|none|LOC-1",
+        "WH-2|LOT-1|LOC-1",
+        "WH-2|LOT-1|LOC-2",
+      ].join(","),
     );
-    equal(sequenceOf(two), 'WH-1|none|none,WH-1|none|LOC-2');
+    equal(sequenceOf(two), "WH-1|none|none,WH-1|none|LOC-2");
   });
 
-  test('stock reader walks the whole article from a null cursor, the nulls included, without repeating or skipping a stock', async () => {
+  test("stock reader walks the whole article from a null cursor, the nulls included, without repeating or skipping a stock", async () => {
     const reader = await createReader();
     await seed(reader, walkSample());
 
@@ -361,12 +361,12 @@ export function stockReaderContract({
     equal(sequenceOf(streamed), sequenceOf(allOfIt));
     equal(new Set(identitiesOf(streamed)).size, allOfIt.length);
     equal(
-      [...identitiesOf(streamed)].sort().join('|'),
-      [...identitiesOf(allOfIt)].sort().join('|'),
+      [...identitiesOf(streamed)].sort().join("|"),
+      [...identitiesOf(allOfIt)].sort().join("|"),
     );
   });
 
-  test('stock reader pages exactly the stocks after the cursor, without repeats or gaps', async () => {
+  test("stock reader pages exactly the stocks after the cursor, without repeats or gaps", async () => {
     const reader = await createReader();
     await seed(reader, walkSample());
 
@@ -383,7 +383,7 @@ export function stockReaderContract({
     equal(rest.length, allOfIt.length - 1);
   });
 
-  test('stock reader keeps the filter while it walks from a cursor', async () => {
+  test("stock reader keeps the filter while it walks from a cursor", async () => {
     const reader = await createReader();
     await seed(reader, walkSample());
 
@@ -401,7 +401,7 @@ export function stockReaderContract({
     ok(located.every((saved) => saved.locationId?.value === location.value));
   });
 
-  test('stock reader walks the cursor and the offset pages into the same sequence', async () => {
+  test("stock reader walks the cursor and the offset pages into the same sequence", async () => {
     const reader = await createReader();
     await seed(reader, walkSample());
 
@@ -423,7 +423,7 @@ export function stockReaderContract({
     deepEqual([...identitiesOf(byOffset)].sort(), [...identitiesOf(whole)].sort());
   });
 
-  test('stock reader answers an empty page after the last stock', async () => {
+  test("stock reader answers an empty page after the last stock", async () => {
     const reader = await createReader();
     await seed(reader, walkSample());
 
@@ -436,7 +436,7 @@ export function stockReaderContract({
     equal(after.length, 0);
   });
 
-  test('stock reader refuses a cursor that does not exist instead of ending the reading', async () => {
+  test("stock reader refuses a cursor that does not exist instead of ending the reading", async () => {
     const reader = await createReader();
     await seed(reader, walkSample());
 
@@ -444,11 +444,11 @@ export function stockReaderContract({
     // el final: el que recorre el articulo se quedaria con media lista y sin senal de que le falta el
     // resto. Una pagina vacia se lee como el final, asi que el adaptador falla en vez de responderla.
     await rejects(() =>
-      reader.findByArticleAfter(article, key(article, second, new LotId('LOT-ZZZ')), all),
+      reader.findByArticleAfter(article, key(article, second, new LotId("LOT-ZZZ")), all),
     );
   });
 
-  test('stock reader tells an empty article from a cursor that does not exist', async () => {
+  test("stock reader tells an empty article from a cursor that does not exist", async () => {
     const reader = await createReader();
     await seed(reader, [stock(article, first, null, 5)]);
     const stored = (await reader.findByArticleAfter(article, null, all))[0];
@@ -460,7 +460,7 @@ export function stockReaderContract({
     await rejects(() => reader.findByArticleAfter(otherArticle, keyOf(stored), all));
   });
 
-  test('stock reader refuses a cursor whose key names another article', async () => {
+  test("stock reader refuses a cursor whose key names another article", async () => {
     const reader = await createReader();
 
     // Los dos articulos guardan una existencia en el mismo almacen, asi que la clave de uno es un valor
@@ -475,7 +475,7 @@ export function stockReaderContract({
     await rejects(() => reader.findByArticleAfter(article, key(otherArticle, first, null), all));
   });
 
-  test('stock reader refuses a cursor that sorts before the remaining stocks', async () => {
+  test("stock reader refuses a cursor that sorts before the remaining stocks", async () => {
     const reader = await createReader();
     await seed(reader, [stock(article, first, lot, 7), stock(article, first, otherLot, 5)]);
 
@@ -483,11 +483,11 @@ export function stockReaderContract({
     // asi que una comprobacion que esperara una pagina vacia aceptaria el cursor invalido como posicion
     // y el que recorre se saltearia la primera.
     await rejects(() =>
-      reader.findByArticleAfter(article, key(article, first, new LotId('LOT-0')), all),
+      reader.findByArticleAfter(article, key(article, first, new LotId("LOT-0")), all),
     );
   });
 
-  test('stock reader keeps two stocks of the same warehouse and lot apart by location', async () => {
+  test("stock reader keeps two stocks of the same warehouse and lot apart by location", async () => {
     const reader = await createReader();
     await seed(reader, [
       stock(article, first, lot, 5, location),
@@ -505,14 +505,14 @@ export function stockReaderContract({
     equal(found.length, 3);
     equal(
       located
-        .map((saved) => `${saved.locationId?.value ?? 'none'}:${saved.quantity.value}`)
+        .map((saved) => `${saved.locationId?.value ?? "none"}:${saved.quantity.value}`)
         .sort()
-        .join('|'),
-      ['none:11', `${location.value}:5`, `${otherLocation.value}:7`].sort().join('|'),
+        .join("|"),
+      ["none:11", `${location.value}:5`, `${otherLocation.value}:7`].sort().join("|"),
     );
   });
 
-  test('stock reader answers every stock of a location, whatever the article and lot', async () => {
+  test("stock reader answers every stock of a location, whatever the article and lot", async () => {
     const reader = await createReader();
     await seed(reader, [
       stock(article, first, null, 5, location),
@@ -523,14 +523,14 @@ export function stockReaderContract({
     ]);
 
     const found = await reader.findByLocation(location);
-    const empty = await reader.findByLocation(new LocationId('LOC-3'));
+    const empty = await reader.findByLocation(new LocationId("LOC-3"));
 
     // La ubicacion agrupa articulos y lotes distintos, y no trae otra ubicacion ni la existencia sin ubicar.
     deepEqual(
       found
         .map(
           (saved) =>
-            `${saved.articleId.value}|${saved.lotId?.value ?? 'none'}|${saved.quantity.value}`,
+            `${saved.articleId.value}|${saved.lotId?.value ?? "none"}|${saved.quantity.value}`,
         )
         .sort(),
       [
@@ -542,7 +542,7 @@ export function stockReaderContract({
     equal(empty.length, 0);
   });
 
-  test('stock reader narrows the article by location and by location together with a warehouse', async () => {
+  test("stock reader narrows the article by location and by location together with a warehouse", async () => {
     const reader = await createReader();
     await seed(reader, [
       stock(article, first, lot, 5, location),
@@ -575,7 +575,7 @@ export function stockReaderContract({
     deepEqual(describeArticleStocks(elsewhere), []);
   });
 
-  test('stock reader reads several pairs in one call and answers nothing for an empty list', async () => {
+  test("stock reader reads several pairs in one call and answers nothing for an empty list", async () => {
     const reader = await createReader();
     await seed(reader, [
       stock(article, first, null, 5),
@@ -592,14 +592,16 @@ export function stockReaderContract({
     // Los dos pares en una lectura, y el par de otro articulo afuera.
     deepEqual(
       found
-        .map((saved) => `${saved.articleId.value}|${saved.warehouseId.value}|${saved.quantity.value}`)
+        .map(
+          (saved) => `${saved.articleId.value}|${saved.warehouseId.value}|${saved.quantity.value}`,
+        )
         .sort(),
       [`${article.value}|${first.value}|5`, `${article.value}|${second.value}|7`].sort(),
     );
     equal(empty.length, 0);
   });
 
-  test('stock reader answers whether a warehouse has any stock at all', async () => {
+  test("stock reader answers whether a warehouse has any stock at all", async () => {
     const reader = await createReader();
     await seed(reader, [stock(article, first, null, 0)]);
 
@@ -608,7 +610,7 @@ export function stockReaderContract({
     equal(await reader.existsInWarehouse(unknown), false);
   });
 
-  test('stock reader returns only the stocks that exist', async () => {
+  test("stock reader returns only the stocks that exist", async () => {
     const reader = await createReader();
     await seed(reader, [stock(article, first, null, 5), stock(otherArticle, first, null, 7)]);
 

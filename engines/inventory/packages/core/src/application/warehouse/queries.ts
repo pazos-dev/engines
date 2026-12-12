@@ -1,7 +1,7 @@
-import { WarehouseId, type Warehouse } from '../../domain/warehouse/index.js';
-import type { Page, PageQuery } from '../shared/index.js';
-import { PaginationRules } from '../shared/pagination/rules.js';
-import type { WarehouseReader } from './ports.js';
+import { WarehouseId, type Warehouse } from "../../domain/warehouse/index.js";
+import type { Page, PageQuery } from "../shared/index.js";
+import { PaginationRules } from "../shared/pagination/rules.js";
+import type { WarehouseReader } from "./ports.js";
 
 export class WarehouseQueries {
   private constructor() {}
