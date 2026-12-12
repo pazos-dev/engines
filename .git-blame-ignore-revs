@@ -1,0 +1,6 @@
+# Los commits de reformateo no dicen nada sobre quien escribio el codigo: git blame los saltea.
+# Configuracion: git config blame.ignoreRevsFile .git-blame-ignore-revs
+8c039b9d3c297dfcd44ae3de1ab3391e5a20411c
+caeec186e2b2f2e5815d41f1058ca5452902abe8
+7ef2de178d0b1af3db541622c056a0e7237ec66a
+c9090e6b5b9b2dfeba88a128f2bf18d0c1b11b35
