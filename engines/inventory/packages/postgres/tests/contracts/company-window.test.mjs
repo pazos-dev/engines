@@ -76,6 +76,24 @@ function dependencies(stocks, movements, unitOfWork) {
   };
 }
 
+/**
+ * Espera acotada: consulta la condicion cada 10 ms hasta el plazo.
+ *
+ * Un `sleep(300)` fijo medía la maquina, no el contrato: bajo carga el otro camino no llegaba a
+ * terminar en 300 ms y la prueba fallaba por su propio reloj. Lo que se afirma es que termina
+ * mientras la ventana sigue abierta, no que termine rapido.
+ */
+async function waitUntil(isReady, timeoutMs = 5_000) {
+  const deadline = Date.now() + timeoutMs;
+
+  while (!isReady()) {
+    if (Date.now() > deadline) return false;
+    await sleep(10);
+  }
+
+  return true;
+}
+
 /** Dos promesas: una avisa que el punto se alcanzo, la otra lo suelta. */
 function gate() {
   let open;
@@ -163,8 +181,7 @@ test("a rebuild of one company does not wait for a registration of another", asy
 
   let advanced = false;
   try {
-    await sleep(300);
-    advanced = rebuilt;
+    advanced = await waitUntil(() => rebuilt);
   } finally {
     // La pausa se suelta siempre: una guarda que falla no puede dejar la transaccion abierta.
     paused.release();
@@ -215,8 +232,7 @@ test("a registration of another company does not wait for the rebuild window", a
 
   let advanced = false;
   try {
-    await sleep(300);
-    advanced = registered;
+    advanced = await waitUntil(() => registered);
   } finally {
     paused.release();
   }
@@ -319,8 +335,7 @@ test("two companies rebuild at the same time", async () => {
 
   let advanced = false;
   try {
-    await sleep(300);
-    advanced = betaRebuilt;
+    advanced = await waitUntil(() => betaRebuilt);
   } finally {
     holdOpen.release();
   }
