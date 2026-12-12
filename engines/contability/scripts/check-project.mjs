@@ -1,5 +1,10 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, extname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+// La base es la carpeta del propio script, no el cwd de quien lo invoca: asi se puede correr desde la
+// raiz del monorepo (`node engines/contability/scripts/check-project.mjs`) sin `cd` de por medio.
+process.chdir(resolve(dirname(fileURLToPath(import.meta.url)), ".."));
 
 const root = process.cwd();
 const errors = [];
@@ -11,7 +16,6 @@ const required = [
   "SKILLS-INCLUIDAS.md",
   "VALIDACION.md",
   "package.json",
-  "pnpm-workspace.yaml",
   "packages/core/package.json",
   "packages/core/tsconfig.json",
   "packages/core/tsconfig.build.json",
@@ -78,6 +82,12 @@ for (const path of [
   required.push(`packages/core/src/${path}`);
 }
 for (const file of required) if (!existsSync(file)) errors.push(`Falta ${file}`);
+
+// Desde la mudanza a monorepo hay un solo `pnpm-workspace.yaml`, en la raiz del repositorio: dos
+// niveles arriba de este motor. El archivo del motor ya no existe y no tiene que existir.
+if (!existsSync(resolve(root, "..", "..", "pnpm-workspace.yaml"))) {
+  errors.push("Falta pnpm-workspace.yaml en la raiz del monorepo");
+}
 
 function filesIn(directory) {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {

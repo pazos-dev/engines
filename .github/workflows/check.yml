@@ -78,6 +78,10 @@ jobs:
 
       - run: pnpm lint
 
+      # El validador estructural de contability: rutas, enlaces locales, front-matter de las skills y
+      # configuracion. Corre sobre su propia carpeta, asi que no depende del cwd.
+      - run: pnpm check:structure
+
       - run: pnpm check
 
       # `format:check` covers the code of every engine from one configuration at the root; the
