@@ -4,11 +4,7 @@ import type ArticleRepository from "../core/domain/article/articleRepository.js"
 import type AttributeRepository from "../core/domain/attribute/attributeRepository.js";
 import type CategoryRepository from "../core/domain/category/categoryRepository.js";
 import type CompatibilityRepository from "../core/domain/compatibility/compatibilityRepository.js";
-import { DEFAULT_CATALOG_NAME } from "./catalog.js";
-import createSchema, {
-  assertCatalogName,
-  type CreateSchemaOptions,
-} from "./createSchema.js";
+import createSchema, { assertCatalogName, type CreateSchemaOptions } from "./createSchema.js";
 import PostgresArticleRepository from "./articles/repository.js";
 import PostgresAttributeRepository from "./attributes/repository.js";
 import PostgresCategoryRepository from "./categories/repository.js";
@@ -62,10 +58,7 @@ export default class Postgres {
   }
 
   /** El repositorio de compatibilidades sobre el pool; ver `articles` para el catálogo. */
-  static compatibilities(
-    pool: Pool,
-    catalogName: string,
-  ): CompatibilityRepository {
+  static compatibilities(pool: Pool, catalogName: string): CompatibilityRepository {
     return new PostgresCompatibilityRepository(
       new PostgresSession(pool),
       catalogSchemasOf(assertCatalogName(catalogName)),

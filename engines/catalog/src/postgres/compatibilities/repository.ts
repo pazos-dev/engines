@@ -4,7 +4,8 @@ import {
   CompatibilityAlreadyExistsError,
   CompatibilityNotFoundError,
 } from "../../core/application/compatibility/compatibilityErrors.js";
-import Compatibility, {
+import type Compatibility from "../../core/domain/compatibility/compatibility.js";
+import {
   comparableValue,
   type CompatibilityValue,
 } from "../../core/domain/compatibility/compatibility.js";
@@ -37,8 +38,7 @@ const signatureOf = (compatibility: Compatibility): string =>
  * Un `sha256` de la firma canónica: dos enunciados iguales dan el mismo resumen y
  * el almacén los rechaza sin mirar el tamaño del objetivo.
  */
-const hashOf = (signature: string): string =>
-  createHash("sha256").update(signature).digest("hex");
+const hashOf = (signature: string): string => createHash("sha256").update(signature).digest("hex");
 
 /**
  * Guarda y elimina las compatibilidades en PostgreSQL.
@@ -75,9 +75,7 @@ export default class PostgresCompatibilityRepository implements CompatibilityRep
     return this.queries.findByArticleId(articleId);
   }
 
-  async findMatching(
-    values: readonly CompatibilityValue[],
-  ): Promise<readonly Compatibility[]> {
+  async findMatching(values: readonly CompatibilityValue[]): Promise<readonly Compatibility[]> {
     return this.queries.findMatching(values);
   }
 
@@ -125,10 +123,9 @@ export default class PostgresCompatibilityRepository implements CompatibilityRep
   async removeByArticleId(articleId: string): Promise<void> {
     // Sin error cuando el artículo no declaró nada: es la limpieza de una baja.
     await this.session.transaction(async () => {
-      await this.session.query(
-        `delete from ${this.own}.compatibilities where article_id = $1`,
-        [articleId],
-      );
+      await this.session.query(`delete from ${this.own}.compatibilities where article_id = $1`, [
+        articleId,
+      ]);
     });
   }
 
@@ -140,9 +137,7 @@ export default class PostgresCompatibilityRepository implements CompatibilityRep
    * y compara la firma completa, así que un choque de resumen no inventa un
    * duplicado ni deja pasar el de verdad.
    */
-  private async ensureIsDeclarable(
-    compatibility: Compatibility,
-  ): Promise<void> {
+  private async ensureIsDeclarable(compatibility: Compatibility): Promise<void> {
     const signature = signatureOf(compatibility);
     const { rows } = await this.session.query<{
       id: string;

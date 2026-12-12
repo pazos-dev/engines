@@ -7,7 +7,7 @@ import {
   CompatibilityAttributeNotFoundError,
   CompatibilityNotFoundError,
 } from "../../../../src/core/application/compatibility/compatibilityErrors.js";
-import ApplicationError from "../../../../src/core/application/shared/applicationError.js";
+import type ApplicationError from "../../../../src/core/application/shared/applicationError.js";
 import Article from "../../../../src/core/domain/article/article.js";
 import Attribute from "../../../../src/core/domain/attribute/attribute.js";
 import type AttributeRepository from "../../../../src/core/domain/attribute/attributeRepository.js";
@@ -70,9 +70,7 @@ const givenArticle = async (
 };
 
 /** Captura el rechazo: hay reglas que exigen distinguir un código de otro. */
-const rejectionOf = async (
-  operation: () => Promise<unknown>,
-): Promise<Error> => {
+const rejectionOf = async (operation: () => Promise<unknown>): Promise<Error> => {
   try {
     await operation();
   } catch (error) {
@@ -143,10 +141,7 @@ describe("CompatibilityCommands.declare", () => {
     expect(await compatibility.findById(declared.id)).toBe(declared);
     expect(declared.articleId).toBe("art-1");
     expect(declared.effect).toBe("include");
-    expect(declared.target).toEqual([
-      pair("at-marca", "Samsung"),
-      pair("at-modelo", "A02"),
-    ]);
+    expect(declared.target).toEqual([pair("at-marca", "Samsung"), pair("at-modelo", "A02")]);
   });
 
   it("acepta un objetivo vacío: sirve para todos", async () => {
@@ -195,15 +190,9 @@ describe("CompatibilityCommands.declare", () => {
 
   it("no lee el puerto de atributos cuando el objetivo es vacío", async () => {
     const { articles } = await scenario();
-    const attributes = new CountingAttributeRepository(
-      new InMemoryAttributeRepository(),
-    );
+    const attributes = new CountingAttributeRepository(new InMemoryAttributeRepository());
     const compatibility = new InMemoryCompatibilityRepository();
-    const commands = new CompatibilityCommands(
-      compatibility,
-      articles,
-      attributes,
-    );
+    const commands = new CompatibilityCommands(compatibility, articles, attributes);
     const articleId = await givenArticle(articles, "art-1", "Pin de carga");
 
     await commands.declare({ articleId, effect: "include", target: [] });
@@ -245,9 +234,7 @@ describe("CompatibilityCommands.declare", () => {
     const error = await rejectionOf(() => commands.declare(input));
 
     expect(error).toBeInstanceOf(CompatibilityAlreadyExistsError);
-    expect((error as ApplicationError).code).toBe(
-      "COMPATIBILITY_ALREADY_EXISTS",
-    );
+    expect((error as ApplicationError).code).toBe("COMPATIBILITY_ALREADY_EXISTS");
   });
 
   it("considera duplicado el mismo objetivo escrito en otro orden o con otro plegado", async () => {
@@ -267,9 +254,7 @@ describe("CompatibilityCommands.declare", () => {
       }),
     );
 
-    expect((error as ApplicationError).code).toBe(
-      "COMPATIBILITY_ALREADY_EXISTS",
-    );
+    expect((error as ApplicationError).code).toBe("COMPATIBILITY_ALREADY_EXISTS");
   });
 
   it("acepta el mismo objetivo con el efecto contrario", async () => {

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import CompatibilityCommands from "../../../../src/core/application/compatibility/compatibilityCommands.js";
 import CompatibilityQueries from "../../../../src/core/application/compatibility/compatibilityQueries.js";
-import ApplicationError from "../../../../src/core/application/shared/applicationError.js";
+import type ApplicationError from "../../../../src/core/application/shared/applicationError.js";
 import Article from "../../../../src/core/domain/article/article.js";
 import Attribute from "../../../../src/core/domain/attribute/attribute.js";
 import Category from "../../../../src/core/domain/category/category.js";
@@ -77,9 +77,7 @@ const declare = async (
 };
 
 /** Captura el rechazo: los casos distinguen el código del error, no el mensaje. */
-const rejectionOf = async (
-  operation: () => Promise<unknown>,
-): Promise<Error> => {
+const rejectionOf = async (operation: () => Promise<unknown>): Promise<Error> => {
   try {
     await operation();
   } catch (error) {
@@ -96,8 +94,7 @@ const rejectionOf = async (
 /** Los ids de la página con su veredicto: el orden de salida es parte del contrato. */
 const verdictsOf = (
   result: Awaited<ReturnType<CompatibilityQueries["search"]>>,
-): readonly string[] =>
-  result.items.map((item) => `${item.article.id}:${item.verdict}`);
+): readonly string[] => result.items.map((item) => `${item.article.id}:${item.verdict}`);
 
 describe("CompatibilityQueries.search", () => {
   it("devuelve los artículos que declararon, con su veredicto", async () => {
@@ -147,22 +144,15 @@ describe("CompatibilityQueries.search", () => {
       values: [pair("at-marca", "Samsung"), pair("at-modelo", "A54")],
     });
 
-    expect(verdictsOf(samsungA02)).toEqual([
-      "art-1:excluded",
-      "art-2:included",
-    ]);
+    expect(verdictsOf(samsungA02)).toEqual(["art-1:excluded", "art-2:included"]);
     expect(verdictsOf(samsungA54)).toEqual(["art-1:included"]);
   });
 
   it("a igual especificidad gana el exclude, también a través de la consulta", async () => {
     const { articles, commands, queries } = await scenario();
     const articleId = await givenArticle(articles, "art-1", "Pantalla A02");
-    await declare(commands, articleId, "include", [
-      pair("at-marca", "Samsung"),
-    ]);
-    await declare(commands, articleId, "exclude", [
-      pair("at-marca", "Samsung"),
-    ]);
+    await declare(commands, articleId, "include", [pair("at-marca", "Samsung")]);
+    await declare(commands, articleId, "exclude", [pair("at-marca", "Samsung")]);
 
     const result = await queries.search({
       values: [pair("at-marca", "Samsung")],
@@ -212,9 +202,7 @@ describe("CompatibilityQueries.search", () => {
   it("rechaza una página inválida antes de leer", async () => {
     const { queries } = await scenario();
 
-    const error = await rejectionOf(() =>
-      queries.search({ values: [], page: { limit: 0 } }),
-    );
+    const error = await rejectionOf(() => queries.search({ values: [], page: { limit: 0 } }));
 
     expect((error as ApplicationError).code).toBe("PAGE_INVALID");
   });
@@ -235,9 +223,7 @@ describe("CompatibilityQueries.search", () => {
   it("rechaza un equipo con un valor vacío", async () => {
     const { queries } = await scenario();
 
-    const error = await rejectionOf(() =>
-      queries.search({ values: [pair("at-marca", "  ")] }),
-    );
+    const error = await rejectionOf(() => queries.search({ values: [pair("at-marca", "  ")] }));
 
     expect((error as ApplicationError).code).toBe("COMPATIBILITY_INVALID");
   });
@@ -260,17 +246,12 @@ describe("CompatibilityQueries.ofArticle", () => {
   it("devuelve los enunciados del artículo", async () => {
     const { articles, commands, queries } = await scenario();
     const articleId = await givenArticle(articles, "art-1", "Pantalla A02");
-    await declare(commands, articleId, "include", [
-      pair("at-marca", "Samsung"),
-    ]);
+    await declare(commands, articleId, "include", [pair("at-marca", "Samsung")]);
     await declare(commands, articleId, "exclude", []);
 
     const statements = await queries.ofArticle(articleId);
 
-    expect(statements.map((statement) => statement.effect)).toEqual([
-      "include",
-      "exclude",
-    ]);
+    expect(statements.map((statement) => statement.effect)).toEqual(["include", "exclude"]);
   });
 
   it("devuelve una lista vacía si el artículo no declaró nada", async () => {
