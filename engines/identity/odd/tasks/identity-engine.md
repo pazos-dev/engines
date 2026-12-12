@@ -349,3 +349,22 @@ Estado: **diseño cerrado y plan escrito. Cero código.**
 Tablas (12 + auditoría): `user`, `credential`, `session`, `company`, `membership`, `membership_role`,
 `role`, `role_permission`, `permission`, `company_disabled_permission`, `invitation`,
 `identity_challenge`, `security_audit`.
+
+- **L7** (2026-12-12, T1 ejecutada en la rama `feat/identity-core`): el paquete existe y verifica.
+  `7113703` trae el plan y la convención del motor — 696 líneas de documento en un solo commit, así que ese
+  slice se aparta del objetivo de ~400: es prosa ya escrita y revisada, no comportamiento nuevo. `cb76f84`
+  trae el scaffold: `@pazos-dev/identity-core` en `0.0.0` sin subpath `./contracts` (D9), el par
+  `tsconfig.json` + `tsconfig.build.json` copiado de `inventory/packages/core`, `scripts/run-tests.mjs`,
+  `LICENSE`, README del paquete, los barriles `src/index.ts` → `domain/index.ts` →
+  `domain/shared/index.ts` y dos pruebas (`public-api.test.mjs` y el contrato de `DomainError`).
+- **L8** (2026-12-12, desvío registrado en T1): `DomainError` se adelantó de T2 a T1. Un scaffold sin
+  símbolos no existe: el linter rechaza el archivo vacío (`unicorn/no-empty-file`) y el `export {}` que lo
+  haría módulo (`unicorn/require-module-specifiers`), y apagar la regla para que pase es debilitar el gate.
+  La base de errores (D8) es el símbolo real más chico y todo error posterior la extiende; el resto de T2
+  —objetos de valor, errores por agregado, `User` y `Company` con estados— sigue en T2. API pública hoy:
+  `["DomainError"]`. Gate verificado: `pnpm check` exit 0 (identity-core 3 pruebas), `pnpm lint` exit 0,
+  `pnpm format:check` exit 0.
+- **L9** (2026-12-12, huecos abiertos, sin decidir): `docs/engineering-standard.md:13-15` no tiene fila para
+  `identity` en el paso obligatorio por la ingeniería pragmática del motor —se usó la de `inventory`, que es
+  la referencia de forma—; `engines/identity/` no tiene `package.json` de raíz aunque `inventory` y
+  `contability` sí, y T1 no lo pide; el workflow de publicación es `publish.yml`, que es lo que nombra T17.
