@@ -312,35 +312,33 @@ test("a team and its membership list are frozen", () => {
 });
 
 test("a suspended owner cannot remove another owner", () => {
-  const active = aMembership("m-a", [OWNER]);
-  const suspended = aMembership("m-b", [OWNER], { status: "suspended" });
-  const team = aTeam(active, suspended);
+  const target = aMembership("m-a", [OWNER]);
+  const actor = aMembership("m-b", [OWNER], { status: "suspended" });
+  const team = aTeam(target, actor);
 
-  assert.throws(() => team.remove(active.id, suspended.id), aRefusal("InactiveActorError"));
+  // remove(target, actor): primero a quien se le da de baja, despues quien la ejecuta. La guarda
+  // del actor activo corre antes de mirar al objetivo (L7), asi que el error es el uniforme.
+  assert.throws(() => team.remove(target.id, actor.id), aRefusal("InactiveActorError"));
 });
 
 test("a suspended or removed actor cannot remove an active member", () => {
   for (const status of ["suspended", "removed"]) {
-    const team = aTeam(
-      aMembership("m-1", [OWNER]),
-      aMembership("m-victim", [MEMBER]),
-      aMembership("m-actor", [MEMBER], { status }),
-    );
+    const target = aMembership("m-victim", [MEMBER]);
+    const actor = aMembership("m-actor", [MEMBER], { status });
+    const team = aTeam(aMembership("m-1", [OWNER]), target, actor);
 
-    assert.throws(
-      () => team.remove(new MembershipId("m-victim"), new MembershipId("m-actor")),
-      aRefusal("InactiveActorError"),
-    );
+    assert.throws(() => team.remove(target.id, actor.id), aRefusal("InactiveActorError"));
   }
 });
 
 test("a suspended owner cannot demote another owner", () => {
-  const active = aMembership("m-a", [OWNER]);
-  const suspended = aMembership("m-b", [OWNER], { status: "suspended" });
-  const team = aTeam(active, suspended);
+  const target = aMembership("m-a", [OWNER]);
+  const actor = aMembership("m-b", [OWNER], { status: "suspended" });
+  const team = aTeam(target, actor);
 
+  // demote(target, actor): mismo orden que remove.
   assert.throws(
-    () => team.demote(active.id, suspended.id),
+    () => team.demote(target.id, actor.id),
     aRefusal("InactiveActorCannotChangeOwnerError"),
   );
 });
