@@ -1,0 +1,196 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { RoleManagementError } from "../../dist/index.js";
+import { buildRole } from "./authorization-fakes.mjs";
+import { buildMembership } from "./company-fakes.mjs";
+import {
+  ADMIN_ROLE,
+  ADMIN_USER,
+  aWorld,
+  COMPANY,
+  OTHER_COMPANY,
+  OWNER_ROLE,
+  OWNER_USER,
+  READER_ROLE,
+  standardMemberships,
+  standardRoles,
+  WIDE_ROLE,
+} from "./role-world.mjs";
+
+async function rejectsWith(promise, name) {
+  await assert.rejects(promise, (error) => {
+    assert.equal(error.name, name);
+    return true;
+  });
+}
+
+test("assignRole assigns the role to the membership and persists it", async () => {
+  const world = aWorld();
+
+  const { membership } = await world.assign({ membershipId: "m-2", roleId: READER_ROLE });
+
+  assert.deepEqual(
+    membership.roleIds.map((roleId) => roleId.value),
+    [ADMIN_ROLE, READER_ROLE],
+  );
+  assert.deepEqual(
+    world.memberships.byId("m-2").roleIds.map((roleId) => roleId.value),
+    [ADMIN_ROLE, READER_ROLE],
+  );
+  assert.equal(world.memberships.calls.update, 1);
+});
+
+test("assignRole assigns a role whose keys are all inside the set of the actor", async () => {
+  const world = aWorld();
+
+  // El admin solo tiene `identity.role.manage` e `inventory.stock.read`, y `r-reader` es exactamente
+  // esa segunda clave: es subconjunto, asi que se puede asignar (D23).
+  const { membership } = await world.assign({
+    membershipId: "m-1",
+    roleId: READER_ROLE,
+    actorUserId: ADMIN_USER,
+  });
+
+  assert.deepEqual(
+    membership.roleIds.map((roleId) => roleId.value),
+    [OWNER_ROLE, READER_ROLE],
+  );
+});
+
+test("assignRole refuses a role with a key the actor does not have", async () => {
+  const world = aWorld();
+
+  await assert.rejects(
+    world.assign({ membershipId: "m-2", roleId: OWNER_ROLE, actorUserId: ADMIN_USER }),
+    (error) => {
+      assert.ok(error instanceof RoleManagementError);
+      assert.equal(error.name, "RoleEscalationDeniedError");
+      // Nombra el rol que se quizo asignar; nunca enumera el conjunto del actor (D23, D37).
+      assert.match(error.message, /owner/);
+      assert.doesNotMatch(error.message, /identity\.role\.manage/);
+      assert.doesNotMatch(error.message, /inventory\.stock\.read/);
+      return true;
+    },
+  );
+  assert.equal(world.memberships.calls.update, 0);
+  assert.deepEqual(
+    world.memberships.byId("m-2").roleIds.map((roleId) => roleId.value),
+    [ADMIN_ROLE],
+  );
+});
+
+test("assignRole compares the set of keys, never the name of the role", async () => {
+  const world = aWorld({
+    roles: [
+      ...standardRoles(),
+      // Un rol que se llama `owner` y no es el rol de ownership: por nombre asustaria, por claves
+      // esta dentro del conjunto del admin, asi que se asigna (D23).
+      buildRole({
+        id: "r-named-owner",
+        companyId: COMPANY,
+        name: "owner",
+        permissionKeys: ["inventory.stock.read"],
+      }),
+    ],
+  });
+
+  const { membership } = await world.assign({
+    membershipId: "m-2",
+    roleId: "r-named-owner",
+    actorUserId: ADMIN_USER,
+  });
+
+  assert.deepEqual(
+    membership.roleIds.map((roleId) => roleId.value),
+    [ADMIN_ROLE, "r-named-owner"],
+  );
+});
+
+test("assignRole refuses a role that does not belong to the company", async () => {
+  const world = aWorld();
+
+  await rejectsWith(world.assign({ roleId: "r-unknown" }), "RoleNotFoundError");
+  await rejectsWith(
+    world.assign({ companyId: OTHER_COMPANY, roleId: WIDE_ROLE }),
+    "RoleNotFoundError",
+  );
+  assert.equal(world.memberships.calls.update, 0);
+});
+
+test("assignRole refuses a membership that is not in the company", async () => {
+  const world = aWorld({
+    memberships: [
+      ...standardMemberships(),
+      buildMembership({ id: "m-9", companyId: OTHER_COMPANY, userId: "user-9", roleIds: [] }),
+    ],
+  });
+
+  await rejectsWith(world.assign({ membershipId: "m-unknown" }), "MembershipNotFoundError");
+  await rejectsWith(world.assign({ membershipId: "m-9" }), "MembershipNotFoundError");
+  assert.equal(world.memberships.calls.update, 0);
+});
+
+test("assigning the same role twice does not duplicate it", async () => {
+  const world = aWorld();
+
+  await world.assign({ membershipId: "m-2", roleId: READER_ROLE });
+  const { membership } = await world.assign({ membershipId: "m-2", roleId: READER_ROLE });
+
+  assert.deepEqual(
+    membership.roleIds.map((roleId) => roleId.value),
+    [ADMIN_ROLE, READER_ROLE],
+  );
+});
+
+test("assignRole resolves the permissions of the actor once per request", async () => {
+  const world = aWorld();
+
+  await world.assign({ membershipId: "m-2", roleId: READER_ROLE, actorUserId: OWNER_USER });
+
+  assert.equal(world.memberships.calls.findByCompanyAndUser, 1);
+  assert.equal(world.roles.calls.findByIds, 1);
+  assert.equal(world.roles.calls.findById, 1);
+  assert.equal(world.companyPermissions.calls.listDisabled, 1);
+  assert.deepEqual(world.roles.lastQuery.findById, { companyId: COMPANY, roleId: READER_ROLE });
+});
+
+test("revokeRole removes the role from the membership and persists it", async () => {
+  const world = aWorld();
+
+  const { membership } = await world.revoke({ membershipId: "m-2", roleId: ADMIN_ROLE });
+
+  assert.deepEqual(membership.roleIds, []);
+  assert.deepEqual(world.memberships.byId("m-2").roleIds, []);
+  assert.equal(world.memberships.calls.update, 1);
+});
+
+test("revokeRole refuses a role with keys the actor does not have", async () => {
+  const world = aWorld();
+
+  // Un admin no dispone de un rol que no alcanza: quitarlo tambien es administrar privilegios (D23).
+  await rejectsWith(
+    world.revoke({ membershipId: "m-1", roleId: OWNER_ROLE, actorUserId: ADMIN_USER }),
+    "RoleEscalationDeniedError",
+  );
+  assert.equal(world.memberships.calls.update, 0);
+});
+
+test("revokeRole refuses to take the ownership role away through the role api", async () => {
+  const world = aWorld();
+
+  // D22: sacar el rol `owner` es una operacion de ownership —`transferOwnership`, o la degradacion
+  // del agregado—, no un `revokeRole` que podria dejar la compania sin owner activo.
+  await rejectsWith(
+    world.revoke({ membershipId: "m-1", roleId: OWNER_ROLE, actorUserId: OWNER_USER }),
+    "OwnershipRoleNotRevocableError",
+  );
+  assert.equal(world.memberships.calls.update, 0);
+});
+
+test("revokeRole refuses a membership that is not in the company", async () => {
+  const world = aWorld();
+
+  await rejectsWith(world.revoke({ membershipId: "m-unknown" }), "MembershipNotFoundError");
+  assert.equal(world.memberships.calls.update, 0);
+});

@@ -27,11 +27,31 @@ export function buildRole({
   });
 }
 
-/** Roles en memoria, por id (el adaptador tambien reemplaza por id al actualizar). */
-export function createRoleRepository(initial = []) {
+/**
+ * Roles en memoria, por id (el adaptador tambien reemplaza por id al actualizar).
+ *
+ * `memberships` es el doble de membresias del mismo mundo: es de donde `countMembers` cuenta las
+ * filas de `membership_role` de un rol, sin mirar el estado de la membresia (D20: una membresia dada
+ * de baja sigue apuntando al rol y sigue impidiendo borrarlo).
+ */
+export function createRoleRepository(initial = [], { memberships } = {}) {
   const items = new Map(initial.map((role) => [role.id.value, role]));
-  const calls = { listByCompany: 0, findByIds: 0, insert: 0, update: 0, delete: 0 };
-  const lastQuery = { listByCompany: undefined, findByIds: undefined, delete: undefined };
+  const calls = {
+    listByCompany: 0,
+    findById: 0,
+    findByIds: 0,
+    insert: 0,
+    update: 0,
+    delete: 0,
+    countMembers: 0,
+  };
+  const lastQuery = {
+    listByCompany: undefined,
+    findById: undefined,
+    findByIds: undefined,
+    delete: undefined,
+    countMembers: undefined,
+  };
 
   return {
     calls,
@@ -44,6 +64,14 @@ export function createRoleRepository(initial = []) {
       lastQuery.listByCompany = companyId.value;
 
       return [...items.values()].filter((role) => role.companyId.value === companyId.value);
+    },
+    /** Un rol suelto, por id **y** por compania: el de otra compania con el mismo id no existe (D35). */
+    async findById(companyId, roleId) {
+      calls.findById += 1;
+      lastQuery.findById = { companyId: companyId.value, roleId: roleId.value };
+      const role = items.get(roleId.value);
+
+      return role !== undefined && role.companyId.value === companyId.value ? role : null;
     },
     /** Lee por id **y** por compania, como el `(company_id, role_id)` de D35. */
     async findByIds(companyId, roleIds) {
@@ -71,7 +99,20 @@ export function createRoleRepository(initial = []) {
     async delete(companyId, roleId) {
       calls.delete += 1;
       lastQuery.delete = { companyId: companyId.value, roleId: roleId.value };
-      items.delete(roleId.value);
+      const role = items.get(roleId.value);
+
+      if (role !== undefined && role.companyId.value === companyId.value) {
+        items.delete(roleId.value);
+      }
+    },
+    async countMembers(companyId, roleId) {
+      calls.countMembers += 1;
+      lastQuery.countMembers = { companyId: companyId.value, roleId: roleId.value };
+
+      return (memberships?.all() ?? []).filter(
+        (membership) =>
+          membership.companyId.value === companyId.value && membership.hasRole(roleId),
+      ).length;
     },
   };
 }

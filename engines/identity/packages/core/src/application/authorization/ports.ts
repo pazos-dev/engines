@@ -11,19 +11,27 @@ import type { CompanyId, PermissionKey, RoleId } from "../../domain/shared/index
  *
  * `listByCompany` es la lectura del CRUD de roles y de la coleccion completa que necesita la guarda
  * anti-escalada (D23). `findByIds` es la de resolver permisos: se le pasan los ids que la membresia
- * ya tiene y devuelve solo los que existen en esa compania, sin preguntar por el resto.
+ * ya tiene y devuelve solo los que existen en esa compania, sin preguntar por el resto. `findById` es
+ * la de la administracion: crear, editar, borrar y asignar necesitan **un** rol y necesitan saber si
+ * esta en la compania antes de tocarlo (D35).
  *
  * `insert` es un alta y no un upsert; `update` reemplaza un rol **ya guardado** con el mismo id —
  * cambiarle los permisos es un rol nuevo que se escribe encima (S13)—; `delete` borra por compania e
  * id, y si un rol se puede borrar lo decide el caso de uso con `Role.assertCanBeDeleted` (S16, D20).
  *
- * Falta a proposito en esta mitad el conteo de miembros de un rol (`membership_role`): lo necesita
- * el borrado (S16) y ese caso de uso es de la segunda mitad de T11.
+ * `countMembers` es el numero que el error del borrado nombra (S16, D20): cuantos miembros usan el rol.
+ * Cuenta **asignaciones** de `membership_role` y no miembros activos, porque una membresia dada de
+ * baja sigue apuntando al rol y la clave foranea compuesta de D35 sigue ahi: borrar el rol romperia esa
+ * fila. El adaptador lo resuelve con un `COUNT` (T14), no trayendo filas para contarlas (L11).
  */
 export interface RoleRepository {
   listByCompany(companyId: CompanyId): Promise<readonly Role[]>;
 
+  findById(companyId: CompanyId, roleId: RoleId): Promise<Role | null>;
+
   findByIds(companyId: CompanyId, roleIds: readonly RoleId[]): Promise<readonly Role[]>;
+
+  countMembers(companyId: CompanyId, roleId: RoleId): Promise<number>;
 
   insert(role: Role): Promise<void>;
 
