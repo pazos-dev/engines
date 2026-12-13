@@ -550,3 +550,21 @@ Tablas (12 + auditoría): `user`, `credential`, `session`, `company`, `membershi
     `SESSION_MAX_LIFETIME_MS`, `VERIFY_EMAIL_TTL_MS`, `RESET_PASSWORD_TTL_MS`, `INVITATION_TTL_MS`.
     Gate verificado: `pnpm check` (identity-core **187 pruebas**), `pnpm lint` exit 0,
     `pnpm format:check` exit 0.
+
+- **L20** (2026-12-13, T8 primera mitad en la rama `feat/identity-ports-register`, worker + verificación y
+  una corrección del padre): llega la capa de aplicación — `ApplicationError` (D8), los puertos compartidos
+  y los casos de uso `Register` y `ValidateSession`, con fakes funcionales en los tests (D9: ni mocks ni
+  biblioteca de mocks).
+  - Puertos: `Clock` (el core nunca lee el reloj), `IdGenerator` (ids opacos), `PasswordHasher` (hashea,
+    verifica **en tiempo constante** y dice si un hash quedó atrás de los parámetros; el string guardado
+    lleva su algoritmo y sus parámetros), `TokenGenerator` (emite el token y devuelve el crudo **y** el hash;
+    el crudo va al host y no se persiste) y los tres repositorios, con la sesión única expresable sin SQL.
+  - **Corrección del padre sobre el worker**: el comentario de `domain/session/dto.ts` decía que el token se
+    hashea con `PasswordHasher`. Falso y peligroso: scrypt por request serían 232 ms y 32 MB en **cada**
+    validación de sesión, o sea un DoS de regalo. El token se hashea con `TokenGenerator.hash`: ya es opaco
+    y de alta entropía, y el hash caro se reserva a la contraseña, que la elige una persona.
+  - Hallazgos que quedan anotados para la segunda mitad: falta `findByUserId` en `CredentialRepository`, y
+    `ValidateSession` todavía no mira el estado del usuario.
+  - API pública: `ApplicationError`, `Register`, `RegistrationError`, `SessionValidationError`,
+    `ValidateSession`. Gate verificado: `pnpm check` (identity-core **209 pruebas**), `pnpm lint` exit 0,
+    `pnpm format:check` exit 0. Cero `node:*` importado por el paquete.
