@@ -312,23 +312,25 @@ test("a team and its membership list are frozen", () => {
 });
 
 test("a suspended owner cannot remove another owner", () => {
-  const active = aMembership("m-a", [OWNER]);
-  const suspended = aMembership("m-b", [OWNER], { status: "suspended" });
-  const team = aTeam(active, suspended);
+  const target = aMembership("m-a", [OWNER]);
+  const actor = aMembership("m-b", [OWNER], { status: "suspended" });
+  const team = aTeam(target, actor);
 
+  // remove(target, actor): primero a quien se le da de baja, despues quien la ejecuta.
   assert.throws(
-    () => team.remove(active.id, suspended.id),
+    () => team.remove(target.id, actor.id),
     aRefusal("InactiveActorCannotChangeOwnerError"),
   );
 });
 
 test("a suspended owner cannot demote another owner", () => {
-  const active = aMembership("m-a", [OWNER]);
-  const suspended = aMembership("m-b", [OWNER], { status: "suspended" });
-  const team = aTeam(active, suspended);
+  const target = aMembership("m-a", [OWNER]);
+  const actor = aMembership("m-b", [OWNER], { status: "suspended" });
+  const team = aTeam(target, actor);
 
+  // demote(target, actor): mismo orden que remove.
   assert.throws(
-    () => team.demote(active.id, suspended.id),
+    () => team.demote(target.id, actor.id),
     aRefusal("InactiveActorCannotChangeOwnerError"),
   );
 });
