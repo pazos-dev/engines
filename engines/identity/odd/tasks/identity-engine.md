@@ -636,7 +636,7 @@ Tablas (12 + auditoría): `user`, `credential`, `session`, `company`, `membershi
   de compañía y membresía y una unidad de trabajo por compañía que es cómo el core pide el bloqueo de
   D16/D24 sin nombrar SQL. `SeatLimitReader` queda **declarado**; su primer uso real es la segunda mitad.
   - `CreateCompany` crea compañía **y** primer owner en una sola unidad de trabajo (D22): `run()` sin
-    bloqueo, porque una compañía que recién nace no tiene fila que bloquear. Slut único: la pre-consulta
+    bloqueo, porque una compañía que recién nace no tiene fila que bloquear. Slug único: la pre-consulta
     existe para dar un error claro, pero el que decide es el único de la base —hay prueba de dos altas
     simultáneas con el mismo slug, una entra y la otra falla con `SlugAlreadyTakenError`—.
   - `suspend`/`archive` no reimplementan la matriz de D30: cargan bajo bloqueo, delegan en el agregado y
