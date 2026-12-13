@@ -520,3 +520,33 @@ Tablas (12 + auditoría): `user`, `credential`, `session`, `company`, `membershi
     cambiado sus constructores. Queda un comentario diciéndolo.
   - API pública: `CompanySettings`, `CompanySettingsError`, `UserSettings`, `UserSettingsError`. Gate
     verificado: `pnpm check` (identity-core **143 pruebas**), `pnpm lint` exit 0, `pnpm format:check` exit 0.
+
+- **L19** (2026-12-13, T7 ejecutada en la rama `feat/identity-credential-session`, worker + parámetros
+  medidos y elegidos por el padre): `Credential`, `Session` e `IdentityChallenge`, y los números que D13
+  dejó abiertos, fijados **midiendo**. Medición de `scrypt` en la máquina donde se decidió (3 corridas,
+  `keyLength` 64):
+  | N | r | p | tiempo | memoria |
+  | --- | --- | --- | --- | --- |
+  | 2^14 | 8 | 1 | 115 ms | 16 MB |
+  | 2^15 | 8 | 1 | 232 ms | 32 MB |
+  | 2^16 | 8 | 1 | 457 ms | 64 MB |
+  | 2^17 | 8 | 1 | 929 ms | 128 MB |
+  Elegido **2^15 / r=8 / p=1**: 232 ms por login y 32 MB por hash concurrente. 2^17 da 929 ms y 128 MB
+  por login —diez logins simultáneos son 1,28 GB—, y el freno de la fuerza bruta no es el costo del hash
+  sino el lockout por credencial (D34) y el límite del borde. Subirlo después es cambiar una constante,
+  no migrar: los parámetros viajan adentro del string del hash y se re-hashea en el próximo login (D38).
+  - Plazos: sesión **12 h** por ventana, **7 días** de tope absoluto por cadena (rotar corre el
+    vencimiento sin pasar el tope); verificación de email **24 h**; reset de contraseña **30 min**;
+    invitación **7 días** (número de referencia para T12, el dominio recibe `expiresAt`).
+  - `Credential` guarda lo que produjo el hasher y nada más: no hashea ni compara, y `withHash` devuelve
+    una instancia nueva con la `algorithm` nueva (S21/D38). `Session` guarda el hash del token, nunca el
+    token, y `revoke` no es idempotente: revocar algo ya revocado o vencido es un error con nombre, así
+    que T8/T14 tienen que vencer y después revocar. `IdentityChallenge` es de un solo uso y lleva
+    `purpose` (D31).
+  - Las reglas de instante y de forma del hash quedaron en `shared/rules` en vez de una cuarta copia de
+    los límites de la invitación; `Invitation` no se tocó.
+  - API pública: `Credential`, `CredentialError`, `IdentityChallenge`, `IdentityChallengeError`,
+    `Session`, `SessionError`, `SessionId`, `SessionIdError`, `SCRYPT_PARAMETERS`, `SESSION_TTL_MS`,
+    `SESSION_MAX_LIFETIME_MS`, `VERIFY_EMAIL_TTL_MS`, `RESET_PASSWORD_TTL_MS`, `INVITATION_TTL_MS`.
+    Gate verificado: `pnpm check` (identity-core **187 pruebas**), `pnpm lint` exit 0,
+    `pnpm format:check` exit 0.
