@@ -28,6 +28,10 @@ pnpm-workspace.yaml
 `catalog` es el unico motor que todavia no tiene la forma `packages/`: su codigo vive en la raiz de su
 carpeta. Mudarlo es un cambio estructural de ese motor y se hace aparte, no en la mudanza de historial.
 
+`engines/identity` es el cuarto motor y todavia **no tiene paquetes**: nace con su plan cerrado
+(`engines/identity/odd/tasks/identity-engine.md`) y su `AGENTS.md`, y el codigo se escribe a partir de ese
+plan. No figura en el workspace hasta que exista `packages/core`.
+
 ## Como se verifica
 
 ```bash
