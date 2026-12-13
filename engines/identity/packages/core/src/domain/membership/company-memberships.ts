@@ -1,0 +1,191 @@
+import { MembershipId } from "../shared/value-objects/membership-id.js";
+import { RoleId } from "../shared/value-objects/role-id.js";
+import { Membership } from "./membership.js";
+import { OwnershipError } from "./ownership-errors.js";
+
+export interface CompanyMembershipsProps {
+  readonly memberships: readonly Membership[];
+  /** El rol `owner` de la compania: los invariantes se deciden por id, nunca por nombre (D23). */
+  readonly ownerRoleId: RoleId;
+}
+
+/**
+ * Las membresias de una compania, con los invariantes del owner como operaciones explicitas
+ * (S18, D22).
+ *
+ * Es una regla de dominio pura: no consulta ni escribe nada. El caso de uso carga las membresias
+ * bajo el bloqueo de la compania (D16, D24), aplica la operacion y persiste el resultado. Cada
+ * operacion devuelve una coleccion nueva: la original no cambia, asi una transaccion que falla no
+ * deja el estado a medio camino.
+ *
+ * Se asume que la coleccion entra cumpliendo el invariante (`assertHasActiveOwner` esta para
+ * verificarlo al cargar) y cada operacion permitida lo conserva.
+ */
+export class CompanyMemberships {
+  readonly memberships: readonly Membership[];
+  readonly ownerRoleId: RoleId;
+
+  constructor(props: CompanyMembershipsProps) {
+    if (!(props.ownerRoleId instanceof RoleId)) {
+      throw OwnershipError.invalidOwnerRoleId(props.ownerRoleId);
+    }
+
+    const memberships = CompanyMemberships.normalize(props.memberships);
+
+    this.memberships = memberships;
+    this.ownerRoleId = props.ownerRoleId;
+    Object.freeze(this);
+  }
+
+  get activeOwners(): readonly Membership[] {
+    return this.memberships.filter((membership) => this.isActiveOwner(membership));
+  }
+
+  find(membershipId: MembershipId): Membership | undefined {
+    return this.memberships.find((known) => known.id.equals(membershipId));
+  }
+
+  assertHasActiveOwner(): void {
+    if (this.activeOwners.length === 0) {
+      throw OwnershipError.noActiveOwner();
+    }
+  }
+
+  /** Baja pedida por el propio miembro. El ultimo owner activo no puede irse. */
+  leave(membershipId: MembershipId): CompanyMemberships {
+    const membership = this.require(membershipId);
+
+    if (this.isActiveOwner(membership) && this.activeOwners.length === 1) {
+      throw OwnershipError.lastActiveOwnerCannotLeave();
+    }
+
+    return this.replacing(membership.remove());
+  }
+
+  /** Baja ejecutada por otro miembro: un `admin` no toca al owner (D22). */
+  remove(membershipId: MembershipId, actorMembershipId: MembershipId): CompanyMemberships {
+    const target = this.require(membershipId);
+    const actor = this.require(actorMembershipId);
+
+    if (this.isOwner(target)) {
+      if (!this.isOwner(actor)) {
+        throw OwnershipError.adminCannotChangeOwner();
+      }
+
+      if (this.isActiveOwner(target) && this.activeOwners.length === 1) {
+        throw OwnershipError.lastActiveOwnerCannotBeRemoved();
+      }
+    }
+
+    return this.replacing(target.remove());
+  }
+
+  /** Quita el rol `owner` de una membresia, que sigue en la compania con sus otros roles. */
+  demote(membershipId: MembershipId, actorMembershipId: MembershipId): CompanyMemberships {
+    const target = this.require(membershipId);
+    const actor = this.require(actorMembershipId);
+
+    if (!this.isOwner(target)) {
+      throw OwnershipError.notAnOwner(target.id);
+    }
+
+    if (!this.isOwner(actor)) {
+      throw OwnershipError.adminCannotChangeOwner();
+    }
+
+    if (this.isActiveOwner(target) && this.activeOwners.length === 1) {
+      throw OwnershipError.lastActiveOwnerCannotBeDemoted();
+    }
+
+    return this.replacing(target.revokeRole(this.ownerRoleId));
+  }
+
+  /**
+   * Transferencia explicita (S18, D22): el owner que transfiere deja de serlo y quien recibe pasa a
+   * serlo, en una sola operacion. Sumar un owner sin que el anterior se baje es asignar el rol
+   * `owner`, que es otra operacion.
+   */
+  transferOwnership(
+    toMembershipId: MembershipId,
+    actorMembershipId: MembershipId,
+  ): CompanyMemberships {
+    const actor = this.require(actorMembershipId);
+    const target = this.require(toMembershipId);
+
+    if (!this.isActiveOwner(actor)) {
+      throw OwnershipError.transferRequiresOwner();
+    }
+
+    if (!target.isActive) {
+      throw OwnershipError.transferTargetNotActive();
+    }
+
+    if (this.isOwner(target)) {
+      throw OwnershipError.transferTargetAlreadyOwner();
+    }
+
+    return this.replacing(target.assignRole(this.ownerRoleId)).replacing(
+      actor.revokeRole(this.ownerRoleId),
+    );
+  }
+
+  private isOwner(membership: Membership): boolean {
+    return membership.hasRole(this.ownerRoleId);
+  }
+
+  private isActiveOwner(membership: Membership): boolean {
+    return membership.isActive && this.isOwner(membership);
+  }
+
+  private require(membershipId: MembershipId): Membership {
+    const membership = membershipId instanceof MembershipId ? this.find(membershipId) : undefined;
+
+    if (membership === undefined) {
+      throw OwnershipError.unknownMembership(membershipId);
+    }
+
+    return membership;
+  }
+
+  private replacing(membership: Membership): CompanyMemberships {
+    return new CompanyMemberships({
+      memberships: this.memberships.map((known) =>
+        known.id.equals(membership.id) ? membership : known,
+      ),
+      ownerRoleId: this.ownerRoleId,
+    });
+  }
+
+  /**
+   * Una coleccion mal armada no se recoge en silencio: dos membresias del mismo id duplicarian
+   * cupo, y una membresia de otra compania mezclaria dos inquilinos en la misma regla.
+   */
+  private static normalize(memberships: unknown): readonly Membership[] {
+    if (!Array.isArray(memberships)) {
+      throw OwnershipError.invalidMemberships(memberships);
+    }
+
+    const unique: Membership[] = [];
+    let companyId: string | undefined;
+
+    for (const membership of memberships) {
+      if (!(membership instanceof Membership)) {
+        throw OwnershipError.invalidMembership(membership);
+      }
+
+      companyId ??= membership.companyId.value;
+
+      if (membership.companyId.value !== companyId) {
+        throw OwnershipError.mixedCompanies();
+      }
+
+      if (unique.some((known) => known.id.equals(membership.id))) {
+        throw OwnershipError.duplicateMembership(membership.id);
+      }
+
+      unique.push(membership);
+    }
+
+    return Object.freeze(unique);
+  }
+}
