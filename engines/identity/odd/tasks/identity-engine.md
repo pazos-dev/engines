@@ -630,3 +630,24 @@ Tablas (12 + auditoría): `user`, `credential`, `session`, `company`, `membershi
   La rama remota `feat/identity-session-usecases` queda con T9 adentro y sin PR: la puede borrar el humano.
   - Lección: antes de commitear, mirar en qué rama estoy; el guard no me deja arreglar una rama remota, así
     que el costo de equivocarse ahí es una PR cerrada y una rama huérfana, no un `reset`.
+
+- **L24** (2026-12-13, T10 primera mitad en la rama `feat/identity-company-usecases`, worker + verificación
+  del padre): `CreateCompany`, `SuspendCompany`, `ArchiveCompany` y `ChangeActiveCompany`, con los puertos
+  de compañía y membresía y una unidad de trabajo por compañía que es cómo el core pide el bloqueo de
+  D16/D24 sin nombrar SQL. `SeatLimitReader` queda **declarado**; su primer uso real es la segunda mitad.
+  - `CreateCompany` crea compañía **y** primer owner en una sola unidad de trabajo (D22): `run()` sin
+    bloqueo, porque una compañía que recién nace no tiene fila que bloquear. Slut único: la pre-consulta
+    existe para dar un error claro, pero el que decide es el único de la base —hay prueba de dos altas
+    simultáneas con el mismo slug, una entra y la otra falla con `SlugAlreadyTakenError`—.
+  - `suspend`/`archive` no reimplementan la matriz de D30: cargan bajo bloqueo, delegan en el agregado y
+    persisten. El error es el del agregado, no uno nuevo de la capa de aplicación.
+  - `ChangeActiveCompany` **no emite una sesión nueva**: valida la sesión con `ValidateSession`, exige
+    membresía **activa** en la compañía destino y devuelve la misma sesión con otro `companyId` (mismo id,
+    mismo hash de token, mismos vencimientos). Todo desenlace de "compañía no disponible" responde el mismo
+    error, byte a byte, para no filtrar si existe.
+  - Riesgos anotados: `CreateCompany` no lee `UserRepository` ni la fila del rol (lo atajan las claves
+    compuestas de D35 en T14), y `MembershipRepository.insert` devuelve `void` (la carrera por
+    `(company_id, user_id)` se reporta en la segunda mitad).
+  - API pública: `ActiveCompanyError`, `ArchiveCompany`, `ChangeActiveCompany`, `CompanyManagementError`,
+    `CreateCompany`, `SuspendCompany` y el tipo `SeatLimitReader`. Gate verificado: `pnpm check`
+    (identity-core **347 pruebas**), `pnpm lint` exit 0, `pnpm format:check` exit 0.
