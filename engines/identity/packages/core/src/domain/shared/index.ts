@@ -1,6 +1,7 @@
 export * from "./errors/company-id-errors.js";
 export * from "./errors/domain-error.js";
 export * from "./errors/email-errors.js";
+export * from "./errors/invitation-id-errors.js";
 export * from "./errors/membership-id-errors.js";
 export * from "./errors/permission-key-errors.js";
 export * from "./errors/role-id-errors.js";
@@ -8,6 +9,7 @@ export * from "./errors/slug-errors.js";
 export * from "./errors/user-id-errors.js";
 export * from "./value-objects/company-id.js";
 export * from "./value-objects/email.js";
+export * from "./value-objects/invitation-id.js";
 export * from "./value-objects/membership-id.js";
 export * from "./value-objects/permission-key.js";
 export * from "./value-objects/role-id.js";
