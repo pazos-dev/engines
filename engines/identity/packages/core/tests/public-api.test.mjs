@@ -7,6 +7,8 @@ import * as identity from "../dist/index.js";
 test("the package exposes exactly the intended public surface", () => {
   assert.deepEqual(Object.keys(identity).toSorted(), [
     "ApplicationError",
+    "AuthenticationError",
+    "ChangePassword",
     "Company",
     "CompanyError",
     "CompanyId",
@@ -26,6 +28,9 @@ test("the package exposes exactly the intended public surface", () => {
     "InvitationError",
     "InvitationId",
     "InvitationIdError",
+    "ListSessions",
+    "Login",
+    "Logout",
     "Membership",
     "MembershipError",
     "MembershipId",
@@ -36,8 +41,11 @@ test("the package exposes exactly the intended public surface", () => {
     "PermissionKey",
     "PermissionKeyError",
     "RESET_PASSWORD_TTL_MS",
+    "Refresh",
     "Register",
     "RegistrationError",
+    "RevokeAllSessions",
+    "RevokeSession",
     "Role",
     "RoleError",
     "RoleId",
@@ -49,6 +57,7 @@ test("the package exposes exactly the intended public surface", () => {
     "SessionError",
     "SessionId",
     "SessionIdError",
+    "SessionRevocationError",
     "SessionValidationError",
     "Slug",
     "SlugError",
@@ -60,6 +69,9 @@ test("the package exposes exactly the intended public surface", () => {
     "UserSettingsError",
     "VERIFY_EMAIL_TTL_MS",
     "ValidateSession",
+    "requireActiveUser",
+    "requireLiveSession",
+    "requirePlainPassword",
     "resolveEffectivePermissions",
   ]);
 });
