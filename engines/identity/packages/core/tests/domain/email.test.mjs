@@ -21,6 +21,10 @@ test("an email without the shape of an address is rejected", () => {
     "@example.com",
     "ana@example",
     "an a@example.com",
+    "ana@example..com",
+    "ana@.example.com",
+    ".ana@example.com",
+    "ana.@example.com",
   ]) {
     assert.throws(
       () => new Email(value),

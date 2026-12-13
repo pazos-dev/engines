@@ -7,8 +7,13 @@ const MAX_EMAIL_LENGTH = 254;
 /**
  * Ancho suficiente para rechazar lo que no es una direccion y no tanto como para inventar un
  * analizador de RFC: la prueba real de que el correo existe es el desafio de verificacion (D31).
+ *
+ * Ni el tramo local ni las etiquetas del dominio empiezan o terminan en punto, y no hay puntos
+ * consecutivos: un `ana@example..com` no es una direccion, y guardarlo romperia la clave unica de D35
+ * con un valor que ningun servidor de correo acepta.
  */
-const ADDRESS_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const ADDRESS_SHAPE =
+  /^[^\s@.]+(?:\.[^\s@.]+)*@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
 
 /**
  * Email de un usuario.
