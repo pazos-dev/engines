@@ -72,11 +72,13 @@ test("a user is frozen", () => {
 });
 
 test("a status that is not one of the three is rejected instead of stored", () => {
-  assert.throws(
-    () => aUser({ status: "zombie" }),
-    (error) => {
-      assert.equal(error.name, "UnknownUserStatusError");
-      return true;
-    },
-  );
+  for (const status of ["zombie", null]) {
+    assert.throws(
+      () => aUser({ status }),
+      (error) => {
+        assert.equal(error.name, "UnknownUserStatusError");
+        return true;
+      },
+    );
+  }
 });

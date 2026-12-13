@@ -29,7 +29,7 @@ export class Company {
     this.name = name;
     this.id = props.id;
     this.slug = props.slug;
-    this.status = props.status ?? "active";
+    this.status = props.status === undefined ? "active" : props.status;
 
     if (!CompanyRules.isStatus(this.status)) {
       throw CompanyError.unknownStatus(this.status);

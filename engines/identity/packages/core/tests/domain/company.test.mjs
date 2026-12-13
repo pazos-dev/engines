@@ -76,11 +76,13 @@ test("a company is frozen", () => {
 });
 
 test("a status that is not one of the three is rejected instead of stored", () => {
-  assert.throws(
-    () => aCompany({ status: "zombie" }),
-    (error) => {
-      assert.equal(error.name, "UnknownCompanyStatusError");
-      return true;
-    },
-  );
+  for (const status of ["zombie", null]) {
+    assert.throws(
+      () => aCompany({ status }),
+      (error) => {
+        assert.equal(error.name, "UnknownCompanyStatusError");
+        return true;
+      },
+    );
+  }
 });

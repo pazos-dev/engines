@@ -16,7 +16,8 @@ export class User {
   readonly status: UserStatus;
 
   constructor(props: UserProps) {
-    const status = props.status ?? "active";
+    // Un estado ausente se completa con `active`. Uno presente pero invalido, `null` incluido, no.
+    const status = props.status === undefined ? "active" : props.status;
 
     if (!UserRules.isStatus(status)) {
       throw UserError.unknownStatus(status);
