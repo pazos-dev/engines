@@ -82,3 +82,68 @@ test("a status that is not one of the three is rejected instead of stored", () =
     );
   }
 });
+
+test("a user is born with an unverified email", () => {
+  const user = aUser();
+
+  assert.equal(user.isEmailVerified, false);
+  assert.equal(user.emailVerifiedAt, null);
+});
+
+test("verifying an email returns a new user and leaves the original unverified", () => {
+  const original = aUser();
+  const verified = original.verifyEmail(new Date("2024-05-01T00:00:00.000Z"));
+
+  assert.equal(verified.isEmailVerified, true);
+  assert.equal(verified.emailVerifiedAt.toISOString(), "2024-05-01T00:00:00.000Z");
+  assert.equal(original.isEmailVerified, false);
+  assert.ok(verified.id.equals(original.id));
+});
+
+test("an email is verified once", () => {
+  const verified = aUser().verifyEmail(new Date("2024-05-01T00:00:00.000Z"));
+
+  assert.throws(
+    () => verified.verifyEmail(new Date("2024-05-02T00:00:00.000Z")),
+    (error) => {
+      assert.equal(error.name, "EmailAlreadyVerifiedError");
+      return true;
+    },
+  );
+});
+
+test("a deleted user cannot verify an email", () => {
+  assert.throws(
+    () => aUser({ status: "deleted" }).verifyEmail(new Date("2024-05-01T00:00:00.000Z")),
+    (error) => {
+      assert.equal(error.name, "DeletedUserCannotVerifyError");
+      return true;
+    },
+  );
+});
+
+test("the verification instant is handed out as a copy", () => {
+  const user = aUser().verifyEmail(new Date("2024-05-01T00:00:00.000Z"));
+  const handed = user.emailVerifiedAt;
+
+  handed.setFullYear(1999);
+
+  assert.equal(user.emailVerifiedAt.toISOString(), "2024-05-01T00:00:00.000Z");
+});
+
+test("a rehydrated verification instant is validated instead of trusted", () => {
+  assert.equal(
+    aUser({ emailVerifiedAt: new Date("2024-05-01T00:00:00.000Z") }).isEmailVerified,
+    true,
+  );
+
+  for (const emailVerifiedAt of [null, "2024-05-01", 1_714_521_600_000, new Date("nope")]) {
+    assert.throws(
+      () => aUser({ emailVerifiedAt }),
+      (error) => {
+        assert.equal(error.name, "InvalidUserInstantError");
+        return true;
+      },
+    );
+  }
+});

@@ -11,4 +11,12 @@ export interface UserProps {
   readonly id: UserId;
   readonly email: Email;
   readonly status?: UserStatus;
+  /**
+   * Cuando se verifico el correo, si se verifico.
+   *
+   * D40 pide crear un usuario "sin verificar" al invitar a alguien que no existe, asi que el estado
+   * tiene que vivir en el usuario y no en una tabla aparte: sin esto, "sin verificar" no es un hecho
+   * guardado, es una suposicion del host.
+   */
+  readonly emailVerifiedAt?: Date;
 }

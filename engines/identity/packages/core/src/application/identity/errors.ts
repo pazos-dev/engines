@@ -85,3 +85,109 @@ export class AuthenticationError extends ApplicationError {
     );
   }
 }
+
+/**
+ * Raiz de los errores de verificar el correo con el token que mando el host (D31, D32).
+ *
+ * El token se valida en dos tramos y cada uno falla con su nombre: la guarda de forma dice si falto
+ * o vino mal (L13), y despues el desafio dice si existe para ese proposito. Un token que no
+ * corresponde a ningun desafio de verificacion y uno emitido para recuperar la contrasena responden
+ * **el mismo** error con el mismo mensaje: los dos son "este token no sirve para verificar", y
+ * separarlos solo le contaria a quien prueba tokens que el suyo existe con otro proposito.
+ *
+ * Lo que el agregado decide —vencido, ya consumido— sale como error del dominio y no se reescribe
+ * aca: son hechos del desafio, no de la capa de aplicacion.
+ *
+ * Ningun mensaje repite el token ni su hash: es un secreto bearer que viaja por correo (D37).
+ */
+export class EmailVerificationError extends ApplicationError {
+  /** Ausente: el request no traia token. Distinto de uno que vino mal (L13). */
+  static missingToken(): EmailVerificationError {
+    return new EmailVerificationError(
+      "the request carried no email verification token",
+      "MissingChallengeTokenError",
+    );
+  }
+
+  /** Presente pero invalido, `null` incluido: texto vacio o algo que no es texto (L13). */
+  static invalidToken(): EmailVerificationError {
+    return new EmailVerificationError(
+      "a challenge token must be a string of text with at least one non-space character",
+      "InvalidChallengeTokenError",
+    );
+  }
+
+  /** El hash del token no corresponde a ningun desafio de verificacion guardado. */
+  static unknownChallenge(): EmailVerificationError {
+    return new EmailVerificationError(
+      "the token does not match an email verification challenge in progress",
+      "UnknownChallengeError",
+    );
+  }
+
+  /** El desafio existe pero su usuario ya no: una fila borrada por fuera del motor. */
+  static unknownUser(): EmailVerificationError {
+    return new EmailVerificationError(
+      "the challenge belongs to a user that no longer exists",
+      "ChallengeUserNotFoundError",
+    );
+  }
+}
+
+/**
+ * Raiz de los errores de recuperar la contrasena: pedir el enlace y canjearlo (D31, D33).
+ *
+ * `RequestPasswordReset` no tira ninguno de estos por una cuenta desconocida o inactiva: esos dos
+ * desenlaces vuelven con la misma forma y sin token, que es la regla que corta la enumeracion de
+ * cuentas. Los errores de token y de contrasena son del canje, donde ya hay un secreto en la mano.
+ *
+ * La contrasena usa los mismos dos nombres que el alta, el login y el cambio
+ * (`MissingPasswordError`, `InvalidPlainPasswordError`) porque es la misma guarda: una sola regla de
+ * que es una contrasena que vale la pena hashear. La politica de largo y de fuerza es del host.
+ */
+export class PasswordResetError extends ApplicationError {
+  /** Ausente: el request no traia token. Distinto de uno que vino mal (L13). */
+  static missingToken(): PasswordResetError {
+    return new PasswordResetError(
+      "the request carried no password reset token",
+      "MissingChallengeTokenError",
+    );
+  }
+
+  /** Presente pero invalido, `null` incluido: texto vacio o algo que no es texto (L13). */
+  static invalidToken(): PasswordResetError {
+    return new PasswordResetError(
+      "a challenge token must be a string of text with at least one non-space character",
+      "InvalidChallengeTokenError",
+    );
+  }
+
+  /** El hash del token no corresponde a ningun desafio de recuperacion guardado. */
+  static unknownChallenge(): PasswordResetError {
+    return new PasswordResetError(
+      "the token does not match a password reset challenge in progress",
+      "UnknownChallengeError",
+    );
+  }
+
+  /** El desafio existe pero su usuario ya no: una fila borrada por fuera del motor. */
+  static unknownUser(): PasswordResetError {
+    return new PasswordResetError(
+      "the challenge belongs to a user that no longer exists",
+      "ChallengeUserNotFoundError",
+    );
+  }
+
+  /** Ausente: no vino contrasena. Es distinto de una que vino mal (L13). */
+  static missingPassword(): PasswordResetError {
+    return new PasswordResetError("the request carried no password", "MissingPasswordError");
+  }
+
+  /** Presente pero invalida, `null` incluido: texto vacio o algo que no es texto (L13). */
+  static invalidPassword(): PasswordResetError {
+    return new PasswordResetError(
+      "a password must be a string of text with at least one non-space character",
+      "InvalidPlainPasswordError",
+    );
+  }
+}

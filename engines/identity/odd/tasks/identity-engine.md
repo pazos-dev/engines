@@ -596,3 +596,27 @@ Tablas (12 + auditoría): `user`, `credential`, `session`, `company`, `membershi
     `Logout`, `Refresh`, `RevokeAllSessions`, `RevokeSession`, `SessionRevocationError`. Gate verificado:
     `pnpm check` (identity-core **280 pruebas**, 1329 en el monorepo), `pnpm lint` exit 0,
     `pnpm format:check` exit 0.
+
+- **L22** (2026-12-13, T9 ejecutada en la rama `feat/identity-session-usecases`, dominio tocado por el
+  padre y aplicación delegada): verificación de correo y recuperación de contraseña sobre
+  `IdentityChallenge` (D31), sin que el core mande un correo (D32: devuelve el token y el host decide el
+  transporte).
+  - **Agregado al dominio (decisión del padre, no del worker)**: `User` gana `emailVerifiedAt` y
+    `verifyEmail(now)`. El plan lo dejaba implícito pero D40 dice "crea usuario sin verificar": sin un
+    campo, "sin verificar" no es un hecho guardado sino una suposición del host. El instante va como epoch
+    y se entrega como copia (`Object.freeze` no congela un `Date`), verificar dos veces es
+    `EmailAlreadyVerifiedError` —el segundo intento tiene que morir en el desafío de un solo uso— y un
+    usuario borrado no verifica.
+  - `VerifyEmail`, `RequestPasswordReset` y `ResetPassword` como casos de uso estáticos sobre los puertos;
+    `IdentityChallengeRepository` y `UserRepository.update` agregados a los puertos que ya existían.
+  - **Anti-enumeración**: `RequestPasswordReset` responde la misma forma exista o no la cuenta, y sólo una
+    de las dos trae token. El host no puede distinguir "no existe" de "te mandamos el correo".
+  - **D33**: `ResetPassword` reusa `RevokeAllSessions` en vez de reimplementarlo; un reset con sesiones
+    vivas es el bug que esa decisión existe para evitar.
+  - Riesgos anotados para T14: `markConsumed` se escribe **después** del efecto (si falla, el link sigue
+    sirviendo: hace falta transacción), y el camino de la cuenta inexistente iguala la forma pero no las
+    escrituras (queda un resto de canal temporal para el rate limit del borde y el adaptador).
+  - API pública: `EmailVerificationError`, `PasswordResetError`, `RequestPasswordReset`, `ResetPassword`,
+    `VerifyEmail`, `requireChallengeToken`; en dominio, `User.emailVerifiedAt`, `User.isEmailVerified`,
+    `User.verifyEmail`. Gate verificado: `pnpm check` (identity-core **319 pruebas**, 1964 en el monorepo),
+    `pnpm lint` exit 0, `pnpm format:check` exit 0.

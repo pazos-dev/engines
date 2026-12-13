@@ -148,7 +148,7 @@ export function createTokenGenerator() {
 export function createUserRepository(initial = []) {
   const byEmail = new Map(initial.map((user) => [user.email.value, user]));
   const byId = new Map(initial.map((user) => [user.id.value, user]));
-  const calls = { findByEmail: 0, findById: 0, insert: 0 };
+  const calls = { findByEmail: 0, findById: 0, insert: 0, update: 0 };
   const asked = [];
 
   return {
@@ -175,6 +175,17 @@ export function createUserRepository(initial = []) {
       byEmail.set(user.email.value, user);
       byId.set(user.id.value, user);
       return { status: "inserted" };
+    },
+    /** Reemplaza por id, como el adaptador: actualizar a alguien que no esta no lo crea. */
+    async update(user) {
+      calls.update += 1;
+
+      if (!byId.has(user.id.value)) {
+        return;
+      }
+
+      byEmail.set(user.email.value, user);
+      byId.set(user.id.value, user);
     },
     byEmail: (value) => byEmail.get(value) ?? null,
     byId: (value) => byId.get(value) ?? null,
@@ -264,8 +275,13 @@ export function createSessionRepository(initial = []) {
 }
 
 /** Usuario armado por el dominio: los tests no fabrican objetos a mano. */
-export function buildUser({ id = "user-1", email = "ana@example.com", status } = {}) {
-  return new User({ id: new UserId(id), email: new Email(email), status });
+export function buildUser({
+  id = "user-1",
+  email = "ana@example.com",
+  status,
+  emailVerifiedAt,
+} = {}) {
+  return new User({ id: new UserId(id), email: new Email(email), status, emailVerifiedAt });
 }
 
 export function buildCredential({

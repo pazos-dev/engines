@@ -12,6 +12,18 @@ export class UserError extends DomainError {
     return new UserError(`a ${from} user cannot become ${to}`, "UserTransitionError");
   }
 
+  static emailAlreadyVerified(message = "user email is already verified"): UserError {
+    return new UserError(message, "EmailAlreadyVerifiedError");
+  }
+
+  static cannotVerifyDeletedUser(): UserError {
+    return new UserError("a deleted user cannot verify an email", "DeletedUserCannotVerifyError");
+  }
+
+  static invalidInstant(value: unknown): UserError {
+    return new UserError(`invalid instant ${String(value)}`, "InvalidUserInstantError");
+  }
+
   static unknownStatus(value: unknown): UserError {
     return new UserError(`unknown user status ${String(value)}`, "UnknownUserStatusError");
   }
