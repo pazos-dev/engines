@@ -11,6 +11,8 @@ export type {
 } from "./ports.js";
 export type { CompanyTransitionResult } from "./company-transition.js";
 export { transitionCompany } from "./company-transition.js";
+export { readCompanySeats, requireAvailableSeat } from "./seat-usage.js";
+export type { CompanySeats } from "./seat-usage.js";
 export { AddMember } from "./add-member.js";
 export type { AddMemberInput, AddMemberResult } from "./add-member.js";
 export { ArchiveCompany } from "./archive-company.js";

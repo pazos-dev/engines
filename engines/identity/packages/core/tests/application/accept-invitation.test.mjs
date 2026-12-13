@@ -1,0 +1,158 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { Membership, User } from "../../dist/index.js";
+import { buildMembership } from "./company-fakes.mjs";
+import { buildUser, createInvitationWorld } from "./invitation-world.mjs";
+
+const COMPANY = "company-1";
+const INVITED = "invited@example.com";
+
+async function rejectsWith(promise, name) {
+  await assert.rejects(promise, (error) => {
+    assert.equal(error.name, name);
+    return true;
+  });
+}
+
+test("acceptInvitation creates the user unverified and the membership active with the invited roles", async () => {
+  // D40: el correo del invitado todavia no tiene usuario, asi que la aceptacion lo crea **sin
+  // verificar** y emite su desafio de verificacion. D32: el correo lo manda el host, con el token
+  // que el core devuelve.
+  const world = createInvitationWorld({ maxUsers: 5 });
+  await world.seedInvitation({ roleIds: ["r-accountant", "r-member"] });
+
+  const { invitation, user, membership, emailVerificationToken } = await world.accept();
+
+  assert.ok(user instanceof User);
+  assert.equal(user.email.value, INVITED);
+  assert.equal(user.status, "active");
+  assert.equal(user.emailVerifiedAt, null);
+  assert.equal(user.isEmailVerified, false);
+  assert.equal(world.users.calls.insert, 1);
+
+  assert.ok(membership instanceof Membership);
+  assert.equal(membership.companyId.value, COMPANY);
+  assert.equal(membership.userId.value, user.id.value);
+  assert.equal(membership.status, "active");
+  assert.deepEqual(
+    membership.roleIds.map((roleId) => roleId.value),
+    ["r-accountant", "r-member"],
+  );
+
+  assert.equal(invitation.status, "accepted");
+  assert.equal(world.invitations.byId("invitation-1").status, "accepted");
+
+  assert.equal(typeof emailVerificationToken, "string");
+  const challenges = world.challenges.forUser(user.id, "verify_email");
+  assert.equal(challenges.length, 1);
+  assert.equal(challenges[0].challenge.tokenHash, await world.tokens.hash(emailVerificationToken));
+});
+
+test("acceptInvitation reuses the user that already owns the email", async () => {
+  // D40: si el correo ya existe, la aceptacion crea la membresia y **no** otro usuario, y no hay
+  // desafio de verificacion que emitir.
+  const world = createInvitationWorld({ users: [buildUser({ id: "user-known" })] });
+  await world.seedInvitation();
+
+  const { user, membership, emailVerificationToken } = await world.accept();
+
+  assert.equal(user.id.value, "user-known");
+  assert.equal(world.users.calls.insert, 0);
+  assert.equal(membership.userId.value, "user-known");
+  assert.equal(emailVerificationToken, null);
+  assert.equal(world.challenges.size(), 0);
+});
+
+test("acceptInvitation checks no seat limit even when the company is above it", async () => {
+  // D25, la regla que se rompe "arreglando": aceptar convierte una plaza **reservada** en membresia,
+  // asi que el total no cambia. Con el plan reducido y la compania por encima del cupo las
+  // invitaciones ya emitidas se aceptan igual; lo que se bloquea es emitir nuevas.
+  const world = createInvitationWorld({
+    maxUsers: 1,
+    memberships: [
+      buildMembership({ id: "membership-1", userId: "user-1" }),
+      buildMembership({ id: "membership-2", userId: "user-2" }),
+      buildMembership({ id: "membership-3", userId: "user-3", status: "suspended" }),
+    ],
+  });
+  await world.seedInvitation();
+
+  const { membership } = await world.accept();
+
+  assert.equal(membership.status, "active");
+  assert.equal(world.seatsInUse(), 4);
+  // Ni el limite ni el conteo: sin lecturas de cupo no hay chequeo posible.
+  assert.equal(world.seats.calls.maxUsers, 0);
+  assert.equal(world.pendingInvitations.calls.countPendingByCompany, 0);
+});
+
+test("acceptInvitation runs inside the company lock of the invitation", async () => {
+  const world = createInvitationWorld();
+  await world.seedInvitation();
+  world.journal.length = 0;
+
+  await world.accept();
+
+  // D16 y D24: aceptar es una mutacion con asiento de por medio, asi que serializa por compania; una
+  // segunda aceptacion del mismo token espera a la primera y muere en el unico uso.
+  assert.deepEqual(world.unitOfWork.locks, [COMPANY]);
+  assert.deepEqual(world.journal, [
+    "invitation.findByTokenHash",
+    `lock:${COMPANY}`,
+    "invitation.findById",
+    "membership.findByCompanyAndUser",
+    "membership.insert",
+    "invitation.update",
+    `unlock:${COMPANY}`,
+  ]);
+});
+
+test("acceptInvitation refuses an expired invitation and writes nothing", async () => {
+  const world = createInvitationWorld({ now: "2024-05-02T00:00:00.000Z" });
+  await world.seedInvitation();
+  world.clock.advance(8 * 24 * 60 * 60 * 1000);
+
+  await rejectsWith(world.accept(), "InvitationExpiredError");
+
+  assert.equal(world.memberships.calls.insert, 0);
+  assert.equal(world.users.calls.insert, 0);
+  assert.equal(world.invitations.byId("invitation-1").status, "pending");
+});
+
+test("acceptInvitation is single use: the same token cannot accept twice", async () => {
+  const world = createInvitationWorld();
+  await world.seedInvitation();
+
+  await world.accept();
+  await rejectsWith(world.accept(), "InvitationTransitionError");
+
+  assert.equal(world.invitations.byId("invitation-1").status, "accepted");
+  assert.equal(world.memberships.size(), 1);
+  assert.equal(world.users.calls.insert, 1);
+});
+
+test("acceptInvitation refuses a token that matches no invitation", async () => {
+  const world = createInvitationWorld();
+
+  await rejectsWith(world.accept({ token: "token-unknown" }), "InvitationTokenNotFoundError");
+
+  assert.equal(world.invitations.calls.findById, 0);
+  assert.equal(world.memberships.calls.insert, 0);
+});
+
+test("acceptInvitation refuses a user who already has a membership in the company", async () => {
+  // El unico `membership(company_id, user_id)` de D35 no distingue estados: la fila de una baja sigue
+  // ahi (D41). Reactivar es otra operacion, y la invitacion no se consume para que el host pueda
+  // revocarla y liberar el lugar.
+  const world = createInvitationWorld({
+    users: [buildUser({ id: "user-1" })],
+    memberships: [buildMembership({ id: "membership-1", userId: "user-1", status: "removed" })],
+  });
+  await world.seedInvitation();
+
+  await rejectsWith(world.accept(), "MembershipAlreadyExistsError");
+
+  assert.equal(world.memberships.size(), 1);
+  assert.equal(world.invitations.byId("invitation-1").status, "pending");
+});

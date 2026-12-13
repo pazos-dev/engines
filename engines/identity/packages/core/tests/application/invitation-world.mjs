@@ -1,0 +1,220 @@
+import {
+  AcceptInvitation,
+  CompanyId,
+  Email,
+  Invitation,
+  InvitationId,
+  InviteMember,
+  ResendInvitation,
+  RevokeInvitation,
+  RoleId,
+  User,
+  UserId,
+} from "../../dist/index.js";
+import { createIdentityChallengeRepository } from "./challenge-fakes.mjs";
+import { createCompanyUnitOfWork, createMembershipRepository } from "./company-fakes.mjs";
+import {
+  createClock,
+  createIdGenerator,
+  createTokenGenerator,
+  createUserRepository,
+} from "./fakes.mjs";
+import { createPendingInvitationReader, createSeatLimitReader } from "./seat-fakes.mjs";
+
+/**
+ * El mundo de las invitaciones (D9): dobles funcionales de los puertos, ninguno nuevo de tecnica.
+ *
+ * Vive aparte por el mismo motivo que `company-fakes.mjs` y `seat-fakes.mjs`: el tope de lineas que
+ * mira el linter. Lo que si agrega es el cableado que hace observable D19/S15 —el conteo de
+ * pendientes sale del **mismo** repositorio de invitaciones, asi que revocar libera el lugar de
+ * verdad y no porque un doble diga que si—.
+ */
+
+const COMPANY = "company-1";
+const INVITED = "invited@example.com";
+const INVITED_TOKEN = "token-invited";
+
+/** Una invitacion armada por el dominio, con hash que cae dentro de la forma que exige el agregado. */
+export function buildInvitation({
+  id = "invitation-1",
+  companyId = COMPANY,
+  email = INVITED,
+  roleIds = ["r-member"],
+  status,
+  expiresAt = new Date("2024-05-08T00:00:00.000Z"),
+  tokenHash = "a".repeat(64),
+} = {}) {
+  return new Invitation({
+    id: new InvitationId(id),
+    companyId: new CompanyId(companyId),
+    email: new Email(email),
+    roleIds: roleIds.map((roleId) => new RoleId(roleId)),
+    status,
+    expiresAt,
+    tokenHash,
+  });
+}
+
+/**
+ * Invitaciones en memoria, con las dos lecturas que el adaptador va a tener: por id **y compania**
+ * (los ids no son globales, L15) y por hash de token.
+ *
+ * `findByTokenHash` devuelve la fila **tal como esta** —pendiente, aceptada, revocada o vencida—
+ * porque quien decide si todavia sirve es el agregado, que es el que tiene la regla del borde del
+ * tiempo y la del unico uso. Filtrar aca por `pending` convertiria un vencimiento en "no existe".
+ *
+ * `seed` es la unica entrada que no cuenta ni escribe en el journal: es un fixture, no un
+ * comportamiento del caso de uso, y asi la prueba puede armar una invitacion ya emitida —con su
+ * token en claro— sin ensuciar el orden que se afirma.
+ */
+export function createInvitationRepository(initial = [], { journal } = {}) {
+  const items = new Map(initial.map((invitation) => [invitation.id.value, invitation]));
+  const calls = { findById: 0, findByTokenHash: 0, insert: 0, update: 0 };
+  const note = (entry) => journal?.push(entry);
+
+  return {
+    calls,
+    size: () => items.size,
+    all: () => [...items.values()],
+    byId: (value) => items.get(typeof value === "string" ? value : value.value) ?? null,
+    /** Los asientos reservados hoy: solo la invitacion pendiente ocupa lugar (S15, D19). */
+    pendingCount: (companyId) =>
+      [...items.values()].filter(
+        (invitation) =>
+          invitation.companyId.value ===
+            (typeof companyId === "string" ? companyId : companyId.value) &&
+          invitation.occupiesSeat,
+      ).length,
+    pending: () => [...items.values()].filter((invitation) => invitation.occupiesSeat),
+    seed(invitation) {
+      items.set(invitation.id.value, invitation);
+      return invitation;
+    },
+    async findById(companyId, invitationId) {
+      calls.findById += 1;
+      note("invitation.findById");
+      const invitation = items.get(invitationId.value);
+
+      return invitation !== undefined && invitation.companyId.value === companyId.value
+        ? invitation
+        : null;
+    },
+    async findByTokenHash(tokenHash) {
+      calls.findByTokenHash += 1;
+      note("invitation.findByTokenHash");
+
+      return [...items.values()].find((invitation) => invitation.tokenHash === tokenHash) ?? null;
+    },
+    async insert(invitation) {
+      calls.insert += 1;
+      note("invitation.insert");
+      items.set(invitation.id.value, invitation);
+    },
+    async update(invitation) {
+      calls.update += 1;
+      note("invitation.update");
+
+      if (!items.has(invitation.id.value)) {
+        return;
+      }
+
+      items.set(invitation.id.value, invitation);
+    },
+  };
+}
+
+/** Un usuario armado por el dominio: el que ya existe cuando llega una invitacion a su correo (D40). */
+export function buildUser({ id = "user-1", email = INVITED, status, emailVerifiedAt } = {}) {
+  return new User({ id: new UserId(id), email: new Email(email), status, emailVerifiedAt });
+}
+
+/**
+ * El mundo completo: cupo, membresias, invitaciones, usuarios, desafios y la unidad de trabajo
+ * bloqueada por compania.
+ *
+ * El conteo de pendientes se cablea contra el repositorio de invitaciones de verdad, asi que
+ * invitar reserva, revocar libera y reenviar no mueve el numero sin que ninguna prueba lo simule.
+ */
+export function createInvitationWorld({
+  maxUsers = 10,
+  memberships = [],
+  invitations = [],
+  users = [],
+  now,
+  barrier,
+} = {}) {
+  const journal = [];
+  const clock = createClock(now);
+
+  const world = {
+    journal,
+    clock,
+    ids: createIdGenerator("id"),
+    tokens: createTokenGenerator(),
+    users: createUserRepository(users),
+    memberships: createMembershipRepository(memberships, { journal }),
+    invitations: createInvitationRepository(invitations, { journal }),
+    challenges: createIdentityChallengeRepository(),
+    seats: createSeatLimitReader(maxUsers, { journal }),
+    unitOfWork: createCompanyUnitOfWork({ journal, barrier }),
+  };
+
+  world.pendingInvitations = createPendingInvitationReader(
+    (companyId) => world.invitations.pendingCount(companyId),
+    { journal },
+  );
+
+  world.invite = (input = {}) =>
+    InviteMember.execute(
+      world.memberships,
+      world.seats,
+      world.pendingInvitations,
+      world.invitations,
+      world.unitOfWork,
+      world.tokens,
+      world.ids,
+      world.clock,
+      { companyId: COMPANY, email: INVITED, roleIds: ["r-member"], ...input },
+    );
+
+  world.resend = (input = {}) =>
+    ResendInvitation.execute(
+      world.invitations,
+      world.unitOfWork,
+      world.tokens,
+      world.ids,
+      world.clock,
+      { companyId: COMPANY, invitationId: "invitation-1", ...input },
+    );
+
+  world.revoke = (input = {}) =>
+    RevokeInvitation.execute(world.invitations, world.unitOfWork, world.clock, {
+      companyId: COMPANY,
+      invitationId: "invitation-1",
+      ...input,
+    });
+
+  world.accept = (input = {}) =>
+    AcceptInvitation.execute(
+      world.users,
+      world.memberships,
+      world.invitations,
+      world.challenges,
+      world.unitOfWork,
+      world.tokens,
+      world.ids,
+      world.clock,
+      { token: INVITED_TOKEN, ...input },
+    );
+
+  /** Una invitacion ya emitida, con su token en claro, sin pasar por el caso de uso. */
+  world.seedInvitation = async (props = {}, token = INVITED_TOKEN) =>
+    world.invitations.seed(
+      buildInvitation({ ...props, tokenHash: await world.tokens.hash(token) }),
+    );
+
+  world.seatsInUse = () =>
+    world.memberships.all().filter((membership) => membership.occupiesSeat).length;
+
+  return world;
+}
