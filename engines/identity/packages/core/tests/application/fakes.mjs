@@ -1,4 +1,12 @@
-import { CompanyId, Email, Session, SessionId, User, UserId } from "../../dist/index.js";
+import {
+  CompanyId,
+  Credential,
+  Email,
+  Session,
+  SessionId,
+  User,
+  UserId,
+} from "../../dist/index.js";
 
 /**
  * Dobles funcionales de los puertos (D9): no hay mocks ni libreria de dobles.
@@ -80,9 +88,32 @@ export function createPasswordHasher({
       calls.hash += 1;
       return encode(plainPassword);
     },
+    /**
+     * Verifica leyendo el algoritmo y los parametros del hash guardado, como el scrypt real: un
+     * hash viejo se acepta y despues `needsRehash` dice que hay que rehacerlo (D38).
+     */
     async verify(plainPassword, storedHash) {
       calls.verify += 1;
-      return storedHash === encode(plainPassword);
+
+      if (typeof storedHash !== "string") {
+        return false;
+      }
+
+      const parts = storedHash.split("$");
+      if (parts.length !== 3) {
+        return false;
+      }
+
+      const storedDigest = parts[2];
+      const computed = digest(`${parts[1]}:${plainPassword}`);
+
+      // Sin cortar en la primera diferencia: el puerto real compara en tiempo constante.
+      let difference = computed.length ^ storedDigest.length;
+      for (let index = 0; index < computed.length; index += 1) {
+        difference |= computed.charCodeAt(index) ^ (storedDigest.charCodeAt(index) || 0);
+      }
+
+      return difference === 0;
     },
     needsRehash(storedHash) {
       calls.needsRehash += 1;
@@ -117,7 +148,7 @@ export function createTokenGenerator() {
 export function createUserRepository(initial = []) {
   const byEmail = new Map(initial.map((user) => [user.email.value, user]));
   const byId = new Map(initial.map((user) => [user.id.value, user]));
-  const calls = { findByEmail: 0, insert: 0 };
+  const calls = { findByEmail: 0, findById: 0, insert: 0 };
   const asked = [];
 
   return {
@@ -128,6 +159,10 @@ export function createUserRepository(initial = []) {
       calls.findByEmail += 1;
       asked.push(email.value);
       return byEmail.get(email.value) ?? null;
+    },
+    async findById(userId) {
+      calls.findById += 1;
+      return byId.get(userId.value) ?? null;
     },
     async insert(user) {
       calls.insert += 1;
@@ -148,11 +183,15 @@ export function createUserRepository(initial = []) {
 
 export function createCredentialRepository(initial = []) {
   const items = new Map(initial.map((credential) => [credential.userId.value, credential]));
-  const calls = { save: 0 };
+  const calls = { findByUserId: 0, save: 0 };
 
   return {
     calls,
     size: () => items.size,
+    async findByUserId(userId) {
+      calls.findByUserId += 1;
+      return items.get(userId.value) ?? null;
+    },
     async save(credential) {
       calls.save += 1;
       items.set(credential.userId.value, credential);
@@ -161,19 +200,38 @@ export function createCredentialRepository(initial = []) {
   };
 }
 
+/**
+ * Sesiones en memoria. La clave es el id y no el hash: rotar cambia el hash y la sesion sigue
+ * siendo la misma fila (S7), asi que el doble tiene que reemplazar por id igual que el adaptador.
+ */
 export function createSessionRepository(initial = []) {
-  const items = new Map(initial.map((session) => [session.tokenHash, session]));
-  const calls = { findByTokenHash: 0, findActiveByUser: 0, insert: 0 };
+  const items = new Map(initial.map((session) => [session.id.value, session]));
+  const calls = {
+    findByTokenHash: 0,
+    findActiveByUser: 0,
+    listActiveByUser: 0,
+    insert: 0,
+    update: 0,
+  };
   const asked = [];
 
   return {
     calls,
     asked,
     size: () => items.size,
+    all: () => [...items.values()],
+    byId: (value) => items.get(typeof value === "string" ? value : value.value) ?? null,
     async findByTokenHash(tokenHash) {
       calls.findByTokenHash += 1;
       asked.push(tokenHash);
-      return items.get(tokenHash) ?? null;
+
+      for (const session of items.values()) {
+        if (session.tokenHash === tokenHash) {
+          return session;
+        }
+      }
+
+      return null;
     },
     async findActiveByUser(userId, now) {
       calls.findActiveByUser += 1;
@@ -186,9 +244,21 @@ export function createSessionRepository(initial = []) {
 
       return null;
     },
+    /** Sin orden prometido: el caso de uso es el que ordena (L11 no aplica a listados chicos). */
+    async listActiveByUser(userId, now) {
+      calls.listActiveByUser += 1;
+
+      return [...items.values()].filter(
+        (session) => session.belongsTo(userId) && session.isActiveAt(now),
+      );
+    },
     async insert(session) {
       calls.insert += 1;
-      items.set(session.tokenHash, session);
+      items.set(session.id.value, session);
+    },
+    async update(session) {
+      calls.update += 1;
+      items.set(session.id.value, session);
     },
   };
 }
@@ -196,6 +266,20 @@ export function createSessionRepository(initial = []) {
 /** Usuario armado por el dominio: los tests no fabrican objetos a mano. */
 export function buildUser({ id = "user-1", email = "ana@example.com", status } = {}) {
   return new User({ id: new UserId(id), email: new Email(email), status });
+}
+
+export function buildCredential({
+  userId = "user-1",
+  passwordHash,
+  algorithm,
+  updatedAt = new Date("2024-05-01T00:00:00.000Z"),
+} = {}) {
+  return new Credential({
+    userId: new UserId(userId),
+    passwordHash,
+    algorithm,
+    updatedAt,
+  });
 }
 
 export function buildSession({

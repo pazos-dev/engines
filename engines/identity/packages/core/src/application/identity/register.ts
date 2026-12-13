@@ -3,6 +3,7 @@ import { Email, UserId } from "../../domain/shared/index.js";
 import { User } from "../../domain/user/index.js";
 import type { Clock, IdGenerator, PasswordHasher } from "../shared/index.js";
 import { RegistrationError } from "./errors.js";
+import { requirePlainPassword } from "./plain-password.js";
 import type { CredentialRepository, UserRepository } from "./ports.js";
 
 /** Lo que pide el host para dar de alta a alguien: la contrasena en texto plano. */
@@ -54,7 +55,10 @@ export class Register {
     input: RegisterInput,
   ): Promise<RegistrationResult> {
     const email = new Email(input.email);
-    const password = Register.plainPassword(input.password);
+    const password = requirePlainPassword(input.password, {
+      missing: () => RegistrationError.missingPassword(),
+      invalid: () => RegistrationError.invalidPassword(),
+    });
 
     if ((await users.findByEmail(email)) !== null) {
       throw RegistrationError.emailTaken(email);
@@ -81,25 +85,5 @@ export class Register {
     );
 
     return { user };
-  }
-
-  /**
-   * La contrasena que se va a hashear, sin modificarla.
-   *
-   * Ausente y presente-pero-invalida son dos errores distintos (L13) y ninguno se arregla solo: no
-   * se recorta —un espacio puede ser parte de la contrasena—, no se completa y no se cambia por
-   * vacio. La longitud y la fuerza son politica del host; el core solo exige algo que valga la pena
-   * hashear.
-   */
-  private static plainPassword(value: string | undefined): string {
-    if (value === undefined) {
-      throw RegistrationError.missingPassword();
-    }
-
-    if (typeof value !== "string" || value.trim() === "") {
-      throw RegistrationError.invalidPassword();
-    }
-
-    return value;
   }
 }

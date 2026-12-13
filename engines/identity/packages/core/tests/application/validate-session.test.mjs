@@ -4,25 +4,30 @@ import test from "node:test";
 import { ApplicationError, ValidateSession } from "../../dist/index.js";
 import {
   buildSession,
+  buildUser,
   createClock,
   createSessionRepository,
   createTokenGenerator,
+  createUserRepository,
 } from "./fakes.mjs";
 
 const HOUR = 60 * 60 * 1000;
 const ISSUED_AT = new Date("2024-05-01T00:00:00.000Z");
 const EXPIRES_AT = new Date(ISSUED_AT.getTime() + 12 * HOUR);
 
-function setup({ session } = {}) {
+function setup({ session, users = [buildUser()] } = {}) {
   const clock = createClock(ISSUED_AT);
   const tokens = createTokenGenerator();
   const sessions = createSessionRepository(session === undefined ? [] : [session]);
+  const userRepository = createUserRepository(users);
 
   return {
     clock,
     tokens,
     sessions,
-    validate: (token) => ValidateSession.execute(sessions, tokens, clock, { token }),
+    users: userRepository,
+    validate: (token) =>
+      ValidateSession.execute(sessions, userRepository, tokens, clock, { token }),
   };
 }
 
@@ -69,6 +74,15 @@ test("validateSession reads the time from the port and not from the system clock
   const result = await world.validate("raw");
 
   assert.equal(result.session.issuedAt.toISOString(), ISSUED_AT.toISOString());
+});
+
+test("validateSession reads the user by id through the port", async () => {
+  const tokens = createTokenGenerator();
+  const world = setup({ session: buildSession({ tokenHash: await tokens.hash("raw") }) });
+
+  await world.validate("raw");
+
+  assert.equal(world.users.calls.findById, 1);
 });
 
 test("validateSession accepts the session one millisecond before its window ends", async () => {
@@ -144,6 +158,54 @@ test("validateSession rejects a token that matches no session without repeating 
   });
 
   assert.equal(world.sessions.calls.findByTokenHash, 1);
+  assert.equal(world.users.calls.findById, 0);
+});
+
+test("validateSession refuses a suspended user with a live session", async () => {
+  const tokens = createTokenGenerator();
+  const world = setup({
+    session: buildSession({ tokenHash: await tokens.hash("raw") }),
+    users: [buildUser({ status: "suspended" })],
+  });
+
+  world.clock.advance(HOUR);
+
+  await rejectsWith(world.validate("raw"), "InactiveUserError");
+});
+
+test("validateSession refuses a deleted user with a live session", async () => {
+  const tokens = createTokenGenerator();
+  const world = setup({
+    session: buildSession({ tokenHash: await tokens.hash("raw") }),
+    users: [buildUser({ status: "deleted" })],
+  });
+
+  await rejectsWith(world.validate("raw"), "InactiveUserError");
+});
+
+test("validateSession refuses a session whose user row is gone", async () => {
+  const tokens = createTokenGenerator();
+  const world = setup({
+    session: buildSession({ tokenHash: await tokens.hash("raw") }),
+    users: [],
+  });
+
+  await rejectsWith(world.validate("raw"), "InactiveUserError");
+});
+
+test("validateSession checks the user only once the session itself is good", async () => {
+  // Una sesion revocada de un usuario suspendido se informa como revocada: es el hecho que ocurrio.
+  const tokens = createTokenGenerator();
+  const world = setup({
+    session: buildSession({
+      tokenHash: await tokens.hash("raw"),
+      revokedAt: new Date(ISSUED_AT.getTime() + HOUR),
+    }),
+    users: [buildUser({ status: "suspended" })],
+  });
+
+  await rejectsWith(world.validate("raw"), "RevokedSessionError");
+  assert.equal(world.users.calls.findById, 0);
 });
 
 test("validateSession rejects an absent token as missing without asking a port", async () => {
