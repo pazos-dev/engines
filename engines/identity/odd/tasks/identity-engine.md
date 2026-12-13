@@ -464,3 +464,25 @@ Tablas (12 + auditoría): `user`, `credential`, `session`, `company`, `membershi
     mismo usuario en la misma compañía (contaría el cupo dos veces).
   - Lección para el resto del motor: **quien autoriza tiene que estar activo**. La misma pregunta va a
     aparecer en `can()`/`require()` (T11) y en las operaciones con `FOR UPDATE` (T12/T14).
+
+- **L16** (2026-12-13, T4 ejecutada en la rama `feat/identity-permission-catalog`, worker + verificación
+  del padre): catálogo de permisos que el host registra al construir el motor (S17/D28), sin ninguna
+  clave de negocio adentro.
+  - `PermissionKey`: al menos dos segmentos separados por punto, `[a-z0-9-]`, hasta 100 caracteres; sin
+    recorte ni minúsculas automáticas, porque la clave es un identificador persistido (D35).
+  - `PermissionCatalog`: valida en el constructor —claves únicas, `replaces` que apunte a una clave
+    **no** registrada, y dos entradas que no reclamen el mismo retiro— y expone `has`, `require`, `keys`,
+    `canDisable` y `replacementFor`. `canDisable` es total: una clave desconocida o retirada responde
+    `false` en vez de tirar, porque T11 la va a consultar contra filas que pueden estar retiradas.
+  - Retiro (D28): una clave que alguna entrada declara en `replaces` queda retirada, no se registra y
+    sólo se nombra en `replacementFor` para que T14 migre las asignaciones. La migración y el `sync`
+    idempotente son de T14; la lista por compañía (`company_disabled_permission`) y `can()`/`require()`
+    son de T11.
+  - `disableable` ausente vale `true` (la compañía puede ocultar la función, S17); sólo es `false` cuando
+    el host lo declara. El motor no hardcodea `identity.role.manage` ni ninguna otra: D21 nombra ejemplos,
+    no claves.
+  - **L13 y L15 aplicadas**: cada campo opcional distingue "no vino" de "vino mal" (`null` incluido), y no
+    existe un flag `enabled` que alguien pueda dejar en falso: si la definición está, el permiso está.
+  - API pública: `PermissionCatalog`, `PermissionCatalogError`, `PermissionKey`, `PermissionKeyError`.
+    Gate verificado: `pnpm check` (identity-core **100 pruebas**), `pnpm lint` exit 0,
+    `pnpm format:check` exit 0.
