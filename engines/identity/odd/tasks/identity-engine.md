@@ -675,3 +675,22 @@ Tablas (12 + auditoría): `user`, `credential`, `session`, `company`, `membershi
   - API pública: `AddMember`, `LeaveCompany`, `MembershipManagementError`, `RemoveMember`, `SuspendMember`,
     `TransferOwnership`, y el puerto `PendingInvitationReader`. Gate verificado: `pnpm check`
     (identity-core **383 pruebas**, 1461 en el monorepo), `pnpm lint` exit 0, `pnpm format:check` exit 0.
+
+- **L26** (2026-12-13, T11 primera mitad en la rama `feat/identity-authorization`, worker + auditoría y
+  corrección del padre): `GetEffectivePermissions`, `PermissionContext`, `Authorization.can/require` y
+  `PlanPermissionSync`.
+  - El contexto se resuelve **una vez por request** (D27/L11): unión de roles de la membresía ∩ catálogo
+    menos lo desactivado por la compañía. Una membresía no activa resuelve conjunto vacío; un contexto
+    vacío es válido y niega todo.
+  - `can` responde booleano y `require` tira `PermissionDeniedError` **nombrando sólo la clave**; una clave
+    que el catálogo no registra responde `false` en vez de tirar, así una fila vieja no rompe un request.
+  - `PlanPermissionSync` calcula el plan de D28 (insert/update/retire/reassign) y nada más: el SQL y la
+    transacción son T14.
+  - **Auditoría de `if` en el código entregado** (pedido del humano): la política estaba en ramas
+    sueltas. En esta misma tarea se corrigió antes de commitear: `PermissionRules.grants(catalog,
+    disabled, key)` reemplaza el `if (!catalog.has(...) || disabled.has(...)) continue` del contexto, y
+    `SyncRules.decidesInsert/decidesUpdate/decidesRetire` reemplazan la clasificación imperativa del plan.
+    El resto de la auditoría (cuatro sitios de dominio) va en la PR siguiente.
+  - API pública: `Authorization`, `AuthorizationError`, `GetEffectivePermissions`, `PermissionContext`,
+    `PlanPermissionSync`. Gate verificado: `pnpm check` (identity-core **428 pruebas**), `pnpm lint`
+    exit 0, `pnpm format:check` exit 0.
