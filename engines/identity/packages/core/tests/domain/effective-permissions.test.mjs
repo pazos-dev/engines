@@ -92,3 +92,15 @@ test("the owner role contributes its keys like any other role", () => {
 
   assert.deepEqual([...permissions], ["identity.role.manage"]);
 });
+
+test("a role from another company grants nothing even with the same role id", () => {
+  const holder = aMembership([OWNER]);
+  const foreign = new Role({
+    id: OWNER,
+    companyId: new CompanyId("c-2"),
+    name: "r-owner",
+    permissionKeys: ["identity.role.manage"],
+  });
+
+  assert.deepEqual([...resolveEffectivePermissions(holder, [foreign])], []);
+});
