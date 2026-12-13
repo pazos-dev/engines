@@ -44,6 +44,28 @@ export class OwnershipError extends DomainError {
     );
   }
 
+  /**
+   * Una membresia suspendida conserva el rol `owner`, pero no gobierna: quien no esta activo no
+   * decide sobre el ownership de los demas. Sin esto, suspender a un owner no le quita el mando.
+   */
+  static inactiveActorCannotChangeOwner(): OwnershipError {
+    return new OwnershipError(
+      "an owner who is not active cannot remove or demote another owner",
+      "InactiveActorCannotChangeOwnerError",
+    );
+  }
+
+  /**
+   * Dos membresias del mismo usuario en la misma compania contarian el cupo dos veces y le darian
+   * dos juegos de roles a una sola persona.
+   */
+  static duplicateMembershipForUser(value: unknown): OwnershipError {
+    return new OwnershipError(
+      `company already has a membership for user ${String(value)}`,
+      "DuplicateMembershipForUserError",
+    );
+  }
+
   static notAnOwner(value: unknown): OwnershipError {
     return new OwnershipError(
       `membership ${String(value)} does not hold the owner role`,

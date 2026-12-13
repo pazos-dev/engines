@@ -18,6 +18,12 @@ export function resolveEffectivePermissions(
   const permissions = new Set<string>();
 
   for (const role of roles) {
+    // Un rol de otra compania con el mismo id no concede nada: los ids no son globales y el limite
+    // entre inquilinos no se cruza ni por error.
+    if (!role.companyId.equals(membership.companyId)) {
+      continue;
+    }
+
     if (!assigned.has(role.id.value)) {
       continue;
     }

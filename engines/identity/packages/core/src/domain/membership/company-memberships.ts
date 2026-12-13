@@ -72,6 +72,10 @@ export class CompanyMemberships {
         throw OwnershipError.adminCannotChangeOwner();
       }
 
+      if (!this.isActiveOwner(actor)) {
+        throw OwnershipError.inactiveActorCannotChangeOwner();
+      }
+
       if (this.isActiveOwner(target) && this.activeOwners.length === 1) {
         throw OwnershipError.lastActiveOwnerCannotBeRemoved();
       }
@@ -91,6 +95,10 @@ export class CompanyMemberships {
 
     if (!this.isOwner(actor)) {
       throw OwnershipError.adminCannotChangeOwner();
+    }
+
+    if (!this.isActiveOwner(actor)) {
+      throw OwnershipError.inactiveActorCannotChangeOwner();
     }
 
     if (this.isActiveOwner(target) && this.activeOwners.length === 1) {
@@ -181,6 +189,10 @@ export class CompanyMemberships {
 
       if (unique.some((known) => known.id.equals(membership.id))) {
         throw OwnershipError.duplicateMembership(membership.id);
+      }
+
+      if (unique.some((known) => known.userId.equals(membership.userId))) {
+        throw OwnershipError.duplicateMembershipForUser(membership.userId);
       }
 
       unique.push(membership);

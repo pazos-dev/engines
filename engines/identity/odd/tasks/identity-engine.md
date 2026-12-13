@@ -447,3 +447,20 @@ Tablas (12 + auditoría): `user`, `credential`, `session`, `company`, `membershi
     `MembershipIdError`, `OwnershipError`, `Role`, `RoleError`, `RoleId`, `RoleIdError`,
     `resolveEffectivePermissions`. Gate verificado: `pnpm check` (identity-core **80 pruebas**),
     `pnpm lint` exit 0, `pnpm format:check` exit 0.
+
+- **L15** (2026-12-13, revisión nativa de T3, lineage `review-34d52f60b6235706`): `risk` + `reliability`,
+  2 reviewers + 1 refuter + 1 validador. **Aprobado y acknowledgeado**, con una corrección obligatoria y
+  tres advertencias posteriores que también valían la pena.
+  - **CRÍTICO, corregido (`3fe25dd`)**: la forma del email que había estrechado en T2 rechazaba dominios
+    internacionalizados (`ana@münchen.de`) y literales de dirección que **sí** aceptaba la revisión base.
+    Regresión de entrada no pedida. Ahora solo se rechazan las etiquetas vacías alrededor de un punto; el
+    resto queda tan abierto como estaba.
+  - **CRÍTICO declarado refutado y corregido igual**: `remove`/`demote` autorizaban al actor con
+    `isOwner(actor)` y no con `isActiveOwner(actor)`, así que un owner suspendido conservaba el mando.
+    Refutado por el refuter, pero es real: una membresía inactiva no gobierna. Ahora tira
+    `InactiveActorCannotChangeOwnerError`.
+  - **Advertencias corregidas**: `resolveEffectivePermissions` ya no concede nada a un rol de otra
+    compañía con el mismo id (los ids no son globales), y `CompanyMemberships` rechaza dos membresías del
+    mismo usuario en la misma compañía (contaría el cupo dos veces).
+  - Lección para el resto del motor: **quien autoriza tiene que estar activo**. La misma pregunta va a
+    aparecer en `can()`/`require()` (T11) y en las operaciones con `FOR UPDATE` (T12/T14).

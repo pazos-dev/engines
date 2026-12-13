@@ -310,3 +310,32 @@ test("a team and its membership list are frozen", () => {
     team.memberships.push(aMembership("m-2", [MEMBER]));
   }, TypeError);
 });
+
+test("a suspended owner cannot remove another owner", () => {
+  const active = aMembership("m-a", [OWNER]);
+  const suspended = aMembership("m-b", [OWNER], { status: "suspended" });
+  const team = aTeam(active, suspended);
+
+  assert.throws(
+    () => team.remove(active.id, suspended.id),
+    aRefusal("InactiveActorCannotChangeOwnerError"),
+  );
+});
+
+test("a suspended owner cannot demote another owner", () => {
+  const active = aMembership("m-a", [OWNER]);
+  const suspended = aMembership("m-b", [OWNER], { status: "suspended" });
+  const team = aTeam(active, suspended);
+
+  assert.throws(
+    () => team.demote(active.id, suspended.id),
+    aRefusal("InactiveActorCannotChangeOwnerError"),
+  );
+});
+
+test("two memberships for the same user in one company are refused", () => {
+  const first = aMembership("m-a", [MEMBER], { userId: new UserId("u-same") });
+  const second = aMembership("m-b", [MEMBER], { userId: new UserId("u-same") });
+
+  assert.throws(() => aTeam(first, second), aRefusal("DuplicateMembershipForUserError"));
+});
