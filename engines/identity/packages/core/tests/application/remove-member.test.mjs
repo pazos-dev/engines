@@ -1,0 +1,155 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { OwnershipError, RemoveMember } from "../../dist/index.js";
+import {
+  buildMembership,
+  createBarrier,
+  createCompanyUnitOfWork,
+  createMembershipRepository,
+} from "./company-fakes.mjs";
+
+const COMPANY = "company-1";
+const OWNER_ROLE = "r-owner";
+const ADMIN_ROLE = "r-admin";
+
+function setup(memberships = [], { barrier } = {}) {
+  const journal = [];
+  const world = {
+    journal,
+    memberships: createMembershipRepository(memberships, { journal }),
+    unitOfWork: createCompanyUnitOfWork({ journal, barrier }),
+  };
+
+  world.remove = (input = {}) =>
+    RemoveMember.execute(world.memberships, world.unitOfWork, {
+      companyId: COMPANY,
+      ownerRoleId: OWNER_ROLE,
+      membershipId: "membership-2",
+      actorMembershipId: "membership-1",
+      ...input,
+    });
+
+  return world;
+}
+
+function anOwner(id, userId) {
+  return buildMembership({ id, userId, roleIds: [OWNER_ROLE] });
+}
+
+function aMembership(id, userId, roleIds, status) {
+  return buildMembership({ id, userId, roleIds, status });
+}
+
+async function rejectsWith(promise, name) {
+  await assert.rejects(promise, (error) => {
+    assert.equal(error.name, name);
+    return true;
+  });
+}
+
+test("removeMember removes the target membership and persists it", async () => {
+  const world = setup([
+    anOwner("membership-1", "user-1"),
+    aMembership("membership-2", "user-2", ["r-member"]),
+  ]);
+
+  const { membership } = await world.remove();
+
+  assert.equal(membership.id.value, "membership-2");
+  assert.equal(membership.status, "removed");
+  assert.equal(membership.occupiesSeat, false);
+  assert.equal(world.memberships.byId("membership-2").status, "removed");
+  assert.equal(world.memberships.calls.update, 1);
+});
+
+test("removeMember loads every membership of the company under the lock", async () => {
+  const world = setup([
+    anOwner("membership-1", "user-1"),
+    aMembership("membership-2", "user-2", ["r-member"]),
+    aMembership("membership-3", "user-3", ["r-member"]),
+  ]);
+
+  await world.remove();
+
+  assert.deepEqual(world.journal, [
+    `lock:${COMPANY}`,
+    "membership.listByCompany",
+    "membership.update",
+    `unlock:${COMPANY}`,
+  ]);
+  assert.equal(world.memberships.calls.listByCompany, 1);
+  assert.deepEqual(world.unitOfWork.locks, [COMPANY]);
+});
+
+test("removeMember refuses an admin who tries to remove an owner", async () => {
+  // D22: un `admin` no puede quitar ni degradar a un owner. El rol se compara por id y no por nombre
+  // (D23), y quien decide es `CompanyMemberships`, no el caso de uso.
+  const world = setup([
+    anOwner("membership-1", "user-1"),
+    aMembership("membership-2", "user-2", [ADMIN_ROLE]),
+    anOwner("membership-3", "user-3"),
+  ]);
+
+  await rejectsWith(
+    world.remove({ membershipId: "membership-3", actorMembershipId: "membership-2" }),
+    "AdminCannotChangeOwnerError",
+  );
+  assert.equal(world.memberships.calls.update, 0);
+  assert.equal(world.memberships.byId("membership-3").status, "active");
+});
+
+test("removeMember refuses to remove the last active owner", async () => {
+  // La baja de otro miembro no puede dejar la compania sin owner activo, ni siquiera cuando el unico
+  // owner activo es tambien quien pide la baja: para irse de la compania esta `LeaveCompany`, que lo
+  // dice con su propio nombre (`LastActiveOwnerCannotLeaveError`).
+  const world = setup([
+    anOwner("membership-1", "user-1"),
+    aMembership("membership-2", "user-2", [ADMIN_ROLE]),
+  ]);
+
+  await assert.rejects(
+    world.remove({ membershipId: "membership-1", actorMembershipId: "membership-1" }),
+    (error) => {
+      assert.ok(error instanceof OwnershipError);
+      assert.equal(error.name, "LastActiveOwnerCannotBeRemovedError");
+      return true;
+    },
+  );
+  assert.equal(world.memberships.calls.update, 0);
+});
+
+test("removeMember refuses a membership that is not in the company", async () => {
+  const world = setup([anOwner("membership-1", "user-1")]);
+
+  await rejectsWith(world.remove({ membershipId: "membership-unknown" }), "UnknownMembershipError");
+  assert.equal(world.memberships.calls.update, 0);
+});
+
+test("two owners removing each other at the same time leave one active owner and one refusal", async () => {
+  // D24: dos owners eliminándose mutuamente es el mismo problema que el cupo y la misma solución, el
+  // bloqueo por compañía. La barrera pone las dos operaciones en vuelo antes de que ninguna tome el
+  // bloqueo y la cola FIFO decide el orden: determinista, sin `sleep` (L11).
+  const world = setup([anOwner("membership-1", "user-1"), anOwner("membership-2", "user-2")], {
+    barrier: createBarrier(2),
+  });
+
+  const outcomes = await Promise.allSettled([
+    world.remove({ membershipId: "membership-2", actorMembershipId: "membership-1" }),
+    world.remove({ membershipId: "membership-1", actorMembershipId: "membership-2" }),
+  ]);
+  const fulfilled = outcomes.filter((outcome) => outcome.status === "fulfilled");
+  const rejected = outcomes.filter((outcome) => outcome.status === "rejected");
+
+  assert.equal(fulfilled.length, 1);
+  assert.equal(rejected.length, 1);
+  // Quien perdio la carrera ya no esta activo, y quien no esta activo no gobierna el ownership de los
+  // demas (L15). El rechazo lleva nombre; el desenlace no es un exito silencioso.
+  assert.equal(rejected[0].reason.name, "InactiveActorCannotChangeOwnerError");
+
+  // Quien entro primero al bloqueo quedo como unico owner activo; el otro quedo dado de baja.
+  assert.equal(world.memberships.byId("membership-1").status, "active");
+  assert.equal(world.memberships.byId("membership-2").status, "removed");
+  assert.equal(world.unitOfWork.calls.runLocked, 2);
+  assert.equal(world.memberships.all().filter((membership) => membership.isActive).length, 1);
+});

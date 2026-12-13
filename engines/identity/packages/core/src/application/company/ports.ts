@@ -113,9 +113,29 @@ export interface CompanyUnitOfWork {
  * que estaba vigente cuando se tomo el bloqueo. Leerlo antes deja la puerta abierta a que el plan se
  * reduzca entre la lectura y la escritura.
  *
- * Esta mitad de T10 solo declara el puerto: las mutaciones que lo consultan (invitar, aceptar,
- * suspender, dar de baja, reactivar) son de la segunda mitad y de T12.
+ * Lo consulta el alta de un miembro, que es lo que esta mitad de T10 entrega; invitar, aceptar y
+ * reactivar son de T12 y lo van a consultar igual. Las mutaciones de ownership no lo leen: quitar,
+ * suspender o transferir no cambia el total de asientos ocupados.
  */
 export interface SeatLimitReader {
   maxUsers(companyId: CompanyId): Promise<number>;
+}
+
+/**
+ * Las invitaciones pendientes de una compania, contadas (S15, D19).
+ *
+ * Una invitacion emitida reserva un lugar desde el momento en que se emite, asi que el cupo efectivo
+ * es membresias activas + suspendidas + invitaciones pendientes. Contarlas exige leer un agregado que
+ * no es de esta carpeta, y el caso de uso no tiene por que conocer sus estados ni su forma: pregunta
+ * por un numero y nada mas.
+ *
+ * Es un conteo y no una lista de invitaciones a proposito (L11): el adaptador lo resuelve con un
+ * `COUNT` sobre las pendientes, no trayendo filas para contarlas. El mismo puerto lo va a usar T12 al
+ * invitar, que es la otra mutacion que cambia el cupo efectivo.
+ *
+ * Como `SeatLimitReader`, se consulta adentro de `runLocked` y despues del bloqueo (D16, D24): contar
+ * antes deja que dos altas simultaneas lean el mismo numero.
+ */
+export interface PendingInvitationReader {
+  countPendingByCompany(companyId: CompanyId): Promise<number>;
 }

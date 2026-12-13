@@ -1,14 +1,17 @@
-export { ActiveCompanyError, CompanyManagementError } from "./errors.js";
+export { ActiveCompanyError, CompanyManagementError, MembershipManagementError } from "./errors.js";
 export type {
   CompanyInsertion,
   CompanyRepository,
   CompanyUnitOfWork,
   MembershipInsertion,
   MembershipRepository,
+  PendingInvitationReader,
   SeatLimitReader,
 } from "./ports.js";
 export type { CompanyTransitionResult } from "./company-transition.js";
 export { transitionCompany } from "./company-transition.js";
+export { AddMember } from "./add-member.js";
+export type { AddMemberInput, AddMemberResult } from "./add-member.js";
 export { ArchiveCompany } from "./archive-company.js";
 export type { ArchiveCompanyInput } from "./archive-company.js";
 export { ChangeActiveCompany } from "./change-active-company.js";
@@ -18,5 +21,13 @@ export type {
 } from "./change-active-company.js";
 export { CreateCompany } from "./create-company.js";
 export type { CreateCompanyInput, CreateCompanyResult } from "./create-company.js";
+export { LeaveCompany } from "./leave-company.js";
+export type { LeaveCompanyInput, LeaveCompanyResult } from "./leave-company.js";
+export { RemoveMember } from "./remove-member.js";
+export type { RemoveMemberInput, RemoveMemberResult } from "./remove-member.js";
 export { SuspendCompany } from "./suspend-company.js";
 export type { SuspendCompanyInput } from "./suspend-company.js";
+export { SuspendMember } from "./suspend-member.js";
+export type { SuspendMemberInput, SuspendMemberResult } from "./suspend-member.js";
+export { TransferOwnership } from "./transfer-ownership.js";
+export type { TransferOwnershipInput, TransferOwnershipResult } from "./transfer-ownership.js";
