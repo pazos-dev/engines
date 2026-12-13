@@ -694,3 +694,24 @@ Tablas (12 + auditoría): `user`, `credential`, `session`, `company`, `membershi
   - API pública: `Authorization`, `AuthorizationError`, `GetEffectivePermissions`, `PermissionContext`,
     `PlanPermissionSync`. Gate verificado: `pnpm check` (identity-core **428 pruebas**), `pnpm lint`
     exit 0, `pnpm format:check` exit 0.
+
+- **L27** (2026-12-13, auditoría de política en `if` sueltos, pedida por el humano): se revisó todo lo
+  entregado buscando reglas de negocio decididas por ramas sueltas en vez de por predicados con nombre.
+  Criterio aplicado: `if (!Rules.isX(...)) throw` **está bien** (la regla decide, la entidad tira); lo que
+  está mal es la **cadena de condiciones que decide política** dentro de un agregado o un caso de uso.
+  - **Corregido en T11 antes de commitear**: `PermissionRules.grants` (contexto) y `SyncRules.decides*`
+    (plan de sincronización).
+  - **Corregido en esta PR**: `OwnershipRules` (`isOwner`, `isActiveOwner`, `isLastActiveOwner`,
+    `isInactiveOwner`, `canGovernOwners`) reemplaza diez condiciones de D22 repartidas en cuatro métodos de
+    `CompanyMemberships`; `RoleRules.deletionVerdict` reemplaza el par `isSystem`/`memberCount` de D20;
+    `PermissionRules.resolvesNoPermissions` reemplaza el `||` de "membresía inactiva o sin roles" (D27/L15);
+    `SeatRules.hasRoomForAnother` nombra el borde del cupo ("igual al límite no entra nadie").
+  - **Queda inline a propósito, con razón**: `assertHasActiveOwner` (`length === 0`, una condición sobre una
+    propiedad derivada y un solo error), `!target.isActive` en la transferencia (es un estado de la
+    membresía, no una decisión de ownership), y los chequeos de **forma** en constructores (`Number.isInteger`,
+    `Array.isArray`) que son guardas de tipo, no política.
+  - **Invitation y Session no se tocaron**: sus tres y dos ramas preguntan a `isExpiredAt` y a
+    `Rules.canTransition`, que ya son predicados con nombre; lo que había era repetición de una guarda, no
+    política anónima.
+  - Evidencia: **430/430 pruebas** antes y después (428 + 2 de precedencia de veredictos), sin tocar ninguna
+    prueba existente. Gate: `pnpm lint` exit 0, `pnpm format:check` exit 0.

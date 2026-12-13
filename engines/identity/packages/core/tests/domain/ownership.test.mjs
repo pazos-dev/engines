@@ -343,6 +343,16 @@ test("a suspended owner cannot demote another owner", () => {
   );
 });
 
+test("a suspended member who is not an owner is still refused as an admin", () => {
+  const target = aMembership("m-a", [OWNER]);
+  const actor = aMembership("m-b", [ADMIN], { status: "suspended" });
+  const team = aTeam(target, actor);
+
+  // No ser owner pesa mas que no estar activo: la negativa es la del admin, no la del owner inactivo.
+  assert.throws(() => team.remove(target.id, actor.id), aRefusal("AdminCannotChangeOwnerError"));
+  assert.throws(() => team.demote(target.id, actor.id), aRefusal("AdminCannotChangeOwnerError"));
+});
+
 test("two memberships for the same user in one company are refused", () => {
   const first = aMembership("m-a", [MEMBER], { userId: new UserId("u-same") });
   const second = aMembership("m-b", [MEMBER], { userId: new UserId("u-same") });

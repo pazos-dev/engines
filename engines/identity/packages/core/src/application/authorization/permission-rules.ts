@@ -1,3 +1,4 @@
+import type { Membership } from "../../domain/membership/index.js";
 import type { PermissionCatalog } from "../../domain/permission/index.js";
 
 /**
@@ -17,6 +18,16 @@ export class PermissionRules {
    * Una clave que el catalogo no registra no se concede aunque un rol la nombre: es la fila que quedo
    * de un permiso retirado (D28), y dejarla pasar seria un privilegio fantasma.
    */
+  /**
+   * D27/L15: una membresia que no esta activa, o que no tiene ningun rol, no resuelve permisos.
+   *
+   * Un miembro suspendido no actua, y sin roles no hay nada que unir: las dos razones terminan en el
+   * mismo contexto vacio, y por eso la decision tiene un solo nombre.
+   */
+  static resolvesNoPermissions(membership: Membership): boolean {
+    return !membership.isActive || membership.roleIds.length === 0;
+  }
+
   static grants(
     catalog: PermissionCatalog,
     disabledKeys: ReadonlySet<string>,

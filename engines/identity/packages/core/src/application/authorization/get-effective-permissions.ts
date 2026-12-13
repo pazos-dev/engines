@@ -3,6 +3,7 @@ import type { PermissionCatalog } from "../../domain/permission/index.js";
 import { CompanyId, UserId } from "../../domain/shared/index.js";
 import type { MembershipRepository } from "../company/index.js";
 import { PermissionContext } from "./permission-context.js";
+import { PermissionRules } from "./permission-rules.js";
 import type { CompanyPermissionRepository, RoleRepository } from "./ports.js";
 
 /** De quien, en que compania. El actor se pasa como argumento y nunca se lee de un token. */
@@ -66,7 +67,7 @@ export class GetEffectivePermissions {
 
     const member = { companyId, userId, membershipId: membership.id, catalog };
 
-    if (!membership.isActive || membership.roleIds.length === 0) {
+    if (PermissionRules.resolvesNoPermissions(membership)) {
       return { permissions: new PermissionContext(member) };
     }
 

@@ -3,7 +3,7 @@ import type { CompanyId } from "../shared/value-objects/company-id.js";
 import type { RoleId } from "../shared/value-objects/role-id.js";
 import type { RoleProps } from "./dto.js";
 import { RoleError } from "./errors.js";
-import { MAX_ROLE_NAME_LENGTH } from "./rules.js";
+import { MAX_ROLE_NAME_LENGTH, RoleRules } from "./rules.js";
 
 /**
  * Rol de una compania, con sus permisos por clave opaca (S6, D17).
@@ -71,11 +71,13 @@ export class Role {
       throw RoleError.invalidMemberCount(memberCount);
     }
 
-    if (this.isSystem) {
+    const verdict = RoleRules.deletionVerdict(this.isSystem, memberCount);
+
+    if (verdict === "system-role") {
       throw RoleError.systemRoleNotDeletable(this.name);
     }
 
-    if (memberCount > 0) {
+    if (verdict === "in-use") {
       throw RoleError.inUse(memberCount, this.name);
     }
   }
