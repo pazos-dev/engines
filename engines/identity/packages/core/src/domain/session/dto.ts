@@ -16,7 +16,10 @@ export interface SessionProps {
    * Hash del token opaco de la sesion.
    *
    * El token crudo no entra nunca al dominio (D39): lo genera el llamador con `TokenGenerator` y lo
-   * hashea con `PasswordHasher` (T8), y solo el hash se persiste.
+   * hashea con `TokenGenerator.hash` (T8), y solo el hash se persiste. **No** se hashea con
+   * `PasswordHasher`: scrypt por request convertiria cada validacion de sesion en un costo de 232 ms y
+   * 32 MB, que es un DoS de regalo. El token ya es opaco y de alta entropia; el hash caro se reserva a
+   * la contrasena, que la elige una persona.
    */
   readonly tokenHash: string;
   /** Cuando se emitio la ventana vigente. Rotar la corre hacia adelante. */
