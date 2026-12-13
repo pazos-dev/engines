@@ -14,6 +14,8 @@ export class User {
   readonly id: UserId;
   readonly email: Email;
   readonly status: UserStatus;
+  /** Epoch en milisegundos, o `null` si el correo no se verifico todavia. */
+  private readonly emailVerifiedAtMs: number | null;
 
   constructor(props: UserProps) {
     // Un estado ausente se completa con `active`. Uno presente pero invalido, `null` incluido, no.
@@ -26,6 +28,7 @@ export class User {
     this.id = props.id;
     this.email = props.email;
     this.status = status;
+    this.emailVerifiedAtMs = User.copyInstant(props.emailVerifiedAt);
     Object.freeze(this);
   }
 
@@ -41,6 +44,43 @@ export class User {
     return this.status === "deleted";
   }
 
+  get isEmailVerified(): boolean {
+    return this.emailVerifiedAtMs !== null;
+  }
+
+  /**
+   * El instante de verificacion, como copia: `Object.freeze` no congela un `Date`, asi que devolver
+   * el guardado dejaria que quien lo recibe lo mueva por dentro del agregado.
+   */
+  get emailVerifiedAt(): Date | null {
+    return this.emailVerifiedAtMs === null ? null : new Date(this.emailVerifiedAtMs);
+  }
+
+  /**
+   * Marca el correo como verificado (D31, D40).
+   *
+   * Un correo ya verificado no se vuelve a verificar: el desafio es de un solo uso, asi que el
+   * segundo intento tiene que morir en el desafio y no reescribir la fecha en silencio.
+   */
+  verifyEmail(now: Date): User {
+    const instant = User.requireInstant(now, (value) => UserError.invalidInstant(value));
+
+    if (this.isEmailVerified) {
+      throw UserError.emailAlreadyVerified();
+    }
+
+    if (this.status === "deleted") {
+      throw UserError.cannotVerifyDeletedUser();
+    }
+
+    return new User({
+      id: this.id,
+      email: this.email,
+      status: this.status,
+      emailVerifiedAt: instant,
+    });
+  }
+
   suspend(): User {
     return this.transitionTo("suspended");
   }
@@ -53,19 +93,44 @@ export class User {
     return this.transitionTo("deleted");
   }
 
+  private static requireInstant(value: unknown, fail: (value: unknown) => Error): Date {
+    if (!(value instanceof Date) || Number.isNaN(value.getTime())) {
+      throw fail(value);
+    }
+
+    return new Date(value.getTime());
+  }
+
+  private static copyInstant(value: Date | undefined): number | null {
+    if (value === undefined) {
+      return null;
+    }
+
+    return User.requireInstant(value, (invalid) => UserError.invalidInstant(invalid)).getTime();
+  }
+
   private transitionTo(status: UserStatus): User {
     if (!UserRules.canTransition(this.status, status)) {
       throw UserError.cannotTransition(this.status, status);
     }
 
-    // D41: la baja anonimiza el email y conserva la fila. La direccion derivada lleva el id para no
-    // chocar con la unicidad de `user(email_normalizado)` si dos personas distintas se dan de baja,
-    // y libera la direccion original para que la misma persona pueda volver a registrarse.
+    // D41: la baja anonimiza el email y conserva la fila para el historial. El instante de
+    // verificacion pertenece a la direccion original: con ella anonimizada, no se arrastra.
     if (status === "deleted") {
       return new User({ id: this.id, email: anonymizedEmail(this.id), status });
     }
 
-    return new User({ id: this.id, email: this.email, status });
+    if (this.emailVerifiedAtMs === null) {
+      return new User({ id: this.id, email: this.email, status });
+    }
+
+    // `exactOptionalPropertyTypes`: un campo opcional se omite o viene con valor, nunca `undefined`.
+    return new User({
+      id: this.id,
+      email: this.email,
+      status,
+      emailVerifiedAt: new Date(this.emailVerifiedAtMs),
+    });
   }
 }
 
