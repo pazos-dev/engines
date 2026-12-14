@@ -76,3 +76,10 @@ Estado: **implementado** en `feat/inventory-lot-validation` — T1 `41fb73c`, T2
   camino insert → describe → rollback solo está probado contra el falso UoW, sin composición propia
   en postgres. Los dos ejemplos de README que quedaron desactualizados y el pineo de la política
   «none» (el registro sin lote no consulta al maestro) se corrigieron en esta misma rama.
+- **L3** — Verificación final (2026-12-13): verificador independiente (fallback del agente dedicado,
+  caído por configuración de modelo): **approve con follow-ups**; los dos hallazgos de README y el
+  pineo de la política «none» corregidos en `876c8e5`. Revisión nativa RDD del candidato de lógica
+  (`a5173d7..c797186`, lentes risk + reliability, escalate item 3): **aprobada y quemada** (lineage
+  `review-67bf360af6cf8cc9`). El tramo de docs (`c797186..876c8e5`) quedó assessado medium con
+  `reviewDue: false`. Follow-ups abiertos: el bench roto en `main` (`fakes.mjs` pasa `company` como
+  string), el `lotId` sin validar de las reservas, y la composición del rollback en postgres.
