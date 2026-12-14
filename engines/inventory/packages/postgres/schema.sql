@@ -1,11 +1,11 @@
 -- Esquema del adaptador Postgres del inventario.
 --
--- No hay migraciones a proposito: la base no guarda nada que no se pueda reconstruir desde el
--- historial de movimientos, asi que el esquema se tira y se vuelve a crear entero.
---   psql "$DATABASE_URL" -f schema.sql
--- deja la base como nueva. Cada corrida de los contratos hace lo mismo.
+-- Este archivo es el **baseline**: la fuente canonica de la creacion desde cero. Lo aplica
+-- `psql "$DATABASE_URL" -f schema.sql` y lo aplica tambien `pnpm migrate` sobre una base vacia, que
+-- despues registra en `schema_migrations` que las migraciones incrementales ya estan adentro. Una base
+-- que ya existe no se recrea: `migrations/` la lleva al mismo esquema con `pnpm migrate` (S4, S5).
 --
--- Este archivo es el indice de inclusiones: cada tabla vive en `schema/`, con un prefijo numerico que
+-- `schema.sql` es el indice de inclusiones: cada tabla vive en `schema/`, con un prefijo numerico que
 -- es el orden en que se puede crear. `\ir` resuelve la ruta contra este archivo y no contra el
 -- directorio desde donde se corre, asi que la reconstruccion funciona igual desde cualquier lado.
 -- Los triggers y las vistas entran despues de las tablas, cada uno en su carpeta
@@ -17,9 +17,10 @@
 --
 -- `company_id` esta en las siete tablas y forma parte de la clave: la empresa es duena de sus datos y
 -- dos empresas pueden usar el mismo codigo. El aislamiento tiene dos capas —cada consulta filtra por
--- `company_id` y cada tabla tiene su politica— y la aplicacion se conecta con un rol que no es el
--- dueno de estas tablas, porque el dueno no esta sujeto a las politicas; la conexion duena es la de
--- mantenimiento, la unica que enumera empresas para reconstruirlas todas.
+-- `company_id` y cada tabla tiene su politica, con `force` y `with check`— y la aplicacion se conecta
+-- con un rol que no es el dueno de estas tablas ni alcanza todas las filas; la conexion de
+-- mantenimiento es la de un rol con `bypassrls`, la unica que enumera empresas para reconstruirlas
+-- todas sin quedar sujeta a las politicas.
 --
 -- `article_id` no lleva clave foranea: los articulos son de otro modulo. El lote tampoco: es un
 -- identificador opaco que el inventario guarda, no un catalogo que el inventario mantenga. La
