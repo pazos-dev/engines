@@ -70,7 +70,7 @@ incluidos por la elección "Unión completa" del usuario.
 | T8  | S1 (core), S19 (puerto)                                          | inline after worker failure | 24 → PR 24                    | hecho     | 533e062                     |
 | T9  | S5, S17 (suspend), S7 (puerto), S19 (uso)                        | inline after worker failure | 25 → PR 25                    | hecho     | 7e1373d                     |
 | T10 | S18 (contexto del guard)                                         | inline                      | 26 → PR 26                    | hecho     | cfa7391 + 5a09eba + 01fbfa4 |
-| T11 | S18, S6                                                          | worker                      | 27 → PR 27                    | pendiente | —                           |
+| T11 | S18, S6                                                          | inline                      | 27 → PR 27                    | hecho     | aa419d7 + d7ed459           |
 | T12 | S5, S7                                                           | worker                      | 28 → PR 28                    | pendiente | —                           |
 | T13 | S1 (test), S2 (SQL), S3, S6, S7 (SQL+índice), S14 (FK), S19, S20 | worker                      | 30 → PR 30                    | pendiente | —                           |
 | T14 | todos                                                            | inline                      | rebase + push por slice       | pendiente | —                           |
@@ -183,3 +183,10 @@ del padre)` para no repetir commits ya absorbidos, y nunca enmascarar exits con 
   `b2ca597`; el rebase requirió conservar el guard uniforme `InactiveActorError` de T2/T9. El único
   pin heredado de ownership se actualizó en `01fbfa4`. La suite quedó en 481/481; diff-check, lint y
   format raíz verdes. Pendiente: assess nativo del candidato T10.
+- **L17** — T11 se hizo inline sobre `wt/identity-27`; el rebase de `origin/feat/identity-role-usecases`
+  sobre T10 resolvió el conflicto de `ports.ts` conservando `findById` e `insert: Promise<MembershipInsertion>`.
+  RED: 519 pass / 5 fail (guard sin membresía o inactivo con rol vacío, patch sin `permissionKeys`, lock de
+  assign/revoke). Implementación: `PermissionContext.membershipActive`, guard anti-escalada sobre contexto
+  activo, PATCH ausente conserva claves y `AssignRole`/`RevokeRole` comparten `CompanyUnitOfWork.runLocked`.
+  GREEN: 526/526, incluida concurrencia assign+revoke; diff-check/lint/format raíz verdes. Commits
+  `aa419d7` (slice reubaseado) + `d7ed459` (fix S18/S6); assess nativo pendiente.
