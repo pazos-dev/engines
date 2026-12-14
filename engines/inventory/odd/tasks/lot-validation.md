@@ -85,7 +85,7 @@ Estado: **implementado** en `feat/inventory-lot-validation` — T1 `41fb73c`, T2
   string), el `lotId` sin validar de las reservas, y la composición del rollback en postgres.
 - **L4** — Cierre de follow-ups (2026-12-13): el bench quedó arreglado en `fix/inventory-bench-company`
   (PR #38) y el `lotId` de las reservas pasó a validarse contra `LotCatalog`:
-  `reserve(stocks, lots, reservations, writer, dto)` rechaza lote desconocido, de otro artículo o
+  `reserve(unitOfWork, stocks, lots, reservations, writer, dto)` rechaza lote desconocido, de otro artículo o
   cerrado —sin mirar el almacén de nacimiento, porque el lote pudo llegar por traslado— y el reintento
   del alta no revalida. Queda abierto: la composición del rollback en postgres.
 - **L5** — Cierre del último follow-up (2026-12-13): la composición insert → describe → rollback tiene
@@ -96,3 +96,13 @@ Estado: **implementado** en `feat/inventory-lot-validation` — T1 `41fb73c`, T2
   verifique—; la pregunta al maestro en `reserve` va fuera de la unidad de trabajo, así que un lote
   que se cierra entre la pregunta y la escritura queda reservado; y el conteo «1 (describe)» no está
   pineado en los caminos de rechazo por artículo o cierre.
+- **L6** — Cambios pedidos por el dueño en la revisión de la cadena (2026-12-14): el alcance de empresa
+  del maestro se comprueba también al armar las dependencias de la reserva
+  (`reservationDependencies(lots)`, con la misma `CatalogScopeMismatchError`); el alta entera de la
+  reserva corre adentro de la unidad de trabajo (`reserve(unitOfWork, ...)`), así el patrón de
+  coordinación del cierre aplica a movimientos y reservas; el contrato del puerto `LotCatalog`
+  documenta la coordinación —leer el lote `for update` por la misma sesión del motor— y
+  `lot-closing-coordination.test.mjs` lo pinea (el cierre con `lock_timeout` espera al commit, y sin el
+  lock pasa); el ejemplo armado a mano del README del postgres quedó con sesión acotada a empresa y el
+  bench cuenta las identidades después del filtro de lotes. El mensaje de `CatalogScopeMismatchError`
+  dejó de decir «article» porque ya cubre ambos catálogos.

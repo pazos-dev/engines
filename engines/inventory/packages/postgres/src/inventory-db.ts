@@ -235,6 +235,32 @@ export class InventoryDb {
   }
 
   /**
+   * Los puertos y la transaccion que `ReservationCommands.reserve` pide juntos, con el maestro de lotes
+   * que aporta el consumidor porque es de otro modulo.
+   *
+   * La reserva valida su lote adentro de la unidad de trabajo, igual que el registro de un movimiento,
+   * y recibe el catalogo por separado y no dentro de un paquete de dependencias del movimiento: sin la
+   * comprobacion de alcance que se hace aca, el maestro inyectado podria responder por otra empresa y
+   * la reserva se validaria contra el lote homonimo de esa otra. Se descubre al armar, y no en el
+   * primer lote desconocido.
+   */
+  reservationDependencies(lots: LotCatalog) {
+    const company = this.session.requireCompany();
+
+    if (!lots.company.equals(company)) {
+      throw new CatalogScopeMismatchError(company.value, lots.company.value);
+    }
+
+    return {
+      unitOfWork: this.unitOfWork,
+      stocks: this.stocks.reader,
+      lots,
+      reservations: this.reservations.reader,
+      writer: this.reservations.writer,
+    };
+  }
+
+  /**
    * Los puertos y la transaccion que `StockRebuild.run` pide juntos, para que quien reconstruye no los
    * arme a mano y termine con una transaccion de otra empresa que la de los puertos.
    *

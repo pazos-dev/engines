@@ -52,8 +52,19 @@ export interface LotFacts {
  *
  * La empresa es del alcance y no del pedido, igual que en el catalogo de articulos: el lote se
  * pregunta por su id porque `LOT-1` es un codigo de cada empresa. El catalogo que se inyecta tiene
- * que responder por la misma empresa que el motor —`movementDependencies` lo comprueba al armarlos—,
- * o un movimiento de una empresa se validaria contra el lote homonimo de otra.
+ * que responder por la misma empresa que el motor —`movementDependencies` y
+ * `reservationDependencies` lo comprueban al armarlos—, o un movimiento de una empresa se validaria
+ * contra el lote homonimo de otra.
+ *
+ * **La consulta corre adentro de la transaccion de quien llama.** El registro de un movimiento y el
+ * alta de una reserva preguntan por el lote y escriben el hecho en la misma unidad de trabajo, asi
+ * que `describe` se ejecuta con la transaccion ya abierta y su lectura tiene que unirse a ella: sobre
+ * un PostgreSQL compartido, la implementacion lee la fila del lote con `for update` **por la misma
+ * sesion del motor** —la que abrio la transaccion—, de modo que el cierre del lote en el maestro
+ * espera hasta que esa transaccion commitee. Sin el bloqueo la ventana queda abierta: el lote se
+ * cierra despues de la validacion y antes de la escritura, y el hecho entra en un lote cerrado. Con
+ * el bloqueo, la respuesta del maestro y la escritura del inventario son el mismo instante. El patron
+ * completo esta en el README del adaptador Postgres.
  */
 export interface LotCatalog {
   /** La empresa por la que este catalogo responde. */
