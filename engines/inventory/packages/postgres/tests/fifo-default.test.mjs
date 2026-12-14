@@ -291,7 +291,7 @@ test("a transfer splits the origin by fifo and requires the lot of the destinati
     (error) =>
       error instanceof MovementError &&
       error.name === "MovementLotRequiredError" &&
-      error.message === "the article requires a lot on every inbound effect of the movement",
+      error.message === "the article requires a lot on every effect of the movement",
   );
 
   // Nada quedo escrito del rechazo: ni el hecho, ni su asignacion, ni la existencia.
