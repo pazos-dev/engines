@@ -88,3 +88,11 @@ Estado: **implementado** en `feat/inventory-lot-validation` — T1 `41fb73c`, T2
   `reserve(stocks, lots, reservations, writer, dto)` rechaza lote desconocido, de otro artículo o
   cerrado —sin mirar el almacén de nacimiento, porque el lote pudo llegar por traslado— y el reintento
   del alta no revalida. Queda abierto: la composición del rollback en postgres.
+- **L5** — Cierre del último follow-up (2026-12-13): la composición insert → describe → rollback tiene
+  su test contra postgres real (`test/inventory-lot-validation-rollback`): 2/2 en base aislada y la
+  suite completa 208/208, con el caso de control que desmiente un arnés que no escribe. El verificador
+  de reservas (approve con follow-ups) dejó tres abiertos: el alcance de empresa del maestro solo lo
+  comprueba `movementDependencies` —la reserva se arma posicional, sin punto de arme que lo
+  verifique—; la pregunta al maestro en `reserve` va fuera de la unidad de trabajo, así que un lote
+  que se cierra entre la pregunta y la escritura queda reservado; y el conteo «1 (describe)» no está
+  pineado en los caminos de rechazo por artículo o cierre.
