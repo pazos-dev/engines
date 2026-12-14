@@ -923,3 +923,14 @@ Tablas (12 + auditoría): `user`, `credential`, `session`, `company`, `membershi
     motor no conozca el plan: **no puede** decidir qué pasa cuando un plan se reduce, y lo único que
     garantiza es que no se emiten reservas nuevas por encima del límite y que las ya emitidas se aceptan
     (D25).
+
+- **L37** (2026-12-13, T17 en la rama `feat/identity-ci`): el motor entra a la CI y al publish.
+  - `.github/workflows/check.yml`: `IDENTITY_TEST_DATABASE_URL` junto a las otras dos, con el mismo
+    PostgreSQL de servicio. Los 108 tests de integración del adaptador ahora corren en CI en vez de saltarse
+    en silencio (el arnés avisa cuando saltea, así que "verde" no puede significar "no corrió").
+  - `.github/workflows/publish.yml`: prefijo `identity-core-v*` en los tags, `identity-core` en las opciones
+    de `workflow_dispatch`, y su job con `publish-a-core.yml` igual que los otros dos cores.
+  - El paquete sigue en `0.0.0` (D10): el workflow se niega a publicar ese marcador, así que el tag se puede
+    crear pero la publicación no ocurre hasta que el humano suba la versión.
+  - Verificación: YAML parsea; `actionlint` no está instalado localmente, así que la validación de los
+    workflows queda para la corrida de CI sobre esta rama. Honestidad sobre lo que no corrí.
