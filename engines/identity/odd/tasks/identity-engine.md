@@ -909,3 +909,17 @@ Tablas (12 + auditoría): `user`, `credential`, `session`, `company`, `membershi
     worker, que se negó a tocar `src/` fuera de su superficie; yo restauré el archivo desde el commit, reconstruí
     y la suite volvió a verde. La lección es mía: **no se le pide a un worker que mute código de producción para
     probar un test en un árbol compartido**; el sondeo `nowait` prueba lo mismo sin dejar una mina.
+
+- **L36** (2026-12-13, T16 en la rama `feat/identity-adr-tenancy`): ADR
+  `docs/adr/0001-tenencia-plan-y-cobranza.md`, escrito por el padre y no delegado — es prosa de decisiones
+  y delegarla es cómo se pierden los matices. Fija las seis decisiones que el plan pedía: la tenencia como
+  membresía y no como pertenencia (D3/S2), `puede = permiso AND entitlement` compuesto en el borde (D4), la
+  forma del plan en el host y el único dato que cruza al motor —`maxUsers` por `SeatLimitReader` (D18)—, el
+  flag de edición como **feature** del plan y no como permiso (S14), la cobranza fuera del repositorio (D5) y
+  la consecuencia pendiente (`company_id` en los otros tres motores) declarada como **otra feature con sus
+  migraciones**, no colada como consecuencia (D6).
+  - Incluye el reparto explícito de quién decide qué al editar una compañía —host: que pueda editarse;
+    motor: que este usuario pueda; dominio: qué es un nombre o un tema válidos— y el costo que tiene que el
+    motor no conozca el plan: **no puede** decidir qué pasa cuando un plan se reduce, y lo único que
+    garantiza es que no se emiten reservas nuevas por encima del límite y que las ya emitidas se aceptan
+    (D25).
