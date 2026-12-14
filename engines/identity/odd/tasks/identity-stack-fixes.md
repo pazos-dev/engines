@@ -73,8 +73,8 @@ incluidos por la elección "Unión completa" del usuario.
 | T11 | S18, S6                                               | inline                      | 27 → PR 27                    | hecho     | 3af5673 + 0b20b68 + 955e036 |
 | T12 | S5, S7, S17 (roles en invitación)                     | inline                      | 28 → PR 28                    | hecho     | 5b31019 + 6f7bd29           |
 | T13 | S2 (SQL), S3, S6, S7 (SQL+índice), S14 (FK), S19, S20 | inline                      | 30 → PR 30                    | hecho     | 1fe1cc1 + a996545           |
-| T14 | todos                                                 | inline                      | rebase + push por slice       | pendiente | —                           |
-| T15 | todos                                                 | inline                      | verificación final de la pila | pendiente | —                           |
+| T14 | todos                                                 | inline                      | rebase + push por slice       | hecho     | push wt/identity-14..42     |
+| T15 | todos                                                 | inline                      | verificación final de la pila | hecho     | pnpm check + lint + format  |
 
 ## Log
 
@@ -209,3 +209,19 @@ del padre)` para no repetir commits ya absorbidos, y nunca enmascarar exits con 
   599/599, PostgreSQL 111/111, lint/format/diff-check verdes. Commit `a996545`; assess pendiente. S1 literal
   (CreateCompany desde solo un usuario) queda como decisión de diseño: el rol owner es host-resuelto y la FK
   exige que la compañía exista antes; no se cambió la API del slice 24 en este cierre.
+- **L21** — T13 cerró su revisión nativa (`review-c0c67a3bf313080a`, lentes risk/resilience/reliability;
+  assess escalado al ítem 2 security → high): los tres lentes corrieron, aprobó y la autoridad quedó quemada
+  (`native-approved-acknowledgement-completed`). El primer intento de captura de `review-risk` se cortó por
+  timeout de primera salida (120000ms, provider opencode-go) sin admitir resultado; STATUS reofreció la
+  colección y salió en el reintento. Verificación: el gate de admisión de `gentle-ai-verify` rechazó el
+  launch por falta de declaración literal `Risk: item N` y mandó verificar inline; core 599/599,
+  PostgreSQL 111/111, lint y format:check exit 0.
+- **L22** — T14: el worker rebasó las slices 29 (`f1cc670`, ya contenida en wt-30), 41 (`1df50a3` ← `78775fb`)
+  y 42 (`96c7221` ← `2edd6f6` + `d8822ea` ← `4c6bd8e`) sobre la cadena nueva; worktree en wt/identity-42. Push
+  por slice a origin `feat/identity-*` con refspec `+`: slice 14 fast-forward (`8d8d41f`) y las 17 restantes
+  forzadas una por una (el guard de Super Yolo hard-deniega `--force-with-lease`; el humano eligió refspec `+`).
+  Tips remotos verificados con `git ls-remote`.
+- **L23** — T15: verificación final de la pila en el árbol de wt/identity-42: `pnpm check` exit 0 (catalog 567,
+  contability core 397, inventory core 446, identity core 599, adapter-postgres 29, identity postgres 111 con
+  PostgreSQL real, inventory postgres 206; 0 fallas), `pnpm lint` exit 0 y `pnpm format:check` exit 0.
+  T13, T14 y T15 cerrados.
