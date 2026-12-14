@@ -7,18 +7,94 @@ fallo. Es la implementación de referencia: cualquier otro adaptador durable se 
 
 ## Qué es y qué no es
 
-Son dos cosas hoy: el DDL de las trece tablas de
-[`odd/tasks/identity-engine.md`](../../odd/tasks/identity-engine.md) (D11) y las dos funciones que lo
-aplican y lo revierten. **No** es todavía un adaptador: los repositorios, la unidad de trabajo con
-`SELECT ... FOR UPDATE` sobre la fila de `company` y `syncPermissions` son la segunda mitad de T14.
+Son tres cosas: el DDL de las trece tablas de
+[`odd/tasks/identity-engine.md`](../../odd/tasks/identity-engine.md) (D11), las dos funciones que lo
+aplican y lo revierten, y **un repositorio por agregado más la unidad de trabajo por compañía** que
+serializa el cupo y el ownership con `SELECT id FROM company WHERE id = $1 FOR UPDATE` (D16, D24).
 
 El motor no depende de este paquete. Una aplicación que sólo necesita las reglas de identidad instala
 sólo el core; una que necesita durabilidad instala además un adaptador.
 
 ## Estado
 
-Primera mitad de T14: esquema, `createSchema`, `dropSchema` y las pruebas que sostienen D35. Los puertos
-durables (`UnitOfWork`, `UserRepository`, `MembershipRepository`, `RoleRepository`, …) llegan después.
+T14 completa, salvo las dos piezas que el plan todavía no decide: `syncPermissions` (necesita el almacén
+de su propio bookkeeping) y el almacén de claves de idempotencia de D43 (necesita una decimocuarta
+tabla). Las dos quedan para T14c. `SeatLimitReader` no está acá a propósito: el plan vive en el host
+(D18) y al motor sólo cruza un número.
+
+Tres huecos de puerto, anotados y **no** inventados acá:
+
+- `company.settings` y `user.settings` no tienen escritura: ningún puerto del core las pide todavía.
+- `security_audit` tampoco: `AuditWriter` existe en el core pero esta mitad de T14 no lo implementa.
+- `invitation.accepted_at`/`revoked_at` e `invited_by_user_id` quedan nulas: el agregado no lleva el
+  instante ni el actor, y el adaptador no lee un reloj para inventarlos.
+- `credential.failed_attempts`/`locked_until` (D34) no se escriben: ningún puerto los pide, y reiniciar
+  un contador de fuerza bruta desde el adaptador sería una decisión de seguridad que nadie tomó.
+
+## Los repositorios y la unidad de trabajo
+
+Un archivo por agregado, un barril por carpeta y ninguno conoce el vocabulario de errores del core.
+
+| Repositorio | Puerto | Tablas |
+| --- | --- | --- |
+| `PgUserRepository` | `UserRepository` | `"user"` |
+| `PgCredentialRepository` | `CredentialRepository` | `credential` |
+| `PgSessionRepository` | `SessionRepository` | `session` |
+| `PgCompanyRepository` | `CompanyRepository` | `company` |
+| `PgMembershipRepository` | `MembershipRepository` | `membership`, `membership_role` |
+| `PgRoleRepository` | `RoleRepository` | `role`, `role_permission` |
+| `PgInvitationRepository` | `InvitationRepository` | `invitation` |
+| `PgPendingInvitationReader` | `PendingInvitationReader` | `invitation` (un `COUNT`) |
+| `PgIdentityChallengeRepository` | `IdentityChallengeRepository` | `identity_challenge` |
+| `PgCompanyPermissionRepository` | `CompanyPermissionRepository` | `company_disabled_permission` |
+
+`PgDatabase` es el canal: los puertos no reciben un handle de transacción, así que el cliente de la
+transacción en curso viaja por `AsyncLocalStorage`. El contexto es **del pool**, no del objeto, así que
+dos `PgDatabase` sobre el mismo pool son el mismo canal y ninguna composición del host puede dejar una
+escritura en autocommit sin darse cuenta.
+
+```ts
+import { Pool } from "pg";
+import {
+  PgCompanyRepository,
+  PgCompanyUnitOfWork,
+  PgDatabase,
+  PgUserRepository,
+  Register,
+} from "@pazos-dev/identity-postgres";
+import { ... } from "@pazos-dev/identity-core";
+
+const database = new PgDatabase(pool);
+const users = new PgUserRepository(database);
+const unitOfWork = new PgCompanyUnitOfWork(database);
+
+// Register escribe el usuario y su credencial: la transacción es lo que lo hace todo o nada.
+await unitOfWork.run(() => Register.execute(users, credentials, hasher, ids, clock, input));
+
+// Toda mutación que cambie el cupo o el ownership va por acá, y la compañía se bloquea antes del trabajo.
+await unitOfWork.runLocked(companyId, async () => { ... });
+```
+
+- `run` es atomicidad y nada más: es lo que necesita el alta de una compañía (D22), donde la fila todavía
+  no existe.
+- `runLocked` abre la transacción y toma `SELECT id FROM company WHERE id = $1 FOR UPDATE` **antes** del
+  callback. Lo que el trabajo lea después ya nadie lo mueve: `maxUsers` y el conteo de membresías se leen
+  adentro, después del bloqueo. Una compañía sin fila tira `CompanyNotLockableError` en vez de correr sin
+  lock, porque un `FOR UPDATE` que no bloqueó nada es peor que un error.
+- Las dos hacen `rollback` cuando el trabajo tira. Esa es la garantía que `Register`, `Login` y
+  `AcceptInvitation` necesitan para no dejar media identidad escrita.
+- `PgSessionRepository.insert` **no** captura el `23505` del único parcial de S7. La secuencia honesta es
+  leer la viva, revocarla con `update` e insertar la nueva; esconder el error convertiría el invariante
+  en una sugerencia.
+
+### Riesgo abierto de S7
+
+`session_single_live_uk` no mira las fechas, y `Session.revoke` rechaza una sesión vencida. Una sesión
+vencida y sin revocar sigue ocupando el lugar del único, y el puerto no tiene forma de cerrarla: el
+próximo login de ese usuario choca con `23505` hasta que algo la revoque. La prueba
+`an expired session that was never revoked still holds the single-live slot` fija ese estado. El arreglo
+es del core (que el login cierre por lista, o un método del agregado para vencer sin revocar), no de este
+adaptador.
 
 ## Lo que la base garantiza y el código no puede garantizar solo
 
@@ -143,8 +219,8 @@ publicada tenga que cambiar.
   necesita garantía de inquilino es la que queda en `membership_role` al aceptar. La contra, dicha: esos
   ids no tienen clave foránea compuesta mientras la invitación está pendiente.
 - **`session` tiene un único parcial `(user_id) where revoked_at is null`** porque S7 no se puede sostener
-  con dos logins simultáneos. Consecuencia para la segunda mitad: el adaptador tiene que revocar la sesión
-  viva —vencida incluida— antes de insertar, como ya promete el contrato de `SessionRepository`.
+  con dos logins simultáneos. La consecuencia está en «Riesgo abierto de S7»: el único no mira las fechas
+  y el agregado no deja revocar una sesión vencida.
 - **`security_audit.id` es `bigint identity`**, no `uuid`: el core no le da identidad a `AuditEntry` y un
   registro de sólo agregado no necesita que el host invente un id.
 - **El correo anonimizado de D41 tiene que tener forma válida** (`anon-<id>@deleted.invalid`): el `CHECK`
@@ -156,7 +232,7 @@ PostgreSQL 14 o superior, sin extensiones. El disparador está en `plpgsql`, que
 
 ## Pruebas
 
-Dos clases de prueba y ninguna se saltea en silencio:
+Tres clases de prueba y ninguna se saltea en silencio:
 
 - **Contrato estático** (`tests/schema-files.test.mjs`, `tests/public-api.test.mjs`): que los catorce
   archivos se lean en orden, que cada tabla se cree después de las que referencia, que el teardown tire
@@ -167,6 +243,13 @@ Dos clases de prueba y ninguna se saltea en silencio:
   con el código correcto: una membresía de la compañía A con un rol de la compañía B, dos membresías del
   mismo usuario en la misma compañía, dos usuarios con el mismo correo, dos roles con el mismo nombre,
   sesiones vivas duplicadas y el borrado de un usuario que operó.
+- **Repositorios** (`tests/identity-repositories.test.mjs`, `tests/tenancy-repositories.test.mjs`): cada
+  puerto por su interfaz contra la base real, con los choques de los únicos y las claves compuestas.
+- **Bloqueo y atomicidad** (`tests/unit-of-work.test.mjs`, `tests/atomicity.test.mjs`): que la fila de la
+  compañía esté bloqueada **antes** del callback (`FOR UPDATE NOWAIT` desde otra conexión, `55P03`), que
+  el segundo `runLocked` espere al primero y que `run` no serialice; y que un fallo en el medio de
+  `Register`, `Login` y `AcceptInvitation` no deje nada escrito, con el control sin transacción al lado
+  mostrando lo que sí deja.
 
 ```bash
 pnpm --filter @pazos-dev/identity-postgres run test

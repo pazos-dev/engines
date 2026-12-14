@@ -30,6 +30,7 @@
     "test": "node scripts/run-tests.mjs"
   },
   "dependencies": {
+    "@pazos-dev/identity-core": "workspace:*",
     "pg": "^8.23.1"
   },
   "devDependencies": {

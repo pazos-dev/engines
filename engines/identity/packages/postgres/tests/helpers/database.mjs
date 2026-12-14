@@ -1,6 +1,8 @@
 import { randomBytes } from "node:crypto";
 import test from "node:test";
-import { Client } from "pg";
+import { Client, Pool } from "pg";
+
+import { createSchema } from "../../dist/index.js";
 
 // El esquema no se puede probar contra un almacenamiento en memoria: las claves foraneas compuestas de
 // D35 y los unicos son garantias del motor, y D35 existe justamente porque el codigo no alcanza.
@@ -98,7 +100,28 @@ export const PG_ERROR = {
   CHECK_VIOLATION: "23514",
   INVALID_TEXT_REPRESENTATION: "22P02",
   NOT_NULL_VIOLATION: "23502",
+  /** `FOR UPDATE NOWAIT` contra una fila que otra transaccion ya tiene bloqueada. */
+  LOCK_NOT_AVAILABLE: "55P03",
 };
+
+/**
+ * Corre `work` contra una base descartable con el esquema ya creado y un pool conectado a ella.
+ *
+ * Los repositorios necesitan un pool y no un `Client`: la unidad de trabajo abre una transaccion y las
+ * pruebas de bloqueo necesitan una segunda conexion que choque con la primera.
+ */
+export async function withAdapterDatabase(work) {
+  return withDatabase(async (client, name) => {
+    const pool = new Pool({ connectionString: connectionStringFor(name) });
+
+    try {
+      await createSchema(client);
+      return await work({ client, pool, name });
+    } finally {
+      await pool.end().catch(() => {});
+    }
+  });
+}
 
 export async function expectCode(promise, code, label) {
   try {

@@ -811,3 +811,26 @@ Tablas (12 + auditoría): `user`, `credential`, `session`, `company`, `membershi
     corría. La rama y los 216 archivos de identity estaban intactos.
   - Queda para la segunda mitad: repositorios, la unidad de trabajo con `SELECT ... FOR UPDATE`, el almacén
     de idempotencia de D43 y `syncPermissions` idempotente.
+
+- **L32** (2026-12-13, T14 segunda mitad en la rama `feat/identity-postgres-schema`, worker + cableado del
+  padre): diez repositorios sobre el esquema, `PgDatabase` (un canal de transacción por pool) y
+  `PgCompanyUnitOfWork` con `select id from company where id = $1 for update` **antes** del callback.
+  - **El lock se prueba, no se declara**: dos `runLocked` concurrentes dejan el segundo esperando, y hay un
+    sondeo con `nowait` que demuestra que la fila está bloqueada; con el `for update` quitado, las pruebas
+    se ponen rojas.
+  - **Atomicidad probada por ausencia**: con el `begin`/`commit` quitado, `Register`, `Login` y
+    `AcceptInvitation` dejan filas a medio escribir y sus controles (los mismos caminos sin transacción)
+    pasan, así que la prueba mide la transacción y no otra cosa.
+  - El repositorio de sesiones **no atrapa** el 23505 del índice parcial: la obligación de revocar antes de
+    insertar es del código, no del `catch`.
+  - Cableado que tuve que hacer yo: `@pazos-dev/identity-core` como dependencia `workspace:*` del paquete
+    postgres (sin ella el adaptador no compila) y el `pnpm install` consecuente.
+  - **Defecto real encontrado, todavía abierto**: `session_single_live_uk` ignora las fechas y
+    `Session.revoke` se niega a revocar una vencida, así que una sesión que expiró sin ser revocada **ocupa
+    el lugar para siempre** y el siguiente login de ese usuario choca con 23505. El worker lo documentó y lo
+    fijó con una prueba en vez de taparlo. Se corrige en la tarea siguiente de esta misma rama.
+  - Evidencia: **76 pruebas, 76 pasan, 0 saltadas** (PostgreSQL 18.6, una base por test). `pnpm lint` exit 0,
+    `pnpm format:check` exit 0, `pnpm check` del monorepo exit 0.
+  - Sin escribir y anotado: `credential.failed_attempts`/`locked_until` (D34), los `settings` y
+    `security_audit` — ningún puerto los pide en esta mitad; `AuditWriter` sigue siendo el único puerto sin
+    adaptador, junto con `SeatLimitReader`, que es del host por D18.
