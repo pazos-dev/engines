@@ -21,6 +21,7 @@ import { SystemRebuildRequiredError } from "./pg/system-rebuild-required-error.j
 import { PgUnitOfWork } from "./pg/unit-of-work.js";
 import { PgReservationReader } from "./reservation/pg-reservation-reader.js";
 import { PgReservationWriter } from "./reservation/pg-reservation-writer.js";
+import { PgLotArrivalReader } from "./stock/pg-lot-arrival-reader.js";
 import { PgStockMinimumReader } from "./stock/pg-stock-minimum-reader.js";
 import { PgStockMinimumWriter } from "./stock/pg-stock-minimum-writer.js";
 import { PgStockReader } from "./stock/pg-stock-reader.js";
@@ -99,6 +100,11 @@ export class InventoryDb {
     readonly directory: PgLocationDirectory;
   };
   readonly movements: { readonly reader: PgMovementReader; readonly writer: PgMovementWriter };
+  /**
+   * El orden de ingreso de los lotes al almacen, leido del historial: lo que hace FIFO al reparto por
+   * defecto de una salida y lo que `LotAvailabilityQueries` necesita para repartir lo comprometido.
+   */
+  readonly lotArrivals: PgLotArrivalReader;
   readonly stocks: { readonly reader: PgStockReader; readonly repository: PgStockRepository };
   readonly minimums: {
     readonly reader: PgStockMinimumReader;
@@ -127,6 +133,7 @@ export class InventoryDb {
       reader: new PgMovementReader(session),
       writer: new PgMovementWriter(session),
     };
+    this.lotArrivals = new PgLotArrivalReader(session);
     this.stocks = {
       reader: new PgStockReader(session),
       repository: new PgStockRepository(session),
@@ -205,6 +212,9 @@ export class InventoryDb {
   /**
    * Los puertos que `MovementCommands.register` pide juntos, con los catalogos de articulos y de lotes
    * que aporta el consumidor porque son de otro modulo.
+   *
+   * El orden de ingreso de los lotes lo aporta el motor y no el consumidor: es una lectura del historial
+   * que el adaptador ya sabe hacer, y es lo unico que hace falta para repartir una salida por defecto.
    */
   movementDependencies(articles: ArticleCatalog, lots: LotCatalog): MovementDependencies {
     const company = this.session.requireCompany();
@@ -226,6 +236,7 @@ export class InventoryDb {
       stocks: this.stocks.repository,
       articles,
       lots,
+      arrivals: this.lotArrivals,
       minimums: this.minimums.reader,
       reservations: this.reservations.reader,
       reservationWriter: this.reservations.writer,

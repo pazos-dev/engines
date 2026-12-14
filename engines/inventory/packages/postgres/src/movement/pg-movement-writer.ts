@@ -44,6 +44,20 @@ values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 on conflict (company_id, id) do nothing
 returning id`;
 
+const INSERT_ALLOCATION_COLUMNS = "(company_id, movement_id, side, lot_id, location_id, quantity)";
+const ALLOCATION_COLUMNS_PER_ROW = 6;
+
+function allocationPlaceholders(count: number): string {
+  return Array.from({ length: count }, (_, index) => {
+    const first = index * ALLOCATION_COLUMNS_PER_ROW;
+
+    return (
+      `($${first + 1}::text, $${first + 2}::text, $${first + 3}::text, $${first + 4}::text, ` +
+      `$${first + 5}::text, $${first + 6}::int)`
+    );
+  }).join(", ");
+}
+
 /**
  * Escritor del historial de movimientos.
  *
@@ -68,6 +82,41 @@ export class PgMovementWriter implements MovementWriter {
     );
   }
 
+  /**
+   * La asignacion resuelta del hecho, escrita en la misma transaccion que el movimiento.
+   *
+   * Va en su propio statement y con sus propias filas porque el reparto se resuelve despues del insert:
+   * primero se sabe si el hecho ya estaba —y un reintento sale sin repartir— y recien con el par
+   * bloqueado se lee la existencia que decide el reparto. `transaction` se une a la del registro, asi que
+   * lo escrito aca commitea con el hecho o muere con el.
+   *
+   * Una asignacion vacia no escribe nada: sin filas, el lector devuelve el movimiento tal como se declaro.
+   */
+  async insertAllocation(movement: Movement): Promise<void> {
+    const allocation = movement.allocation;
+
+    if (allocation.length === 0) {
+      return;
+    }
+
+    return this.#session.transaction(undefined, async () => {
+      const company = this.#session.requireCompany();
+      const values = allocation.flatMap((entry) => [
+        company.value,
+        movement.id.value,
+        entry.direction,
+        entry.lotId?.value ?? null,
+        entry.locationId?.value ?? null,
+        entry.quantity.value,
+      ]);
+
+      await this.#session.query(
+        `insert into movement_lot ${INSERT_ALLOCATION_COLUMNS} values ${allocationPlaceholders(allocation.length)}`,
+        values,
+      );
+    });
+  }
+
   async #insert(movement: Movement, company: CompanyId): Promise<MovementInsertion> {
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
       const { rows } = await this.#session.query<InsertedRow>(INSERT, [
@@ -77,10 +126,10 @@ export class PgMovementWriter implements MovementWriter {
         movement.reason,
         movement.reference,
         movement.origin?.value ?? null,
-        lotOf(movement, "out"),
+        declaredLot(movement, "out"),
         movement.originLocation?.value ?? null,
         movement.destination?.value ?? null,
-        lotOf(movement, "in"),
+        declaredLot(movement, "in"),
         movement.destinationLocation?.value ?? null,
         movement.quantity.value,
         // `occurred_at` es `timestamptz`: el instante viaja en UTC para que la zona del proceso que
@@ -106,12 +155,18 @@ export class PgMovementWriter implements MovementWriter {
 }
 
 /**
- * El lote de un lado del movimiento.
+ * El lote **declarado** de un lado del movimiento.
  *
- * La entidad no lo guarda como campo propio: los efectos son la unica via por la que declara el lote
- * de cada almacen que toca, y por direccion hay a lo sumo uno.
+ * La entidad no lo guarda como campo propio: los efectos son la unica via por la que declara el lote de
+ * cada almacen que toca, y por direccion hay a lo sumo uno. Un lado repartido no declara lote —se reparte
+ * justamente cuando no lo nombra— y sus lotes viven en `movement_lot`, asi que la columna del movimiento
+ * queda en nulo, que es lo que el hecho nombro.
  */
-function lotOf(movement: Movement, direction: "in" | "out"): string | null {
+function declaredLot(movement: Movement, direction: "in" | "out"): string | null {
+  if (movement.allocation.some((entry) => entry.direction === direction)) {
+    return null;
+  }
+
   const effect = movement.effects.find((each) => each.direction === direction);
 
   return effect?.lotId?.value ?? null;

@@ -7,7 +7,14 @@ import type {
 } from "@pazos-dev/inventory-core";
 
 import type { PgSession } from "../pg/index.js";
-import { MOVEMENT_COLUMNS, movementFromRow, type MovementRow } from "./movement-row.js";
+import {
+  MOVEMENT_COLUMNS,
+  MOVEMENT_LOT_COLUMNS,
+  allocationFromRows,
+  movementFromRow,
+  type MovementLotRow,
+  type MovementRow,
+} from "./movement-row.js";
 
 /**
  * Un cursor que no existe no puede responder una pagina vacia: el que recorre el historial leeria ese
@@ -41,6 +48,52 @@ export class PgMovementReader implements MovementReader {
     this.#session = session;
   }
 
+  /**
+   * Los movimientos de esas filas, con la asignacion que cada uno guardo, en **una** lectura mas.
+   *
+   * La asignacion se lee por lote de movimientos y no por movimiento: el historial pagina de a mil, y una
+   * consulta por fila seria un viaje por cada una. El reparto guardado se devuelve como esta —el orden de
+   * las filas es el del indice, porque el reparto es un conjunto de identidades— y el movimiento se
+   * rehidrata con el, sin preguntar el orden de llegada ni el maestro de lotes.
+   */
+  async #movementsFromRows(rows: readonly MovementRow[]): Promise<readonly Movement[]> {
+    if (rows.length === 0) {
+      return [];
+    }
+
+    const company = this.#session.requireCompany();
+
+    const { rows: allocated } = await this.#session.query<MovementLotRow>(
+      `select ${MOVEMENT_LOT_COLUMNS} from movement_lot ` +
+        "where company_id = $1 and movement_id = any($2::text[]) " +
+        "order by movement_id, side, lot_id nulls first, location_id nulls first",
+      [company.value, rows.map((row) => row.id)],
+    );
+    const byMovement = new Map<string, MovementLotRow[]>();
+
+    for (const row of allocated) {
+      const entries = byMovement.get(row.movement_id);
+
+      if (entries === undefined) {
+        byMovement.set(row.movement_id, [row]);
+        continue;
+      }
+
+      entries.push(row);
+    }
+
+    return rows.map((row) => {
+      const movement = movementFromRow(row);
+      const entries = byMovement.get(row.id);
+
+      // Sin filas de asignacion el hecho nombro su lote (o el articulo no se sigue por lote): el
+      // movimiento declarado es lo que se aplico, y no hay nada que rehidratar.
+      return entries === undefined
+        ? movement
+        : movement.withAllocation(allocationFromRows(entries));
+    });
+  }
+
   async findById(id: MovementId): Promise<Movement | null> {
     const company = this.#session.requireCompany();
 
@@ -48,9 +101,9 @@ export class PgMovementReader implements MovementReader {
       `select ${MOVEMENT_COLUMNS} from movement where company_id = $1 and id = $2`,
       [company.value, id.value],
     );
-    const row = rows[0];
+    const [movement] = await this.#movementsFromRows(rows);
 
-    return row === undefined ? null : movementFromRow(row);
+    return movement ?? null;
   }
 
   async list(query: PageQuery): Promise<readonly Movement[]> {
@@ -62,7 +115,7 @@ export class PgMovementReader implements MovementReader {
       [company.value, query.limit, query.offset],
     );
 
-    return rows.map(movementFromRow);
+    return this.#movementsFromRows(rows);
   }
 
   /**
@@ -79,7 +132,7 @@ export class PgMovementReader implements MovementReader {
         [company.value, limit],
       );
 
-      return rows.map(movementFromRow);
+      return this.#movementsFromRows(rows);
     }
 
     // El subselect que resuelve el cursor filtra por la empresa: el mismo id puede existir en otra y
@@ -98,7 +151,7 @@ export class PgMovementReader implements MovementReader {
       await this.#requireCursor(after);
     }
 
-    return rows.map(movementFromRow);
+    return this.#movementsFromRows(rows);
   }
 
   async #requireCursor(after: MovementId): Promise<void> {
@@ -123,7 +176,7 @@ export class PgMovementReader implements MovementReader {
       [company.value, reference],
     );
 
-    return rows.map(movementFromRow);
+    return this.#movementsFromRows(rows);
   }
 
   async findByArticle(articleId: ArticleId, query: PageQuery): Promise<readonly Movement[]> {
@@ -135,6 +188,6 @@ export class PgMovementReader implements MovementReader {
       [company.value, articleId.value, query.limit, query.offset],
     );
 
-    return rows.map(movementFromRow);
+    return this.#movementsFromRows(rows);
   }
 }

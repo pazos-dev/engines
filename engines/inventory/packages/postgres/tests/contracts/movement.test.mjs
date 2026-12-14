@@ -77,6 +77,10 @@ async function store(movements) {
   for (const movement of movements) {
     const insertion = await writer.insert(movement);
     equal(insertion.status, "inserted", `the fixture could not store ${movement.id.value}`);
+
+    // El reparto resuelto viaja en su propia tabla, en la misma transaccion que el hecho: sembrar el
+    // movimiento y no su asignacion dejaria un historial que no es el que el registro produce.
+    await writer.insertAllocation(movement);
   }
 }
 
