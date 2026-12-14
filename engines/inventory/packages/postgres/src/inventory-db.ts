@@ -55,8 +55,9 @@ export interface CompanyRebuildSummary {
  * Lo que se puede ajustar al armar un motor acotado.
  *
  * `applicationRole` es el unico: el default —`required`— comprueba en la primera transaccion que el rol
- * de la conexion no alcance todas las filas, porque con el dueno de las tablas las politicas no se
- * aplican. `not-checked` existe para las pruebas; en un despliegue es quedarse sin la segunda capa.
+ * de la conexion no alcance todas las filas; con `force` eso ya incluye al dueno de las tablas, y solo
+ * un superusuario o un rol con `bypassrls` las esquiva. `not-checked` existe para las pruebas; en un
+ * despliegue es quedarse sin la segunda capa.
  */
 export interface ScopedEngineOptions {
   readonly applicationRole?: ApplicationRolePolicy;
@@ -180,7 +181,7 @@ export class InventoryDb {
    * Motor de sistema: sin empresa, para mantenimiento.
    *
    * No escribe —`requireCompany` lo rechaza— y enumerar empresas para reconstruirlas exige una sesion
-   * que no este sujeta a las politicas: el dueno de las tablas, o un rol con `bypassrls`.
+   * que no este sujeta a las politicas: un rol con `bypassrls`, porque `force` alcanza tambien al dueno.
    */
   static connectSystem(config: PoolConfig | string): InventoryDb {
     const pool = openPool(config);
@@ -309,7 +310,7 @@ export class InventoryDb {
    * las anteriores y sin tocar las siguientes, y quien llama se entera por el rechazo.
    *
    * La enumeracion la hace esta misma conexion y no una acotada a empresa, porque solo una sesion que
-   * no este sujeta a las politicas ve todas: el dueno de las tablas o un rol con `bypassrls`. Es la
+   * no este sujeta a las politicas ve todas: un rol con `bypassrls`. Es la
    * conexion de mantenimiento, la de `connectSystem`/`fromPoolSystem`. Con una conexion sujeta a RLS y
    * sin `app.company_id`, esa lectura no devuelve ninguna fila y la reconstruccion global no hace
    * nada en silencio; por eso una instancia acotada a una empresa rechaza el pedido de entrada.

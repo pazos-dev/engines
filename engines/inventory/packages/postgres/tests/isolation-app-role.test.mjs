@@ -7,9 +7,9 @@ import { InventoryDb } from "../dist/index.js";
 import { TEST_APPLICATION_ROLE, createPool, resetDatabase } from "./support/database.mjs";
 import { seedLocation, seedWarehouse } from "./support/seed.mjs";
 
-// Aislamiento medido con el rol de la aplicacion, que no es el dueno de las tablas: `enable` y no
-// `force` deja al dueno fuera de las politicas, asi que una prueba que corre como el mide el filtro de
-// cada consulta y nada mas. Aca se mide la politica, que es la red de la capa de abajo: ninguna
+// Aislamiento medido con el rol de la aplicacion, que ni es el dueno ni esquiva las politicas: los
+// casos que corren como el miden el filtro explicito de cada consulta y nada mas. Aca se mide la
+// politica, que es la red de la capa de abajo —y con `force` tambien alcanza al dueno—: ninguna
 // consulta de estos casos filtra por empresa cuando quiere medir la red, se apoya en ella.
 const ALFA = "app-role-alfa";
 const BETA = "app-role-beta";
@@ -45,7 +45,7 @@ before(async () => {
   await pool.query(`grant usage on schema public to ${APP_ROLE}`);
   await pool.query(
     `grant select, insert, update, delete on
-       warehouse, location, movement, stock, stock_minimum, reservation
+       warehouse, location, movement, movement_lot, stock, stock_minimum, reservation
      to ${APP_ROLE}`,
   );
   await pool.query(`grant usage, select on all sequences in schema public to ${APP_ROLE}`);

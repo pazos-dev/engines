@@ -8,10 +8,10 @@ import { InventoryDb } from "../dist/index.js";
 import { createPool, databaseUrl, resetDatabase } from "./support/database.mjs";
 import { seedWarehouse } from "./support/seed.mjs";
 
-// `schema/08-row-level-security.sql` usa `enable` y no `force`, asi que el dueno de las tablas no esta
-// sujeto a las politicas: es lo que la reconstruccion global necesita y, al mismo tiempo, el unico rol
-// con el que una instancia acotada pierde la segunda capa sin que nada falle. Estos casos miden el
-// guardia que corta esa combinacion, y que un rol ajeno al dueno sigue funcionando.
+// `schema/08-row-level-security.sql` usa `force`, asi que el dueno de las tablas tambien esta sujeto a
+// las politicas: el rol con el que una instancia acotada pierde la segunda capa sin que nada falle es
+// el superusuario o uno con `bypassrls`, que es el de mantenimiento. Estos casos miden el guardia que
+// corta esa combinacion, y que un rol ajeno a las politicas sigue funcionando.
 const COMPANY = "application-role-engine";
 const APP_ROLE = "inventory_app_role_engine";
 
@@ -32,7 +32,7 @@ before(async () => {
   await owner.query(`grant usage on schema public to ${APP_ROLE}`);
   await owner.query(
     `grant select, insert, update, delete on
-       warehouse, location, movement, stock, stock_minimum, reservation
+       warehouse, location, movement, movement_lot, stock, stock_minimum, reservation
      to ${APP_ROLE}`,
   );
   await owner.query(`grant usage, select on all sequences in schema public to ${APP_ROLE}`);

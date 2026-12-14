@@ -51,8 +51,8 @@ type OpenTransaction = {
  * reconstruirlas— y ninguna escritura la acepta.
  *
  * Una sesion acotada comprueba, en su primera transaccion y una sola vez, que su rol no alcance todas
- * las filas: con el dueno de las tablas las politicas no se aplican y la segunda capa de aislamiento
- * desaparece sin que nada falle.
+ * las filas: un superusuario o un rol con `bypassrls` esquivan las politicas y la segunda capa de
+ * aislamiento desaparece sin que nada falle.
  */
 export class PgSession {
   readonly #pool: Pool;
@@ -111,8 +111,8 @@ export class PgSession {
   }
 
   /**
-   * Si el rol de la conexion alcanza todas las filas: el dueno de las tablas, un superusuario o un rol
-   * con `bypassrls`.
+   * Si el rol de la conexion alcanza todas las filas: un superusuario o un rol con `bypassrls`. El
+   * dueno de las tablas solo cuenta si no las forza, y el esquema las forza.
    *
    * Lo consulta la reconstruccion global antes de enumerar empresas —necesita que sea `true`— y el
    * guardia de una sesion acotada, que necesita lo contrario.
@@ -240,8 +240,8 @@ export class PgSession {
 
     const client = await this.#pool.connect();
 
-    // El rol se comprueba una sola vez y antes de cualquier trabajo: con el dueno de las tablas la
-    // politica no se aplica y esta instancia perderia la segunda capa sin que nada falle. Es el rol de
+    // El rol se comprueba una sola vez y antes de cualquier trabajo: un rol que esquiva las politicas
+    // pierde la segunda capa sin que nada falle. Es el rol de
     // una sesion **acotada**: una de sistema no se comprueba aunque abra una transaccion de una empresa
     // —es lo que hace `rebuildAll`—, porque para eso necesita justamente ese rol. Va antes de la ventana
     // para no tomarla cuando la instancia no puede usarse, y se suelta el cliente a mano porque el
