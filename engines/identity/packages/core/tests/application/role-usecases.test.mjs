@@ -12,9 +12,11 @@ import {
   OWNER_USER,
   READER_ROLE,
   standardMemberships,
+  standardRoles,
   WIDE_ROLE,
 } from "./role-world.mjs";
 import { buildMembership } from "./company-fakes.mjs";
+import { buildRole } from "./authorization-fakes.mjs";
 
 async function rejectsWith(promise, name) {
   await assert.rejects(promise, (error) => {
@@ -216,6 +218,32 @@ test("updateRolePermissions scopes the role read to the company of the actor", a
   await world.update({ roleId: ADMIN_ROLE });
 
   assert.deepEqual(world.roles.lastQuery.findById, { companyId: COMPANY, roleId: ADMIN_ROLE });
+});
+
+test("updateRolePermissions keeps the current keys when permissionKeys is absent", async () => {
+  const world = aWorld();
+  const before = world.roles.byId(ADMIN_ROLE).permissionKeys;
+
+  const { role } = await world.update({
+    roleId: ADMIN_ROLE,
+    name: "Admin renombrado",
+    permissionKeys: undefined,
+  });
+
+  assert.deepEqual(role.permissionKeys, before);
+  assert.equal(role.name, "Admin renombrado");
+  assert.deepEqual(world.roles.byId(ADMIN_ROLE).permissionKeys, before);
+});
+
+test("updateRolePermissions refuses an actor without membership even for an empty role", async () => {
+  const emptyRole = buildRole({ id: "r-empty", companyId: COMPANY, permissionKeys: [] });
+  const world = aWorld({ roles: [...standardRoles(), emptyRole] });
+
+  await rejectsWith(
+    world.update({ roleId: "r-empty", actorUserId: "user-9", permissionKeys: [] }),
+    "RoleEscalationDeniedError",
+  );
+  assert.equal(world.roles.calls.update, 0);
 });
 
 test("deleteRole deletes a role nobody is using", async () => {

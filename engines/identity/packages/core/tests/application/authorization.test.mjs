@@ -141,7 +141,13 @@ test("a context built without a membership id is a context of somebody who is no
   const context = aContext({ membershipId: undefined });
 
   assert.equal(context.membershipId, undefined);
+  assert.equal(context.membershipActive, false);
   assert.equal(context.companyId.value, "c-1");
+});
+
+test("the context records whether the membership is active", () => {
+  assert.equal(aContext().membershipActive, true);
+  assert.equal(aContext({ membershipActive: false }).membershipActive, false);
 });
 
 test("the context refuses a malformed permission list instead of degrading it to empty", () => {
@@ -158,6 +164,9 @@ test("the context refuses a malformed disabled list and a malformed membership i
     name: "InvalidPermissionContextError",
   });
   assert.throws(() => aContext({ membershipId: null }), {
+    name: "InvalidPermissionContextError",
+  });
+  assert.throws(() => aContext({ membershipActive: "yes" }), {
     name: "InvalidPermissionContextError",
   });
 });

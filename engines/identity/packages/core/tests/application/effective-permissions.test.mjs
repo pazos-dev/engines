@@ -71,6 +71,7 @@ test("getEffectivePermissions resolves the union of the roles of the active memb
   assert.equal(permissions.companyId.value, "c-1");
   assert.equal(permissions.userId.value, "u-1");
   assert.equal(permissions.membershipId.value, "membership-1");
+  assert.equal(permissions.membershipActive, true);
 });
 
 test("getEffectivePermissions intersects the union with the catalog", async () => {
@@ -118,6 +119,7 @@ test("a suspended member resolves to an empty set without reading roles or disab
 
   assert.deepEqual(permissions.keys(), []);
   assert.equal(permissions.membershipId.value, "membership-1");
+  assert.equal(permissions.membershipActive, false);
   assert.equal(world.roles.calls.findByIds, 0);
   assert.equal(world.companyPermissions.calls.listDisabled, 0);
 });
@@ -137,6 +139,7 @@ test("a user with no membership in the company resolves to an empty set with no 
 
   assert.deepEqual(permissions.keys(), []);
   assert.equal(permissions.membershipId, undefined);
+  assert.equal(permissions.membershipActive, false);
   assert.equal(world.roles.calls.findByIds, 0);
   assert.equal(world.companyPermissions.calls.listDisabled, 0);
 });
@@ -148,6 +151,7 @@ test("a membership with no roles resolves to an empty set without querying roles
 
   assert.deepEqual(permissions.keys(), []);
   assert.equal(permissions.membershipId.value, "membership-1");
+  assert.equal(permissions.membershipActive, true);
   assert.equal(world.roles.calls.findByIds, 0);
   assert.equal(world.companyPermissions.calls.listDisabled, 0);
 });

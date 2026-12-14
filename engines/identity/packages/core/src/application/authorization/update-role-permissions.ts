@@ -22,7 +22,7 @@ export interface UpdateRolePermissionsInput {
    * nombre nuevo se repite (T14).
    */
   readonly name?: string;
-  /** Las claves nuevas del rol, completas. Ausente deja el rol sin permisos, como en el agregado. */
+  /** Las claves nuevas del rol, completas. Ausente conserva las actuales (S18); `[]` explicito limpia. */
   readonly permissionKeys?: readonly string[];
 }
 
@@ -78,7 +78,8 @@ export class UpdateRolePermissions {
             isSystem: role.isSystem,
             permissionKeys: role.permissionKeys,
           });
-    const permissionKeys = input.permissionKeys === undefined ? [] : input.permissionKeys;
+    const permissionKeys =
+      input.permissionKeys === undefined ? role.permissionKeys : input.permissionKeys;
     const next = retitled.withPermissions(permissionKeys);
 
     const unregistered = RoleAuthoringRules.firstUnregisteredKey(catalog, next.permissionKeys);
@@ -95,9 +96,7 @@ export class UpdateRolePermissions {
       { companyId: input.companyId, userId: input.actorUserId },
     );
 
-    if (
-      !RoleGrantRules.canRewriteRole(role.permissionKeys, next.permissionKeys, permissions.keys())
-    ) {
+    if (!RoleGrantRules.canRewriteRole(role.permissionKeys, next.permissionKeys, permissions)) {
       throw RoleManagementError.escalationDenied(role.name);
     }
 

@@ -62,10 +62,18 @@ export class GetEffectivePermissions {
     const membership = await memberships.findByCompanyAndUser(companyId, userId);
 
     if (membership === null) {
-      return { permissions: new PermissionContext({ companyId, userId, catalog }) };
+      return {
+        permissions: new PermissionContext({ companyId, userId, catalog, membershipActive: false }),
+      };
     }
 
-    const member = { companyId, userId, membershipId: membership.id, catalog };
+    const member = {
+      companyId,
+      userId,
+      membershipId: membership.id,
+      membershipActive: membership.isActive,
+      catalog,
+    };
 
     if (PermissionRules.resolvesNoPermissions(membership)) {
       return { permissions: new PermissionContext(member) };

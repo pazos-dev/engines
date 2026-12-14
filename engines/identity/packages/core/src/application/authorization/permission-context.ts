@@ -15,6 +15,8 @@ export interface PermissionContextProps {
   readonly userId: UserId;
   /** Ausente: el usuario no tiene membresia en la compania (o todavia no se resolvio ninguna). */
   readonly membershipId?: MembershipId;
+  /** Si la membresia esta activa (S18): el guard anti-escalada exige una membresia activa. */
+  readonly membershipActive?: boolean;
   /** El catalogo que el host registro (D28): una clave que no esta ahi no concede nada. */
   readonly catalog: PermissionCatalog;
   /** La union de las claves de los roles de la membresia (`resolveEffectivePermissions`). */
@@ -46,6 +48,7 @@ export class PermissionContext {
   readonly companyId: CompanyId;
   readonly userId: UserId;
   readonly membershipId: MembershipId | undefined;
+  readonly membershipActive: boolean;
   private readonly granted: ReadonlySet<string>;
   private readonly grantedKeys: readonly string[];
 
@@ -64,6 +67,7 @@ export class PermissionContext {
     this.companyId = companyIdOf(source.companyId);
     this.userId = userIdOf(source.userId);
     this.membershipId = membershipIdOf(source.membershipId);
+    this.membershipActive = membershipActiveOf(source.membershipActive, this.membershipId);
     this.granted = granted;
     this.grantedKeys = Object.freeze([...granted].toSorted());
     Object.freeze(this);
@@ -129,6 +133,19 @@ function membershipIdOf(value: unknown): MembershipId | undefined {
 
   if (!(value instanceof MembershipId)) {
     throw AuthorizationError.invalidContext("membership id", value);
+  }
+
+  return value;
+}
+
+/** Ausente se deriva de la presencia del id; presente pero invalido se rechaza (L13). */
+function membershipActiveOf(value: unknown, membershipId: MembershipId | undefined): boolean {
+  if (value === undefined) {
+    return membershipId !== undefined;
+  }
+
+  if (typeof value !== "boolean") {
+    throw AuthorizationError.invalidContext("membership active flag", value);
   }
 
   return value;

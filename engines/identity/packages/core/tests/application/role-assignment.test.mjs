@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { RoleManagementError } from "../../dist/index.js";
 import { buildRole } from "./authorization-fakes.mjs";
-import { buildMembership } from "./company-fakes.mjs";
+import { buildMembership, createBarrier } from "./company-fakes.mjs";
 import {
   ADMIN_ROLE,
   ADMIN_USER,
@@ -193,4 +193,74 @@ test("revokeRole refuses a membership that is not in the company", async () => {
 
   await rejectsWith(world.revoke({ membershipId: "m-unknown" }), "MembershipNotFoundError");
   assert.equal(world.memberships.calls.update, 0);
+});
+
+test("the escalation guard refuses an actor without membership even for an empty role", async () => {
+  const emptyRole = buildRole({ id: "r-empty", companyId: COMPANY, permissionKeys: [] });
+  const world = aWorld({ roles: [...standardRoles(), emptyRole] });
+
+  await rejectsWith(
+    world.assign({ membershipId: "m-2", roleId: "r-empty", actorUserId: "user-9" }),
+    "RoleEscalationDeniedError",
+  );
+  await rejectsWith(
+    world.revoke({ membershipId: "m-2", roleId: "r-empty", actorUserId: "user-9" }),
+    "RoleEscalationDeniedError",
+  );
+  assert.equal(world.memberships.calls.update, 0);
+});
+
+test("the escalation guard refuses an inactive actor even for an empty role", async () => {
+  const emptyRole = buildRole({ id: "r-empty", companyId: COMPANY, permissionKeys: [] });
+  const suspended = buildMembership({
+    id: "m-9",
+    companyId: COMPANY,
+    userId: "user-9",
+    status: "suspended",
+    roleIds: [OWNER_ROLE],
+  });
+  const world = aWorld({
+    roles: [...standardRoles(), emptyRole],
+    memberships: [...standardMemberships(), suspended],
+  });
+
+  await rejectsWith(
+    world.assign({ membershipId: "m-2", roleId: "r-empty", actorUserId: "user-9" }),
+    "RoleEscalationDeniedError",
+  );
+  assert.equal(world.memberships.calls.update, 0);
+});
+
+test("assignRole and revokeRole serialize on the company lock", async () => {
+  const assigner = aWorld();
+  await assigner.assign({ membershipId: "m-2", roleId: READER_ROLE });
+  const revoker = aWorld();
+  await revoker.revoke({ membershipId: "m-2", roleId: ADMIN_ROLE });
+
+  const expected = [
+    `lock:${COMPANY}`,
+    "membership.findByCompanyAndUser",
+    "membership.findById",
+    "membership.update",
+    `unlock:${COMPANY}`,
+  ];
+  assert.deepEqual(assigner.journal, expected);
+  assert.deepEqual(revoker.journal, expected);
+  assert.deepEqual(assigner.unitOfWork.locks, [COMPANY]);
+  assert.deepEqual(revoker.unitOfWork.locks, [COMPANY]);
+});
+
+test("concurrent assign and revoke do not lose each other's write", async () => {
+  const world = aWorld({ barrier: createBarrier(2) });
+
+  await Promise.all([
+    world.assign({ membershipId: "m-2", roleId: READER_ROLE }),
+    world.revoke({ membershipId: "m-2", roleId: ADMIN_ROLE }),
+  ]);
+
+  assert.deepEqual(
+    world.memberships.byId("m-2").roleIds.map((roleId) => roleId.value),
+    [READER_ROLE],
+  );
+  assert.equal(world.unitOfWork.calls.runLocked, 2);
 });

@@ -1,7 +1,7 @@
 import type { Membership } from "../../domain/membership/index.js";
 import type { PermissionCatalog } from "../../domain/permission/index.js";
 import { CompanyId, MembershipId, RoleId } from "../../domain/shared/index.js";
-import type { MembershipRepository } from "../company/index.js";
+import type { CompanyUnitOfWork, MembershipRepository } from "../company/index.js";
 import { RoleManagementError } from "./errors.js";
 import { GetEffectivePermissions } from "./get-effective-permissions.js";
 import type { CompanyPermissionRepository, RoleRepository } from "./ports.js";
@@ -46,6 +46,9 @@ export interface RevokeRoleResult {
  * Quitar un rol que la membresia no tiene no es un error: la membresia normaliza sus ids y la fila no
  * cambia. Es la misma operacion pedida dos veces, y negarla obligaria al host a leer primero para
  * saber si puede pedirla.
+ *
+ * Comparte `runLocked(companyId)` con `AssignRole` (S6): las dos leen y reescriben los roles de la
+ * membresia, y sin el mismo bloqueo una asignacion concurrente perderia el cambio de la otra.
  */
 export class RevokeRole {
   private constructor() {}
@@ -55,6 +58,7 @@ export class RevokeRole {
     memberships: MembershipRepository,
     companyPermissions: CompanyPermissionRepository,
     catalog: PermissionCatalog,
+    unitOfWork: CompanyUnitOfWork,
     input: RevokeRoleInput,
   ): Promise<RevokeRoleResult> {
     const companyId = new CompanyId(input.companyId);
@@ -62,34 +66,36 @@ export class RevokeRole {
     const roleId = new RoleId(input.roleId);
     const ownerRoleId = new RoleId(input.ownerRoleId);
 
-    const { permissions } = await GetEffectivePermissions.execute(
-      memberships,
-      roles,
-      companyPermissions,
-      catalog,
-      { companyId: input.companyId, userId: input.actorUserId },
-    );
+    return unitOfWork.runLocked(companyId, async () => {
+      const { permissions } = await GetEffectivePermissions.execute(
+        memberships,
+        roles,
+        companyPermissions,
+        catalog,
+        { companyId: input.companyId, userId: input.actorUserId },
+      );
 
-    const role = await requireCompanyRole(roles, companyId, roleId);
+      const role = await requireCompanyRole(roles, companyId, roleId);
 
-    if (!RoleGrantRules.isWithinActorPermissions(role.permissionKeys, permissions.keys())) {
-      throw RoleManagementError.escalationDenied(role.name);
-    }
+      if (!RoleGrantRules.isWithinActorPermissions(role.permissionKeys, permissions)) {
+        throw RoleManagementError.escalationDenied(role.name);
+      }
 
-    if (RoleGrantRules.isOwnershipRole(roleId, ownerRoleId)) {
-      throw RoleManagementError.ownershipRoleNotRevocable(role.name);
-    }
+      if (RoleGrantRules.isOwnershipRole(roleId, ownerRoleId)) {
+        throw RoleManagementError.ownershipRoleNotRevocable(role.name);
+      }
 
-    const membership = await memberships.findById(companyId, membershipId);
+      const membership = await memberships.findById(companyId, membershipId);
 
-    if (membership === null) {
-      throw RoleManagementError.unknownMembership(companyId, membershipId);
-    }
+      if (membership === null) {
+        throw RoleManagementError.unknownMembership(companyId, membershipId);
+      }
 
-    const next = membership.revokeRole(roleId);
+      const next = membership.revokeRole(roleId);
 
-    await memberships.update(next);
+      await memberships.update(next);
 
-    return { membership: next };
+      return { membership: next };
+    });
   }
 }

@@ -13,7 +13,11 @@ import {
   createCompanyPermissionRepository,
   createRoleRepository,
 } from "./authorization-fakes.mjs";
-import { buildMembership, createMembershipRepository } from "./company-fakes.mjs";
+import {
+  buildMembership,
+  createCompanyUnitOfWork,
+  createMembershipRepository,
+} from "./company-fakes.mjs";
 import { createIdGenerator } from "./fakes.mjs";
 
 /**
@@ -101,17 +105,22 @@ export function aWorld({
   roles = standardRoles(),
   memberships = standardMemberships(),
   disabled = [],
+  barrier,
 } = {}) {
-  const membershipRepository = createMembershipRepository(memberships);
+  const journal = [];
+  const membershipRepository = createMembershipRepository(memberships, { journal });
   const roleRepository = createRoleRepository(roles, { memberships: membershipRepository });
   const companyPermissions = createCompanyPermissionRepository(disabled);
+  const unitOfWork = createCompanyUnitOfWork({ journal, barrier });
   const ids = createIdGenerator("role");
 
   return {
     ids,
+    journal,
     roles: roleRepository,
     memberships: membershipRepository,
     companyPermissions,
+    unitOfWork,
     create: (input = {}) =>
       CreateRole.execute(roleRepository, CATALOG, ids, {
         companyId: COMPANY,
@@ -136,22 +145,36 @@ export function aWorld({
     remove: (input = {}) =>
       DeleteRole.execute(roleRepository, { companyId: COMPANY, roleId: READER_ROLE, ...input }),
     assign: (input = {}) =>
-      AssignRole.execute(roleRepository, membershipRepository, companyPermissions, CATALOG, {
-        companyId: COMPANY,
-        membershipId: "m-2",
-        roleId: READER_ROLE,
-        actorUserId: OWNER_USER,
-        ...input,
-      }),
+      AssignRole.execute(
+        roleRepository,
+        membershipRepository,
+        companyPermissions,
+        CATALOG,
+        unitOfWork,
+        {
+          companyId: COMPANY,
+          membershipId: "m-2",
+          roleId: READER_ROLE,
+          actorUserId: OWNER_USER,
+          ...input,
+        },
+      ),
     revoke: (input = {}) =>
-      RevokeRole.execute(roleRepository, membershipRepository, companyPermissions, CATALOG, {
-        companyId: COMPANY,
-        membershipId: "m-2",
-        roleId: ADMIN_ROLE,
-        ownerRoleId: OWNER_ROLE,
-        actorUserId: OWNER_USER,
-        ...input,
-      }),
+      RevokeRole.execute(
+        roleRepository,
+        membershipRepository,
+        companyPermissions,
+        CATALOG,
+        unitOfWork,
+        {
+          companyId: COMPANY,
+          membershipId: "m-2",
+          roleId: ADMIN_ROLE,
+          ownerRoleId: OWNER_ROLE,
+          actorUserId: OWNER_USER,
+          ...input,
+        },
+      ),
     disable: (input = {}) =>
       DisablePermission.execute(companyPermissions, CATALOG, {
         companyId: COMPANY,
