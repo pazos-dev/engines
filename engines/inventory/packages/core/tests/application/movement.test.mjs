@@ -716,6 +716,38 @@ test("two distinct lots in one movement are described once each", async () => {
   assert.deepEqual(d.lots.asked(), ["LOT-1", "LOT-2"]);
 });
 
+test("a replay resolves by read-back without asking the lot catalog again", async () => {
+  // El catalogo responde una sola vez y despues falla: un reintento que revalidara el lote se caeria.
+  const asked = [];
+  const oneShot = {
+    describe: async (lotId) => {
+      if (asked.length > 0) {
+        throw new Error("a replay must not consult the lot catalog");
+      }
+
+      asked.push(lotId.value);
+
+      return {
+        articleId: new ArticleId("ART-1"),
+        warehouseId: new WarehouseId("WH-1"),
+        closedAt: null,
+      };
+    },
+  };
+  const d = { ...deps([], undefined, "required"), lots: oneShot };
+  const dto = { ...enteringDto, destinationLotId: "LOT-1" };
+
+  const first = await register(d, dto);
+  const second = await register(d, dto);
+
+  assert.equal(first.status, "recorded");
+  assert.equal(second.status, "alreadyRecorded");
+  assert.equal(second.movement.id.value, "MOV-1");
+  assert.deepEqual(asked, ["LOT-1"]);
+  assert.equal(d.movements.size(), 1);
+  assert.equal(d.stocks.get("ART-1", "WH-1", "LOT-1").quantity.value, 10);
+});
+
 test("the catalog is asked once per registration, with the transaction closed", async () => {
   const d = deps();
   const asked = [];
