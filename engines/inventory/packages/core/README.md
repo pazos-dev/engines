@@ -899,8 +899,9 @@ recibe solo el puerto que necesita, así que una consulta no puede escribir.
 **Cómo se cuenta lo ya reservado.** `reserve` construye la entidad primero —los ids, la cantidad, la
 referencia y el vencimiento se validan antes de cualquier puerto— y después, si la reserva declara
 lote, pregunta **una sola vez** al maestro (`LotCatalog.describe`): un lote desconocido, de otro
-artículo o cerrado no se reserva, y el almacén de nacimiento no se mira porque el lote pudo llegar a
-eso depósito por traslado; una reserva sin lote no consulta. Recién entonces hace **dos lecturas, en
+artículo o cerrado no se reserva —salvo que el alta sea un reintento: el read-back del mismo id
+devuelve la guardada sin consultar el maestro—, y el almacén de nacimiento no se mira porque el lote
+pudo llegar a ese depósito por traslado; una reserva sin lote no consulta. Recién entonces hace **dos lecturas, en
 este orden**: una `findByPairs` con el par para sumar la **existencia física** de todos sus lotes y
 ubicaciones, y una `findActiveFor` con ese mismo par para sumar lo que las **reservas activas** ya
 comprometieron, de cualquier referencia. La disponible es la resta de las dos sumas y no se recorta:
@@ -908,7 +909,9 @@ si las reservas activas superan la existencia física, la disponible queda negat
 falla hasta que se libere o consuma algo. La escritura ocurre recién cuando la cantidad pedida entra
 en la disponible, así que un rechazo no deja nada escrito. Las dos lecturas no son una foto única:
 entre una y otra puede entrar otra reserva, y cerrar esa ventana es del adaptador —índice, bloqueo o
-transacción—, no del caso de uso.
+transacción—, no del caso de uso. La pregunta al maestro va antes de esas lecturas y no adentro de
+una transacción del caso de uso: un lote que se cierra entre la pregunta y la escritura queda
+reservado, y cerrar esa ventana también es del adaptador.
 
 ### Fuera de esta capa (por ahora)
 
