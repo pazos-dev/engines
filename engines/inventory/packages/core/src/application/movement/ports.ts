@@ -1,5 +1,7 @@
 import type { LotPolicy, Movement, MovementId } from "../../domain/movement/index.js";
 import type { ArticleId, CompanyId } from "../../domain/shared/index.js";
+import type { LotId } from "../../domain/stock/index.js";
+import type { WarehouseId } from "../../domain/warehouse/index.js";
 import type { LocationDirectory } from "../location/index.js";
 import type { ReservationReader, ReservationWriter } from "../reservation/index.js";
 import type { PageQuery } from "../shared/index.js";
@@ -27,6 +29,37 @@ export interface ArticleCatalog {
   readonly company: CompanyId;
 
   describe(articleId: ArticleId): Promise<ArticleDescription>;
+}
+
+/**
+ * Los hechos del lote que el inventario necesita para decidir, y nada mas.
+ *
+ * Son hechos y no reglas: a que articulo pertenece, en que almacen nacio y si esta cerrado. El costo,
+ * el proveedor y el vencimiento no entran —el core no sabe de dinero ni de reglas comerciales—, y
+ * con estos tres datos el dominio decide solo.
+ */
+export interface LotFacts {
+  readonly articleId: ArticleId;
+  readonly warehouseId: WarehouseId;
+  readonly closedAt: Date | null;
+}
+
+/**
+ * Consulta al maestro de lotes: el inventario guarda el lote como clave opaca y no lo posee.
+ *
+ * Una sola pregunta —que hechos tiene ese lote— y la respuesta es `null` cuando el catalogo no lo
+ * conoce, que es distinto de un lote sin hechos: un lote inexistente no puede sostener un movimiento.
+ *
+ * La empresa es del alcance y no del pedido, igual que en el catalogo de articulos: el lote se
+ * pregunta por su id porque `LOT-1` es un codigo de cada empresa. El catalogo que se inyecta tiene
+ * que responder por la misma empresa que el motor —`movementDependencies` lo comprueba al armarlos—,
+ * o un movimiento de una empresa se validaria contra el lote homonimo de otra.
+ */
+export interface LotCatalog {
+  /** La empresa por la que este catalogo responde. */
+  readonly company: CompanyId;
+
+  describe(lotId: LotId): Promise<LotFacts | null>;
 }
 
 /** `alreadyRecorded` trae el guardado: repetir el hecho no es un error. */

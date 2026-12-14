@@ -3,6 +3,8 @@ export { MovementCommands } from "./commands.js";
 export type {
   ArticleCatalog,
   ArticleDescription,
+  LotCatalog,
+  LotFacts,
   MovementDependencies,
   MovementInsertion,
   MovementReader,
