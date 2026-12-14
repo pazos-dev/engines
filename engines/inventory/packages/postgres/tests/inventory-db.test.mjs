@@ -83,8 +83,10 @@ test("the facade hands the core the dependencies of a registration", async () =>
 
   const dependencies = db.movementDependencies(articles, lots);
 
-  // Las nueve claves son las que `MovementDependencies` declara; los catalogos son los que se pasaron.
+  // Las diez claves son las que `MovementDependencies` declara; los catalogos son los que se pasaron y el
+  // orden de ingreso lo aporta el motor, porque es una lectura de su propio historial.
   assert.deepEqual(Object.keys(dependencies).toSorted(), [
+    "arrivals",
     "articles",
     "locations",
     "lots",
@@ -97,6 +99,7 @@ test("the facade hands the core the dependencies of a registration", async () =>
   ]);
   assert.equal(dependencies.articles, articles);
   assert.equal(dependencies.lots, lots);
+  assert.equal(dependencies.arrivals, db.lotArrivals);
   assert.equal(dependencies.unitOfWork, db.unitOfWork);
   assert.equal(dependencies.stocks, db.stocks.repository);
 });

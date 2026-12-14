@@ -8,7 +8,7 @@ import { InventoryDb } from "../dist/index.js";
 import { createPool, databaseUrl, resetDatabase } from "./support/database.mjs";
 import { seedWarehouse } from "./support/seed.mjs";
 
-// `schema/07-row-level-security.sql` usa `enable` y no `force`, asi que el dueno de las tablas no esta
+// `schema/08-row-level-security.sql` usa `enable` y no `force`, asi que el dueno de las tablas no esta
 // sujeto a las politicas: es lo que la reconstruccion global necesita y, al mismo tiempo, el unico rol
 // con el que una instancia acotada pierde la segunda capa sin que nada falle. Estos casos miden el
 // guardia que corta esa combinacion, y que un rol ajeno al dueno sigue funcionando.

@@ -5,7 +5,7 @@ import type { WarehouseId } from "../../domain/warehouse/index.js";
 import type { LocationDirectory } from "../location/index.js";
 import type { ReservationReader, ReservationWriter } from "../reservation/index.js";
 import type { PageQuery } from "../shared/index.js";
-import type { StockMinimumReader, StockRepository } from "../stock/index.js";
+import type { LotArrivalReader, StockMinimumReader, StockRepository } from "../stock/index.js";
 
 /** Lo que el inventario necesita del catalogo, en una sola respuesta: existencia y politica de lote. */
 export interface ArticleDescription {
@@ -138,6 +138,17 @@ export interface MovementReader {
 /** La repeticion la resuelve el adaptador con un indice unico, no una lectura previa. */
 export interface MovementWriter {
   insert(movement: Movement): Promise<MovementInsertion>;
+
+  /**
+   * La asignacion resuelta del hecho, escrita en la misma transaccion que el movimiento.
+   *
+   * Va aparte de `insert` porque el reparto se resuelve **despues** del insert: la repeticion la
+   * resuelve ese insert y el reparto necesita la existencia ya bloqueada y leida, asi que escribir las
+   * dos cosas en un solo paso obligaria a repartir antes de saber si el hecho ya estaba. Una asignacion
+   * vacia —el hecho que nombra su lote— no escribe nada: sin filas, el lector devuelve el movimiento
+   * declarado, que es lo que el hecho fue.
+   */
+  insertAllocation(movement: Movement): Promise<void>;
 }
 
 /** Lo que la unidad de trabajo tiene que garantizar ademas de atomicidad. */
@@ -167,6 +178,12 @@ export interface MovementDependencies {
    * que el catalogo no conoce no sostiene ningun movimiento.
    */
   readonly lots: LotCatalog;
+  /**
+   * El orden de ingreso de los lotes del almacen: la unica nocion de orden que el inventario tiene y lo
+   * que hace FIFO al reparto por defecto. Se pregunta **solo** cuando la salida no declara lote, con las
+   * identidades del par que el registro ya leyo; el reparto no consulta el maestro de lotes.
+   */
+  readonly arrivals: LotArrivalReader;
   readonly minimums: StockMinimumReader;
   /**
    * Las reservas activas de los pares del movimiento, en una sola lectura: la de la referencia es la

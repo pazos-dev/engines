@@ -1,4 +1,9 @@
-import { Movement, MovementError, type CreateMovementDto } from "../../domain/movement/index.js";
+import {
+  Movement,
+  MovementError,
+  type CreateMovementDto,
+  type MovementAllocationEntry,
+} from "../../domain/movement/index.js";
 import { MovementRules } from "../../domain/movement/rules.js";
 import type { Reservation } from "../../domain/reservation/index.js";
 import type { ArticleId } from "../../domain/shared/index.js";
@@ -11,7 +16,8 @@ import { totalQuantity } from "../shared/quantity-total.js";
 import type { StockMinimumKey, StockPair } from "../stock/index.js";
 import { pairIdentity, stockIdentity } from "../stock/index.js";
 import { availableLevel } from "../stock/levels.js";
-import type { MovementDependencies } from "./ports.js";
+import { allocateOutbound } from "./allocation.js";
+import type { ArticleDescription, MovementDependencies } from "./ports.js";
 
 /**
  * Aviso de minimo: la disponible del par articulo + almacen quedo por debajo del minimo.
@@ -271,6 +277,28 @@ async function assertLots(deps: MovementDependencies, movement: Movement): Promi
   }
 }
 
+/**
+ * La asignacion por defecto de la salida: solo cuando el hecho no declaro lote y el articulo se sigue
+ * por lote.
+ *
+ * Un lote explicito gana (S2) y se aplica como se declaro, sin repartir. Un articulo sin lotes no cambia
+ * nada (S8): su existencia sin lote se toca como siempre, asi que tampoco se reparte.
+ */
+function allocationOf(
+  deps: MovementDependencies,
+  movement: Movement,
+  article: ArticleDescription,
+  stocks: readonly Stock[],
+): Promise<readonly MovementAllocationEntry[]> | null {
+  const outbound = movement.effects.find((effect) => effect.direction === "out");
+
+  if (article.lotPolicy !== "required" || outbound === undefined || outbound.lotId !== null) {
+    return null;
+  }
+
+  return allocateOutbound(deps, movement, outbound, stocks);
+}
+
 export class MovementCommands {
   private constructor() {}
 
@@ -360,24 +388,44 @@ export class MovementCommands {
         }
       }
 
+      // El reparto va despues de la disponible y antes de aplicar: lo que puede rechazar el hecho ya se
+      // decidio, y la asignacion todavia no toco ni la existencia ni el historial. Con el par bloqueado y
+      // leido, el orden de llegada y las identidades se resuelven una sola vez; el reintento ya salio por
+      // arriba, asi que un mismo id no se reparte dos veces.
+      const allocation = allocationOf(deps, movement, article, pairStocks);
+      const recorded = allocation === null ? movement : movement.withAllocation(await allocation);
+
+      if (recorded !== movement) {
+        await deps.movements.insertAllocation(recorded);
+      }
+
       if (consumed !== null) {
         await deps.reservationWriter.updateStatus(consumed.id, "consumed");
       }
 
-      const stocks = movement.effects.map((effect) =>
-        MovementRules.applyTo(
-          effect,
-          current.get(stockIdentity(movement.articleId, effect)) ??
-            Stock.zero(movement.articleId, effect.warehouseId, effect.lotId, effect.locationId),
-          movement.quantity,
-        ),
-      );
+      // Dos aplicaciones pueden tocar la misma identidad —un traslado del mismo almacen cuyo reparto
+      // alcanza el lote y la ubicacion que el destino declara—: cada una parte de la fila que dejo la
+      // anterior y no de la foto original, o la fila de entrada pisa a la de salida y la existencia
+      // se infla en vez de netearse.
+      const applied = new Map<string, Stock>();
+      const stocks = recorded.applications.map(({ effect, quantity }) => {
+        const identity = stockIdentity(recorded.articleId, effect);
+        const base =
+          applied.get(identity) ??
+          current.get(identity) ??
+          Stock.zero(recorded.articleId, effect.warehouseId, effect.lotId, effect.locationId);
+        const stock = MovementRules.applyTo(effect, base, quantity);
+
+        applied.set(identity, stock);
+
+        return stock;
+      });
 
       await deps.stocks.saveMany(stocks);
 
       const alerts = await minimumAlerts(deps, asking, active, consumed);
 
-      return { status: "recorded", movement, stocks, alerts };
+      return { status: "recorded", movement: recorded, stocks, alerts };
     });
   }
 }

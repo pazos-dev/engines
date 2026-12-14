@@ -94,8 +94,13 @@ function positionsOf(
   return positions;
 }
 
-/** Texto o nulo con el nulo primero, como el orden que declara la lectura de existencias. */
-function compareNullFirst(left: string | null, right: string | null): number {
+/**
+ * Texto o nulo con el nulo primero, como el orden que declara la lectura de existencias.
+ *
+ * Lo comparten las dos lecturas que ordenan identidades: el reparto por lote de esta consulta y el
+ * reparto FIFO de una salida, para que los dos ordenen un lote nulo igual.
+ */
+export function compareNullFirst(left: string | null, right: string | null): number {
   if (left === right) {
     return 0;
   }

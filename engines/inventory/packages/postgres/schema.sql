@@ -9,12 +9,13 @@
 -- es el orden en que se puede crear. `\ir` resuelve la ruta contra este archivo y no contra el
 -- directorio desde donde se corre, asi que la reconstruccion funciona igual desde cualquier lado.
 -- Los triggers y las vistas entran despues de las tablas, cada uno en su carpeta
--- (`schema/triggers/`, `schema/views/`). El aislamiento va ultimo porque necesita las seis tablas
--- creadas: `schema/07-row-level-security.sql`.
+-- (`schema/triggers/`, `schema/views/`). El aislamiento va ultimo porque necesita las siete tablas
+-- creadas: `schema/08-row-level-security.sql`.
 --
--- Requiere Postgres 15 o superior: `UNIQUE NULLS NOT DISTINCT` de `stock` depende de eso.
+-- Requiere Postgres 15 o superior: `UNIQUE NULLS NOT DISTINCT` de `stock` y de `movement_lot` depende de
+-- eso.
 --
--- `company_id` esta en las seis tablas y forma parte de la clave: la empresa es duena de sus datos y
+-- `company_id` esta en las siete tablas y forma parte de la clave: la empresa es duena de sus datos y
 -- dos empresas pueden usar el mismo codigo. El aislamiento tiene dos capas —cada consulta filtra por
 -- `company_id` y cada tabla tiene su politica— y la aplicacion se conecta con un rol que no es el
 -- dueno de estas tablas, porque el dueno no esta sujeto a las politicas; la conexion duena es la de
@@ -27,6 +28,7 @@
 -- El drop va primero y es total, en orden inverso al de creacion: `cascade` se lleva las claves
 -- foraneas, los indices y las politicas, y es lo que hace que reconstruir sobre una base con el
 -- esquema viejo no choque con una dependencia.
+drop table if exists movement_lot cascade;
 drop table if exists reservation cascade;
 drop table if exists stock cascade;
 drop table if exists stock_minimum cascade;
@@ -44,4 +46,5 @@ drop function if exists current_company();
 \ir schema/04-stock.sql
 \ir schema/05-stock-minimum.sql
 \ir schema/06-reservation.sql
-\ir schema/07-row-level-security.sql
+\ir schema/07-movement-lot.sql
+\ir schema/08-row-level-security.sql

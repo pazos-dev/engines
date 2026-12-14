@@ -5,6 +5,8 @@ import {
   ArticleId,
   ArticleIdError,
   InsufficientAvailableStockError,
+  LotId,
+  lotIdentity,
   Movement,
   MovementCommands,
   MovementError,
@@ -98,7 +100,8 @@ function createLedger(initial = []) {
     ]),
   );
   let movements = new Map();
-  const calls = { insert: 0, findById: 0 };
+  const calls = { insert: 0, insertAllocation: 0, findById: 0 };
+  const allocations = [];
   const stockCalls = { findMany: 0, findByArticle: 0, findByPairs: 0, saveMany: 0 };
   let readPairs = [];
   let asked = null;
@@ -182,6 +185,21 @@ function createLedger(initial = []) {
       movements.set(movement.id.value, movement);
       return { status: "inserted" };
     },
+    // La asignacion resuelta se guarda junto al hecho, como la fila de `movement_lot` del adaptador:
+    // despues de esto el historial devuelve el movimiento repartido y no el declarado.
+    insertAllocation: async (movement) => {
+      assert.ok(transaction.depth > 0, "an allocation is only written inside the unit of work");
+      calls.insertAllocation += 1;
+      allocations.push(
+        movement.allocation.map((entry) => [
+          entry.direction,
+          entry.lotId?.value ?? null,
+          entry.locationId?.value ?? null,
+          entry.quantity.value,
+        ]),
+      );
+      movements.set(movement.id.value, movement);
+    },
     findById: async (id) => {
       calls.findById += 1;
       return movements.get(id.value) ?? null;
@@ -207,6 +225,7 @@ function createLedger(initial = []) {
       movements = new Map(snapshot);
     },
     calls: () => calls,
+    allocations: () => allocations,
     asked: () => asked,
     articleAsked: () => articleAsked,
     referenceAsked: () => referenceAsked,
@@ -349,6 +368,52 @@ function createLocations(known = ["WH-1|LOC-1", "WH-1|LOC-2", "WH-2|LOC-3"]) {
   };
 }
 
+/**
+ * Doble del orden de ingreso del historial: la secuencia es la posicion del sembrado, como el orden
+ * de registro real. La identidad que el sembrado no tiene no aparece en la respuesta, y quien ordena
+ * la deja despues de las que si aparecen. Cuenta las lecturas porque el reparto tiene que preguntar
+ * una sola vez, y el reintento del mismo hecho ninguna.
+ *
+ * `once` deja el doble sin segunda respuesta: un reintento que volviera a repartir se caeria.
+ */
+function createArrivals(entries = [], { once = false } = {}) {
+  const order = new Map();
+  const calls = { firstEntryOrder: 0 };
+
+  for (const entry of entries) {
+    const identity = lotIdentity(
+      new ArticleId(entry.articleId ?? "ART-1"),
+      new WarehouseId(entry.warehouseId ?? "WH-1"),
+      entry.lotId === undefined || entry.lotId === null ? null : new LotId(entry.lotId),
+    );
+
+    if (!order.has(identity)) {
+      order.set(identity, order.size + 1);
+    }
+  }
+
+  return {
+    firstEntryOrder: async (keys) => {
+      calls.firstEntryOrder += 1;
+
+      if (once && calls.firstEntryOrder > 1) {
+        throw new Error("a replay must not read the arrival order again");
+      }
+
+      return new Map(
+        keys.flatMap((key) => {
+          const identity = lotIdentity(key.articleId, key.warehouseId, key.lotId);
+          const seq = order.get(identity);
+
+          return seq === undefined ? [] : [[identity, seq]];
+        }),
+      );
+    },
+    calls: () => calls,
+    reads: () => calls.firstEntryOrder,
+  };
+}
+
 function minimum(articleId, warehouseId, value) {
   return new StockMinimum({ articleId, warehouseId, minimum: value });
 }
@@ -380,12 +445,14 @@ function deps(
   knownLocations = undefined,
   initialReservations = [],
   lots = defaultLots(),
+  arrivalEntries = [],
 ) {
   const ledger = createLedger(initialStocks);
   return {
     ...ledger,
     articles: createCatalog(knownArticles, lotPolicy),
     lots: createLotCatalog(lots),
+    arrivals: createArrivals(arrivalEntries),
     minimums: createMinimums(initialMinimums),
     reservations: createReservations(initialReservations),
     locations: createLocations(knownLocations),
@@ -399,6 +466,7 @@ function register(d, dto) {
       stocks: d.stocks,
       articles: d.articles,
       lots: d.lots,
+      arrivals: d.arrivals,
       minimums: d.minimums,
       reservations: d.reservations,
       reservationWriter: d.reservations.writer,
@@ -750,6 +818,350 @@ test("a replay resolves by read-back without asking the lot catalog again", asyn
   assert.equal(d.stocks.get("ART-1", "WH-1", "LOT-1").quantity.value, 10);
 });
 
+/** Existencia de un lote: el reparto trabaja sobre identidades del par, no sobre el total. */
+function lotStock(lotId, quantity, { warehouseId = "WH-1", locationId = null } = {}) {
+  return new Stock({ articleId: "ART-1", warehouseId, lotId, locationId, quantity });
+}
+
+/** La asignacion como valores planos, en el orden en que el movimiento la declara. */
+function describeAllocation(movement) {
+  return movement.allocation.map((entry) => [
+    entry.lotId?.value ?? null,
+    entry.locationId?.value ?? null,
+    entry.quantity.value,
+  ]);
+}
+
+test("a movement rehydrated with its allocation keeps the declaration and exposes the split", () => {
+  const declared = new Movement({
+    ...enteringDto,
+    reason: "sale",
+    originWarehouseId: "WH-1",
+    destinationWarehouseId: null,
+    quantity: 20,
+  });
+  const allocation = [
+    { direction: "out", lotId: new LotId("LOT-2"), locationId: null, quantity: new Quantity(15) },
+    { direction: "out", lotId: new LotId("LOT-1"), locationId: null, quantity: new Quantity(5) },
+  ];
+
+  const rehydrated = declared.withAllocation(allocation);
+
+  // La asignacion entra como dato: no recompone nada ni toca el hecho declarado, que sigue igual.
+  assert.notEqual(rehydrated, declared);
+  assert.ok(Object.isFrozen(rehydrated));
+  assert.deepEqual(declared.allocation, []);
+  assert.equal(declared.effects.length, 1);
+  assert.equal(declared.effects[0].lotId, null);
+  assert.deepEqual(describeAllocation(rehydrated), [
+    ["LOT-2", null, 15],
+    ["LOT-1", null, 5],
+  ]);
+  assert.deepEqual(
+    rehydrated.effects.map((effect) => [effect.direction, effect.lotId?.value ?? null]),
+    [
+      ["out", "LOT-2"],
+      ["out", "LOT-1"],
+    ],
+  );
+  // Lo que no es asignacion sigue siendo el hecho: su identidad, su clase y su cantidad. La cantidad
+  // es la del hecho y no la suma del reparto, que es una vista de ella.
+  assert.equal(rehydrated.id.value, declared.id.value);
+  assert.equal(rehydrated.kind, "outbound");
+  assert.equal(rehydrated.quantity.value, 20);
+});
+
+test("an allocation that does not add up to the movement quantity is rejected", () => {
+  const declared = new Movement({
+    ...enteringDto,
+    reason: "sale",
+    originWarehouseId: "WH-1",
+    destinationWarehouseId: null,
+    quantity: 20,
+  });
+
+  assert.throws(
+    () =>
+      declared.withAllocation([
+        {
+          direction: "out",
+          lotId: new LotId("LOT-1"),
+          locationId: null,
+          quantity: new Quantity(5),
+        },
+      ]),
+    (error) =>
+      error instanceof MovementError &&
+      error.name === "InvalidMovementQuantityError" &&
+      error.message === "the movement allocation does not add up to the movement quantity",
+  );
+});
+
+test("a lotless outbound of a lot-tracked article takes the oldest lot and skips the empty ones", async () => {
+  const d = deps(
+    [lotStock("LOT-1", 3), lotStock("LOT-2", 0), lotStock("LOT-3", 10)],
+    undefined,
+    "required",
+    [],
+    undefined,
+    [],
+    defaultLots(),
+    [{ lotId: "LOT-2" }, { lotId: "LOT-1" }, { lotId: "LOT-3" }],
+  );
+
+  const result = await register(d, saleDto({ quantity: 5 }));
+
+  assert.equal(result.status, "recorded");
+  // LOT-2 entro primero, pero esta vacio: el reparto es fisico y salta las identidades sin existencia.
+  assert.deepEqual(describeAllocation(result.movement), [
+    ["LOT-1", null, 3],
+    ["LOT-3", null, 2],
+  ]);
+  assert.deepEqual(d.movements.allocations(), [
+    [
+      ["out", "LOT-1", null, 3],
+      ["out", "LOT-3", null, 2],
+    ],
+  ]);
+  // Los efectos del hecho registrado son los del reparto: una identidad por lote alcanzado.
+  assert.deepEqual(
+    result.movement.effects.map((effect) => [effect.direction, effect.lotId?.value ?? null]),
+    [
+      ["out", "LOT-1"],
+      ["out", "LOT-3"],
+    ],
+  );
+  assert.equal(d.stocks.get("ART-1", "WH-1", "LOT-1").quantity.value, 0);
+  assert.equal(d.stocks.get("ART-1", "WH-1", "LOT-2").quantity.value, 0);
+  assert.equal(d.stocks.get("ART-1", "WH-1", "LOT-3").quantity.value, 8);
+  // La identidad vacia no se toca: la escritura lleva las alcanzadas, no las del par.
+  assert.equal(result.stocks.length, 2);
+  assert.equal(d.arrivals.reads(), 1);
+  // El reparto es fisico y no consulta el maestro de lotes: el hecho no nombro ninguno.
+  assert.deepEqual(d.lots.asked(), []);
+});
+
+test("the split inside a lot follows the location order", async () => {
+  const d = deps(
+    [lotStock("LOT-1", 10, { locationId: "LOC-2" }), lotStock("LOT-1", 4, { locationId: "LOC-1" })],
+    undefined,
+    "required",
+    [],
+    undefined,
+    [],
+    defaultLots(),
+    [{ lotId: "LOT-1" }],
+  );
+
+  const result = await register(d, saleDto({ quantity: 6 }));
+
+  assert.deepEqual(describeAllocation(result.movement), [
+    ["LOT-1", "LOC-1", 4],
+    ["LOT-1", "LOC-2", 2],
+  ]);
+  assert.equal(d.stocks.get("ART-1", "WH-1", "LOT-1", "LOC-1").quantity.value, 0);
+  assert.equal(d.stocks.get("ART-1", "WH-1", "LOT-1", "LOC-2").quantity.value, 8);
+});
+
+test("a declared location limits the split to the identities of that location", async () => {
+  const d = deps(
+    [
+      lotStock("LOT-1", 4, { locationId: "LOC-1" }),
+      lotStock("LOT-2", 10, { locationId: "LOC-1" }),
+      lotStock("LOT-3", 100, { locationId: "LOC-2" }),
+    ],
+    undefined,
+    "required",
+    [],
+    undefined,
+    [],
+    defaultLots(),
+    [{ lotId: "LOT-2" }, { lotId: "LOT-1" }, { lotId: "LOT-3" }],
+  );
+
+  const result = await register(d, saleDto({ quantity: 6, originLocationId: "LOC-1" }));
+
+  // LOT-2 es el mas viejo de la ubicacion declarada, asi que el reparto empieza por el; el lote de la
+  // otra ubicacion no se toca, aunque su existencia alcance para todo el hecho.
+  assert.deepEqual(describeAllocation(result.movement), [["LOT-2", "LOC-1", 6]]);
+  assert.equal(d.stocks.get("ART-1", "WH-1", "LOT-1", "LOC-1").quantity.value, 4);
+  assert.equal(d.stocks.get("ART-1", "WH-1", "LOT-2", "LOC-1").quantity.value, 4);
+  assert.equal(d.stocks.get("ART-1", "WH-1", "LOT-3", "LOC-2").quantity.value, 100);
+});
+
+test("a split the declared location cannot cover is rejected with insufficient stock", async () => {
+  const d = deps(
+    [lotStock("LOT-1", 2, { locationId: "LOC-1" }), lotStock("LOT-2", 50, { locationId: "LOC-2" })],
+    undefined,
+    "required",
+    [],
+    undefined,
+    [],
+    defaultLots(),
+    [{ lotId: "LOT-1" }],
+  );
+
+  // La disponible del par alcanza (52 contra 6); lo que no alcanza es la ubicacion declarada, que es el
+  // mismo rechazo que hoy recibe una salida que nombra un lote sin existencia suficiente.
+  await assert.rejects(
+    register(d, saleDto({ quantity: 6, originLocationId: "LOC-1" })),
+    (error) =>
+      error instanceof StockError &&
+      error.name === "InsufficientStockError" &&
+      error.message === "insufficient stock: available 2, requested 6",
+  );
+
+  assert.equal(d.movements.size(), 0);
+  assert.deepEqual(d.movements.allocations(), []);
+  assert.equal(d.stocks.get("ART-1", "WH-1", "LOT-1", "LOC-1").quantity.value, 2);
+  assert.equal(d.stocks.get("ART-1", "WH-1", "LOT-2", "LOC-2").quantity.value, 50);
+  assert.equal(d.stocks.calls().saveMany, 0);
+});
+
+test("an outbound that names its lot is applied as declared and never split", async () => {
+  const d = deps(
+    [lotStock("LOT-1", 10), lotStock("LOT-2", 10)],
+    undefined,
+    "required",
+    [],
+    undefined,
+    [],
+    defaultLots(),
+    [{ lotId: "LOT-1" }, { lotId: "LOT-2" }],
+  );
+
+  const result = await register(d, saleDto({ quantity: 4, originLotId: "LOT-2" }));
+
+  // El lote explicito gana: ni reparto, ni fila de reparto, ni una lectura del orden de ingreso.
+  assert.deepEqual(result.movement.allocation, []);
+  assert.deepEqual(d.movements.allocations(), []);
+  assert.equal(d.arrivals.reads(), 0);
+  assert.equal(d.stocks.get("ART-1", "WH-1", "LOT-2").quantity.value, 6);
+  assert.equal(d.stocks.get("ART-1", "WH-1", "LOT-1").quantity.value, 10);
+});
+
+test("a transfer splits the origin by fifo and keeps the declared lot of the destination", async () => {
+  const d = deps(
+    [lotStock("LOT-1", 5), lotStock("LOT-2", 10), lotStock("LOT-2", 3, { warehouseId: "WH-2" })],
+    undefined,
+    "required",
+    [],
+    undefined,
+    [],
+    defaultLots(),
+    [{ lotId: "LOT-1" }, { lotId: "LOT-2" }],
+  );
+
+  const result = await register(d, {
+    ...enteringDto,
+    reason: "adjustment",
+    originWarehouseId: "WH-1",
+    destinationWarehouseId: "WH-2",
+    destinationLotId: "LOT-2",
+    quantity: 6,
+  });
+
+  assert.equal(result.status, "recorded");
+  assert.equal(result.movement.kind, "transfer");
+  // Solo el origen se reparte: el destino es el lote que el hecho declaro.
+  assert.deepEqual(describeAllocation(result.movement), [
+    ["LOT-1", null, 5],
+    ["LOT-2", null, 1],
+  ]);
+  assert.deepEqual(
+    result.movement.effects.map((effect) => [effect.direction, effect.lotId?.value ?? null]),
+    [
+      ["out", "LOT-1"],
+      ["out", "LOT-2"],
+      ["in", "LOT-2"],
+    ],
+  );
+  assert.equal(d.stocks.get("ART-1", "WH-1", "LOT-1").quantity.value, 0);
+  assert.equal(d.stocks.get("ART-1", "WH-1", "LOT-2").quantity.value, 9);
+  assert.equal(d.stocks.get("ART-1", "WH-2", "LOT-2").quantity.value, 9);
+});
+
+test("a transfer still requires the lot of its destination", async () => {
+  const d = deps([lotStock("LOT-1", 10)], undefined, "required");
+
+  await assert.rejects(
+    register(d, {
+      ...enteringDto,
+      reason: "adjustment",
+      originWarehouseId: "WH-1",
+      destinationWarehouseId: "WH-2",
+      quantity: 4,
+    }),
+    (error) =>
+      error instanceof MovementError &&
+      error.name === "MovementLotRequiredError" &&
+      error.message === "the article requires a lot on every effect of the movement",
+  );
+
+  assert.equal(d.movements.size(), 0);
+  assert.equal(d.arrivals.reads(), 0);
+});
+
+test("a replay resolves by read-back without splitting again", async () => {
+  const d = deps([lotStock("LOT-1", 10)], undefined, "required", [], undefined, [], defaultLots(), [
+    { lotId: "LOT-1" },
+  ]);
+  // La segunda lectura del orden de ingreso falla: un reintento que volviera a repartir se caeria.
+  const once = { ...d, arrivals: createArrivals([{ lotId: "LOT-1" }], { once: true }) };
+  const dto = saleDto({ quantity: 4 });
+
+  const first = await register(once, dto);
+  const second = await register(once, dto);
+
+  assert.equal(first.status, "recorded");
+  assert.equal(second.status, "alreadyRecorded");
+  // El read-back trae la asignacion guardada, no una nueva.
+  assert.deepEqual(describeAllocation(second.movement), [["LOT-1", null, 4]]);
+  assert.equal(once.arrivals.reads(), 1);
+  assert.equal(d.movements.calls().insertAllocation, 1);
+  assert.equal(d.stocks.get("ART-1", "WH-1", "LOT-1").quantity.value, 6);
+});
+
+test("a split is not attempted when the pair has no available stock", async () => {
+  const d = deps([lotStock("LOT-1", 3)], undefined, "required", [], undefined, [], defaultLots(), [
+    { lotId: "LOT-1" },
+  ]);
+
+  await assert.rejects(
+    register(d, saleDto({ quantity: 5 })),
+    (error) =>
+      error instanceof InsufficientAvailableStockError &&
+      error.available === 3 &&
+      error.requested === 5,
+  );
+
+  // La disponible del par se decide antes de repartir, asi que el orden de ingreso no se pregunta.
+  assert.equal(d.arrivals.reads(), 0);
+  assert.deepEqual(d.movements.allocations(), []);
+  assert.equal(d.stocks.get("ART-1", "WH-1", "LOT-1").quantity.value, 3);
+});
+
+test("an article without lots never asks the arrival order and moves its lotless stock", async () => {
+  const d = deps(
+    [new Stock({ articleId: "ART-1", warehouseId: "WH-1", quantity: 10 })],
+    undefined,
+    "none",
+    [],
+    undefined,
+    [],
+    [],
+    [{ lotId: "LOT-1" }],
+  );
+
+  const result = await register(d, saleDto({ quantity: 4 }));
+
+  assert.equal(result.status, "recorded");
+  assert.deepEqual(result.movement.allocation, []);
+  assert.deepEqual(d.movements.allocations(), []);
+  assert.equal(d.arrivals.reads(), 0);
+  assert.equal(d.stocks.get("ART-1", "WH-1").quantity.value, 6);
+});
+
 test("the catalog is asked once per registration, with the transaction closed", async () => {
   const d = deps();
   const asked = [];
@@ -873,7 +1285,7 @@ test("registering a movement writes it once and never reads the history", async 
 
   await register(d, enteringDto);
 
-  assert.deepEqual(d.movements.calls(), { insert: 1, findById: 0 });
+  assert.deepEqual(d.movements.calls(), { insert: 1, insertAllocation: 0, findById: 0 });
 });
 
 test("recording the same movement twice does not apply it twice", async () => {
@@ -1843,4 +2255,37 @@ test("a replay does not consume and does not read the reservations", async () =>
   assert.equal(d.reservations.calls().findActiveFor, 1);
   assert.equal(d.stocks.calls().findByPairs, 1);
   assert.equal(d.stocks.get("ART-1", "WH-1").quantity.value, 6);
+});
+
+test("a transfer whose fifo allocation reaches the destination identity nets to zero", async () => {
+  // El reparto del origen alcanza el lote y la ubicacion que el destino declara: las dos aplicaciones
+  // tocan la misma identidad y la de entrada parte de la fila que dejo la de salida, no de la foto
+  // original. Sin la composicion, la fila de entrada pisa a la de salida y la existencia se infla.
+  const d = deps(
+    [
+      new Stock({
+        articleId: "ART-1",
+        warehouseId: "WH-1",
+        lotId: "LOT-1",
+        locationId: "LOC-1",
+        quantity: 10,
+      }),
+    ],
+    undefined,
+    "required",
+  );
+
+  const result = await register(d, {
+    ...enteringDto,
+    reason: "adjustment",
+    originWarehouseId: "WH-1",
+    destinationWarehouseId: "WH-1",
+    destinationLotId: "LOT-1",
+    destinationLocationId: "LOC-1",
+    quantity: 5,
+  });
+
+  assert.equal(result.status, "recorded");
+  assert.equal(d.stocks.get("ART-1", "WH-1", "LOT-1", "LOC-1").quantity.value, 10);
+  assert.deepEqual(d.lots.asked(), ["LOT-1"]);
 });

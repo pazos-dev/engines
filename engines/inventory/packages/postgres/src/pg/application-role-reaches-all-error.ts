@@ -4,7 +4,7 @@ import { ApplicationError } from "@pazos-dev/inventory-core";
  * La instancia acotada se armo con un rol que alcanza todas las filas: el dueno de las tablas, un
  * superusuario o un rol con `bypassrls`.
  *
- * `schema/07-row-level-security.sql` usa `enable` y no `force`, asi que el dueno no esta sujeto a las
+ * `schema/08-row-level-security.sql` usa `enable` y no `force`, asi que el dueno no esta sujeto a las
  * politicas. Es a proposito —es como la reconstruccion global enumera empresas— pero una instancia
  * acotada armada con ese rol pierde la segunda capa **en silencio**: los filtros por empresa de cada
  * consulta siguen funcionando, nada falla y nada se ve raro hasta que una consulta olvida el filtro.

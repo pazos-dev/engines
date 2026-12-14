@@ -1,4 +1,5 @@
-import { Movement } from "@pazos-dev/inventory-core";
+import { LocationId, LotId, Movement, Quantity } from "@pazos-dev/inventory-core";
+import type { MovementAllocationEntry } from "@pazos-dev/inventory-core";
 
 /**
  * Columnas con las que se reconstruye un movimiento.
@@ -53,4 +54,39 @@ export function movementFromRow(row: MovementRow): Movement {
     quantity: row.quantity,
     occurredAt: row.occurred_at,
   });
+}
+
+/**
+ * Columnas con las que se reconstruye la asignacion de un movimiento.
+ *
+ * `side` es el lado del hecho y llega de la tabla con su `check`: los dos valores son los del efecto.
+ * El almacen no esta porque ya lo dice el movimiento, y la cantidad es la parte que le toco a esa
+ * identidad, no la del hecho.
+ */
+export const MOVEMENT_LOT_COLUMNS = "movement_id, side, lot_id, location_id, quantity";
+
+/** Fila cruda de `movement_lot`: una identidad del reparto y la cantidad que recibio. */
+export type MovementLotRow = {
+  readonly movement_id: string;
+  readonly side: "in" | "out";
+  readonly lot_id: string | null;
+  readonly location_id: string | null;
+  readonly quantity: number;
+};
+
+/**
+ * La asignacion guardada, como dato del hecho.
+ *
+ * Se arma con los valores del dominio —el lote y la ubicacion vuelven a validarse, la cantidad vuelve a
+ * ser una cantidad— y no se recalcula: es exactamente lo que el registro dejo escrito.
+ */
+export function allocationFromRows(
+  rows: readonly MovementLotRow[],
+): readonly MovementAllocationEntry[] {
+  return rows.map((row) => ({
+    direction: row.side,
+    lotId: row.lot_id === null ? null : new LotId(row.lot_id),
+    locationId: row.location_id === null ? null : new LocationId(row.location_id),
+    quantity: new Quantity(row.quantity),
+  }));
 }

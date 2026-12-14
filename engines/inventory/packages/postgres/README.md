@@ -21,14 +21,15 @@ import { InventoryDb } from "@pazos-dev/inventory-postgres";
 const db = InventoryDb.connect({ connectionString: process.env.DATABASE_URL });
 
 const warehouses = await db.warehouses.reader.list({ limit: 50, offset: 0 });
-const deps = db.movementDependencies(articles, lots); // los nueve puertos del registro, con los dos catálogos
+const deps = db.movementDependencies(articles, lots); // los diez puertos del registro, con los dos catálogos
 
 await db.close(); // cierra el pool que abrió esta instancia
 ```
 
 `InventoryDb` es el llamado general: arma la sesión una vez y de ahí salen todos los puertos, por
 grupo y con el nombre de la tabla —`warehouses`, `locations`, `movements`, `stocks`, `minimums`,
-`reservations` y `unitOfWork`—. Lo que comparten no es la base sino la **sesión**: dos puertos sobre
+`reservations` y `unitOfWork`—, más `lotArrivals`, el orden de ingreso de los lotes que sale del
+historial y que el reparto por defecto de una salida necesita. Lo que comparten no es la base sino la **sesión**: dos puertos sobre
 dos sesiones de la misma base siguen sin verse lo que escribe la otra transacción, y eso no se nota
 hasta que los datos no cuadran. Por eso la fachada es el camino normal y no una comodidad.
 
@@ -106,6 +107,7 @@ Cada área tiene sus clases, y todas reciben **la misma sesión**, nunca el `poo
 | `PgLocationReader` · `PgLocationWriter` · `PgLocationDirectory` | `LocationReader` · `LocationWriter` · `LocationDirectory` | `new PgLocationReader(session)`                        |
 | `PgMovementReader` · `PgMovementWriter`                         | `MovementReader` · `MovementWriter`                       | `new PgMovementReader(session)`                        |
 | `PgStockReader` · `PgStockRepository`                           | `StockReader` · `StockRepository`                         | `new PgStockRepository(session)`, que hereda el lector |
+| `PgLotArrivalReader`                                            | `LotArrivalReader`                                        | `new PgLotArrivalReader(session)`                      |
 | `PgStockMinimumReader` · `PgStockMinimumWriter`                 | `StockMinimumReader` · `StockMinimumWriter`               | `new PgStockMinimumReader(session)`                    |
 | `PgReservationReader` · `PgReservationWriter`                   | `ReservationReader` · `ReservationWriter`                 | `new PgReservationReader(session)`                     |
 
@@ -232,18 +234,20 @@ entero.
 psql "$DATABASE_URL" -f schema.sql
 ```
 
-`schema.sql` es el **índice de inclusiones**. Empieza tirando las seis tablas con `drop table ...
+`schema.sql` es el **índice de inclusiones**. Empieza tirando las siete tablas con `drop table ...
 cascade` y después incluye `schema/<número>-<tabla>.sql`, un archivo por tabla en orden de
 dependencia:
 
-| Archivo                       | Tabla           |
-| ----------------------------- | --------------- |
-| `schema/01-warehouse.sql`     | `warehouse`     |
-| `schema/02-location.sql`      | `location`      |
-| `schema/03-movement.sql`      | `movement`      |
-| `schema/04-stock.sql`         | `stock`         |
-| `schema/05-stock-minimum.sql` | `stock_minimum` |
-| `schema/06-reservation.sql`   | `reservation`   |
+| Archivo                         | Tabla           |
+| ------------------------------- | --------------- |
+| `schema/01-warehouse.sql`       | `warehouse`     |
+| `schema/02-location.sql`        | `location`      |
+| `schema/03-movement.sql`        | `movement`      |
+| `schema/04-stock.sql`           | `stock`         |
+| `schema/05-stock-minimum.sql`   | `stock_minimum` |
+| `schema/06-reservation.sql`     | `reservation`   |
+| `schema/07-movement-lot.sql`    | `movement_lot`  |
+| `schema/08-row-level-security.sql` | — (aislamiento) |
 
 Cada archivo trae su tabla y sus índices. El `\ir` de psql resuelve la ruta contra el archivo que lo
 incluye y no contra el directorio desde donde se corre, así que la reconstrucción funciona igual
@@ -262,7 +266,8 @@ Las pruebas no pueden mandarle el archivo a `pg` tal cual, porque el cliente no 
 `scripts/schema-sql.mjs` arma el texto en el mismo orden que `psql -f` y falla ante cualquier otro
 meta-comando en vez de saltearlo en silencio. Aplican el esquema una vez por proceso y, antes de cada
 caso, dejan las tablas vacías con
-`truncate warehouse, location, movement, stock, stock_minimum, reservation restart identity cascade`.
+`truncate warehouse, location, movement, stock, stock_minimum, reservation restart identity cascade` —el
+`cascade` se lleva `movement_lot`, que cuelga del movimiento—.
 
 ### Los índices
 
@@ -341,7 +346,7 @@ o la que diga `DATABASE_URL`.
 
 El aislamiento tiene dos capas: cada consulta del adaptador filtra por `company_id`, y cada tabla tiene
 RLS contra `current_company()`. La segunda **no alcanza al dueño de las tablas**:
-`schema/07-row-level-security.sql` usa `enable` y no `force`, que es a propósito —es lo único que deja a
+`schema/08-row-level-security.sql` usa `enable` y no `force`, que es a propósito —es lo único que deja a
 la reconstrucción global enumerar empresas— y a la vez la forma de perder esa capa sin que nada falle.
 Con el dueño, los filtros por empresa siguen andando y las políticas no: el día que una consulta olvide
 el filtro no hay nada detrás, y nada lo avisa.
@@ -392,7 +397,7 @@ create role inventory_app   login password '...';
 
 grant usage on schema public to inventory_app;
 grant select, insert, update, delete on
-  warehouse, location, movement, stock, stock_minimum, reservation
+  warehouse, location, movement, movement_lot, stock, stock_minimum, reservation
 to inventory_app;
 grant usage, select on all sequences in schema public to inventory_app;
 ```
@@ -443,7 +448,7 @@ la excepción que no toca la base: comprueba el corte de `schema/` y el lector q
 | --------------------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `WarehouseReader` · `WarehouseWriter`                     | `warehouse`     | `insert` responde `idTaken` con la fila guardada, no con la intentada; `delete` responde si borró.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `LocationReader` · `LocationWriter` · `LocationDirectory` | `location`      | El almacén de una ubicación no se muda: `update` solo toca segmentos y el código derivado. `listByWarehouse` pagina por `limit`/`offset` y `listByWarehouseAfter` por keyset, las dos en orden de `id` —el mismo, para que den el mismo recorrido—; en la de cursor un cursor que no existe falla con `UnknownLocationCursorError` en vez de responder una página vacía. `existsIn` es falso si el par no coincide.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `MovementReader` · `MovementWriter`                       | `movement`      | `list` y `listAfter` en orden de `recorded_seq`, el segundo como rango desde el cursor, así que la página no se pasea por el índice; `findByArticle` estable entre páginas; la repetición no pisa el hecho guardado.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `MovementReader` · `MovementWriter`                       | `movement` · `movement_lot` | `list` y `listAfter` en orden de `recorded_seq`, el segundo como rango desde el cursor, así que la página no se pasea por el índice; `findByArticle` estable entre páginas; la repetición no pisa el hecho guardado. La asignación resuelta de una salida repartida vive en `movement_lot` —una fila por identidad, lado, lote, ubicación y cantidad— y se lee en **una** consulta por página, no una por movimiento; un hecho que nombró su lote no escribe ninguna fila, así que el lector devuelve el movimiento declarado. `insertAllocation` escribe esas filas en la misma transacción que el hecho.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `StockReader` · `StockRepository`                         | `stock`         | `findMany` compara con `is not distinct from`, para no perder la existencia sin lote ni ubicar; `findByPairs` va en un solo viaje; `findByArticle` pagina por `limit`/`offset` y `findByArticleAfter` por keyset, las dos en orden de almacén, lote y ubicación con los nulos primero —el mismo, para que den el mismo recorrido—, y en la de cursor un cursor que no existe falla con `UnknownStockCursorError` en vez de responder una página vacía; `lockByPairs` toma `pg_advisory_xact_lock` por par —el bloqueo de fila no bloquea la identidad que todavía no existe—, con las claves ordenadas para que dos registros no se esperen en círculo, y es lo que cierra la ventana entre la lectura y el `saveMany` absoluto; la columna `version` es la cuenta de escrituras y `saveMany` compara y escribe en un solo statement —acepta la escritura solo si el valor previo de la clave, la fila o la ausencia, es `version - 1`, y la que no continúa rechaza el lote entero con `StockVersionConflictError`, y un lote que repite una identidad la escribe en rondas, en el orden en que llega, no con un solo valor final—, mientras `replaceAll` es la época: antes de borrar lee las versiones guardadas de la empresa en la misma transacción y escribe `max(calculada, guardada + 1)` por fila —la identidad que no estaba guardada lleva exactamente la calculada—, así el lector que leyó antes de reconstruir no tiene una versión que continúe la fila reconstruida. |
 | `StockMinimumReader` · `StockMinimumWriter`               | `stock_minimum` | El par es la clave y `minimum` nulo es «sin mínimo»; `remove` no falla si el par no estaba.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `ReservationReader` · `ReservationWriter`                 | `reservation`   | `findActiveFor` solo ve las `active`, y las `expired` solo cuando la bandera `includeExpired` las pide —el índice del par activo sirve al camino por defecto, no a ese—; `updateStatus` responde si el id existe, no si cambió.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
@@ -608,6 +613,7 @@ import { Pool } from "pg";
 import { CompanyId, MovementCommands, MovementQueries } from "@pazos-dev/inventory-core";
 import {
   PgLocationDirectory,
+  PgLotArrivalReader,
   PgMovementReader,
   PgMovementWriter,
   PgReservationReader,
@@ -632,6 +638,9 @@ const result = await MovementCommands.register(
     articles: catalog,
     // El maestro de lotes también es de otro módulo: responde por la misma empresa que el motor.
     lots: lotCatalog,
+    // El orden de ingreso de los lotes es una lectura del historial y la aporta el adaptador, no el
+    // catálogo: es lo que hace FIFO al reparto de una salida que no nombra lote.
+    arrivals: new PgLotArrivalReader(session),
     minimums: new PgStockMinimumReader(session),
     reservations: new PgReservationReader(session),
     reservationWriter: new PgReservationWriter(session),
