@@ -171,8 +171,11 @@ function otherLocation(directory, identity) {
  * pueden caer en el mismo codigo. Si los dos se registraran, uno de los dos hechos nombraria un lote
  * ajeno y el motor lo rechazaria, que es lo que tiene que hacer. Se registra un solo dueno por codigo:
  * el primero del muestreo. Un hecho sin lote no se valida contra el maestro y entra siempre.
+ *
+ * Lo exporta el reporte para anunciar la muestra con este mismo filtro y no con el de antes: lo que se
+ * anuncia es lo que el motor va a registrar.
  */
-function lotOwnedIdentities(identities) {
+export function lotOwnedIdentities(identities) {
   const owned = new Set();
   const kept = [];
 

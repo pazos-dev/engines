@@ -1,3 +1,5 @@
+import { lotOwnedIdentities } from "./engine.mjs";
+
 const INTEGER = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 0 });
 
 /** Las operaciones de registro que sacan unidades: son las que pueden quedarse sin existencia. */
@@ -83,9 +85,18 @@ export function printSetup({
   console.log(
     `operaciones: ${options.operations.map(({ name, weight }) => `${name} x${weight}`).join(", ")}`,
   );
+
+  // Las identidades se cuentan despues del filtro del maestro de lotes: dos identidades con el mismo
+  // codigo de lote no son dos registros —la segunda nombraria un lote ajeno y el motor la rechaza—, y
+  // anunciar la muestra cruda prometia identidades que el motor nunca iba a registrar.
+  const registrable = lotOwnedIdentities(samples.register);
+
   console.log(
     `muestras: ${samples.keys.length} existencias, ${samples.pairs.length} pares, ` +
-      `${samples.register.length} identidades de registro`,
+      `${registrable.length} identidades de registro` +
+      (registrable.length === samples.register.length
+        ? ""
+        : ` (de ${samples.register.length} muestreadas, el resto comparte codigo de lote)`),
   );
 
   // Con el reparto de 1 a 500 una salida sobre la identidad de una sola unidad se rechaza: la carga

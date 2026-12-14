@@ -36,6 +36,25 @@ Se arma de tres formas: `connect(config)` abre su propio pool y `close()` lo cie
 y `fromSession(session)` usan uno que ya es de quien llama y `close()` no lo toca. La última es la que
 usan las pruebas que necesitan dos conexiones a la vez para mirar una carrera.
 
+### Las dependencias de los casos de uso
+
+Dos casos de uso piden sus puertos juntos, y la fachada los arma para que no haya que armarlos a mano
+con una sesión que se quede con otra base. Los dos comprueban el alcance del catálogo de otro módulo
+**al armar** y no en la primera pregunta: el inventario no le pasa la empresa al catálogo —la empresa es
+del alcance—, así que un catálogo armado para otra empresa se descubre ahí, con
+`CatalogScopeMismatchError`, en vez de validar el hecho contra el artículo o el lote homónimo de la otra.
+
+| Método                                 | Qué arma                                                                                                                                                                                     |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `movementDependencies(articles, lots)` | los nueve puertos de `MovementCommands.register`: historial, existencias, catálogo de artículos, catálogo de lotes, mínimos, reservas, escritor de reservas, ubicaciones y unidad de trabajo |
+| `reservationDependencies(lots)`        | los cinco de `ReservationCommands.reserve`: unidad de trabajo, lector de existencias, maestro de lotes, lector de reservas y escritor de reservas                                            |
+
+Las dos devuelven el paquete con la forma de lo que el caso de uso pide, así que no hay que armarlo a
+mano: `MovementCommands.register(db.movementDependencies(articles, lots), dto)` o
+`const { unitOfWork, stocks, lots, reservations, writer } = db.reservationDependencies(lots)` sin
+riesgo de mezclar sesiones. Una instancia de sistema no tiene empresa y el pedido falla con
+`CompanyScopeError`: una fila sin empresa no es de nadie.
+
 ### Las esperas por defecto
 
 Una fachada que no acota sus esperas puede quedarse esperando para siempre, así que `connect` abre el
@@ -81,7 +100,7 @@ Cada área tiene sus clases, y todas reciben **la misma sesión**, nunca el `poo
 
 | Clase                                                           | Puerto del core                                           | Constructor                                            |
 | --------------------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------ |
-| `PgSession`                                                     | — (canal, no un puerto)                                   | `new PgSession(pool)`                                  |
+| `PgSession`                                                     | — (canal, no un puerto)                                   | `new PgSession(pool, company, applicationRole?)`       |
 | `PgUnitOfWork`                                                  | `UnitOfWork`                                              | `new PgUnitOfWork(session)`                            |
 | `PgWarehouseReader` · `PgWarehouseWriter`                       | `WarehouseReader` · `WarehouseWriter`                     | `new PgWarehouseReader(session)`                       |
 | `PgLocationReader` · `PgLocationWriter` · `PgLocationDirectory` | `LocationReader` · `LocationWriter` · `LocationDirectory` | `new PgLocationReader(session)`                        |
@@ -113,6 +132,49 @@ es, el nivel de aislamiento no se puede subir a mitad de camino: el pedido falla
 `SnapshotUnavailableError` en vez de resolverse en silencio. Lo comprueban `a nested unit of work
 joins the outer transaction` y los dos casos del snapshot anidado en
 `tests/contracts/unit-of-work.test.mjs`.
+
+### El maestro de lotes lee por la misma sesión
+
+El catálogo de lotes es de otro módulo, pero su lectura no es libre: `LotCatalog.describe` se ejecuta
+adentro de la unidad de trabajo del motor —el registro de un movimiento y el alta de una reserva la
+preguntan ahí—, así que la implementación consulta por la **sesión del motor** y toma el bloqueo de la
+fila (`for update`). Lo que eso cierra es la ventana entre la validación y la escritura: el cierre del
+lote en el maestro espera hasta que la transacción del hecho commitee, así que no puede colarse un
+movimiento dentro de un lote que se acaba de cerrar.
+
+`db.session.query` es lo que hace que la consulta se una a la transacción abierta: la sesión lleva el
+cliente en curso por `AsyncLocalStorage`, y fuera de una transacción abre una corta con el alcance de la
+empresa puesto. Una conexión propia del anfitrión no se une —es otro cliente, otra transacción— y su
+`for update` bloquearía una fila que el cierre no está esperando.
+
+```ts
+// El maestro del anfitrion, sobre la sesion que ya existe: la misma que abre la transaccion del hecho.
+const company = db.session.requireCompany();
+const lots = {
+  company,
+  describe: async (lotId) => {
+    const { rows } = await db.session.query(
+      "select article_id, warehouse_id, closed_at from lot " +
+        "where company_id = $1 and id = $2 for update",
+      [company.value, lotId.value],
+    );
+    const row = rows[0];
+
+    return row === undefined
+      ? null
+      : {
+          articleId: new ArticleId(row.article_id),
+          warehouseId: new WarehouseId(row.warehouse_id),
+          closedAt: row.closed_at,
+        };
+  },
+};
+```
+
+`tests/lot-closing-coordination.test.mjs` es la prueba del patrón contra una base real: con el maestro
+leyendo `for update` por la sesión del motor, un `update ... set closed_at` desde otra conexión se pasa
+del `lock_timeout` mientras la transacción del movimiento está abierta y entra después del commit; sin
+el `for update`, el control muestra que el cierre entra en el medio.
 
 ### La ventana exclusiva
 
@@ -543,7 +605,7 @@ primero, y el catálogo de artículos lo pregunta el core para el segundo.
 
 ```ts
 import { Pool } from "pg";
-import { MovementCommands, MovementQueries } from "@pazos-dev/inventory-core";
+import { CompanyId, MovementCommands, MovementQueries } from "@pazos-dev/inventory-core";
 import {
   PgLocationDirectory,
   PgMovementReader,
@@ -557,7 +619,10 @@ import {
 } from "@pazos-dev/inventory-postgres";
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
-const session = new PgSession(pool);
+// La empresa es el alcance de la sesion, igual que en la fachada: sin ella la sesion es de sistema, no
+// escribe y el registro falla al insertar porque una fila sin empresa no es de nadie. El tercer
+// argumento es la politica de rol de la aplicacion, que por defecto la exige.
+const session = new PgSession(pool, new CompanyId("ACME"));
 
 const result = await MovementCommands.register(
   {

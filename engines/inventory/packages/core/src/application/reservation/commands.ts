@@ -5,7 +5,7 @@ import {
   type CreateReservationDto,
   type ReservationStatus,
 } from "../../domain/reservation/index.js";
-import type { LotCatalog } from "../movement/index.js";
+import type { LotCatalog, UnitOfWork } from "../movement/index.js";
 import { totalQuantity } from "../shared/quantity-total.js";
 import type { StockPair, StockReader } from "../stock/index.js";
 import { InsufficientAvailableStockError } from "./errors.js";
@@ -19,8 +19,9 @@ import type { ReservationReader, ReservationWriter } from "./ports.js";
  * se mira: la reserva es del par articulo + almacen y el lote pudo llegar a ese almacen por traslado.
  * Una reserva sin lote no consulta el maestro, porque `null` es "cualquier lote".
  *
- * Va despues del read-back del reintento —que ya salio por arriba— y antes de medir la disponible:
- * un lote que no sirve no tiene por que costar dos lecturas de existencias.
+ * Va adentro de la unidad de trabajo, despues del read-back del reintento y antes de medir la
+ * disponible: un lote que no sirve no tiene por que costar dos lecturas de existencias, y la respuesta
+ * del maestro y la escritura tienen que ser el mismo instante —un lote puede cerrarse entre las dos—.
  */
 async function assertLot(lots: LotCatalog, reservation: Reservation): Promise<void> {
   if (reservation.lotId === null) {
@@ -57,10 +58,14 @@ export class ReservationCommands {
    * vez cada una —`findByPairs` y `findActiveFor`—, primero la fisica y despues lo reservado, y la
    * escritura ocurre recien cuando la cantidad entra en la disponible.
    *
-   * El lote declarado se valida contra el maestro despues del read-back y antes de medir: el reintento
-   * del mismo alta no vuelve a preguntar por un lote que quiza ya no este disponible.
+   * El alta entera —el read-back del reintento, la validacion del lote, las dos lecturas y la
+   * escritura— corre adentro de la unidad de trabajo: el lote puede cerrarse entre la validacion y la
+   * escritura, y sin la transaccion la reserva quedaria adentro de un lote que ya se cerro. El
+   * reintento sale por read-back adentro de la misma unidad y sin consultar el maestro, porque la
+   * reserva guardada es la respuesta y no hay nada que validar de nuevo.
    */
   static async reserve(
+    unitOfWork: UnitOfWork,
     stocks: StockReader,
     lots: LotCatalog,
     reservations: ReservationReader,
@@ -74,27 +79,29 @@ export class ReservationCommands {
       warehouseId: reservation.warehouseId,
     };
 
-    // Reintento del mismo alta: la respuesta es la reserva que ya existe. Medir la disponible aca
-    // volveria a contar esta misma reserva y el reintento de una operacion exitosa fallaria.
-    const stored = await reservations.findById(reservation.id);
-    if (stored !== null) {
-      return stored;
-    }
+    return unitOfWork.run(async () => {
+      // Reintento del mismo alta: la respuesta es la reserva que ya existe. Medir la disponible aca
+      // volveria a contar esta misma reserva y el reintento de una operacion exitosa fallaria.
+      const stored = await reservations.findById(reservation.id);
+      if (stored !== null) {
+        return stored;
+      }
 
-    await assertLot(lots, reservation);
+      await assertLot(lots, reservation);
 
-    const physical = totalQuantity(await stocks.findByPairs([pair])).value;
-    const reserved = totalQuantity(await reservations.findActiveFor([pair])).value;
-    const available = physical - reserved;
+      const physical = totalQuantity(await stocks.findByPairs([pair])).value;
+      const reserved = totalQuantity(await reservations.findActiveFor([pair])).value;
+      const available = physical - reserved;
 
-    if (reservation.quantity.value > available) {
-      throw InsufficientAvailableStockError.exceeds(pair, available, reservation.quantity.value);
-    }
+      if (reservation.quantity.value > available) {
+        throw InsufficientAvailableStockError.exceeds(pair, available, reservation.quantity.value);
+      }
 
-    const insertion = await writer.insert(reservation);
+      const insertion = await writer.insert(reservation);
 
-    // Repetir el alta no es un hecho nuevo: la reserva que existe es la que ya estaba guardada.
-    return insertion.status === "idTaken" ? insertion.reservation : reservation;
+      // Repetir el alta no es un hecho nuevo: la reserva que existe es la que ya estaba guardada.
+      return insertion.status === "idTaken" ? insertion.reservation : reservation;
+    });
   }
 
   /** Libera una reserva activa. Responde si habia una reserva con ese id. */

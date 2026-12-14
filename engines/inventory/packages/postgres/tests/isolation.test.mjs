@@ -218,6 +218,47 @@ test("a catalogue that answers for another company is refused before it answers"
   );
 });
 
+test("a reservation armed with a lot catalogue of another company is refused before it answers", async () => {
+  await resetDatabase(pool);
+
+  // La reserva recibe el maestro de lotes por separado, sin pasar por el registro del movimiento: si
+  // el alcance no se comprobara al armar sus dependencias, la pregunta por el lote caeria en el
+  // catalogo de otra empresa y la reserva se validaria contra un lote homonimo que aca no existe.
+  let asked = 0;
+  const foreignLots = {
+    company: beta.session.requireCompany(),
+    describe: async () => {
+      asked += 1;
+
+      return {
+        articleId: new ArticleId("ART-1"),
+        warehouseId: new WarehouseId("WH-1"),
+        closedAt: null,
+      };
+    },
+  };
+
+  assert.throws(
+    () => alfa.reservationDependencies(foreignLots),
+    (error) => error.name === "CatalogScopeMismatchError",
+  );
+  // El rechazo llega al armar y no al preguntar: el maestro ajeno no responde ni una vez.
+  assert.equal(asked, 0);
+
+  // Y el de la misma empresa arma sin ruido, con la transaccion y los puertos de la reserva.
+  const ownLots = { ...foreignLots, company: alfa.session.requireCompany() };
+  const deps = alfa.reservationDependencies(ownLots);
+
+  assert.deepEqual(Object.keys(deps).toSorted(), [
+    "lots",
+    "reservations",
+    "stocks",
+    "unitOfWork",
+    "writer",
+  ]);
+  assert.equal(deps.lots, ownLots);
+});
+
 test("a company-scoped engine cannot work for another company", async () => {
   await resetDatabase(pool);
 
