@@ -109,8 +109,9 @@ async function liveSessions(world) {
     buildSession({ id: "session-a", tokenHash: await hash("a") }),
     buildSession({
       id: "session-b",
-      issuedAt: new Date(NOW.getTime() + HOUR),
-      absoluteExpiresAt: new Date(NOW.getTime() + 7 * DAY + HOUR),
+      // Emitida antes del reloj de consulta (S9): una sesion no esta activa antes de su emision.
+      issuedAt: new Date(NOW.getTime() - HOUR),
+      absoluteExpiresAt: new Date(NOW.getTime() + 7 * DAY - HOUR),
       tokenHash: await hash("b"),
     }),
     buildSession({ id: "session-c", userId: "user-2", tokenHash: await hash("c") }),
@@ -287,7 +288,7 @@ test("resetPassword refuses the challenge at and after the expiry instant", asyn
 
     assert.equal(world.hasher.calls.hash, 0);
     assert.equal(world.credentials.calls.save, 0);
-    assert.equal(world.sessions.calls.update, 0);
+    assert.equal(world.sessions.calls.revoke, 0);
     assert.equal(world.challenges.calls.markConsumed, 0);
   }
 });
@@ -298,7 +299,7 @@ test("resetPassword refuses an already consumed challenge and changes nothing", 
   await rejectsWith(reset(world), "ChallengeAlreadyConsumedError");
 
   assert.equal(world.credentials.calls.save, 0);
-  assert.equal(world.sessions.calls.update, 0);
+  assert.equal(world.sessions.calls.revoke, 0);
   assert.equal(world.challenges.calls.markConsumed, 0);
 });
 
@@ -309,7 +310,7 @@ test("resetPassword refuses a verify_email token and leaves the sessions alone",
   await rejectsWith(reset(world), "UnknownChallengeError");
 
   assert.equal(world.credentials.calls.save, 0);
-  assert.equal(world.sessions.calls.update, 0);
+  assert.equal(world.sessions.calls.revoke, 0);
   assert.equal(world.challenges.calls.markConsumed, 0);
 });
 

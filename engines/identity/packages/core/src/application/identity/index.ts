@@ -7,7 +7,6 @@ export {
 export type { PasswordField } from "./errors.js";
 export type {
   CredentialRepository,
-  CredentialRepository,
   IdentityChallengeRecord,
   IdentityChallengeRepository,
   MembershipReader,
