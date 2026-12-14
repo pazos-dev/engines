@@ -1,4 +1,4 @@
-import type { CompanyId, Slug, UserId } from "../../domain/shared/index.js";
+import type { CompanyId, RoleId, Slug, UserId } from "../../domain/shared/index.js";
 import { ApplicationError } from "../shared/index.js";
 
 /**
@@ -100,6 +100,19 @@ export class MembershipManagementError extends ApplicationError {
     return new MembershipManagementError(
       `user ${userId.value} already has a membership in company ${companyId.value}`,
       "MembershipAlreadyExistsError",
+    );
+  }
+
+  /**
+   * Uno de los roles pedidos no esta en la compania (S17, D35).
+   *
+   * Un rol de otro inquilino con el mismo id tampoco existe para esta compania: el mensaje nombra
+   * compania y rol, y no revela si la fila vive en otro lado (L15).
+   */
+  static roleNotFound(companyId: CompanyId, roleId: RoleId): MembershipManagementError {
+    return new MembershipManagementError(
+      `company ${companyId.value} has no role with the id ${roleId.value}`,
+      "RoleNotFoundError",
     );
   }
 }

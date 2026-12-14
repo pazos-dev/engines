@@ -9,6 +9,7 @@ import {
   createMembershipRepository,
 } from "./company-fakes.mjs";
 import { createClock, createIdGenerator } from "./fakes.mjs";
+import { createRoleReader } from "./role-reader-fakes.mjs";
 import { createPendingInvitationReader, createSeatLimitReader } from "./seat-fakes.mjs";
 
 const COMPANY = "company-1";
@@ -17,13 +18,14 @@ const COMPANY = "company-1";
  * Una compania con su cupo. `maxUsers` es lo que el host resuelve por el plan (D18) y `pending` son
  * las invitaciones pendientes ya emitidas, que reservan lugar desde que se emiten (S15, D19).
  */
-function setup({ maxUsers = 10, memberships = [], pending = 0, barrier } = {}) {
+function setup({ maxUsers = 10, memberships = [], pending = 0, barrier, roles } = {}) {
   const journal = [];
   const world = {
     journal,
     ids: createIdGenerator("id"),
     clock: createClock(),
     memberships: createMembershipRepository(memberships, { journal }),
+    roles: createRoleReader(roles),
     unitOfWork: createCompanyUnitOfWork({ journal, barrier }),
     seats: createSeatLimitReader(maxUsers, { journal }),
     invitations: createPendingInvitationReader(pending, { journal }),
@@ -32,6 +34,7 @@ function setup({ maxUsers = 10, memberships = [], pending = 0, barrier } = {}) {
   world.add = (input = {}) =>
     AddMember.execute(
       world.memberships,
+      world.roles,
       world.seats,
       world.invitations,
       world.unitOfWork,
@@ -163,6 +166,22 @@ test("addMember refuses a company whose limit is zero", async () => {
   const world = setup({ maxUsers: 0 });
 
   await rejectsWith(world.add(), "SeatLimitReachedError");
+  assert.equal(world.memberships.calls.insert, 0);
+});
+
+test("addMember refuses a role that is not in the company and writes nothing", async () => {
+  const world = setup();
+
+  await rejectsWith(world.add({ roleIds: ["r-member", "r-unknown"] }), "RoleNotFoundError");
+
+  assert.equal(world.memberships.calls.insert, 0);
+  assert.equal(world.memberships.size(), 0);
+});
+
+test("addMember refuses a role with the same id from another company", async () => {
+  const world = setup({ roles: [{ id: "r-member", companyId: "company-2" }] });
+
+  await rejectsWith(world.add(), "RoleNotFoundError");
   assert.equal(world.memberships.calls.insert, 0);
 });
 

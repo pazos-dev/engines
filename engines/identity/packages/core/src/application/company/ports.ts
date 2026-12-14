@@ -1,6 +1,7 @@
 import type { Company } from "../../domain/company/index.js";
 import type { Membership } from "../../domain/membership/index.js";
-import type { CompanyId, Slug, UserId } from "../../domain/shared/index.js";
+import type { Role } from "../../domain/role/index.js";
+import type { CompanyId, RoleId, Slug, UserId } from "../../domain/shared/index.js";
 
 /**
  * Resultado del alta de una compania.
@@ -138,4 +139,16 @@ export interface SeatLimitReader {
  */
 export interface PendingInvitationReader {
   countPendingByCompany(companyId: CompanyId, now: Date): Promise<number>;
+}
+
+/**
+ * La lectura minima de roles para validar las escrituras que reciben role ids (S17, D35).
+ *
+ * `findByIds` recibe la compania y devuelve solo los roles que existen en esa compania. Una escritura
+ * de membresia o de invitacion usa este puerto para rechazar ids ajenos antes de persistir; la
+ * compania entra siempre para que el mismo id de otro inquilino no sea alcanzable (L15). El
+ * `RoleRepository` de la capa de autorizacion satisface esta forma sin adaptador extra.
+ */
+export interface CompanyRoleReader {
+  findByIds(companyId: CompanyId, roleIds: readonly RoleId[]): Promise<readonly Role[]>;
 }

@@ -2,6 +2,7 @@ export { ActiveCompanyError, CompanyManagementError, MembershipManagementError }
 export type {
   CompanyInsertion,
   CompanyRepository,
+  CompanyRoleReader,
   CompanyUnitOfWork,
   MembershipInsertion,
   MembershipRepository,

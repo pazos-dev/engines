@@ -3,11 +3,13 @@ import { CompanyId, MembershipId, RoleId, UserId } from "../../domain/shared/ind
 import type { Clock, IdGenerator } from "../shared/index.js";
 import { MembershipManagementError } from "./errors.js";
 import type {
+  CompanyRoleReader,
   CompanyUnitOfWork,
   MembershipRepository,
   PendingInvitationReader,
   SeatLimitReader,
 } from "./ports.js";
+import { requireCompanyRoles } from "./role-lookup.js";
 import { readCompanySeats, requireAvailableSeat } from "./seat-usage.js";
 
 /** Lo que pide el host para sumar a alguien a una compania que ya existe. */
@@ -38,13 +40,15 @@ export interface AddMemberResult {
  *    tiene `SELECT ... FOR UPDATE` sobre la fila de `company` y dos altas simultaneas se serializan.
  *    Contar antes del bloqueo —aunque sea adentro de una transaccion— deja que las dos lean el mismo
  *    numero y entren las dos: ese es exactamente el bug que D16 existe para evitar.
- * 2. Adentro se lee `maxUsers` y recien despues se cuentan los asientos: activas + suspendidas +
+ * 2. Adentro se valida que cada rol pedido exista en la compania (S17, D35): una referencia ajena o
+ *    de otro inquilino no se guarda ni se convierte en membresia.
+ * 3. Se lee `maxUsers` y recien despues se cuentan los asientos: activas + suspendidas +
  *    invitaciones pendientes (D19, D26).
- * 3. Se rechaza al usuario que ya tiene membresia en la compania, sin distinguir estado: el unico de
+ * 4. Se rechaza al usuario que ya tiene membresia en la compania, sin distinguir estado: el unico de
  *    D35 tampoco distingue. La pregunta se contesta con la misma lectura que ya se hizo para contar,
  *    sin una segunda consulta.
- * 4. Se rechaza el alta si no queda asiento, con un error con nombre que dice el limite.
- * 5. Recien entonces se escribe, y se escribe una membresia `active` con los roles que el host mando.
+ * 5. Se rechaza el alta si no queda asiento, con un error con nombre que dice el limite.
+ * 6. Recien entonces se escribe, y se escribe una membresia `active` con los roles que el host mando.
  *
  * Lo que **no** hace: no decide si quien pide el alta tiene permiso —eso es `require` de T11— ni crea
  * el usuario ni resuelve el plan. El correo, el usuario y el rol son del host.
@@ -54,6 +58,7 @@ export class AddMember {
 
   static async execute(
     memberships: MembershipRepository,
+    roles: CompanyRoleReader,
     seats: SeatLimitReader,
     invitations: PendingInvitationReader,
     unitOfWork: CompanyUnitOfWork,
@@ -75,6 +80,7 @@ export class AddMember {
     });
 
     return unitOfWork.runLocked(companyId, async () => {
+      await requireCompanyRoles(roles, companyId, membership.roleIds);
       const usage = await readCompanySeats(seats, memberships, invitations, companyId, clock.now());
 
       if (usage.memberships.some((known) => known.userId.equals(userId))) {

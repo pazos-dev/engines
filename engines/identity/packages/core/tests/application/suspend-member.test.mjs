@@ -8,6 +8,7 @@ import {
   createMembershipRepository,
 } from "./company-fakes.mjs";
 import { createClock, createIdGenerator } from "./fakes.mjs";
+import { createRoleReader } from "./role-reader-fakes.mjs";
 import { createPendingInvitationReader, createSeatLimitReader } from "./seat-fakes.mjs";
 
 const COMPANY = "company-1";
@@ -19,6 +20,7 @@ function setup(memberships = [], { maxUsers = 10 } = {}) {
     journal,
     clock: createClock(),
     memberships: createMembershipRepository(memberships, { journal }),
+    roles: createRoleReader(),
     unitOfWork: createCompanyUnitOfWork({ journal }),
     seats: createSeatLimitReader(maxUsers, { journal }),
     invitations: createPendingInvitationReader(0, { journal }),
@@ -35,6 +37,7 @@ function setup(memberships = [], { maxUsers = 10 } = {}) {
   world.add = (input = {}) =>
     AddMember.execute(
       world.memberships,
+      world.roles,
       world.seats,
       world.invitations,
       world.unitOfWork,
