@@ -1,4 +1,4 @@
-import { equal } from "node:assert/strict";
+import { equal, ok } from "node:assert/strict";
 import test from "node:test";
 
 import type {
@@ -20,6 +20,30 @@ export interface StockMinimumReaderContractFactory {
     reader: StockMinimumReader,
     minimums: readonly StockMinimum[],
   ) => Promise<void>;
+  /**
+   * Como deja el adaptador la existencia fisica y lo comprometido de un par, que es la resta de la
+   * que sale la disponible de la lectura global. La suite no siembra existencias ni reservas por este
+   * puerto —no las escribe—, asi que los casos de `listBelowAfter` se registran solo cuando el
+   * adaptador aporta el gancho.
+   */
+  readonly seedLevels?: (
+    reader: StockMinimumReader,
+    levels: readonly StockMinimumLevelSeed[],
+  ) => Promise<void>;
+}
+
+/**
+ * La existencia fisica de un par y lo que sus reservas activas comprometieron.
+ *
+ * Son dos numeros y no entidades: el adaptador los guarda por su cuenta —una existencia y una
+ * reserva no son puertos de esta suite— y el caso lo unico que necesita es que la disponible salga de
+ * la resta.
+ */
+export interface StockMinimumLevelSeed {
+  readonly articleId: ArticleId;
+  readonly warehouseId: WarehouseId;
+  readonly physical: number;
+  readonly reserved: number;
 }
 
 const article = new ArticleId("ART-1");
@@ -61,9 +85,56 @@ function sortedLabels(minimums: readonly StockMinimum[]): readonly string[] {
   return minimums.map(label).toSorted();
 }
 
+/**
+ * Un par de la lectura global, con la disponible que el adaptador ya calculo y su minimo: lo que se
+ * compara es lo disponible y no la fisica.
+ */
+function level(
+  articleId: ArticleId,
+  warehouseId: WarehouseId,
+  physical: number,
+  reserved: number,
+): StockMinimumLevelSeed {
+  return { articleId, warehouseId, physical, reserved };
+}
+
+/**
+ * Cuatro pares con minimo: tres por debajo y uno por encima, con lo comprometido en el medio.
+ *
+ * El par con reservas es el que fija que la comparacion es contra la disponible —fisica 10, reservado
+ * 7 y minimo 5: fisica 10 alcanza y disponible 3 no—, y el par por encima fija que la lectura es de
+ * lo que esta debajo y no de todo lo que tiene minimo.
+ */
+function sampleLevels(): readonly StockMinimumLevelSeed[] {
+  return [
+    level(article, first, 3, 0),
+    level(article, second, 12, 4),
+    level(otherArticle, first, 2, 0),
+    level(otherArticle, second, 9, 0),
+  ];
+}
+
+function sampleLevelMinimums(): readonly StockMinimum[] {
+  return [
+    minimum(article, first, 5),
+    minimum(article, second, 10),
+    minimum(otherArticle, first, 7),
+    minimum(otherArticle, second, 4),
+  ];
+}
+
+function pairOf(entry: { articleId: ArticleId; warehouseId: WarehouseId }): StockMinimumKey {
+  return { articleId: entry.articleId, warehouseId: entry.warehouseId };
+}
+
+function pairLabel(entry: { articleId: ArticleId; warehouseId: WarehouseId }): string {
+  return `${entry.articleId.value}|${entry.warehouseId.value}`;
+}
+
 export function stockMinimumReaderContract({
   createReader,
   seedMinimums,
+  seedLevels,
 }: StockMinimumReaderContractFactory): void {
   const seed = async (
     reader: StockMinimumReader,
@@ -124,5 +195,88 @@ export function stockMinimumReaderContract({
 
     equal(once.length, 2);
     equal(once.join("|"), twice.join("|"));
+  });
+
+  // Sin el gancho no hay existencia ni reservas que sembrar, y la disponible de la lectura global
+  // sale de esas dos: los casos no tendrian que comparar. El adaptador que si las escribe lo aporta.
+  if (seedLevels === undefined) {
+    return;
+  }
+
+  const seedBelow = async (reader: StockMinimumReader): Promise<void> => {
+    await seed(reader, sampleLevelMinimums());
+    await seedLevels(reader, sampleLevels());
+  };
+
+  test("stock minimum reader lists the pairs below their minimum with the available of each", async () => {
+    const reader = await createReader();
+    await seedBelow(reader);
+
+    const found = await reader.listBelowAfter(null, 10);
+
+    equal(found.length, 3);
+    // El orden es el del par: articulo y despues almacen.
+    equal(
+      found.map(pairLabel).join(","),
+      [
+        `${article.value}|${first.value}`,
+        `${article.value}|${second.value}`,
+        `${otherArticle.value}|${first.value}`,
+      ].join(","),
+    );
+    // La disponible es fisica menos reservado: el par de 12 fisicos y 4 comprometidos declara 8.
+    equal(
+      found.map((entry) => `${entry.available.value}|${entry.minimum.value}`).join(","),
+      "3|5,8|10,2|7",
+    );
+  });
+
+  test("stock minimum reader pages the pairs below the minimum without repeating or skipping one", async () => {
+    const reader = await createReader();
+    await seedBelow(reader);
+
+    const allOfIt = await reader.listBelowAfter(null, 10);
+    const head = await reader.listBelowAfter(null, 2);
+    const last = head[head.length - 1];
+
+    ok(head.length > 0);
+    ok(last !== undefined);
+
+    const tail = await reader.listBelowAfter(pairOf(last), 2);
+
+    // Paginas consecutivas desde `null` componen la misma secuencia que una sola: el cursor es el
+    // ultimo par leido y la pagina siguiente es el tramo que va despues.
+    equal(head.map(pairLabel).join(","), allOfIt.slice(0, 2).map(pairLabel).join(","));
+    equal(tail.map(pairLabel).join(","), allOfIt.slice(2).map(pairLabel).join(","));
+    equal(new Set([...head, ...tail].map(pairLabel)).size, allOfIt.length);
+  });
+
+  test("stock minimum reader answers an empty page after the last pair below the minimum", async () => {
+    const reader = await createReader();
+    await seedBelow(reader);
+
+    const allOfIt = await reader.listBelowAfter(null, 10);
+    const last = allOfIt[allOfIt.length - 1];
+
+    ok(last !== undefined);
+
+    const after = await reader.listBelowAfter(pairOf(last), 10);
+
+    // Una pagina vacia es el final de la lectura, y el par que esta en su minimo no aparece.
+    equal(after.length, 0);
+    equal(
+      allOfIt.some((entry) => entry.available.value >= entry.minimum.value),
+      false,
+    );
+  });
+
+  test("stock minimum reader answers nothing when no pair is below its minimum", async () => {
+    const reader = await createReader();
+    await seed(reader, [minimum(article, first, 1)]);
+    await seedLevels(reader, [level(article, first, 10, 0)]);
+
+    const found = await reader.listBelowAfter(null, 10);
+
+    equal(found.length, 0);
   });
 }

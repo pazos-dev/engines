@@ -1,5 +1,6 @@
 import type { LocationId } from "../../domain/location/index.js";
 import type { ArticleId } from "../../domain/shared/index.js";
+import type { Quantity } from "../../domain/shared/value-objects/quantity.js";
 import type { LotId, Stock, StockMinimum } from "../../domain/stock/index.js";
 import type { WarehouseId } from "../../domain/warehouse/index.js";
 import type { PageQuery } from "../shared/index.js";
@@ -242,6 +243,43 @@ export interface StockMinimumKey {
  */
 export interface StockMinimumReader {
   findMany(keys: readonly StockMinimumKey[]): Promise<readonly StockMinimum[]>;
+
+  /**
+   * Los pares que **hoy** estan por debajo de su minimo, en el orden del par y despues del cursor:
+   * `null` arranca en el primero, y la pagina es el tramo que sigue al par que el cursor nombra.
+   *
+   * Devuelve por par la **disponible** —fisica menos reservas activas, la misma cuenta que hace el
+   * aviso del registro— y el minimo declarado, que es con lo que se compara. Un par sin minimo no
+   * aparece: no hay umbral que no alcance. Estar justo en el minimo tampoco, igual que en el aviso.
+   *
+   * El orden es el del par —**articulo y despues almacen**— y es total, asi que dos paginas
+   * consecutivas componen la misma secuencia que una sola: quien recorre pasa el ultimo par que
+   * recibio como cursor de la proxima. Hasta `limit` pares: el caso de uso pide `limit + 1` y recorta
+   * para responder `hasMore`.
+   *
+   * El cursor es una **posicion** de ese orden y no una fila guardada. La lista es el estado de hoy
+   * —no un historial—, asi que un par que entre dos paginas dejo de estar bajo el minimo ya no esta
+   * en la secuencia, y fallar por eso cortaria el recorrido de una lista que cambio, no de una lectura
+   * que se perdio: el adaptador sigue desde esa posicion. Una pagina vacia es el final.
+   */
+  listBelowAfter(
+    after: StockMinimumKey | null,
+    limit: number,
+  ): Promise<readonly BelowMinimumEntry[]>;
+}
+
+/**
+ * Un par que esta por debajo de su minimo: la disponible del par y el minimo declarado.
+ *
+ * La disponible es la fisica del par menos sus reservas activas, recortada en cero: la misma cuenta
+ * que ya publica `AvailabilityQueries.byPair` y que usa el aviso del registro, para que la consulta
+ * global y el aviso no puedan decir numeros distintos del mismo par.
+ */
+export interface BelowMinimumEntry {
+  readonly articleId: ArticleId;
+  readonly warehouseId: WarehouseId;
+  readonly available: Quantity;
+  readonly minimum: Quantity;
 }
 
 /**
