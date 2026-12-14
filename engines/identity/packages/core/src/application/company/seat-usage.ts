@@ -39,10 +39,11 @@ export async function readCompanySeats(
   memberships: MembershipRepository,
   invitations: PendingInvitationReader,
   companyId: CompanyId,
+  now: Date,
 ): Promise<CompanySeats> {
   const maxUsers = await seats.maxUsers(companyId);
   const known = await memberships.listByCompany(companyId);
-  const pendingInvitations = await invitations.countPendingByCompany(companyId);
+  const pendingInvitations = await invitations.countPendingByCompany(companyId, now);
   const occupiedSeats = known.filter((membership) => membership.occupiesSeat).length;
 
   return {

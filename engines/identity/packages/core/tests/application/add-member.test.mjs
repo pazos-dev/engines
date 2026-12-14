@@ -8,7 +8,7 @@ import {
   createCompanyUnitOfWork,
   createMembershipRepository,
 } from "./company-fakes.mjs";
-import { createIdGenerator } from "./fakes.mjs";
+import { createClock, createIdGenerator } from "./fakes.mjs";
 import { createPendingInvitationReader, createSeatLimitReader } from "./seat-fakes.mjs";
 
 const COMPANY = "company-1";
@@ -22,6 +22,7 @@ function setup({ maxUsers = 10, memberships = [], pending = 0, barrier } = {}) {
   const world = {
     journal,
     ids: createIdGenerator("id"),
+    clock: createClock(),
     memberships: createMembershipRepository(memberships, { journal }),
     unitOfWork: createCompanyUnitOfWork({ journal, barrier }),
     seats: createSeatLimitReader(maxUsers, { journal }),
@@ -35,6 +36,7 @@ function setup({ maxUsers = 10, memberships = [], pending = 0, barrier } = {}) {
       world.invitations,
       world.unitOfWork,
       world.ids,
+      world.clock,
       { companyId: COMPANY, userId: "user-new", roleIds: ["r-member"], ...input },
     );
 
@@ -93,6 +95,7 @@ test("addMember reads the seat limit and counts seats inside the company lock", 
   assert.deepEqual(world.unitOfWork.locks, [COMPANY]);
   assert.equal(world.seats.calls.maxUsers, 1);
   assert.equal(world.invitations.calls.countPendingByCompany, 1);
+  assert.equal(world.invitations.calls.now.length, 1);
 });
 
 test("addMember counts active and suspended memberships and pending invitations as seats", async () => {
@@ -161,6 +164,19 @@ test("addMember refuses a company whose limit is zero", async () => {
 
   await rejectsWith(world.add(), "SeatLimitReachedError");
   assert.equal(world.memberships.calls.insert, 0);
+});
+
+test("addMember maps a raced existing membership outcome", async () => {
+  const world = setup();
+  const existing = anActive("membership-existing", "user-new");
+  world.memberships = {
+    ...world.memberships,
+    async insert() {
+      return { status: "alreadyExists", membership: existing };
+    },
+  };
+
+  await rejectsWith(world.add(), "MembershipAlreadyExistsError");
 });
 
 test("addMember refuses a user who already has a membership in the company", async () => {

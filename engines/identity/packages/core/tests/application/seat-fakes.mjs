@@ -37,12 +37,13 @@ export function createSeatLimitReader(maxUsers = 0, { journal } = {}) {
  * adaptador lo resuelva con un `COUNT` y no trayendo filas para contarlas (L11).
  */
 export function createPendingInvitationReader(pending = 0, { journal } = {}) {
-  const calls = { countPendingByCompany: 0 };
+  const calls = { countPendingByCompany: 0, now: [] };
 
   return {
     calls,
-    async countPendingByCompany(companyId) {
+    async countPendingByCompany(companyId, now) {
       calls.countPendingByCompany += 1;
+      calls.now.push(new Date(now));
       journal?.push("invitation.countPendingByCompany");
 
       return typeof pending === "function" ? pending(companyId) : pending;

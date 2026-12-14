@@ -130,12 +130,12 @@ export interface SeatLimitReader {
  * por un numero y nada mas.
  *
  * Es un conteo y no una lista de invitaciones a proposito (L11): el adaptador lo resuelve con un
- * `COUNT` sobre las pendientes, no trayendo filas para contarlas. El mismo puerto lo va a usar T12 al
- * invitar, que es la otra mutacion que cambia el cupo efectivo.
+ * `COUNT` sobre las pendientes y vigentes en `now`, no trayendo filas para contarlas. El mismo puerto
+ * lo va a usar T12 al invitar, que es la otra mutacion que cambia el cupo efectivo.
  *
  * Como `SeatLimitReader`, se consulta adentro de `runLocked` y despues del bloqueo (D16, D24): contar
  * antes deja que dos altas simultaneas lean el mismo numero.
  */
 export interface PendingInvitationReader {
-  countPendingByCompany(companyId: CompanyId): Promise<number>;
+  countPendingByCompany(companyId: CompanyId, now: Date): Promise<number>;
 }

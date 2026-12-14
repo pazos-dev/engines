@@ -145,7 +145,7 @@ test("two owners removing each other at the same time leave one active owner and
   assert.equal(rejected.length, 1);
   // Quien perdio la carrera ya no esta activo, y quien no esta activo no gobierna el ownership de los
   // demas (L15). El rechazo lleva nombre; el desenlace no es un exito silencioso.
-  assert.equal(rejected[0].reason.name, "InactiveActorCannotChangeOwnerError");
+  assert.equal(rejected[0].reason.name, "InactiveActorError");
 
   // Quien entro primero al bloqueo quedo como unico owner activo; el otro quedo dado de baja.
   assert.equal(world.memberships.byId("membership-1").status, "active");

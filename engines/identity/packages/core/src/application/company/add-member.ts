@@ -1,6 +1,6 @@
 import { Membership } from "../../domain/membership/index.js";
 import { CompanyId, MembershipId, RoleId, UserId } from "../../domain/shared/index.js";
-import type { IdGenerator } from "../shared/index.js";
+import type { Clock, IdGenerator } from "../shared/index.js";
 import { MembershipManagementError } from "./errors.js";
 import type {
   CompanyUnitOfWork,
@@ -58,6 +58,7 @@ export class AddMember {
     invitations: PendingInvitationReader,
     unitOfWork: CompanyUnitOfWork,
     ids: IdGenerator,
+    clock: Clock,
     input: AddMemberInput,
   ): Promise<AddMemberResult> {
     const companyId = new CompanyId(input.companyId);
@@ -74,14 +75,17 @@ export class AddMember {
     });
 
     return unitOfWork.runLocked(companyId, async () => {
-      const usage = await readCompanySeats(seats, memberships, invitations, companyId);
+      const usage = await readCompanySeats(seats, memberships, invitations, companyId, clock.now());
 
       if (usage.memberships.some((known) => known.userId.equals(userId))) {
         throw MembershipManagementError.alreadyMember(companyId, userId);
       }
 
       requireAvailableSeat(usage);
-      await memberships.insert(membership);
+      const insertion = await memberships.insert(membership);
+      if (insertion.status === "alreadyExists") {
+        throw MembershipManagementError.alreadyMember(companyId, userId);
+      }
 
       return { membership };
     });
