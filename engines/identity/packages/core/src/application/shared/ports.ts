@@ -52,6 +52,13 @@ export interface IssuedToken {
  *   un hash viejo se reconozca por su formato y se re-hashee en el proximo login (D38).
  * - `verify` compara en **tiempo constante**: lo que tarda no puede delatar cuanto del hash acerto
  *   el intento. Un hash que no reconoce responde `false`; nunca deja pasar el intento por un error.
+ * - `decoyHash` produce un hash de la **misma forma y el mismo costo** que uno real, de una
+ *   contrasena que nadie conoce. Existe para pagar el costo de `verify` cuando la cuenta no existe
+ *   (S15): sin eso, un login contra un correo desconocido contesta en microsegundos y uno contra un
+ *   correo real en los 232 ms de scrypt, y esa diferencia es el oraculo de existencia que el login
+ *   de T8 cierra. Se verifica contra el decoy, se descarta la respuesta y se devuelve el mismo
+ *   error que una contrasena equivocada. No se guarda y no tiene que ser estable entre llamadas: lo
+ *   unico que tiene que respetar es el algoritmo y los parametros de `hash` del dia.
  * - `needsRehash` responde si el hash guardado quedo atras respecto de los parametros de hoy. Un
  *   hash ilegible responde `true`: lo que no se puede leer hay que reemplazarlo, no conservarlo.
  *
@@ -67,6 +74,8 @@ export interface PasswordHasher {
 
   hash(plainPassword: string): Promise<string>;
 
+  decoyHash(): Promise<string>;
+
   verify(plainPassword: string, storedHash: string): Promise<boolean>;
 
   needsRehash(storedHash: string): boolean;
@@ -79,12 +88,17 @@ export interface PasswordHasher {
  * lo que se guarda es el hash, asi que revocar es borrar o marcar una fila y no queda un privilegio
  * vivo adentro de un token firmado.
  *
- * `hash` recalcula el hash de un token que llega en un request, para poder buscarlo por igualdad.
- * El contrato que lo hace util: la misma entrada da el mismo string siempre, sea que venga de
- * `issue` o de una llamada suelta, y ese string entra en la forma de hash que exige el dominio.
+ * `issue` saca el token de un CSPRNG con **al menos 128 bits de entropia** (S15): es lo unico que
+ * separa un token de un identificador adivinable, y un token adivinable no se puede revocar. Por eso
+ * el token **no** se deriva del reloj ni de `IdGenerator`: los dos son predecibles por diseno —un
+ * contador y una marca de tiempo— y cualquiera que los vea puede reconstruir el token que va a venir.
  *
- * El hash de un token es un digest barato y no `PasswordHasher`: se verifica en cada request, y el
- * costo de scrypt esta pensado para una contrasena que se prueba una vez por login.
+ * `hash` recalcula el hash de un token que llega en un request, para poder buscarlo por igualdad, y
+ * es un **digest rapido de una sola via, de la clase de sha-256** (S15). El contrato que lo hace
+ * util: la misma entrada da el mismo string siempre, sea que venga de `issue` o de una llamada
+ * suelta, y ese string entra en la forma de hash que exige el dominio. El KDF de contrasenas
+ * (scrypt) queda **excluido**: su costo esta pensado para un secreto que una persona elige y se
+ * prueba una vez por login, no para un bearer de alta entropia que se verifica en cada request.
  */
 export interface TokenGenerator {
   issue(): Promise<IssuedToken>;

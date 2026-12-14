@@ -68,7 +68,7 @@ export function createPasswordHasher({
   algorithm = "scrypt",
   parameters = "N=32768,r=8,p=1",
 } = {}) {
-  const calls = { hash: 0, verify: 0, needsRehash: 0 };
+  const calls = { hash: 0, verify: 0, needsRehash: 0, decoyHash: 0 };
   const encode = (plainPassword) =>
     `${algorithm}$${parameters}$${digest(`${parameters}:${plainPassword}`)}`;
 
@@ -79,6 +79,10 @@ export function createPasswordHasher({
     async hash(plainPassword) {
       calls.hash += 1;
       return encode(plainPassword);
+    },
+    async decoyHash() {
+      calls.decoyHash += 1;
+      return encode(`decoy-${calls.decoyHash}`);
     },
     async verify(plainPassword, storedHash) {
       calls.verify += 1;
@@ -143,6 +147,34 @@ export function createUserRepository(initial = []) {
     },
     byEmail: (value) => byEmail.get(value) ?? null,
     byId: (value) => byId.get(value) ?? null,
+  };
+}
+
+/**
+ * Unidad de trabajo de mentira: corre el trabajo en el acto y lleva la cuenta.
+ *
+ * En memoria no hay transaccion de verdad (D9): lo que el doble prueba es la forma —cuantas veces el
+ * caso de uso abre una unidad de trabajo y a que profundidad llama cada puerto—, no el rollback, que
+ * es del adaptador. `depth()` deja afirmar que las dos escrituras del alta corren adentro y que el
+ * hash corre afuera.
+ */
+export function createUnitOfWork() {
+  const calls = { run: 0 };
+  let depth = 0;
+
+  return {
+    calls,
+    depth: () => depth,
+    async run(work) {
+      calls.run += 1;
+      depth += 1;
+
+      try {
+        return await work();
+      } finally {
+        depth -= 1;
+      }
+    },
   };
 }
 

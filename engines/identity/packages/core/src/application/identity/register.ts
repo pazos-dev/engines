@@ -3,7 +3,7 @@ import { Email, UserId } from "../../domain/shared/index.js";
 import { User } from "../../domain/user/index.js";
 import type { Clock, IdGenerator, PasswordHasher } from "../shared/index.js";
 import { RegistrationError } from "./errors.js";
-import type { CredentialRepository, UserRepository } from "./ports.js";
+import type { CredentialRepository, UserRepository, UserUnitOfWork } from "./ports.js";
 
 /** Lo que pide el host para dar de alta a alguien: la contrasena en texto plano. */
 export interface RegisterInput {
@@ -12,14 +12,19 @@ export interface RegisterInput {
 }
 
 /**
- * Lo que devuelve el alta.
+ * Lo que devuelve el alta: un hecho, no un error (S12).
  *
- * Un objeto propio y no la entidad suelta: los eventos de dominio de T13 (`UserRegistered`) entran
- * aca sin cambiar la firma del caso de uso ni la de quien lo llama.
+ * `alreadyRegistered` no lleva ni el usuario ni el correo que lo provoco. El motor dice que no hay
+ * alta nueva; **que se le cuenta a quien pregunto lo decide el host**, que es el unico que conoce el
+ * canal. Asi el alta deja de ser un oraculo de existencia sin que el motor mienta: el mismo
+ * resultado cubre el correo con dueno y la carrera que decide la clave unica, y el host responde lo
+ * mismo en los dos casos (la doctrina que `RequestPasswordReset` formaliza en T9).
+ *
+ * `registered` lleva un objeto propio y no la entidad suelta: los eventos de dominio de T13
+ * (`UserRegistered`) entran aca sin cambiar la firma del caso de uso ni la de quien lo llama.
  */
-export interface RegistrationResult {
-  readonly user: User;
-}
+export type RegistrationResult =
+  { readonly status: "registered"; readonly user: User } | { readonly status: "alreadyRegistered" };
 
 /**
  * Alta de un usuario: la persona, su correo normalizado y su credencial (S5, S8).
@@ -30,22 +35,24 @@ export interface RegistrationResult {
  * 1. El `Email` se construye primero, asi que un correo mal formado muere en el dominio y no llega
  *    a ningun puerto.
  * 2. La contrasena se valida sin tocarla: ausente e invalida son dos errores distintos (L13).
- * 3. Se pregunta si el correo ya tiene dueno. Esta consulta no es la garantia —la garantia es el
- *    unico de D35— pero evita pagar el hash y escribir para nada.
- * 4. Se hashea **antes** de escribir: el costo de scrypt no corre adentro de una escritura (L11).
- * 5. Se escribe el usuario y despues su credencial. Si el unico de D35 responde en el medio —dos
- *    altas simultaneas del mismo correo—, el resultado es el mismo error con nombre, no una fila
- *    duplicada.
- *
- * La atomicidad de las dos escrituras no es del core: el adaptador envuelve la llamada en una
- * transaccion y comparte la conexion entre los dos puertos (T14). Sin eso, un corte entre las dos
- * deja un usuario sin credencial que no puede entrar; es un riesgo conocido y anotado, no un
- * silencio.
+ * 3. Se hashea **antes** de preguntar si el correo ya tiene dueno. El orden es el contrato (S12):
+ *    hashear despues dejaria que el tiempo total de la respuesta conteste la pregunta que el
+ *    resultado ya no contesta, y un oraculo por reloj es tan util como uno por error. Tambien deja
+ *    el costo de scrypt afuera de la transaccion (L11).
+ * 4. La consulta de existencia y las dos escrituras corren adentro de **una** unidad de trabajo: el
+ *    chequeo, el usuario y la credencial son una sola operacion, no tres. La consulta sigue sin ser
+ *    la garantia —esa es el unico de D35— pero ahora el que decide la carrera y el que escribe ven
+ *    la misma transaccion.
+ * 5. El usuario y su credencial se escriben juntos. Un corte en el medio revierte la transaccion
+ *    entera: no queda un usuario sin contrasena que no puede entrar y que ningun alta posterior
+ *    repara (S11). El unico de D35 se sigue mapeando a `alreadyRegistered`, el mismo resultado que
+ *    el chequeo previo, porque para quien llama son el mismo hecho.
  */
 export class Register {
   private constructor() {}
 
   static async execute(
+    unitOfWork: UserUnitOfWork,
     users: UserRepository,
     credentials: CredentialRepository,
     hasher: PasswordHasher,
@@ -56,31 +63,35 @@ export class Register {
     const email = new Email(input.email);
     const password = Register.plainPassword(input.password);
 
-    if ((await users.findByEmail(email)) !== null) {
-      throw RegistrationError.emailTaken(email);
-    }
-
+    // Fuera de la unidad de trabajo y antes de mirar si el correo existe: el costo es el mismo para
+    // un correo libre que para uno tomado (S12), y scrypt no corre adentro de una transaccion (L11).
     const passwordHash = await hasher.hash(password);
 
-    // El estado va explicito: el alta crea usuarios activos, no deja que el default del agregado
-    // decida por la capa de aplicacion.
-    const user = new User({ id: new UserId(ids.newId()), email, status: "active" });
-    const insertion = await users.insert(user);
+    return unitOfWork.run<RegistrationResult>(async () => {
+      if ((await users.findByEmail(email)) !== null) {
+        return { status: "alreadyRegistered" };
+      }
 
-    if (insertion.status === "emailTaken") {
-      throw RegistrationError.emailTaken(email);
-    }
+      // El estado va explicito: el alta crea usuarios activos, no deja que el default del agregado
+      // decida por la capa de aplicacion.
+      const user = new User({ id: new UserId(ids.newId()), email, status: "active" });
+      const insertion = await users.insert(user);
 
-    await credentials.save(
-      new Credential({
-        userId: user.id,
-        passwordHash,
-        algorithm: hasher.algorithm,
-        updatedAt: clock.now(),
-      }),
-    );
+      if (insertion.status === "emailTaken") {
+        return { status: "alreadyRegistered" };
+      }
 
-    return { user };
+      await credentials.save(
+        new Credential({
+          userId: user.id,
+          passwordHash,
+          algorithm: hasher.algorithm,
+          updatedAt: clock.now(),
+        }),
+      );
+
+      return { status: "registered", user };
+    });
   }
 
   /**
