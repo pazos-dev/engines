@@ -2,6 +2,8 @@
 // `packages/postgres/tests/contracts/registration-race.test.mjs`: el articulo es de otro modulo, no
 // hay minimos, no hay reservas y la ubicacion del efecto existe en su almacen. El resto —movimientos,
 // existencias y unidad de trabajo— va al adaptador real, que es lo que se quiere medir.
+import { CompanyId } from "@pazos-dev/inventory-core";
+
 import { BENCH_COMPANY } from "./database.mjs";
 
 export function articleCatalog(identities) {
@@ -13,7 +15,9 @@ export function articleCatalog(identities) {
   );
 
   return {
-    company: BENCH_COMPANY,
+    // La empresa del catalogo es un valor del alcance, no el texto que llevan el SQL y la siembra:
+    // `movementDependencies` compara con `equals` y un string plano no lo tiene.
+    company: new CompanyId(BENCH_COMPANY),
     describe: async (articleId) => ({
       exists: true,
       lotPolicy: policies.get(articleId.value) ?? "none",
