@@ -37,6 +37,16 @@ const pair = { articleId: new ArticleId("ART-1"), warehouseId: new WarehouseId("
 
 // Puertos de otros modulos: el articulo se sigue por lote y la ubicacion existe en el almacen.
 const articles = { company: BETA, describe: async () => ({ exists: true, lotPolicy: "required" }) };
+// El maestro de lotes tambien es de otro modulo: el lote del hecho existe, es del articulo y nacio en
+// el almacen de destino.
+const lots = {
+  company: BETA,
+  describe: async () => ({
+    articleId: new ArticleId("ART-1"),
+    warehouseId: new WarehouseId("WH-1"),
+    closedAt: null,
+  }),
+};
 const minimums = { findMany: async () => [] };
 const reservations = {
   findById: async () => null,
@@ -68,6 +78,7 @@ function dependencies(stocks, movements, unitOfWork) {
     stocks,
     movements,
     articles,
+    lots,
     minimums,
     reservations,
     reservationWriter,
@@ -223,7 +234,7 @@ test("a registration of another company does not wait for the rebuild window", a
   const beta = InventoryDb.fromPool(pool, BETA.value, { applicationRole: TEST_APPLICATION_ROLE });
   let registered = false;
   const registration = MovementCommands.register(
-    beta.movementDependencies(articles),
+    beta.movementDependencies(articles, lots),
     purchase("MOV-BETA", 5),
   ).then((result) => {
     registered = true;

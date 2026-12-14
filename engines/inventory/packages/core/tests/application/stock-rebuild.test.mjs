@@ -3,12 +3,14 @@ import test from "node:test";
 
 import {
   ApplicationError,
+  ArticleId,
   Movement,
   MovementCommands,
   PaginationError,
   Stock,
   StockError,
   StockRebuild,
+  WarehouseId,
 } from "../../dist/index.js";
 
 const article = "ART-1";
@@ -606,6 +608,18 @@ test("rebuilding the history after registering the movements reproduces the stor
       lotPolicy: id.value === otherArticle ? "required" : "none",
     }),
   };
+  // El maestro de lotes es de otro modulo: el lote existe, es del articulo que lo manda y nacio en el
+  // almacen de destino, que es lo unico que el registro comprueba.
+  const lots = {
+    describe: async (id) =>
+      id.value === lot
+        ? {
+            articleId: new ArticleId(otherArticle),
+            warehouseId: new WarehouseId(first),
+            closedAt: null,
+          }
+        : null,
+  };
 
   // La reconstruccion no depende de los minimos: este registro no declara ninguno.
   const minimums = { findMany: async () => [] };
@@ -619,6 +633,7 @@ test("rebuilding the history after registering the movements reproduces the stor
         movements: ledger.movements,
         stocks: ledger.stocks,
         articles,
+        lots,
         minimums,
         reservations,
         reservationWriter,
@@ -838,6 +853,8 @@ test("rebuilding after registering located movements reproduces the stored stock
 
   const ledger = createLedger();
   const articles = { describe: async () => ({ exists: true, lotPolicy: "none" }) };
+  // Estos hechos no declaran lote, asi que el registro no le pregunta nada al maestro.
+  const lots = { describe: async () => null };
   const minimums = { findMany: async () => [] };
   const reservations = { findActiveFor: async () => [] };
   const reservationWriter = { updateStatus: async () => false };
@@ -849,6 +866,7 @@ test("rebuilding after registering located movements reproduces the stored stock
         movements: ledger.movements,
         stocks: ledger.stocks,
         articles,
+        lots,
         minimums,
         reservations,
         reservationWriter,

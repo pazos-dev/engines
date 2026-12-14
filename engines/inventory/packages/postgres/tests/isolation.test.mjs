@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test, { after, before } from "node:test";
 
-import { Movement, Warehouse, WarehouseId } from "@pazos-dev/inventory-core";
+import { ArticleId, Movement, Warehouse, WarehouseId } from "@pazos-dev/inventory-core";
 
 import { InventoryDb } from "../dist/index.js";
 import { TEST_APPLICATION_ROLE, createPool, resetDatabase } from "./support/database.mjs";
@@ -180,20 +180,42 @@ test("the movement of one company is invisible to the other", async () => {
 test("a catalogue that answers for another company is refused before it answers", async () => {
   await resetDatabase(pool);
 
-  // El catalogo de articulos es de otro motor y el inventario no le pasa la empresa: si el inyectado
-  // responde por otra, la pregunta por un id cae en el catalogo equivocado. Se descubre al armar.
+  // Los catalogos son de otro motor y el inventario no les pasa la empresa: si el inyectado responde
+  // por otra, la pregunta por un id cae en el catalogo equivocado. Se descubre al armar.
   const foreign = {
     company: beta.session.requireCompany(),
     describe: async () => ({ exists: true, lotPolicy: "none" }),
   };
+  const foreignLots = {
+    company: beta.session.requireCompany(),
+    describe: async () => ({
+      articleId: new ArticleId("ART-1"),
+      warehouseId: new WarehouseId("WH-1"),
+      closedAt: null,
+    }),
+  };
+  const ownLots = { ...foreignLots, company: alfa.session.requireCompany() };
 
   assert.throws(
-    () => alfa.movementDependencies(foreign),
+    () => alfa.movementDependencies(foreign, ownLots),
     (error) => error.name === "CatalogScopeMismatchError",
   );
 
-  // Y el de la misma empresa arma sin ruido: el guardia rechaza el ajeno, no cualquier catalogo.
-  assert.ok(alfa.movementDependencies({ ...foreign, company: alfa.session.requireCompany() }));
+  // El maestro de lotes responde por la misma empresa y se rechaza igual: los dos catalogos tienen que
+  // hablar del alcance del motor, no solo el de articulos.
+  assert.throws(
+    () =>
+      alfa.movementDependencies(
+        { ...foreign, company: alfa.session.requireCompany() },
+        foreignLots,
+      ),
+    (error) => error.name === "CatalogScopeMismatchError",
+  );
+
+  // Y los de la misma empresa arman sin ruido: el guardia rechaza el ajeno, no cualquier catalogo.
+  assert.ok(
+    alfa.movementDependencies({ ...foreign, company: alfa.session.requireCompany() }, ownLots),
+  );
 });
 
 test("a company-scoped engine cannot work for another company", async () => {

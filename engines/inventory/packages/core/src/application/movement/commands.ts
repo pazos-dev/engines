@@ -3,7 +3,7 @@ import { MovementRules } from "../../domain/movement/rules.js";
 import type { Reservation } from "../../domain/reservation/index.js";
 import type { ArticleId } from "../../domain/shared/index.js";
 import { Quantity } from "../../domain/shared/value-objects/quantity.js";
-import { Stock, type StockMinimum } from "../../domain/stock/index.js";
+import { Stock, type LotId, type StockMinimum } from "../../domain/stock/index.js";
 import { StockRules } from "../../domain/stock/rules.js";
 import type { WarehouseId } from "../../domain/warehouse/index.js";
 import { InsufficientAvailableStockError } from "../reservation/index.js";
@@ -215,6 +215,62 @@ async function assertLocations(deps: MovementDependencies, movement: Movement): 
   }
 }
 
+/**
+ * Cada lote que el movimiento nombra tiene que existir, ser del articulo del hecho y estar abierto; y
+ * una entrada solo puede recibir el lote en el almacen donde nacio.
+ *
+ * Lo pregunta quien registra el hecho y no el dominio, por la misma razon que el catalogo de
+ * articulos: el maestro del lote es de otro modulo y el dominio no tiene repositorios. Va adentro de
+ * la transaccion y despues del insert, asi el reintento —que el insert resuelve como
+ * `alreadyRecorded`— no vuelve a preguntar por un lote que quiza ya no este disponible; y va antes
+ * del bloqueo por par, porque un lote que no sirve no tiene por que serializar contra otro registro.
+ *
+ * Un lote repetido en los dos efectos de un traslado es un solo lote: se pregunta una vez por cada
+ * `lotId` distinto.
+ */
+async function assertLots(deps: MovementDependencies, movement: Movement): Promise<void> {
+  const asked = new Map<string, LotId>();
+
+  for (const effect of movement.effects) {
+    if (effect.lotId !== null) {
+      asked.set(effect.lotId.value, effect.lotId);
+    }
+  }
+
+  for (const lotId of asked.values()) {
+    const facts = await deps.lots.describe(lotId);
+
+    if (facts === null) {
+      throw MovementError.unknownLot(lotId.value);
+    }
+
+    if (!facts.articleId.equals(movement.articleId)) {
+      throw MovementError.lotArticleMismatch(
+        lotId.value,
+        facts.articleId.value,
+        movement.articleId.value,
+      );
+    }
+
+    if (facts.closedAt !== null) {
+      throw MovementError.lotClosed(lotId.value);
+    }
+
+    // Solo la entrada: el traslado mueve el lote entre almacenes y es justamente lo que hace.
+    if (
+      movement.kind === "inbound" &&
+      movement.destination !== null &&
+      !facts.warehouseId.equals(movement.destination)
+    ) {
+      throw MovementError.lotNotInWarehouse(
+        lotId.value,
+        facts.warehouseId.value,
+        movement.destination.value,
+      );
+    }
+  }
+}
+
 export class MovementCommands {
   private constructor() {}
 
@@ -240,6 +296,10 @@ export class MovementCommands {
       if (insertion.status === "alreadyRecorded") {
         return { status: "alreadyRecorded", movement: insertion.movement };
       }
+
+      // El hecho ya esta insertado y los lotes se validan antes de serializar el par: un lote que no
+      // sirve no necesita el bloqueo, y el reintento ya salio por arriba sin volver a preguntar.
+      await assertLots(deps, movement);
 
       const pairs = affectedPairs(movement);
       const outbound = outboundPair(movement);

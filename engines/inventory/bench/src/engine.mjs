@@ -1,5 +1,12 @@
-import { MovementCommands, StockQueries } from "@pazos-dev/inventory-core";
+import {
+  ArticleId,
+  CompanyId,
+  MovementCommands,
+  StockQueries,
+  WarehouseId,
+} from "@pazos-dev/inventory-core";
 
+import { BENCH_COMPANY } from "./database.mjs";
 import { articleCatalog, locations, minimums, reservationWriter, reservations } from "./fakes.mjs";
 import { rotating } from "./samples.mjs";
 import { seededLocations } from "./seed.mjs";
@@ -29,10 +36,14 @@ export function engineOperations({ db, samples, operations }) {
   // alineadas —con un reparto de 3:2:1 sobre 99 identidades, un tercio de ellas nunca vendia—. Con
   // una ventana por clase cada identidad ve las tres, y dos clases pueden caer sobre la misma
   // existencia a la vez, que es la contencion que el bloqueo por par tiene que resolver.
+  //
+  // Las tres parten de las identidades que el maestro de lotes puede sostener: un hecho que nombra un
+  // lote ajeno se rechaza, y el bench mide el registro, no el rechazo.
+  const registrable = lotOwnedIdentities(samples.register);
   const windows = {
-    "register-in": rotating(samples.register, 1),
-    "register-out": rotating(samples.register, 1),
-    "register-transfer": rotating(samples.register, 1),
+    "register-in": rotating(registrable, 1),
+    "register-out": rotating(registrable, 1),
+    "register-transfer": rotating(registrable, 1),
   };
   const runId = Date.now().toString(36);
 
@@ -40,10 +51,10 @@ export function engineOperations({ db, samples, operations }) {
   // apuntar a cualquier ubicacion del almacen y no solo a las que cayeron en el muestreo.
   const directory = seededLocations(samples.warehouses.length);
 
-  // Los cuatro puertos ajenos al inventario son los mismos fakes del suite de contratos; el resto de
-  // las dependencias del registro sale de la fachada.
+  // Los cinco puertos ajenos al inventario son los mismos fakes del suite de contratos —mas el maestro
+  // de lotes, que sale del muestreo—; el resto de las dependencias del registro sale de la fachada.
   const dependencies = {
-    ...db.movementDependencies(articleCatalog(samples.register)),
+    ...db.movementDependencies(articleCatalog(registrable), lotCatalog(registrable)),
     minimums: minimums(),
     reservations: reservations(),
     reservationWriter: reservationWriter(),
@@ -150,4 +161,56 @@ function otherLocation(directory, identity) {
   const candidates = directory.get(identity.warehouseId) ?? [];
 
   return candidates.find((locationId) => locationId !== identity.locationId) ?? null;
+}
+
+/**
+ * Las identidades de registro cuyo codigo de lote es unico en el muestreo.
+ *
+ * El maestro de lotes responde por codigo —como el del anfitrion, que lo mantiene unico por empresa—
+ * y la siembra reparte tres codigos por almacen sin distinguir de quien son, asi que dos articulos
+ * pueden caer en el mismo codigo. Si los dos se registraran, uno de los dos hechos nombraria un lote
+ * ajeno y el motor lo rechazaria, que es lo que tiene que hacer. Se registra un solo dueno por codigo:
+ * el primero del muestreo. Un hecho sin lote no se valida contra el maestro y entra siempre.
+ */
+function lotOwnedIdentities(identities) {
+  const owned = new Set();
+  const kept = [];
+
+  for (const identity of identities) {
+    if (identity.lotId !== null) {
+      if (owned.has(identity.lotId)) {
+        continue;
+      }
+
+      owned.add(identity.lotId);
+    }
+
+    kept.push(identity);
+  }
+
+  return kept;
+}
+
+/**
+ * El maestro de lotes: cada codigo del muestreo existe, es del articulo que lo manda y nacio en su
+ * almacen. Devuelve hechos y no reglas, que es lo que el puerto pide.
+ */
+function lotCatalog(identities) {
+  const facts = new Map(
+    identities
+      .filter((identity) => identity.lotId !== null)
+      .map((identity) => [
+        identity.lotId,
+        {
+          articleId: new ArticleId(identity.articleId),
+          warehouseId: new WarehouseId(identity.warehouseId),
+          closedAt: null,
+        },
+      ]),
+  );
+
+  return {
+    company: new CompanyId(BENCH_COMPANY),
+    describe: async (lotId) => facts.get(lotId.value) ?? null,
+  };
 }

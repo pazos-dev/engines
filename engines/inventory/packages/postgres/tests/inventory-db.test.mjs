@@ -76,13 +76,18 @@ test("the facade hands the core the dependencies of a registration", async () =>
     company: COMPANY,
     describe: async () => ({ exists: true, lotPolicy: "optional" }),
   };
+  const lots = {
+    company: COMPANY,
+    describe: async () => null,
+  };
 
-  const dependencies = db.movementDependencies(articles);
+  const dependencies = db.movementDependencies(articles, lots);
 
-  // Las ocho claves son las que `MovementDependencies` declara; el catalogo es el que se le paso.
+  // Las nueve claves son las que `MovementDependencies` declara; los catalogos son los que se pasaron.
   assert.deepEqual(Object.keys(dependencies).toSorted(), [
     "articles",
     "locations",
+    "lots",
     "minimums",
     "movements",
     "reservationWriter",
@@ -91,6 +96,7 @@ test("the facade hands the core the dependencies of a registration", async () =>
     "unitOfWork",
   ]);
   assert.equal(dependencies.articles, articles);
+  assert.equal(dependencies.lots, lots);
   assert.equal(dependencies.unitOfWork, db.unitOfWork);
   assert.equal(dependencies.stocks, db.stocks.repository);
 });
