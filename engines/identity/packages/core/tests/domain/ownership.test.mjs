@@ -348,8 +348,8 @@ test("a suspended member who is not an owner is still refused as an admin", () =
   const actor = aMembership("m-b", [ADMIN], { status: "suspended" });
   const team = aTeam(target, actor);
 
-  // No ser owner pesa mas que no estar activo: la negativa es la del admin, no la del owner inactivo.
-  assert.throws(() => team.remove(target.id, actor.id), aRefusal("AdminCannotChangeOwnerError"));
+  // `remove` corta primero por actor inactivo; `demote` conserva la politica especifica del owner.
+  assert.throws(() => team.remove(target.id, actor.id), aRefusal("InactiveActorError"));
   assert.throws(() => team.demote(target.id, actor.id), aRefusal("AdminCannotChangeOwnerError"));
 });
 
