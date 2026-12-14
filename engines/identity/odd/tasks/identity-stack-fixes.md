@@ -67,7 +67,7 @@ incluidos por la elección "Unión completa" del usuario.
 | T5  | S11, S12, S15 (puertos)                                          | worker                      | 20 → PR 20                    | hecho     | f6ab8d7                  |
 | T6  | S4, S14 (core), S3 (puertos), S15                                | worker                      | 22 → PR 22                    | hecho     | c2e3549 + 965748c        |
 | T7  | S2 (core), S13 (productor + gate)                                | inline after worker failure | 23 → PR 23                    | hecho     | c493c47 + docs follow-up |
-| T8  | S1 (core), S19 (puerto)                                          | worker                      | 24 → PR 24                    | pendiente | —                        |
+| T8  | S1 (core), S19 (puerto)                                          | inline after worker failure | 24 → PR 24                    | hecho     | 533e062                  |
 | T9  | S5, S17 (suspend), S7 (puerto), S19 (uso)                        | worker                      | 25 → PR 25                    | pendiente | —                        |
 | T10 | S18 (contexto del guard)                                         | inline                      | 26 → PR 26                    | pendiente | —                        |
 | T11 | S18, S6                                                          | worker                      | 27 → PR 27                    | pendiente | —                        |
@@ -167,3 +167,10 @@ del padre)` para no repetir commits ya absorbidos, y nunca enmascarar exits con 
   consumido, por lo que esos casos conservan un rechazo opaco `UnknownChallengeError` sin inventar
   taxonomía. Commit de implementación `c493c47`; assess nativo corregido sobre el worktree: medium,
   under budget, `reviewDue: false`. La adopción SQL queda en T13.
+- **L14** — T8 se continuó inline después de que `mxnfd0qp-d-l57y` fallara antes de ejecutar herramientas.
+  El baseline del slice reveló el fallout de T6b: `ChangeActiveCompany` todavía usaba `SessionRepository.update()`.
+  Se agregó `moveCompany(sessionId, expectedTokenHash, companyId, now)` para cambiar únicamente la compañía
+  con guard de liveness y hash esperado; la suite quedó en 397/397. S1 ya estaba protegido por
+  `CompanyUnitOfWork.run`; S19 quedó preparado con `MembershipInsertion` (`inserted | alreadyExists`) y
+  el fake/test de contrato. Commit `533e062`; lint, format y diff-check verdes. El SQL de `moveCompany` y
+  el mapeo del outcome en `AddMember` quedan para T9/T13.
