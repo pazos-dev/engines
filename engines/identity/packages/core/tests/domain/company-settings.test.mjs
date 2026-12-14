@@ -74,6 +74,12 @@ test("an absent optional field stays absent instead of taking a default", () => 
   assert.deepEqual(Object.keys(value.toJSON()), ["schemaVersion"]);
 });
 
+test("a logo url with a real port is accepted", () => {
+  const value = settings({ logoUrl: "https://cdn.example.com:8443/logo.png" });
+
+  assert.equal(value.logoUrl, "https://cdn.example.com:8443/logo.png");
+});
+
 test("a present but invalid field is rejected, null included", () => {
   const cases = [
     [{ theme: "neon" }, "InvalidCompanySettingsThemeError"],
@@ -95,6 +101,9 @@ test("a present but invalid field is rejected, null included", () => {
     [{ logoUrl: "http://example.com/logo.png" }, "InvalidCompanySettingsLogoUrlError"],
     [{ logoUrl: "example.com/logo.png" }, "InvalidCompanySettingsLogoUrlError"],
     [{ logoUrl: "https://user:secret@example.com/logo.png" }, "InvalidCompanySettingsLogoUrlError"],
+    [{ logoUrl: "https://cdn.example.com:99999/logo.png" }, "InvalidCompanySettingsLogoUrlError"],
+    [{ logoUrl: "https://cdn.example.com:0/logo.png" }, "InvalidCompanySettingsLogoUrlError"],
+    [{ logoUrl: "https://cdn.example.com:port/logo.png" }, "InvalidCompanySettingsLogoUrlError"],
   ];
 
   for (const [props, name] of cases) {

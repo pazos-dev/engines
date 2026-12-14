@@ -37,8 +37,13 @@ const LOCALE_TAG = /^[a-z]{2,3}(?:-[A-Z]{2})?$/;
 /**
  * Url absoluta `https://`. El `@` queda afuera de la autoridad a proposito: una credencial guardada
  * en las settings es un secreto en un jsonb, y un secreto bearer no se persiste asi (regla del motor).
+ * El puerto, si lo hay, son digitos y uno solo: que sea un puerto de verdad (1..65535) lo decide
+ * `isHttpsUrl`, que es la unica que conoce el rango.
  */
-const HTTPS_URL = /^https:\/\/[^\s/?#@]+(?:[/?#]\S*)?$/i;
+const HTTPS_URL = /^https:\/\/[^\s/?#@:]+(?::[0-9]+)?(?:[/?#]\S*)?$/i;
+
+/** Tope de un puerto en una url: el `0` no es un puerto al que se le pueda pedir un logo. */
+const MAX_URL_PORT = 65535;
 
 /**
  * Reglas de las settings: la forma que comparten `CompanySettings` y `UserSettings` (D14).
@@ -121,7 +126,27 @@ export class SettingsRules {
   }
 
   static isHttpsUrl(value: unknown): value is string {
-    return typeof value === "string" && HTTPS_URL.test(value.trim());
+    if (typeof value !== "string") {
+      return false;
+    }
+
+    const trimmed = value.trim();
+
+    if (!HTTPS_URL.test(trimmed)) {
+      return false;
+    }
+
+    // La forma ya garantizo que el puerto, si existe, son digitos y uno solo: queda el rango.
+    const authority = trimmed.slice("https://".length).split(/[/?#]/)[0] ?? "";
+    const colon = authority.indexOf(":");
+
+    if (colon === -1) {
+      return true;
+    }
+
+    const port = Number.parseInt(authority.slice(colon + 1), 10);
+
+    return port >= 1 && port <= MAX_URL_PORT;
   }
 
   /** UTF-8, que es lo que ocupa el jsonb: un caracter acentuado no mide lo mismo que una `a`. */
