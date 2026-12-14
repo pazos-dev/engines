@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import {
   CompanyId,
   Email,
+  Membership,
   MembershipId,
   RoleId,
   Session,
@@ -74,6 +75,17 @@ export function fakeTokens() {
       return hashOf(token);
     },
   };
+}
+
+/** Una membresia armada con la forma del dominio: es el `given` de las pruebas de cupo y ownership. */
+export function membershipOf({ id = uuid(), companyId, userId, status, roleIds = [] }) {
+  return new Membership({
+    id: new MembershipId(id),
+    companyId: new CompanyId(companyId),
+    userId: new UserId(userId),
+    ...(status === undefined ? {} : { status }),
+    roleIds: roleIds.map((roleId) => new RoleId(roleId)),
+  });
 }
 
 export function sessionOf({

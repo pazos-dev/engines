@@ -887,3 +887,25 @@ Tablas (12 + auditoría): `user`, `credential`, `session`, `company`, `membershi
 - **Settings** — `Company`/`User` no llevan settings y ningún puerto los expone: las columnas quedan `NULL`.
 - **`DeleteRole`** — cuenta y después borra en dos viajes; pide `DELETE` guardado o conteo bajo el lock.
 - **Un rol sin claves** es asignable por cualquiera (no concede nada, pero conviene saberlo).
+
+- **L35** (2026-12-13, T15 en la rama `feat/identity-postgres-schema`): la prueba de fuego contra PostgreSQL
+  real. **12 pruebas de integración nuevas** (108 en el paquete, 0 saltadas):
+  - **Cupo bajo concurrencia real** (4): dos `InviteMember` por el último asiento terminan con **una**
+    invitación y un rechazo por cupo; lo mismo con `AddMember`; la suspensión **no** libera cupo y la baja sí;
+    aceptar **no** consume asiento (D25) aunque la compañía esté por encima del límite.
+  - **Dos owners quitándose a la vez** (1): uno gana, el otro es rechazado por el invariante y sobrevive un
+    owner activo.
+  - **Autorización** (3): permiso desactivado que niega aunque el rol lo tenga y la clave no aparece en el
+    contexto efectivo; escalada rechazada por la guarda D23; aislamiento: la membresía de A con el rol de B la
+    rechaza la base.
+  - **Matriz de sesión** (4): una sola viva, el segundo login revoca la primera, la vencida deja de servir, la
+    revocada deja de servir y el reset las revoca todas.
+  - El sustituto de la prueba de "borrá la línea y mirá el rojo" son los sondeos `nowait` del arnés: afirman
+    que otra transacción **no puede** tomar la fila de `company` mientras el caso de uso lee `maxUsers`. Para
+    D25 la prueba no existe por diseño: el invariante es una **ausencia** (no hay chequeo de cupo al aceptar),
+    y quitar una línea no puede hacerla fallar — lo que corresponde es que agregarla la rompa.
+  - **Incidente y lección**: el primer worker de T15 murió a mitad de camino **dejando la guarda D23
+    saboteada** en `role-grant-rules.ts` (con `dist` reconstruido desde el sabotaje). Lo detectó el segundo
+    worker, que se negó a tocar `src/` fuera de su superficie; yo restauré el archivo desde el commit, reconstruí
+    y la suite volvió a verde. La lección es mía: **no se le pide a un worker que mute código de producción para
+    probar un test en un árbol compartido**; el sondeo `nowait` prueba lo mismo sin dejar una mina.

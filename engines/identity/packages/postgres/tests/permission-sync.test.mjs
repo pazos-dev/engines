@@ -50,8 +50,14 @@ async function permissionRows(pool) {
 }
 
 async function assignments(pool) {
+  // El orden es por nombre del rol y no por `role_id`: los ids son uuid al azar, asi que ordenar por id
+  // hacia que la lista esperada dependiera de que uuid salia primero. La prueba se ponia roja una de cada
+  // dos corridas por el generador, no por la migracion.
   const { rows } = await pool.query(
-    "select role_id, permission_key from role_permission order by role_id, permission_key",
+    `select rp.role_id, rp.permission_key
+     from role_permission rp
+     join role r on r.company_id = rp.company_id and r.id = rp.role_id
+     order by r.name, rp.permission_key`,
   );
 
   return rows;
