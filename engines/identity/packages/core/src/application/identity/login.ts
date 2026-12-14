@@ -149,7 +149,12 @@ export class Login {
 
       const previous = await sessions.findActiveByUser(user.id, now);
       if (previous !== null) {
-        await sessions.update(previous.revoke(now));
+        // Revocar es una escritura estrecha (S3): viaja el id y el instante. La copia revocada del
+        // agregado no se guarda —antes se guardaba y con ella se podia des-revocar una sesion— y
+        // `previous` sigue haciendo falta para reabrir la cadena de la sesion nueva. Una respuesta
+        // `false` aca no cambia nada: la sesion anterior ya no estaba viva, que es lo que este paso
+        // buscaba, y la sesion nueva se emite igual.
+        await sessions.revoke(previous.id, now);
       }
 
       const issued = await tokens.issue();

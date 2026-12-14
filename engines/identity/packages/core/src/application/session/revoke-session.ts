@@ -33,6 +33,13 @@ export interface RevokeSessionResult {
  * "esa sesion es de otro" seria confirmar que existe.
  *
  * Una sesion propia pero ya revocada o vencida tampoco esta en la lista, y el mismo error lo dice.
+ *
+ * La escritura es la estrecha del puerto (S3): viaja el id y el instante, y lo unico que cambia en la
+ * fila es `revoked_at`. La copia revocada que se contesta se arma con el agregado y no se guarda.
+ *
+ * Si el puerto contesta que no se aplico, el id dejo de ser una sesion viva del actor entre la
+ * lectura y la escritura: es el mismo hecho que la lista no la traiga, asi que se responde el mismo
+ * error. Contestar la copia seria afirmar una revocacion que hizo otro.
  */
 export class RevokeSession {
   private constructor() {}
@@ -54,7 +61,10 @@ export class RevokeSession {
     }
 
     const revoked = session.revoke(now);
-    await sessions.update(revoked);
+
+    if (!(await sessions.revoke(session.id, now))) {
+      throw SessionRevocationError.notRevocable();
+    }
 
     return { session: revoked };
   }

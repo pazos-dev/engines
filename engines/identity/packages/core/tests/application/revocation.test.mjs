@@ -6,6 +6,7 @@ import {
   ListSessions,
   RevokeAllSessions,
   RevokeSession,
+  SessionId,
   UserIdError,
 } from "../../dist/index.js";
 import {
@@ -84,6 +85,15 @@ async function rejectsWith(promise, name) {
   });
 }
 
+test("revokeSession writes through the narrowed revoke op (S3)", async () => {
+  const world = await setup();
+
+  await revoke(world, { sessionId: "session-old" });
+
+  assert.equal(world.sessions.calls.revoke, 1);
+  assert.equal(world.sessions.calls.rotate, 0);
+});
+
 test("revokeSession revokes one of the acting user's own sessions", async () => {
   const world = await setup();
 
@@ -102,7 +112,7 @@ test("revokeSession refuses the session of another user (IDOR)", async () => {
   await rejectsWith(revoke(world, { sessionId: "session-other" }), "SessionNotRevocableError");
 
   assert.equal(world.sessions.byId("session-other").revokedAt, undefined);
-  assert.equal(world.sessions.calls.update, 0);
+  assert.equal(world.sessions.calls.revoke, 0);
 });
 
 test("revokeSession answers a session that does not exist like one of another user", async () => {
@@ -121,7 +131,7 @@ test("revokeSession refuses a session of the actor that is already revoked or ex
 
   await rejectsWith(revoke(world, { sessionId: "session-revoked" }), "SessionNotRevocableError");
   await rejectsWith(revoke(world, { sessionId: "session-expired" }), "SessionNotRevocableError");
-  assert.equal(world.sessions.calls.update, 0);
+  assert.equal(world.sessions.calls.revoke, 0);
 });
 
 test("revokeSession reads only the sessions of the actor", async () => {
@@ -153,7 +163,7 @@ test("revokeSession refuses a missing or invalid session id", async () => {
     });
   }
 
-  assert.equal(world.sessions.calls.update, 0);
+  assert.equal(world.sessions.calls.revoke, 0);
 });
 
 test("revokeAllSessions revokes every live session of the user and counts them", async () => {
@@ -163,6 +173,7 @@ test("revokeAllSessions revokes every live session of the user and counts them",
 
   assert.deepEqual(Object.keys(result), ["revokedSessions"]);
   assert.equal(result.revokedSessions, 2);
+  assert.equal(world.sessions.calls.revoke, 2);
   assert.equal(world.sessions.byId("session-old").revokedAt.toISOString(), ISSUED_AT.toISOString());
   assert.equal(world.sessions.byId("session-new").revokedAt.toISOString(), ISSUED_AT.toISOString());
 });
@@ -181,7 +192,7 @@ test("revokeAllSessions of a user with nothing live answers zero and writes noth
   const world = await setup();
 
   assert.equal((await revokeAll(world, { userId: "user-9" })).revokedSessions, 0);
-  assert.equal(world.sessions.calls.update, 0);
+  assert.equal(world.sessions.calls.revoke, 0);
 });
 
 test("revokeAllSessions refuses a missing or invalid user id", async () => {
@@ -241,4 +252,105 @@ test("listSessions refuses a missing or invalid user id", async () => {
   for (const userId of [undefined, null, "", "   "]) {
     await assert.rejects(list(world, { userId }), UserIdError);
   }
+});
+
+// --- La escritura de una revocacion (S3) -------------------------------------------------------
+//
+// Revocar dejo de reescribir la fila entera: el puerto recibe el id y el instante, y la unica
+// columna que se mueve es `revoked_at`. Los pines de abajo fijan las dos mitades del contrato: sin
+// fila viva no se escribe nada, y cuando se escribe, todo lo demas queda igual. Lo que cierran es
+// el bug de la resurreccion: una copia leida antes de la revocacion ya no puede des-revocar la
+// sesion, porque no hay forma de mandar la copia.
+
+test("revoke answers false for a session that does not exist", async () => {
+  const world = await setup();
+
+  assert.equal(await world.sessions.revoke(new SessionId("session-nowhere"), ISSUED_AT), false);
+  assert.equal(world.sessions.size(), 5);
+});
+
+test("revoke answers false for a session that is already revoked and leaves it alone", async () => {
+  const world = await setup();
+
+  assert.equal(await world.sessions.revoke(new SessionId("session-revoked"), ISSUED_AT), false);
+  assert.equal(world.sessions.byId("session-revoked").revokedAt.toISOString(), at(1).toISOString());
+});
+
+test("revoke answers false for a session whose window already closed", async () => {
+  const world = await setup();
+
+  assert.equal(await world.sessions.revoke(new SessionId("session-expired"), ISSUED_AT), false);
+  assert.equal(world.sessions.byId("session-expired").revokedAt, undefined);
+});
+
+test("revoke answers false for a session that spent its absolute cap", async () => {
+  // Ventana todavia abierta y tope gastado: el tope gana (S16), asi que la fila no esta viva y
+  // anotarle una revocacion seria escribir un hecho que no ocurrio.
+  const spent = buildSession({
+    id: "session-past-cap",
+    issuedAt: at(-169),
+    expiresAt: at(12),
+    absoluteExpiresAt: at(-1),
+    tokenHash: await createTokenGenerator().hash("past-cap"),
+  });
+  const sessions = createSessionRepository([spent]);
+
+  assert.equal(await sessions.revoke(new SessionId("session-past-cap"), ISSUED_AT), false);
+  assert.equal(sessions.byId("session-past-cap").revokedAt, undefined);
+});
+
+test("revoke writes only revokedAt and keeps every other field of the stored row", async () => {
+  const world = await setup();
+  const before = world.sessions.byId("session-new");
+
+  assert.equal(await world.sessions.revoke(new SessionId("session-new"), ISSUED_AT), true);
+
+  const after = world.sessions.byId("session-new");
+  assert.equal(after.revokedAt.toISOString(), ISSUED_AT.toISOString());
+  assert.equal(after.tokenHash, before.tokenHash);
+  assert.equal(after.userId.value, before.userId.value);
+  assert.equal(after.companyId.value, before.companyId.value);
+  assert.equal(after.issuedAt.toISOString(), before.issuedAt.toISOString());
+  assert.equal(after.expiresAt.toISOString(), before.expiresAt.toISOString());
+  assert.equal(after.absoluteExpiresAt.toISOString(), before.absoluteExpiresAt.toISOString());
+});
+
+test("the session repository no longer offers a blanket rewrite (S3)", async () => {
+  // El pin de ausencia: sin `update` en el doble no hay forma de que un caso de uso reescriba la
+  // fila entera, y un call site nuevo no puede compilar contra el puerto.
+  const sessions = createSessionRepository([]);
+
+  assert.equal(Object.hasOwn(sessions, "update"), false);
+  assert.equal(Object.hasOwn(sessions.calls, "update"), false);
+});
+
+test("revokeSession answers notRevocable when the write no longer applies", async () => {
+  // Otro request cerro la sesion entre la lectura y la escritura: el id dejo de ser una sesion viva
+  // del actor, que es exactamente lo que el caso de uso ya rechaza al leer.
+  const world = await setup();
+  world.sessions = { ...world.sessions, revoke: async () => false };
+
+  await rejectsWith(revoke(world, { sessionId: "session-old" }), "SessionNotRevocableError");
+});
+
+test("revokeAllSessions counts only the revocations it actually wrote", async () => {
+  const world = await setup();
+  const fake = world.sessions;
+  let first = true;
+  world.sessions = {
+    ...fake,
+    async revoke(sessionId, now) {
+      if (!first) {
+        return false;
+      }
+
+      first = false;
+
+      return fake.revoke(sessionId, now);
+    },
+  };
+
+  // Dos vivas, una sola escritura aplicada: la cuenta no puede incluir la que hizo otro.
+  assert.equal((await revokeAll(world)).revokedSessions, 1);
+  assert.equal(world.sessions.byId("session-new").revokedAt, undefined);
 });

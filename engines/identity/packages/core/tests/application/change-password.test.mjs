@@ -118,7 +118,7 @@ test("changePassword refuses a wrong current password and changes nothing", asyn
   assert.equal(world.credentials.forUser("user-1").passwordHash, before);
   assert.equal(world.credentials.calls.save, 0);
   assert.equal(world.hasher.calls.hash, 0);
-  assert.equal(world.sessions.calls.update, 0);
+  assert.equal(world.sessions.calls.revoke, 0);
 });
 
 test("changePassword of a user without a credential row cannot prove anything", async () => {

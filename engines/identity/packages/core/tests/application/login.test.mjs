@@ -295,9 +295,32 @@ test("login revokes the previous active session of the same user (S7)", async ()
   const stored = world.sessions.byId("session-old");
   assert.notEqual(stored, null);
   assert.equal(stored.revokedAt.toISOString(), NOW.toISOString());
-  assert.equal(world.sessions.calls.update, 1);
+  assert.equal(world.sessions.calls.revoke, 1);
+  assert.equal(world.sessions.calls.rotate, 0);
   assert.notEqual(session.id.value, previous.id.value);
   assert.equal(await world.sessions.findActiveByUser(session.userId, NOW), session);
+});
+
+test("login's revocation of the previous session moves only its revokedAt (S3)", async () => {
+  const world = setup();
+  const previous = buildSession({
+    id: "session-old",
+    companyId: "company-old",
+    tokenHash: await world.tokens.hash("old"),
+    issuedAt: new Date(NOW.getTime() - 60 * 60 * 1000),
+    revokedAt: undefined,
+  });
+  world.sessions = createSessionRepository([previous]);
+
+  await login(world);
+
+  const stored = world.sessions.byId("session-old");
+  assert.equal(stored.revokedAt.toISOString(), NOW.toISOString());
+  assert.equal(stored.companyId.value, "company-old");
+  assert.equal(stored.tokenHash, previous.tokenHash);
+  assert.equal(stored.issuedAt.toISOString(), previous.issuedAt.toISOString());
+  assert.equal(stored.expiresAt.toISOString(), previous.expiresAt.toISOString());
+  assert.equal(stored.absoluteExpiresAt.toISOString(), previous.absoluteExpiresAt.toISOString());
 });
 
 test("login leaves the previous session of another user alive", async () => {
@@ -313,7 +336,7 @@ test("login leaves the previous session of another user alive", async () => {
   await login(world);
 
   assert.equal(world.sessions.byId("session-other").revokedAt, undefined);
-  assert.equal(world.sessions.calls.update, 0);
+  assert.equal(world.sessions.calls.revoke, 0);
 });
 
 test("login does not try to revoke an expired previous session", async () => {
@@ -328,7 +351,7 @@ test("login does not try to revoke an expired previous session", async () => {
   const { session } = await login(world);
 
   assert.equal(world.sessions.byId("session-expired").revokedAt, undefined);
-  assert.equal(world.sessions.calls.update, 0);
+  assert.equal(world.sessions.calls.revoke, 0);
   assert.equal(world.sessions.calls.insert, 1);
   assert.notEqual(session.id.value, "session-expired");
 });

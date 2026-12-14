@@ -2,6 +2,7 @@ import type { Session } from "../../domain/session/index.js";
 import type { Clock, TokenGenerator } from "../shared/index.js";
 import type { UserRepository } from "../identity/index.js";
 import { requireActiveUser, requireLiveSession } from "./live-session.js";
+import { SessionValidationError } from "./errors.js";
 import type { SessionRepository } from "./ports.js";
 
 /** Lo que trae el request para renovar la sesion: el token crudo vigente. */
@@ -50,7 +51,15 @@ export class Refresh {
 
     const issued = await tokens.issue();
     const rotated = session.rotate(issued.tokenHash, now);
-    await sessions.update(rotated);
+
+    // El token esperado viaja con la escritura (S3): si otro request roto primero, esta escritura no
+    // se aplica y el token que acabamos de emitir no existe en ningun lado. Contestarlo seria
+    // entregar un secreto que el servidor no reconoce.
+    const stored = await sessions.rotate(session.tokenHash, rotated);
+
+    if (!stored) {
+      throw SessionValidationError.staleSession();
+    }
 
     return { session: rotated, token: issued.token };
   }

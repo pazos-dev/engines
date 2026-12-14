@@ -24,8 +24,15 @@ export interface RevokeAllSessionsResult {
  * que no hay nada que anotar sobre ellas. En la practica S7 hace que sea una o ninguna, pero la
  * revocacion masiva no puede apoyarse en eso: si por lo que sea hay varias, tienen que caer todas.
  *
- * El adaptador lo resuelve con un solo `UPDATE` sobre las filas vivas del usuario (L11), no con un
- * recorrido de escrituras: si manana S7 cambia, el costo no cambia con la cantidad de sesiones.
+ * El recorrido es sobre la lista viva que se acaba de leer, y cada escritura es la estrecha del
+ * puerto (S3): id e instante, `revoked_at` y nada mas. No se manda ninguna copia de la fila, asi que
+ * una revocacion masiva no puede devolver a la vida ni cambiarle la compania a una sesion. El
+ * adaptador decide fila por fila con la misma guarda de vida, que es lo que hace que una sesion
+ * revocada en el medio del recorrido no se vuelva a escribir.
+ *
+ * La cuenta son las escrituras que se aplicaron, no las que se intentaron: si un request cerro una
+ * de esas sesiones entre la lectura y la escritura, el numero que se devuelve —y que T13 anota en la
+ * auditoria— no puede incluir una revocacion que hizo otro.
  */
 export class RevokeAllSessions {
   private constructor() {}
@@ -39,11 +46,14 @@ export class RevokeAllSessions {
     const now = clock.now();
 
     const live = await sessions.listActiveByUser(userId, now);
+    let revokedSessions = 0;
 
     for (const session of live) {
-      await sessions.update(session.revoke(now));
+      if (await sessions.revoke(session.id, now)) {
+        revokedSessions += 1;
+      }
     }
 
-    return { revokedSessions: live.length };
+    return { revokedSessions };
   }
 }

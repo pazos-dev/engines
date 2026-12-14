@@ -68,7 +68,7 @@ test("refresh rotates the token and keeps the session id, the user and the cap",
   assert.equal(result.session.absoluteExpiresAt.toISOString(), CAP.toISOString());
   assert.notEqual(result.token, RAW);
   assert.equal(result.session.tokenHash, await world.tokens.hash(result.token));
-  assert.equal(world.sessions.calls.update, 1);
+  assert.equal(world.sessions.calls.rotate, 1);
 });
 
 test("refresh opens a new window from the rotation instant", async () => {
@@ -163,7 +163,7 @@ test("refresh refuses a revoked session even inside its window", async () => {
   world.clock.advance(2 * HOUR);
 
   await rejectsWith(refresh(world), "RevokedSessionError");
-  assert.equal(world.sessions.calls.update, 0);
+  assert.equal(world.sessions.calls.rotate, 0);
 });
 
 test("refresh reports a revoked session as revoked even past its window", async () => {
@@ -184,7 +184,7 @@ test("refresh refuses to extend the session of a suspended user", async () => {
 
   await rejectsWith(refresh(world), "InactiveUserError");
   assert.equal(world.tokens.calls.issue, 0);
-  assert.equal(world.sessions.calls.update, 0);
+  assert.equal(world.sessions.calls.rotate, 0);
 });
 
 test("refresh refuses a session whose user row is gone", async () => {
@@ -225,7 +225,8 @@ test("logout revokes the session that owns the token", async () => {
   assert.deepEqual(Object.keys(result), ["session"]);
   assert.equal(result.session.revokedAt.getTime(), ISSUED_AT.getTime() + HOUR);
   assert.equal(world.sessions.byId("session-1").revokedAt.getTime(), ISSUED_AT.getTime() + HOUR);
-  assert.equal(world.sessions.calls.update, 1);
+  assert.equal(world.sessions.calls.revoke, 1);
+  assert.equal(world.sessions.calls.rotate, 0);
 });
 
 test("logout makes the token stop validating", async () => {
@@ -259,7 +260,7 @@ test("logout of an already revoked session is refused", async () => {
   ]);
 
   await rejectsWith(logout(world), "RevokedSessionError");
-  assert.equal(world.sessions.calls.update, 0);
+  assert.equal(world.sessions.calls.revoke, 0);
 });
 
 test("logout of an expired session is refused instead of writing a revocation", async () => {
@@ -289,4 +290,96 @@ test("logout rejects an absent token as missing and a bad one as invalid", async
 
   assert.equal(world.tokens.calls.hash, 1);
   assert.equal(world.sessions.calls.findByTokenHash, 0);
+});
+
+// --- El puerto de rotacion (S3) ----------------------------------------------------------------
+//
+// Rotar escribe tres columnas —el hash del token nuevo, la emision y la ventana— y solo si la fila
+// sigue viva y sigue teniendo **el token esperado**. El segundo requisito es el que cierra la
+// carrera: dos refresh del mismo token no pueden ganar los dos, y el que pierde no puede dejar
+// guardado un token que el portador no tiene.
+
+async function rotatedCopy(world, previous, hashName, hours) {
+  return previous.rotate(
+    await world.tokens.hash(hashName),
+    new Date(ISSUED_AT.getTime() + hours * HOUR),
+  );
+}
+
+test("rotate stores the new token and window and leaves the rest of the row alone", async () => {
+  const world = await setupWithSession();
+  const previous = world.sessions.byId("session-1");
+  const rotated = await rotatedCopy(world, previous, "rotated", 1);
+
+  assert.equal(await world.sessions.rotate(previous.tokenHash, rotated), true);
+
+  const after = world.sessions.byId("session-1");
+  assert.equal(after.tokenHash, rotated.tokenHash);
+  assert.equal(after.issuedAt.toISOString(), rotated.issuedAt.toISOString());
+  assert.equal(after.expiresAt.toISOString(), rotated.expiresAt.toISOString());
+  assert.equal(after.userId.value, previous.userId.value);
+  assert.equal(after.companyId.value, previous.companyId.value);
+  assert.equal(after.absoluteExpiresAt.toISOString(), previous.absoluteExpiresAt.toISOString());
+  assert.equal(after.revokedAt, undefined);
+});
+
+test("rotate answers false when the stored token is no longer the expected one", async () => {
+  const world = await setupWithSession();
+  const previous = world.sessions.byId("session-1");
+  const rotated = await rotatedCopy(world, previous, "rotated", 1);
+
+  assert.equal(
+    await world.sessions.rotate(await world.tokens.hash("another-token"), rotated),
+    false,
+  );
+
+  const after = world.sessions.byId("session-1");
+  assert.equal(after.tokenHash, previous.tokenHash);
+  assert.equal(after.issuedAt.toISOString(), previous.issuedAt.toISOString());
+});
+
+test("rotate answers false on a session another request already rotated", async () => {
+  const world = await setupWithSession();
+  const previous = world.sessions.byId("session-1");
+  const first = await rotatedCopy(world, previous, "first", 1);
+  const second = await rotatedCopy(world, previous, "second", 2);
+
+  assert.equal(await world.sessions.rotate(previous.tokenHash, first), true);
+  assert.equal(await world.sessions.rotate(previous.tokenHash, second), false);
+  assert.equal(world.sessions.byId("session-1").tokenHash, first.tokenHash);
+});
+
+test("rotate answers false on a revoked session and on one that is gone", async () => {
+  const world = await setupWithSession();
+  const live = world.sessions.byId("session-1");
+  const rotated = await rotatedCopy(world, live, "rotated", 2);
+  // La copia se arma antes de la revocacion: el agregado no deja rotar lo revocado.
+  const revoked = live.revoke(new Date(ISSUED_AT.getTime() + HOUR));
+  world.sessions = createSessionRepository([revoked]);
+
+  assert.equal(await world.sessions.rotate(revoked.tokenHash, rotated), false);
+  assert.equal(world.sessions.byId("session-1").tokenHash, revoked.tokenHash);
+  assert.equal(
+    world.sessions.byId("session-1").revokedAt.toISOString(),
+    new Date(ISSUED_AT.getTime() + HOUR).toISOString(),
+  );
+
+  world.sessions = createSessionRepository([]);
+  assert.equal(await world.sessions.rotate(revoked.tokenHash, rotated), false);
+});
+
+test("refresh reports a rotation another request took instead of a token it did not store", async () => {
+  // Carrera real: entre la lectura y la escritura la fila cambio. El caso de uso no puede contestar
+  // el token nuevo como si estuviera guardado (S3).
+  const world = await setupWithSession();
+  world.sessions = { ...world.sessions, rotate: async () => false };
+
+  await rejectsWith(refresh(world), "StaleSessionError");
+});
+
+test("logout reports a session another request closed first instead of answering it revoked", async () => {
+  const world = await setupWithSession();
+  world.sessions = { ...world.sessions, revoke: async () => false };
+
+  await rejectsWith(logout(world), "StaleSessionError");
 });

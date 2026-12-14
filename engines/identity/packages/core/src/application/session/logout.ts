@@ -1,6 +1,7 @@
 import type { Session } from "../../domain/session/index.js";
 import type { Clock, TokenGenerator } from "../shared/index.js";
 import { requireLiveSession } from "./live-session.js";
+import { SessionValidationError } from "./errors.js";
 import type { SessionRepository } from "./ports.js";
 
 /** Lo que trae el request para cerrar la sesion: el token crudo que la identifica. */
@@ -26,6 +27,14 @@ export interface LogoutResult {
  *
  * No mira el estado del usuario a proposito: cerrar sesion tiene que funcionar incluso para una
  * cuenta suspendida, que es justo a la que queremos ver salir.
+ *
+ * La copia revocada es lo que se contesta, no lo que se escribe (S3): al puerto le van el id y el
+ * instante, y el adaptador mueve unicamente `revoked_at`. La copia sirve para devolver la sesion
+ * como quedo guardada sin volver a leerla.
+ *
+ * Si la escritura no se aplica, no se contesta exito: significa que otro request cerro esa sesion
+ * entre la lectura y la escritura, y decir "cerre" lo que cerro otro es el mismo tipo de mentira que
+ * el caso de uso ya rechaza cuando el token llega revocado.
  */
 export class Logout {
   private constructor() {}
@@ -39,7 +48,9 @@ export class Logout {
     const { session, now } = await requireLiveSession(sessions, tokens, clock, input.token);
     const revoked = session.revoke(now);
 
-    await sessions.update(revoked);
+    if (!(await sessions.revoke(session.id, now))) {
+      throw SessionValidationError.staleSession();
+    }
 
     return { session: revoked };
   }

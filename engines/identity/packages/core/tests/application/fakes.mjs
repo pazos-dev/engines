@@ -278,6 +278,17 @@ export function createCredentialRepository(initial = [], { swapAfterFirstRead = 
 /**
  * Sesiones en memoria. La clave es el id y no el hash: rotar cambia el hash y la sesion sigue
  * siendo la misma fila (S7), asi que el doble tiene que reemplazar por id igual que el adaptador.
+ *
+ * Las dos escrituras de una fila guardada son las estrechas del puerto (S3) y el doble las cumple al
+ * pie de la letra, porque es el unico lugar donde una prueba puede ver que columnas se movieron:
+ *
+ * - `revoke(id, now)` contesta `false` —sin escribir— si no hay fila o si la fila no esta viva en
+ *   `now` (revocada, vencida o con el tope absoluto gastado), y cuando contesta `true` guarda la
+ *   revocacion derivada de la fila **guardada**: solo `revoked_at` cambia, el resto queda igual.
+ * - `rotate(previousTokenHash, rotated)` contesta `false` —sin escribir— si no hay fila, si el
+ *   `token_hash` guardado ya no es el esperado o si la fila no esta viva en el instante de la
+ *   rotacion, y cuando contesta `true` mueve solo el hash, la emision y la ventana: el usuario, la
+ *   compania y el tope absoluto salen de la fila, nunca de la copia del llamador.
  */
 export function createSessionRepository(initial = []) {
   const items = new Map(initial.map((session) => [session.id.value, session]));
@@ -286,7 +297,8 @@ export function createSessionRepository(initial = []) {
     findActiveByUser: 0,
     listActiveByUser: 0,
     insert: 0,
-    update: 0,
+    revoke: 0,
+    rotate: 0,
   };
   const asked = [];
 
@@ -331,9 +343,49 @@ export function createSessionRepository(initial = []) {
       calls.insert += 1;
       items.set(session.id.value, session);
     },
-    async update(session) {
-      calls.update += 1;
-      items.set(session.id.value, session);
+    async revoke(sessionId, now) {
+      calls.revoke += 1;
+      const id = typeof sessionId === "string" ? sessionId : sessionId.value;
+      const stored = items.get(id);
+
+      // La guarda es la vida de la fila guardada, no la de la copia del llamador (S3).
+      if (stored === undefined || !stored.isActiveAt(now)) {
+        return false;
+      }
+
+      // Derivada de la fila guardada: lo unico distinto es `revoked_at`.
+      items.set(id, stored.revoke(now));
+
+      return true;
+    },
+    async rotate(previousTokenHash, rotated) {
+      calls.rotate += 1;
+      const stored = items.get(rotated.id.value);
+
+      if (stored === undefined || stored.tokenHash !== previousTokenHash) {
+        return false;
+      }
+
+      if (!stored.isActiveAt(rotated.issuedAt)) {
+        return false;
+      }
+
+      // Solo el hash, la emision y la ventana salen de la copia; el resto es la fila guardada.
+      items.set(
+        stored.id.value,
+        Session.rehydrate({
+          id: stored.id,
+          userId: stored.userId,
+          companyId: stored.companyId,
+          tokenHash: rotated.tokenHash,
+          issuedAt: rotated.issuedAt,
+          expiresAt: rotated.expiresAt,
+          absoluteExpiresAt: stored.absoluteExpiresAt,
+          revokedAt: stored.revokedAt,
+        }),
+      );
+
+      return true;
     },
   };
 }
