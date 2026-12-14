@@ -414,6 +414,28 @@ function createArrivals(entries = [], { once = false } = {}) {
   };
 }
 
+/**
+ * Doble del sink de avisos: guarda cada emision como llego —una sola llamada por registro—, asi lo
+ * que el anfitrion recibe es lo que el caso de uso empujo. `once` deja el doble sin segunda
+ * respuesta: un reintento que volviera a emitir se cae en vez de pasar desapercibido.
+ */
+function createAlerts({ once = false } = {}) {
+  const emitted = [];
+
+  return {
+    emit: async (alerts) => {
+      if (once && emitted.length > 0) {
+        throw new Error("a replay must not emit the alerts again");
+      }
+
+      emitted.push(alerts);
+    },
+    emitted: () => emitted,
+    flat: () => emitted.flat(),
+    calls: () => emitted.length,
+  };
+}
+
 function minimum(articleId, warehouseId, value) {
   return new StockMinimum({ articleId, warehouseId, minimum: value });
 }
@@ -456,6 +478,7 @@ function deps(
     minimums: createMinimums(initialMinimums),
     reservations: createReservations(initialReservations),
     locations: createLocations(knownLocations),
+    alerts: createAlerts(),
   };
 }
 
@@ -472,6 +495,7 @@ function register(d, dto) {
       reservationWriter: d.reservations.writer,
       locations: d.locations,
       unitOfWork: d.unitOfWork,
+      alerts: d.alerts,
     },
     dto,
   );
@@ -529,7 +553,7 @@ test("a transfer moves the quantity from the origin to the destination", async (
   assert.equal(d.stocks.get("ART-1", "WH-2").quantity.value, 7);
 });
 
-test("a transfer reads the stocks once and writes them once", async () => {
+test("a transfer reads the stocks once for the effect and once for the alerts, and writes them once", async () => {
   const d = deps([
     new Stock({ articleId: "ART-1", warehouseId: "WH-1", quantity: 10 }),
     new Stock({ articleId: "ART-1", warehouseId: "WH-2", quantity: 3 }),
@@ -543,10 +567,12 @@ test("a transfer reads the stocks once and writes them once", async () => {
     quantity: 4,
   });
 
+  // Una lectura para aplicar los efectos y otra para el aviso: la salida puede dejar un par sin
+  // stock, asi que el total del par se lee despues de escribir, como con el minimo.
   assert.deepEqual(d.stocks.calls(), {
     findMany: 0,
     findByArticle: 0,
-    findByPairs: 1,
+    findByPairs: 2,
     saveMany: 1,
   });
 });
@@ -1232,7 +1258,7 @@ test("a lot without enough stock is rejected even when another lot has stock", a
   assert.equal(d.stocks.get("ART-1", "WH-1").quantity.value, 100);
 });
 
-test("a transfer with lots reads once and writes once", async () => {
+test("a transfer with lots reads for the effect and for the alerts and writes once", async () => {
   const d = deps(
     [
       new Stock({ articleId: "ART-1", warehouseId: "WH-1", lotId: "LOT-1", quantity: 10 }),
@@ -1257,7 +1283,7 @@ test("a transfer with lots reads once and writes once", async () => {
   assert.deepEqual(d.stocks.calls(), {
     findMany: 0,
     findByArticle: 0,
-    findByPairs: 1,
+    findByPairs: 2,
     saveMany: 1,
   });
   assert.equal(d.stocks.get("ART-1", "WH-1", "LOT-1").quantity.value, 6);
@@ -1531,7 +1557,7 @@ test("a transfer between two lots of one warehouse moves only those stocks", asy
   assert.deepEqual(d.stocks.calls(), {
     findMany: 0,
     findByArticle: 0,
-    findByPairs: 1,
+    findByPairs: 2,
     saveMany: 1,
   });
   assert.equal(d.stocks.get("ART-1", "WH-1", "LOT-1").quantity.value, 6);
@@ -1933,7 +1959,7 @@ test("a location without enough stock is rejected even when another location has
   assert.equal(d.stocks.get("ART-1", "WH-1").quantity.value, 100);
 });
 
-test("a transfer between two locations of one warehouse reads once and writes once", async () => {
+test("a transfer between two locations of one warehouse reads for the effect and for the alerts", async () => {
   const d = deps([
     new Stock({ articleId: "ART-1", warehouseId: "WH-1", locationId: "LOC-1", quantity: 10 }),
     new Stock({ articleId: "ART-1", warehouseId: "WH-1", locationId: "LOC-2", quantity: 3 }),
@@ -1954,7 +1980,7 @@ test("a transfer between two locations of one warehouse reads once and writes on
   assert.deepEqual(d.stocks.calls(), {
     findMany: 0,
     findByArticle: 0,
-    findByPairs: 1,
+    findByPairs: 2,
     saveMany: 1,
   });
   assert.equal(d.stocks.get("ART-1", "WH-1", null, "LOC-1").quantity.value, 6);
@@ -2097,11 +2123,12 @@ test("an outbound movement with the reference of an active reservation consumes 
   assert.equal(d.stocks.get("ART-1", "WH-1").quantity.value, 6);
   assert.equal(d.reservations.get("RES-1").status, "consumed");
   assert.deepEqual(d.reservations.active(), []);
-  // Una lectura de existencias, una de reservas, una escritura de existencias y una de estado.
+  // Dos lecturas de existencias —la del efecto y la del aviso—, una de reservas, una escritura de
+  // existencias y una de estado.
   assert.deepEqual(d.stocks.calls(), {
     findMany: 0,
     findByArticle: 0,
-    findByPairs: 1,
+    findByPairs: 2,
     saveMany: 1,
   });
   assert.deepEqual(d.reservations.calls(), { findById: 0, findActiveFor: 1, findByReference: 0 });
@@ -2253,7 +2280,8 @@ test("a replay does not consume and does not read the reservations", async () =>
   assert.equal(d.reservations.get("RES-1").status, "consumed");
   assert.deepEqual(d.reservations.writes(), { insert: 0, updateStatus: 1 });
   assert.equal(d.reservations.calls().findActiveFor, 1);
-  assert.equal(d.stocks.calls().findByPairs, 1);
+  // El reintento no suma ninguna lectura: las dos son del primer registro.
+  assert.equal(d.stocks.calls().findByPairs, 2);
   assert.equal(d.stocks.get("ART-1", "WH-1").quantity.value, 6);
 });
 
@@ -2288,4 +2316,198 @@ test("a transfer whose fifo allocation reaches the destination identity nets to 
   assert.equal(result.status, "recorded");
   assert.equal(d.stocks.get("ART-1", "WH-1", "LOT-1", "LOC-1").quantity.value, 10);
   assert.deepEqual(d.lots.asked(), ["LOT-1"]);
+});
+
+test("the sink receives the below-minimum alert and the response still carries it", async () => {
+  const d = deps(
+    [new Stock({ articleId: "ART-1", warehouseId: "WH-1", quantity: 10 })],
+    undefined,
+    "none",
+    [minimum("ART-1", "WH-1", 8)],
+  );
+
+  const result = await register(d, saleDto());
+
+  assert.equal(result.status, "recorded");
+  // Un solo empuje por registro, con la lista completa de lo que el hecho dejo.
+  assert.equal(d.alerts.calls(), 1);
+  const [pushed] = d.alerts.emitted()[0];
+  assert.equal(pushed.kind, "belowMinimum");
+  assert.equal(pushed.articleId.value, "ART-1");
+  assert.equal(pushed.warehouseId.value, "WH-1");
+  assert.equal(pushed.available.value, 6);
+  assert.equal(pushed.minimum.value, 8);
+  // S4: el sink es un empuje adicional, no un reemplazo. La respuesta dice lo mismo.
+  assert.deepEqual(
+    result.alerts.map((alert) => [alert.kind, alert.available.value, alert.minimum.value]),
+    [["belowMinimum", 6, 8]],
+  );
+});
+
+test("a pair left without stock alerts as out of stock even without a minimum", async () => {
+  const d = deps([new Stock({ articleId: "ART-1", warehouseId: "WH-1", quantity: 4 })]);
+
+  const result = await register(d, saleDto());
+
+  assert.equal(result.status, "recorded");
+  assert.equal(d.stocks.get("ART-1", "WH-1").quantity.value, 0);
+  // Sin minimo declarado no hay umbral, y el cero igual es un hecho.
+  assert.deepEqual(
+    d.alerts.flat().map((alert) => [alert.kind, alert.available.value, alert.minimum]),
+    [["outOfStock", 0, null]],
+  );
+  assert.deepEqual(
+    result.alerts.map((alert) => [alert.kind, alert.minimum]),
+    [["outOfStock", null]],
+  );
+});
+
+test("a pair left without stock and below its minimum alerts once, as out of stock", async () => {
+  const d = deps(
+    [new Stock({ articleId: "ART-1", warehouseId: "WH-1", quantity: 4 })],
+    undefined,
+    "none",
+    [minimum("ART-1", "WH-1", 8)],
+  );
+
+  const result = await register(d, saleDto());
+
+  assert.equal(result.status, "recorded");
+  // El cero es el hecho mas fuerte: dos avisos del mismo par dirian lo mismo dos veces.
+  assert.deepEqual(
+    result.alerts.map((alert) => [alert.kind, alert.available.value, alert.minimum.value]),
+    [["outOfStock", 0, 8]],
+  );
+  assert.equal(d.alerts.flat().length, 1);
+});
+
+test("an outbound movement without minimums still asks the stock once for the alert", async () => {
+  const d = deps([new Stock({ articleId: "ART-1", warehouseId: "WH-1", quantity: 10 })]);
+
+  await register(d, saleDto());
+
+  // La salida puede dejar el par en cero, asi que el aviso necesita el total del par despues de
+  // escribir: una lectura de existencias mas, con la que ya hizo el registro.
+  assert.deepEqual(d.stocks.calls(), {
+    findMany: 0,
+    findByArticle: 0,
+    findByPairs: 2,
+    saveMany: 1,
+  });
+});
+
+test("an inbound movement never emits out of stock", async () => {
+  // El par queda en disponible cero —la fisica no alcanza a las reservas— pero una entrada suma
+  // existencia: no puede dejarlo sin stock, y sin minimos ni siquiera lee las reservas.
+  const d = deps(
+    [new Stock({ articleId: "ART-1", warehouseId: "WH-1", quantity: 10 })],
+    undefined,
+    "none",
+    [],
+    undefined,
+    [reservationOf("RES-1", 15)],
+  );
+
+  const result = await register(d, enteringDto);
+
+  assert.equal(result.status, "recorded");
+  assert.deepEqual(result.alerts, []);
+  assert.equal(d.alerts.calls(), 0);
+  assert.equal(d.reservations.calls().findActiveFor, 0);
+});
+
+test("the sink is called inside the unit of work", async () => {
+  const d = deps(
+    [new Stock({ articleId: "ART-1", warehouseId: "WH-1", quantity: 10 })],
+    undefined,
+    "none",
+    [minimum("ART-1", "WH-1", 8)],
+  );
+  let calls = 0;
+  const alerts = {
+    emit: async () => {
+      calls += 1;
+      assert.equal(d.unitOfWork.depth(), 1, "the sink is pushed inside the transaction");
+    },
+  };
+
+  await register({ ...d, alerts }, saleDto());
+
+  assert.equal(calls, 1);
+  assert.equal(d.movements.size(), 1);
+});
+
+test("a sink that fails rolls the movement back", async () => {
+  const d = deps(
+    [new Stock({ articleId: "ART-1", warehouseId: "WH-1", quantity: 10 })],
+    undefined,
+    "none",
+    [minimum("ART-1", "WH-1", 8)],
+  );
+  const alerts = {
+    emit: async () => {
+      throw new Error("the alert sink is down");
+    },
+  };
+
+  // El aviso y el hecho commitean juntos: un sink que falla revierte el registro entero y nada queda
+  // a medias —el aviso no se pierde ni el hecho queda sin su aviso.
+  await assert.rejects(register({ ...d, alerts }, saleDto()), /the alert sink is down/);
+
+  assert.equal(d.movements.size(), 0);
+  assert.equal(d.stocks.get("ART-1", "WH-1").quantity.value, 10);
+});
+
+test("an inbound that over-reserves below its minimum alerts belowMinimum, never outOfStock", async () => {
+  const d = deps(
+    [new Stock({ articleId: "ART-1", warehouseId: "WH-1", quantity: 10 })],
+    undefined,
+    "none",
+    [minimum("ART-1", "WH-1", 8)],
+    undefined,
+    [reservationOf("RES-1", 20)],
+  );
+
+  const result = await register(d, enteringDto);
+
+  // La entrada recibio y no puede dejar el par sin stock: su aviso es el umbral —con la disponible
+  // en cero, porque las reservas activas ya comprometieron toda la fisica— y jamas el cero.
+  assert.equal(result.status, "recorded");
+  assert.equal(result.alerts.length, 1);
+  assert.equal(result.alerts[0].kind, "belowMinimum");
+  assert.equal(result.alerts[0].available.value, 0);
+  assert.equal(result.alerts[0].minimum.value, 8);
+});
+
+test("a replay does not emit the alerts again", async () => {
+  const d = deps(
+    [new Stock({ articleId: "ART-1", warehouseId: "WH-1", quantity: 4 })],
+    undefined,
+    "none",
+    [minimum("ART-1", "WH-1", 8)],
+  );
+  const alerts = createAlerts({ once: true });
+
+  const first = await register({ ...d, alerts }, saleDto());
+  const second = await register({ ...d, alerts }, saleDto());
+
+  assert.equal(first.status, "recorded");
+  assert.equal(second.status, "alreadyRecorded");
+  // El read-back sale antes del camino de avisos: el sink se empuja una sola vez.
+  assert.equal(alerts.calls(), 1);
+  assert.equal(alerts.flat().length, 1);
+});
+
+test("a rejected movement emits nothing", async () => {
+  const d = deps(
+    [new Stock({ articleId: "ART-1", warehouseId: "WH-1", quantity: 3 })],
+    undefined,
+    "none",
+    [minimum("ART-1", "WH-1", 8)],
+  );
+
+  await assert.rejects(register(d, saleDto({ quantity: 5 })), InsufficientAvailableStockError);
+
+  assert.equal(d.alerts.calls(), 0);
+  assert.equal(d.stocks.calls().saveMany, 0);
 });

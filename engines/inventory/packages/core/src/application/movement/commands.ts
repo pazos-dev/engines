@@ -8,7 +8,7 @@ import { MovementRules } from "../../domain/movement/rules.js";
 import type { Reservation } from "../../domain/reservation/index.js";
 import type { ArticleId } from "../../domain/shared/index.js";
 import { Quantity } from "../../domain/shared/value-objects/quantity.js";
-import { Stock, type LotId, type StockMinimum } from "../../domain/stock/index.js";
+import { Stock, type LotId } from "../../domain/stock/index.js";
 import { StockRules } from "../../domain/stock/rules.js";
 import type { WarehouseId } from "../../domain/warehouse/index.js";
 import { InsufficientAvailableStockError } from "../reservation/index.js";
@@ -17,20 +17,7 @@ import type { StockMinimumKey, StockPair } from "../stock/index.js";
 import { pairIdentity, stockIdentity } from "../stock/index.js";
 import { availableLevel } from "../stock/levels.js";
 import { allocateOutbound } from "./allocation.js";
-import type { ArticleDescription, MovementDependencies } from "./ports.js";
-
-/**
- * Aviso de minimo: la disponible del par articulo + almacen quedo por debajo del minimo.
- *
- * Viaja en el resultado del registro, no como efecto lateral: quien registra el hecho se entera en
- * la misma respuesta y el core no necesita notificar a nadie.
- */
-export interface StockMinimumAlert {
-  readonly articleId: ArticleId;
-  readonly warehouseId: WarehouseId;
-  readonly available: Quantity;
-  readonly minimum: Quantity;
-}
+import type { ArticleDescription, MovementDependencies, StockAlert } from "./ports.js";
 
 /** Registrar dos veces el mismo hecho no aplica el efecto dos veces: el estado lo dice. */
 export type MovementRegistration =
@@ -38,7 +25,7 @@ export type MovementRegistration =
       readonly status: "recorded";
       readonly movement: Movement;
       readonly stocks: readonly Stock[];
-      readonly alerts: readonly StockMinimumAlert[];
+      readonly alerts: readonly StockAlert[];
     }
   | { readonly status: "alreadyRecorded"; readonly movement: Movement };
 
@@ -143,26 +130,35 @@ function pairAvailable(
 }
 
 /**
- * Avisos de los minimos de los pares que el movimiento toco, con una sola lectura de existencias.
+ * Avisos de stock de los pares que el movimiento toco, con una sola lectura de existencias.
  *
  * Se calcula despues de escribir porque dentro de la transaccion la lectura devuelve lo que el
  * movimiento dejo: asi el total del par sale del guardado y no hay que recomponerlo aca. Las reservas
  * no se vuelven a pedir: entre la lectura del registro y este punto lo unico que cambio es la reserva
  * que el hecho consumio, asi que la foto de despues es la de antes menos esa. La comparacion es
  * contra la disponible —fisico menos reservado—, asi un par lleno de existencia comprometida igual se
- * repone. Un par sin minimo no avisa, y estar justo en el minimo tampoco.
+ * repone. Un par sin minimo no avisa por umbral, y estar justo en el minimo tampoco.
+ *
+ * Un par con disponible cero avisa como `outOfStock` aunque no tenga minimo —sin stock es un hecho y
+ * no un umbral— y el cero gana sobre el umbral: es el mismo par y dos avisos dirian lo mismo dos
+ * veces. Pero el cero solo se mira en los pares de los que el hecho SACO (`outKeys`): una entrada o
+ * el destino de un traslado reciben y no pueden quedar sin stock por este hecho, asi que su aviso es
+ * el umbral y nunca el cero. `pairs` son los pares a calcular: todos los tocados cuando el movimiento
+ * tiene una salida; una entrada solo mira los que tienen minimo, y sin minimos tampoco paga la
+ * lectura.
  */
-async function minimumAlerts(
+async function stockAlerts(
   deps: MovementDependencies,
-  asking: readonly StockMinimum[],
+  pairs: readonly StockPair[],
+  outKeys: ReadonlySet<string>,
+  thresholds: ReadonlyMap<string, Quantity>,
   active: readonly Reservation[],
   consumed: Reservation | null,
-): Promise<readonly StockMinimumAlert[]> {
-  if (asking.length === 0) {
+): Promise<readonly StockAlert[]> {
+  if (pairs.length === 0) {
     return [];
   }
 
-  const pairs = asking.map(({ articleId, warehouseId }) => ({ articleId, warehouseId }));
   // Lee lo que `saveMany` acaba de escribir, no la lectura de antes repetida.
   const physical = pairTotals(await deps.stocks.findByPairs(pairs));
   // Las reservas son las que se leyeron antes de escribir menos la que el hecho consume: una reserva
@@ -172,27 +168,34 @@ async function minimumAlerts(
   const reserved = pairTotals(
     active.filter((reservation) => consumed === null || !reservation.equals(consumed)),
   );
-  const alerts: StockMinimumAlert[] = [];
+  const alerts: StockAlert[] = [];
 
-  for (const minimum of asking) {
-    const threshold = minimum.minimum;
-
-    if (threshold === null) {
-      continue;
-    }
-
-    const key = pairIdentity(minimum.articleId, minimum.warehouseId);
+  for (const pair of pairs) {
+    const key = pairIdentity(pair.articleId, pair.warehouseId);
     const available = availableLevel(
       physical.get(key) ?? new Quantity(0),
       reserved.get(key) ?? new Quantity(0),
     );
+    const minimum = thresholds.get(key) ?? null;
 
-    if (StockRules.isBelowMinimum(available, threshold)) {
+    if (available.value === 0 && outKeys.has(key)) {
       alerts.push({
-        articleId: minimum.articleId,
-        warehouseId: minimum.warehouseId,
+        kind: "outOfStock",
+        articleId: pair.articleId,
+        warehouseId: pair.warehouseId,
         available,
-        minimum: threshold,
+        minimum,
+      });
+      continue;
+    }
+
+    if (minimum !== null && StockRules.isBelowMinimum(available, minimum)) {
+      alerts.push({
+        kind: "belowMinimum",
+        articleId: pair.articleId,
+        warehouseId: pair.warehouseId,
+        available,
+        minimum,
       });
     }
   }
@@ -319,7 +322,7 @@ export class MovementCommands {
     MovementRules.assertLotPolicy(movement.effects, article.lotPolicy);
     await assertLocations(deps, movement);
 
-    return deps.unitOfWork.run<MovementRegistration>(async () => {
+    const registration = await deps.unitOfWork.run<MovementRegistration>(async () => {
       const insertion = await deps.movements.insert(movement);
       if (insertion.status === "alreadyRecorded") {
         return { status: "alreadyRecorded", movement: insertion.movement };
@@ -344,14 +347,19 @@ export class MovementCommands {
       // Los minimos se leen antes de escribir para saber si el aviso necesita las reservas: una
       // entrada sin minimo no compite con ninguna, asi que pedirlas seria un viaje que no cambia una
       // decision.
-      const asking = (await deps.minimums.findMany(pairs)).filter(
-        (minimum) => minimum.minimum !== null,
-      );
+      const thresholds = new Map<string, Quantity>();
+
+      for (const found of await deps.minimums.findMany(pairs)) {
+        if (found.minimum !== null) {
+          thresholds.set(pairIdentity(found.articleId, found.warehouseId), found.minimum);
+        }
+      }
+
       // Las activas de esos pares, de una vez: la de la referencia es la que este hecho consume y
       // las demas son lo que la salida no puede tocar. El aviso de abajo deriva de esta lectura y no
       // la repite, porque el consumo es lo unico que el registro cambia en reservas.
       const active =
-        outbound === null && asking.length === 0
+        outbound === null && thresholds.size === 0
           ? []
           : await deps.reservations.findActiveFor(pairs);
       const current = new Map(
@@ -423,9 +431,33 @@ export class MovementCommands {
 
       await deps.stocks.saveMany(stocks);
 
-      const alerts = await minimumAlerts(deps, asking, active, consumed);
+      // Los pares de los que el hecho SACO: los unicos que pueden quedar sin disponible por este
+      // movimiento. Una entrada o el destino de un traslado reciben, asi que su aviso es el umbral.
+      const outKeys = new Set(
+        movement.effects
+          .filter((effect) => effect.direction === "out")
+          .map((effect) => pairIdentity(movement.articleId, effect.warehouseId)),
+      );
+      // Todo par tocado entra a la cuenta cuando el movimiento tiene una salida —aunque el cero solo
+      // se mira en los pares de los que saco—; una entrada solo mira los que tienen minimo, que es lo
+      // que ya hacia, y sin minimos no paga ninguna lectura.
+      const alertPairs =
+        outbound === null
+          ? pairs.filter((pair) => thresholds.has(pairIdentity(pair.articleId, pair.warehouseId)))
+          : pairs;
+      const alerts = await stockAlerts(deps, alertPairs, outKeys, thresholds, active, consumed);
+
+      // Adentro de la transaccion: el aviso y el hecho commitean juntos —un sink que falla revierte
+      // el registro y nada queda a medias, y el reintento sale por read-back antes de llegar aca,
+      // asi que un mismo id no se empuja dos veces. El puerto es la cola durable del anfitrion, no el
+      // envio: la distribucion que puede fallar vive afuera del motor.
+      if (alerts.length > 0) {
+        await deps.alerts.emit(alerts);
+      }
 
       return { status: "recorded", movement: recorded, stocks, alerts };
     });
+
+    return registration;
   }
 }

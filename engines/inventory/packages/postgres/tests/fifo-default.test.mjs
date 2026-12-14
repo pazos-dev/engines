@@ -15,6 +15,7 @@ import {
 import { InventoryDb } from "../dist/index.js";
 import { TEST_APPLICATION_ROLE, createPool, resetDatabase } from "./support/database.mjs";
 import { seedWarehouse } from "./support/seed.mjs";
+import { silentAlerts } from "./support/alerts.mjs";
 
 // El reparto por defecto de una salida, contra la base de verdad: la asignacion que el motor resuelve se
 // guarda con el hecho, el lector la devuelve y la reconstruccion la aplica sin volver a repartir.
@@ -59,7 +60,7 @@ function engine() {
     applicationRole: TEST_APPLICATION_ROLE,
   });
 
-  return { db, dependencies: db.movementDependencies(articles, lots) };
+  return { db, dependencies: db.movementDependencies(articles, lots, silentAlerts()) };
 }
 
 async function seed() {
@@ -120,7 +121,7 @@ async function allocationRows() {
 
 /** Los dos lotes del articulo con su primera entrada en orden: LOT-1 entro antes que LOT-2. */
 async function withHistory(db) {
-  const dependencies = db.movementDependencies(articles, lots);
+  const dependencies = db.movementDependencies(articles, lots, silentAlerts());
 
   await MovementCommands.register(dependencies, inbound("MOV-IN-1", "LOT-1", 10));
   await MovementCommands.register(dependencies, inbound("MOV-IN-2", "LOT-2", 10));

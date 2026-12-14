@@ -1,4 +1,4 @@
-export type { MovementRegistration, StockMinimumAlert } from "./commands.js";
+export type { MovementRegistration } from "./commands.js";
 export { MovementCommands } from "./commands.js";
 export type {
   ArticleCatalog,
@@ -9,6 +9,8 @@ export type {
   MovementInsertion,
   MovementReader,
   MovementWriter,
+  StockAlert,
+  StockAlertSink,
   UnitOfWork,
   UnitOfWorkRequest,
 } from "./ports.js";

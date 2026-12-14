@@ -52,9 +52,14 @@ export function engineOperations({ db, samples, operations }) {
   const directory = seededLocations(samples.warehouses.length);
 
   // Los cinco puertos ajenos al inventario son los mismos fakes del suite de contratos —mas el maestro
-  // de lotes, que sale del muestreo—; el resto de las dependencias del registro sale de la fachada.
+  // de lotes, que sale del muestreo—; el resto de las dependencias del registro sale de la fachada,
+  // con un sink de avisos que no hace nada: el bench mide el registro, no la distribucion.
   const dependencies = {
-    ...db.movementDependencies(articleCatalog(registrable), lotCatalog(registrable)),
+    ...db.movementDependencies(
+      articleCatalog(registrable),
+      lotCatalog(registrable),
+      silentAlerts(),
+    ),
     minimums: minimums(),
     reservations: reservations(),
     reservationWriter: reservationWriter(),
@@ -138,6 +143,11 @@ export function engineOperations({ db, samples, operations }) {
   };
 
   return operations.map(({ name, weight }) => ({ name, weight, run: runners[name] }));
+}
+
+/** El sink de avisos vacio: el registro lo pide y el bench no mide la distribucion del aviso. */
+function silentAlerts() {
+  return { emit: async () => {} };
 }
 
 /** Lo que el directorio de ubicaciones conoce, con la forma que usa el puerto. */

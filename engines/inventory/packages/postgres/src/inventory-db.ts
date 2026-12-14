@@ -3,6 +3,7 @@ import type {
   ArticleCatalog,
   LotCatalog,
   MovementDependencies,
+  StockAlertSink,
   StockRebuildDependencies,
 } from "@pazos-dev/inventory-core";
 import { Pool } from "pg";
@@ -211,12 +212,18 @@ export class InventoryDb {
 
   /**
    * Los puertos que `MovementCommands.register` pide juntos, con los catalogos de articulos y de lotes
-   * que aporta el consumidor porque son de otro modulo.
+   * que aporta el consumidor porque son de otro modulo, y el sink de avisos que arma el anfitrion.
    *
    * El orden de ingreso de los lotes lo aporta el motor y no el consumidor: es una lectura del historial
    * que el adaptador ya sabe hacer, y es lo unico que hace falta para repartir una salida por defecto.
+   * El sink tambien es del consumidor porque la distribucion —correo, cola, tablero— no es del motor:
+   * el inventario solo emite el hecho, y el registro lo empuja despues de commitear.
    */
-  movementDependencies(articles: ArticleCatalog, lots: LotCatalog): MovementDependencies {
+  movementDependencies(
+    articles: ArticleCatalog,
+    lots: LotCatalog,
+    alerts: StockAlertSink,
+  ): MovementDependencies {
     const company = this.session.requireCompany();
 
     // Los catalogos son de otro motor y el inventario no les pasa la empresa: si responden por otra,
@@ -242,6 +249,7 @@ export class InventoryDb {
       reservationWriter: this.reservations.writer,
       locations: this.locations.directory,
       unitOfWork: this.unitOfWork,
+      alerts,
     };
   }
 

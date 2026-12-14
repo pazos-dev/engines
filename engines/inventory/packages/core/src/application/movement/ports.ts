@@ -1,5 +1,6 @@
 import type { LotPolicy, Movement, MovementId } from "../../domain/movement/index.js";
 import type { ArticleId, CompanyId } from "../../domain/shared/index.js";
+import type { Quantity } from "../../domain/shared/value-objects/quantity.js";
 import type { LotId } from "../../domain/stock/index.js";
 import type { WarehouseId } from "../../domain/warehouse/index.js";
 import type { LocationDirectory } from "../location/index.js";
@@ -77,6 +78,49 @@ export interface LotCatalog {
 export type MovementInsertion =
   | { readonly status: "inserted" }
   | { readonly status: "alreadyRecorded"; readonly movement: Movement };
+
+/**
+ * Un aviso de stock de un par que el movimiento dejo: bajo su minimo o sin nada disponible.
+ *
+ * Son dos hechos distintos y no dos niveles del mismo: `belowMinimum` necesita un minimo declarado
+ * —el umbral que no se alcanzo—, mientras que `outOfStock` es la disponible en cero y vale aunque el
+ * par no tenga minimo. Quedarse sin stock es un hecho y no un umbral. El cero gana sobre el umbral:
+ * el par que queda en cero avisa una sola vez, como `outOfStock`.
+ *
+ * `available` es la disponible del par despues del hecho —fisica menos reservas activas, sin bajar de
+ * cero— y `minimum` el minimo con el que se comparo, o `null` cuando el par no tiene.
+ */
+export type StockAlert =
+  | {
+      readonly kind: "belowMinimum";
+      readonly articleId: ArticleId;
+      readonly warehouseId: WarehouseId;
+      readonly available: Quantity;
+      readonly minimum: Quantity;
+    }
+  | {
+      readonly kind: "outOfStock";
+      readonly articleId: ArticleId;
+      readonly warehouseId: WarehouseId;
+      readonly available: Quantity;
+      readonly minimum: Quantity | null;
+    };
+
+/**
+ * Salida de los avisos de stock: el registro empuja el hecho y el anfitrion decide que hacer con el.
+ *
+ * Es un puerto **requerido** y no opcional, igual que los catalogos: un sink nulo obligaria al caso de
+ * uso a decidir que hacer con el hecho, y esa decision —correo, cola, tablero— es del anfitrion. La
+ * distribucion no es del motor.
+ *
+ * Se invoca **despues** de que la unidad de trabajo resuelve, nunca adentro: el hecho de inventario ya
+ * commiteo, asi que un sink que falla no lo revierte —su error sale al llamador con el hecho
+ * guardado— y la distribucion no retiene ninguna transaccion del motor. Un solo viaje por registro, y
+ * solo cuando hay avisos: la lista vacia no se empuja.
+ */
+export interface StockAlertSink {
+  emit(alerts: readonly StockAlert[]): Promise<void>;
+}
 
 export interface MovementReader {
   findById(id: MovementId): Promise<Movement | null>;
@@ -203,4 +247,10 @@ export interface MovementDependencies {
    */
   readonly locations: LocationDirectory;
   readonly unitOfWork: UnitOfWork;
+  /**
+   * Los avisos de stock que el hecho dejo, empujados al anfitrion despues de que la transaccion
+   * commitea. Es el mismo conjunto que viaja en la respuesta del registro: el sink es un empuje
+   * adicional y no un reemplazo, y quien registra elige cual de los dos usa.
+   */
+  readonly alerts: StockAlertSink;
 }
