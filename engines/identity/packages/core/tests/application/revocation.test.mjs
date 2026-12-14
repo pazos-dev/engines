@@ -28,12 +28,18 @@ async function setup() {
   const tokenHash = (name) => tokens.hash(name);
   const sessions = createSessionRepository([
     // `user-1` con dos vivas: S7 lo impide hoy, pero el listado no puede depender de eso.
-    buildSession({ id: "session-old", userId: "user-1", tokenHash: await tokenHash("old") }),
+    buildSession({
+      id: "session-old",
+      userId: "user-1",
+      // Emitidas antes del reloj de consulta (S9): una sesion no esta activa antes de su emision.
+      issuedAt: at(-2),
+      tokenHash: await tokenHash("old"),
+    }),
     buildSession({
       id: "session-new",
       userId: "user-1",
-      issuedAt: at(1),
-      absoluteExpiresAt: at(24 * 7 + 1),
+      issuedAt: at(-1),
+      absoluteExpiresAt: at(24 * 7 - 1),
       tokenHash: await tokenHash("new"),
     }),
     buildSession({
@@ -218,8 +224,9 @@ test("listSessions of a user with nothing live answers an empty list", async () 
 
 test("listSessions reads the instant from the port, not from the system clock", async () => {
   const world = await setup();
-  // 12 h y media: la ventana de `session-old` (12 h) ya cerro y la de `session-new` sigue abierta.
-  world.clock.set(new Date(at(12).getTime() + HOUR / 2));
+  // 10 h y media: la ventana de `session-old` (emitida en at(-2)) ya cerro y la de `session-new`
+  // (emitida en at(-1)) sigue abierta.
+  world.clock.set(new Date(at(10).getTime() + HOUR / 2));
   const result = await list(world);
 
   assert.deepEqual(

@@ -45,7 +45,9 @@ async function liveSessions(world) {
     buildSession({ id: "session-a", tokenHash: await hash("a") }),
     buildSession({
       id: "session-b",
-      issuedAt: new Date(NOW.getTime() + HOUR),
+      // Emitida antes del reloj de consulta: desde S9 una sesion no esta activa antes de su
+      // emision, y una sesion "viva" no puede vivir en el futuro.
+      issuedAt: new Date(NOW.getTime() - HOUR),
       tokenHash: await hash("b"),
     }),
     buildSession({ id: "session-c", userId: "user-2", tokenHash: await hash("c") }),
