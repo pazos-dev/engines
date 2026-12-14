@@ -559,6 +559,163 @@ test("an article not tracked by lot rejects a movement that declares one", async
   assert.equal(d.stocks.size(), 0);
 });
 
+/**
+ * Doble de los lotes con las cuatro respuestas que el registro tiene que saber leer: existe, es de
+ * otro articulo, esta cerrado y nacio en otro almacen.
+ */
+function lotFacts(id, { articleId = "ART-1", warehouseId = "WH-1", closedAt = null } = {}) {
+  return {
+    lotId: id,
+    articleId: new ArticleId(articleId),
+    warehouseId: new WarehouseId(warehouseId),
+    closedAt,
+  };
+}
+
+test("a movement that names an unknown lot is rejected without writing anything", async () => {
+  const d = deps([], undefined, "required");
+
+  await assert.rejects(
+    register(d, { ...enteringDto, destinationLotId: "LOT-9" }),
+    (error) =>
+      error instanceof MovementError &&
+      error.name === "UnknownMovementLotError" &&
+      error.message === "the movement lot LOT-9 is not in the lot catalog",
+  );
+
+  // Nada escrito: ni el hecho, ni la existencia, ni una sola lectura de existencias.
+  assert.equal(d.movements.size(), 0);
+  assert.equal(d.stocks.size(), 0);
+  assert.deepEqual(d.stocks.calls(), {
+    findMany: 0,
+    findByArticle: 0,
+    findByPairs: 0,
+    saveMany: 0,
+  });
+  assert.deepEqual(d.lots.asked(), ["LOT-9"]);
+});
+
+test("a movement that names the lot of another article is rejected", async () => {
+  const d = deps(
+    [],
+    undefined,
+    "required",
+    [],
+    undefined,
+    [],
+    [lotFacts("LOT-2", { articleId: "ART-2" })],
+  );
+
+  await assert.rejects(
+    register(d, { ...enteringDto, destinationLotId: "LOT-2" }),
+    (error) =>
+      error instanceof MovementError &&
+      error.name === "MovementLotArticleMismatchError" &&
+      error.message === "the movement lot LOT-2 belongs to article ART-2, not to article ART-1",
+  );
+
+  assert.equal(d.movements.size(), 0);
+  assert.equal(d.stocks.size(), 0);
+});
+
+test("a closed lot rejects any movement that names it, including a transfer", async () => {
+  const d = deps(
+    [],
+    undefined,
+    "required",
+    [],
+    undefined,
+    [],
+    [lotFacts("LOT-1", { closedAt: new Date("2026-01-10T00:00:00.000Z") })],
+  );
+
+  await assert.rejects(
+    register(d, {
+      ...enteringDto,
+      reason: "adjustment",
+      originWarehouseId: "WH-1",
+      originLotId: "LOT-1",
+      destinationWarehouseId: "WH-2",
+      destinationLotId: "LOT-1",
+      quantity: 4,
+    }),
+    (error) =>
+      error instanceof MovementError &&
+      error.name === "MovementLotClosedError" &&
+      error.message === "the movement lot LOT-1 is closed and accepts no new movements",
+  );
+
+  assert.equal(d.movements.size(), 0);
+  assert.equal(d.stocks.size(), 0);
+});
+
+test("an inbound movement cannot receive a lot in a warehouse other than its own", async () => {
+  const d = deps(
+    [new Stock({ articleId: "ART-1", warehouseId: "WH-1", lotId: "LOT-1", quantity: 10 })],
+    undefined,
+    "required",
+  );
+
+  await assert.rejects(
+    register(d, { ...enteringDto, destinationWarehouseId: "WH-2", destinationLotId: "LOT-1" }),
+    (error) =>
+      error instanceof MovementError &&
+      error.name === "MovementLotNotInWarehouseError" &&
+      error.message ===
+        "the movement lot LOT-1 was born in warehouse WH-1, so it cannot enter warehouse WH-2",
+  );
+
+  // La existencia de WH-1 queda como estaba: el rechazo es antes de escribir.
+  assert.equal(d.movements.size(), 0);
+  assert.equal(d.stocks.size(), 1);
+  assert.equal(d.stocks.get("ART-1", "WH-1", "LOT-1").quantity.value, 10);
+});
+
+test("a transfer between warehouses may name a lot born in one of them", async () => {
+  const d = deps(
+    [new Stock({ articleId: "ART-1", warehouseId: "WH-1", lotId: "LOT-1", quantity: 10 })],
+    undefined,
+    "required",
+  );
+
+  const result = await register(d, {
+    ...enteringDto,
+    reason: "adjustment",
+    originWarehouseId: "WH-1",
+    originLotId: "LOT-1",
+    destinationWarehouseId: "WH-2",
+    destinationLotId: "LOT-1",
+    quantity: 4,
+  });
+
+  assert.equal(result.status, "recorded");
+  assert.equal(d.stocks.get("ART-1", "WH-1", "LOT-1").quantity.value, 6);
+  assert.equal(d.stocks.get("ART-1", "WH-2", "LOT-1").quantity.value, 4);
+  // El mismo lote en los dos efectos es un solo lote: se pregunta una vez.
+  assert.deepEqual(d.lots.asked(), ["LOT-1"]);
+});
+
+test("two distinct lots in one movement are described once each", async () => {
+  const d = deps(
+    [new Stock({ articleId: "ART-1", warehouseId: "WH-1", lotId: "LOT-1", quantity: 10 })],
+    undefined,
+    "required",
+  );
+
+  const result = await register(d, {
+    ...enteringDto,
+    reason: "adjustment",
+    originWarehouseId: "WH-1",
+    originLotId: "LOT-1",
+    destinationWarehouseId: "WH-2",
+    destinationLotId: "LOT-2",
+    quantity: 4,
+  });
+
+  assert.equal(result.status, "recorded");
+  assert.deepEqual(d.lots.asked(), ["LOT-1", "LOT-2"]);
+});
+
 test("the catalog is asked once per registration, with the transaction closed", async () => {
   const d = deps();
   const asked = [];
