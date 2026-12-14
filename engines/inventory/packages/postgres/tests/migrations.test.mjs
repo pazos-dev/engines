@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import test, { after, before } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { Client, Pool } from "pg";
 
 import { ensureDatabase } from "../scripts/ensure-database.mjs";
-import { migrateDown, migrateUp } from "../scripts/migrate.mjs";
+import { migrateDown, migrateUp, parseCommand } from "../scripts/migrate.mjs";
 import { readSchemaSql } from "../scripts/schema-sql.mjs";
 
 // Los escenarios corren en su propio esquema (namespace) y no en `public`: el baseline y las
@@ -224,4 +226,33 @@ test("a migration that fails rolls back its schema change and leaves no ledger r
   );
   // El rollback devolvio las politicas que el `down` ya habia reescrito, y las tablas siguen forzadas.
   assert.deepEqual(current.tables, initialState.tables);
+});
+
+test("the cli rejects arguments it does not understand before touching the database", async () => {
+  const script = fileURLToPath(new URL("../scripts/migrate.mjs", import.meta.url));
+  const run = (args) =>
+    new Promise((resolve) => {
+      execFile(
+        process.execPath,
+        [script, ...args],
+        { env: { ...process.env, DATABASE_URL: "postgres://127.0.0.1:1/none" } },
+        (error, stdout, stderr) => resolve({ code: error?.code ?? 0, stdout, stderr }),
+      );
+    });
+
+  const preview = await run(["down", "001", "--dry-run"]);
+
+  assert.equal(preview.code, 1);
+  assert.match(preview.stderr, /down takes exactly one migration number/);
+  assert.equal(preview.stdout, "");
+
+  const upExtra = await run(["up", "--dry-run"]);
+
+  assert.equal(upExtra.code, 1);
+  assert.match(upExtra.stderr, /up takes no arguments/);
+
+  assert.throws(() => parseCommand(["down"]), /down takes exactly one migration number/);
+  assert.throws(() => parseCommand(["bogus"]), /unknown command bogus/);
+  assert.deepEqual(parseCommand(["down", "001"]), { command: "down", target: 1 });
+  assert.deepEqual(parseCommand([]), { command: "up" });
 });

@@ -173,8 +173,37 @@ function targetNumber(value) {
   return number;
 }
 
+/**
+ * El comando que pidio la linea de comandos, ya validado.
+ *
+ * Cualquier argumento que no sea el esperado por `up` o `down NNN` corta antes de abrir el pool: una
+ * opcion ignorada en silencio como `--dry-run` convertiria un intento de vista previa en un rollback
+ * destructivo.
+ */
+export function parseCommand(argv) {
+  const [command = "up", ...rest] = argv;
+
+  if (command === "up") {
+    if (rest.length > 0) {
+      throw new Error(`up takes no arguments: got ${rest.join(" ")}`);
+    }
+
+    return { command: "up" };
+  }
+
+  if (command === "down") {
+    if (rest.length !== 1) {
+      throw new Error(`down takes exactly one migration number, for example: down 001`);
+    }
+
+    return { command: "down", target: targetNumber(rest[0]) };
+  }
+
+  throw new Error(`unknown command ${command}: use up, or down NNN`);
+}
+
 async function main(argv) {
-  const [command = "up", argument] = argv;
+  const { command, target } = parseCommand(argv);
   const pool = new Pool({ connectionString: ensureDatabase() });
   const client = await pool.connect();
 
@@ -193,16 +222,14 @@ async function main(argv) {
           console.log(`applied ${label(entry)}`);
         }
       }
-    } else if (command === "down") {
-      const reverted = await migrateDown(client, targetNumber(argument));
+    } else {
+      const reverted = await migrateDown(client, target);
 
       console.log(
         reverted.length === 0
           ? "nothing to revert"
           : `reverted ${reverted.map((entry) => label(entry)).join(", ")}`,
       );
-    } else {
-      throw new Error(`unknown command ${command}: use up, or down NNN`);
     }
   } finally {
     client.release();
