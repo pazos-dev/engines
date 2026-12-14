@@ -150,6 +150,12 @@ export interface MovementDependencies {
   readonly movements: MovementWriter;
   readonly stocks: StockRepository;
   readonly articles: ArticleCatalog;
+  /**
+   * Los hechos de cada lote que el movimiento nombra: si existe, de que articulo es, donde nacio y si
+   * esta cerrado. El registro pregunta antes de escribir y una sola vez por lote distinto; un lote
+   * que el catalogo no conoce no sostiene ningun movimiento.
+   */
+  readonly lots: LotCatalog;
   readonly minimums: StockMinimumReader;
   /**
    * Las reservas activas de los pares del movimiento, en una sola lectura: la de la referencia es la

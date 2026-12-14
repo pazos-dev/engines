@@ -1,6 +1,7 @@
 import { CompanyId, StockRebuild } from "@pazos-dev/inventory-core";
 import type {
   ArticleCatalog,
+  LotCatalog,
   MovementDependencies,
   StockRebuildDependencies,
 } from "@pazos-dev/inventory-core";
@@ -202,23 +203,29 @@ export class InventoryDb {
   }
 
   /**
-   * Los puertos que `MovementCommands.register` pide juntos, con el catalogo de articulos que aporta
-   * el consumidor porque es de otro modulo.
+   * Los puertos que `MovementCommands.register` pide juntos, con los catalogos de articulos y de lotes
+   * que aporta el consumidor porque son de otro modulo.
    */
-  movementDependencies(articles: ArticleCatalog): MovementDependencies {
+  movementDependencies(articles: ArticleCatalog, lots: LotCatalog): MovementDependencies {
     const company = this.session.requireCompany();
 
-    // El catalogo es de otro motor y el inventario no le pasa la empresa: si responde por otra, la
-    // pregunta por un articulo cae en el catalogo equivocado y el movimiento se valida contra un
-    // articulo que en esta empresa no existe. Se descubre aca, al armar, y no en el primer desconocido.
+    // Los catalogos son de otro motor y el inventario no les pasa la empresa: si responden por otra,
+    // la pregunta por un id cae en el catalogo equivocado y el movimiento se valida contra un
+    // articulo o un lote que en esta empresa no existen. Se descubre aca, al armar, y no en el primer
+    // desconocido.
     if (!articles.company.equals(company)) {
       throw new CatalogScopeMismatchError(company.value, articles.company.value);
+    }
+
+    if (!lots.company.equals(company)) {
+      throw new CatalogScopeMismatchError(company.value, lots.company.value);
     }
 
     return {
       movements: this.movements.writer,
       stocks: this.stocks.repository,
       articles,
+      lots,
       minimums: this.minimums.reader,
       reservations: this.reservations.reader,
       reservationWriter: this.reservations.writer,

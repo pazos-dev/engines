@@ -21,7 +21,7 @@ import { InventoryDb } from '@pazos-dev/inventory-postgres';
 const db = InventoryDb.connect({ connectionString: process.env.DATABASE_URL });
 
 const warehouses = await db.warehouses.reader.list({ limit: 50, offset: 0 });
-const deps = db.movementDependencies(articles); // los ocho puertos del registro, con el catálogo
+const deps = db.movementDependencies(articles, lots); // los nueve puertos del registro, con los dos catálogos
 
 await db.close(); // cierra el pool que abrió esta instancia
 ```

@@ -57,6 +57,68 @@ export class MovementError extends DomainError {
     return new MovementError(message, "MovementLotNotAllowedError");
   }
 
+  /**
+   * El lote que el movimiento nombra no existe en el catalogo.
+   *
+   * Como el articulo desconocido, no es una regla del movimiento: la deduce el caso de uso, que es el
+   * unico que puede preguntar por el catalogo. Un lote sin maestro no tiene articulo ni almacen, asi
+   * que no hay existencia que pueda sostener.
+   */
+  static unknownLot(lotId: string): MovementError {
+    return new MovementError(
+      `the movement lot ${lotId} is not in the lot catalog`,
+      "UnknownMovementLotError",
+    );
+  }
+
+  /**
+   * El lote existe, pero es de otro articulo.
+   *
+   * Los dos articulos van en el mensaje porque el rechazo solo se entiende con ellos: el lote pertenece
+   * a uno y el movimiento lo nombra para el otro.
+   */
+  static lotArticleMismatch(
+    lotId: string,
+    ownerArticleId: string,
+    articleId: string,
+  ): MovementError {
+    return new MovementError(
+      `the movement lot ${lotId} belongs to article ${ownerArticleId}, not to article ${articleId}`,
+      "MovementLotArticleMismatchError",
+    );
+  }
+
+  /**
+   * El lote esta cerrado: no admite movimientos nuevos, de ninguna clase.
+   *
+   * La fecha de cierre no arregla nada —un movimiento se registra hoy, no en la fecha del cierre—,
+   * asi que el mensaje solo dice cual es el lote.
+   */
+  static lotClosed(lotId: string): MovementError {
+    return new MovementError(
+      `the movement lot ${lotId} is closed and accepts no new movements`,
+      "MovementLotClosedError",
+    );
+  }
+
+  /**
+   * La entrada recibiria el lote en un almacen distinto del que lo vio nacer.
+   *
+   * Vale solo para la entrada —origen nulo—: un traslado mueve el lote entre almacenes y es
+   * justamente lo que hace. Los dos almacenes van en el mensaje porque el rechazo es la diferencia
+   * entre ellos.
+   */
+  static lotNotInWarehouse(
+    lotId: string,
+    lotWarehouseId: string,
+    warehouseId: string,
+  ): MovementError {
+    return new MovementError(
+      `the movement lot ${lotId} was born in warehouse ${lotWarehouseId}, so it cannot enter warehouse ${warehouseId}`,
+      "MovementLotNotInWarehouseError",
+    );
+  }
+
   static reasonDirectionMismatch(
     message = "the movement reason does not allow the direction of its effects",
   ): MovementError {

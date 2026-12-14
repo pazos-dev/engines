@@ -38,6 +38,46 @@ function createCatalog(known = ["ART-1"], lotPolicy = "none") {
 }
 
 /**
+ * Doble del catalogo de lotes: devuelve los hechos sembrados y `null` para el lote que no conoce.
+ *
+ * Guarda cada consulta porque lo que hay que medir es cuantas veces se pregunta: una por cada lote
+ * distinto del movimiento, y ninguna en el camino idempotente.
+ */
+function createLotCatalog(lots = []) {
+  const known = new Map(lots.map((lot) => [lot.lotId, lot]));
+  const asked = [];
+
+  return {
+    describe: async (lotId) => {
+      asked.push(lotId.value);
+      const facts = known.get(lotId.value);
+
+      if (facts === undefined) {
+        return null;
+      }
+
+      return {
+        articleId: facts.articleId,
+        warehouseId: facts.warehouseId,
+        closedAt: facts.closedAt,
+      };
+    },
+    asked: () => asked,
+    count: () => asked.length,
+  };
+}
+
+/** Los lotes que las pruebas nombran: del articulo, nacidos en WH-1 y abiertos. */
+function defaultLots() {
+  return ["LOT-1", "LOT-2", "LOT-3"].map((lotId) => ({
+    lotId,
+    articleId: new ArticleId("ART-1"),
+    warehouseId: new WarehouseId("WH-1"),
+    closedAt: null,
+  }));
+}
+
+/**
  * Doble de las existencias y del historial, mas la unidad de trabajo que las contiene. Las escrituras
  * y el `insert` fallan fuera de `run`, y la unidad de trabajo restaura el estado previo si el trabajo
  * falla, como la transaccion del adaptador.
@@ -339,11 +379,13 @@ function deps(
   initialMinimums = [],
   knownLocations = undefined,
   initialReservations = [],
+  lots = defaultLots(),
 ) {
   const ledger = createLedger(initialStocks);
   return {
     ...ledger,
     articles: createCatalog(knownArticles, lotPolicy),
+    lots: createLotCatalog(lots),
     minimums: createMinimums(initialMinimums),
     reservations: createReservations(initialReservations),
     locations: createLocations(knownLocations),
@@ -356,6 +398,7 @@ function register(d, dto) {
       movements: d.movements,
       stocks: d.stocks,
       articles: d.articles,
+      lots: d.lots,
       minimums: d.minimums,
       reservations: d.reservations,
       reservationWriter: d.reservations.writer,

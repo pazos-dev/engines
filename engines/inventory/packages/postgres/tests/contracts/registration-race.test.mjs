@@ -30,6 +30,17 @@ const articles = {
   describe: async () => ({ exists: true, lotPolicy: "required" }),
 };
 
+// El maestro de lotes tambien es de otro modulo: el lote del hecho existe, es del articulo y nacio en
+// el almacen de destino.
+const lots = {
+  company: COMPANY,
+  describe: async () => ({
+    articleId: new ArticleId("ART-1"),
+    warehouseId: new WarehouseId("WH-1"),
+    closedAt: null,
+  }),
+};
+
 // Sin minimos no hay aviso: el registro no vuelve a leer existencias por el minimo.
 const minimums = { findMany: async () => [] };
 
@@ -64,6 +75,7 @@ function dependencies(session) {
       movements,
       stocks,
       articles,
+      lots,
       minimums,
       reservations,
       reservationWriter,
