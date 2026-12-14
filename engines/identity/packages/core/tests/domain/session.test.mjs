@@ -21,8 +21,8 @@ const AFTER_CAP = new Date(ABSOLUTE_EXPIRES_AT.getTime() + 1);
 const HASH = "a".repeat(64);
 const ROTATED_HASH = "b".repeat(64);
 
-function aSession(props = {}) {
-  return new Session({
+function sessionProps(props = {}) {
+  return {
     id: new SessionId("s-1"),
     userId: new UserId("u-1"),
     companyId: new CompanyId("c-1"),
@@ -31,7 +31,13 @@ function aSession(props = {}) {
     expiresAt: EXPIRES_AT,
     absoluteExpiresAt: ABSOLUTE_EXPIRES_AT,
     ...props,
-  });
+  };
+}
+
+function aSession(props = {}) {
+  // Las sesiones de estas pruebas son filas guardadas: entran por la puerta de lectura, no por el
+  // constructor, que es el que exige el tope de emision (S16).
+  return Session.rehydrate(sessionProps(props));
 }
 
 function assertSessionError(error, name, pattern) {
@@ -84,6 +90,20 @@ test("a session is active until expiresAt and dead exactly at it", () => {
 
   assert.ok(!session.isActiveAt(AFTER_EXPIRY));
   assert.ok(session.isExpiredAt(AFTER_EXPIRY));
+});
+
+test("a session is not active before the instant it was issued", () => {
+  // S9: la ventana tiene dos bordes. Antes de `issuedAt` la sesion todavia no existe, asi que
+  // aceptarla convertiria una fila mal escrita en una credencial valida por adelantado.
+  const session = aSession();
+  const beforeIssue = new Date(ISSUED_AT.getTime() - 1);
+
+  assert.ok(!session.isActiveAt(beforeIssue));
+  assert.ok(session.isActiveAt(ISSUED_AT));
+
+  // No es lo mismo que vencida: una sesion que aun no empezo no murio por tiempo, y `isExpiredAt`
+  // sigue contestando que no (la decision esta en el doc de `isActiveAt`).
+  assert.ok(!session.isExpiredAt(beforeIssue));
 });
 
 test("the absolute cap ends a session even when a stored window reaches past it", () => {

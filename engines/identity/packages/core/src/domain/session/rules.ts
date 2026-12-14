@@ -1,3 +1,4 @@
+import { SESSION_MAX_LIFETIME_MS } from "../shared/rules/parameters.js";
 import { SecretHashRules } from "../shared/rules/secret-hash.js";
 
 export class SessionRules {
@@ -16,5 +17,16 @@ export class SessionRules {
     return (
       expiresAt.getTime() > issuedAt.getTime() && absoluteExpiresAt.getTime() > issuedAt.getTime()
     );
+  }
+
+  /**
+   * Si una cadena emitida en `issuedAt` no vive mas alla del tope de D13 (S16).
+   *
+   * Se mide en milisegundos porque asi los guarda la sesion. Es una regla de **emision**: el
+   * constructor la exige y `rehydrate` la saltea, porque una fila escrita antes de la regla tiene
+   * que seguir cargando.
+   */
+  static isLifetimeWithinCap(issuedAtMs: number, absoluteExpiresAtMs: number): boolean {
+    return absoluteExpiresAtMs - issuedAtMs <= SESSION_MAX_LIFETIME_MS;
   }
 }

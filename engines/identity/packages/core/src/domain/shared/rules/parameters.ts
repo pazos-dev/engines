@@ -20,6 +20,9 @@ export const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
  * Tope absoluto de una cadena de sesiones, contado desde su primera emision (S7, D13): 7 dias.
  * Rotar corre el vencimiento hacia adelante pero nunca pasa este instante; pasado el tope hay que
  * volver a entrar.
+ *
+ * Lo enforcementa el agregado (S16): `Session.open` lo deriva, el constructor rechaza una cadena mas
+ * larga y `Session.rehydrate` es la unica puerta que lo saltea, porque es la de una fila guardada.
  */
 export const SESSION_MAX_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
 

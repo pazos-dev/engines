@@ -22,8 +22,12 @@ export interface InvitationProps {
   /**
    * Hash del token opaco de la invitacion.
    *
-   * El token crudo no entra nunca al dominio: lo genera y lo hashea el llamador con los puertos
-   * `TokenGenerator`/`PasswordHasher` (T8), y solo el hash se persiste (D19).
+   * El token crudo no entra nunca al dominio: lo genera el llamador con `TokenGenerator`, lo hashea
+   * con un digest rapido de una sola via —sha-256 alcanza, porque el token ya es aleatorio de 256
+   * bits— y solo el hash se persiste (D19, S15).
+   *
+   * **No** se hashea con `PasswordHasher`: ese KDF es el de la contrasena (`Credential`), no el de un
+   * secreto bearer que se manda una vez y se guarda como hash.
    */
   readonly tokenHash: string;
 }

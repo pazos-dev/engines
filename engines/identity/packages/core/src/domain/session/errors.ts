@@ -1,4 +1,5 @@
 import { DomainError } from "../shared/errors/domain-error.js";
+import { SESSION_MAX_LIFETIME_MS } from "../shared/rules/parameters.js";
 import { SECRET_HASH_MAX_LENGTH, SECRET_HASH_MIN_LENGTH } from "../shared/rules/secret-hash.js";
 
 /**
@@ -37,6 +38,19 @@ export class SessionError extends DomainError {
     return new SessionError(
       `a token hash must be ${SECRET_HASH_MIN_LENGTH} to ${SECRET_HASH_MAX_LENGTH} characters of text without whitespace`,
       "InvalidSessionTokenHashError",
+    );
+  }
+
+  /**
+   * Una cadena emitida para vivir mas que el tope de D13 (S16).
+   *
+   * Es un error de **emision**: la fila guardada entra por `Session.rehydrate`, asi que leer una
+   * sesion vieja no puede morir aca.
+   */
+  static lifetimeExceeded(issuedAt: Date, absoluteExpiresAt: Date): SessionError {
+    return new SessionError(
+      `a session issued at ${issuedAt.toISOString()} cannot stay alive until ${absoluteExpiresAt.toISOString()}: the maximum lifetime is ${SESSION_MAX_LIFETIME_MS} ms`,
+      "SessionLifetimeExceededError",
     );
   }
 }
