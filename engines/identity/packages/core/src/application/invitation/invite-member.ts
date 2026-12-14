@@ -8,11 +8,13 @@ import {
 } from "../../domain/shared/index.js";
 import { requireAvailableSeat, readCompanySeats } from "../company/index.js";
 import type {
+  CompanyRoleReader,
   CompanyUnitOfWork,
   MembershipRepository,
   PendingInvitationReader,
   SeatLimitReader,
 } from "../company/index.js";
+import { requireCompanyRoles } from "../company/role-lookup.js";
 import type { Clock, IdGenerator, TokenGenerator } from "../shared/index.js";
 import type { InvitationRepository } from "./ports.js";
 
@@ -46,11 +48,13 @@ export interface InviteMemberResult {
  * 2. Se abre la unidad de trabajo bloqueada por la compania (`runLocked`). Contar afuera —aunque sea
  *    adentro de una transaccion— deja que dos invitaciones simultaneas lean el mismo numero y entren
  *    las dos.
- * 3. Adentro se lee `maxUsers` y recien despues se cuentan los asientos: activas + suspendidas +
- *    invitaciones pendientes (D19, D26). La reserva de la que se esta emitiendo todavia no esta en el
- *    conteo, que es lo correcto: el asiento que esta invitacion va a ocupar es el que se esta
- *    preguntando si existe.
- * 4. Recien entonces se emite el token, se arma la `Invitation` con `INVITATION_TTL_MS` y se escribe.
+ * 3. Adentro se valida que cada rol pedido exista en la compania (S17, D35), con la misma regla del
+ *    alta directa (S5), antes de reservar asientos o emitir un token.
+ * 4. Se lee `maxUsers` y recien despues se cuentan los asientos: activas + suspendidas +
+ *    invitaciones pendientes y vigentes en `now` (S7, D19, D26). La reserva de la que se esta emitiendo
+ *    todavia no esta en el conteo, que es lo correcto: el asiento que esta invitacion va a ocupar es el
+ *    que se esta preguntando si existe.
+ * 5. Recien entonces se emite el token, se arma la `Invitation` con `INVITATION_TTL_MS` y se escribe.
  *    El dominio recibe el **hash**; el crudo se devuelve al host y no se guarda en ningun lado.
  *
  * Lo que **no** hace, a proposito:
@@ -68,6 +72,7 @@ export class InviteMember {
 
   static async execute(
     memberships: MembershipRepository,
+    roles: CompanyRoleReader,
     seats: SeatLimitReader,
     pendingInvitations: PendingInvitationReader,
     invitations: InvitationRepository,
@@ -82,12 +87,13 @@ export class InviteMember {
     const roleIds = input.roleIds.map((roleId) => new RoleId(roleId));
 
     return unitOfWork.runLocked(companyId, async () => {
-      const usage = await readCompanySeats(seats, memberships, pendingInvitations, companyId);
+      const now = clock.now();
+      await requireCompanyRoles(roles, companyId, roleIds);
+      const usage = await readCompanySeats(seats, memberships, pendingInvitations, companyId, now);
 
       requireAvailableSeat(usage);
 
       const issued = await tokens.issue();
-      const now = clock.now();
       const invitation = new Invitation({
         id: new InvitationId(ids.newId()),
         companyId,

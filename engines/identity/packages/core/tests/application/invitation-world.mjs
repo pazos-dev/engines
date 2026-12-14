@@ -19,6 +19,7 @@ import {
   createTokenGenerator,
   createUserRepository,
 } from "./fakes.mjs";
+import { createRoleReader } from "./role-reader-fakes.mjs";
 import { createPendingInvitationReader, createSeatLimitReader } from "./seat-fakes.mjs";
 
 /**
@@ -77,13 +78,14 @@ export function createInvitationRepository(initial = [], { journal } = {}) {
     size: () => items.size,
     all: () => [...items.values()],
     byId: (value) => items.get(typeof value === "string" ? value : value.value) ?? null,
-    /** Los asientos reservados hoy: solo la invitacion pendiente ocupa lugar (S15, D19). */
-    pendingCount: (companyId) =>
+    /** Los asientos reservados hoy: la invitacion pendiente ocupa lugar mientras no venza (S15, D19, S7). */
+    pendingCount: (companyId, now) =>
       [...items.values()].filter(
         (invitation) =>
           invitation.companyId.value ===
             (typeof companyId === "string" ? companyId : companyId.value) &&
-          invitation.occupiesSeat,
+          invitation.occupiesSeat &&
+          (now === undefined || !invitation.isExpiredAt(now)),
       ).length,
     pending: () => [...items.values()].filter((invitation) => invitation.occupiesSeat),
     seed(invitation) {
@@ -140,6 +142,7 @@ export function createInvitationWorld({
   memberships = [],
   invitations = [],
   users = [],
+  roles,
   now,
   barrier,
 } = {}) {
@@ -153,6 +156,7 @@ export function createInvitationWorld({
     tokens: createTokenGenerator(),
     users: createUserRepository(users),
     memberships: createMembershipRepository(memberships, { journal }),
+    roles: createRoleReader(roles),
     invitations: createInvitationRepository(invitations, { journal }),
     challenges: createIdentityChallengeRepository(),
     seats: createSeatLimitReader(maxUsers, { journal }),
@@ -160,13 +164,14 @@ export function createInvitationWorld({
   };
 
   world.pendingInvitations = createPendingInvitationReader(
-    (companyId) => world.invitations.pendingCount(companyId),
+    (companyId, at) => world.invitations.pendingCount(companyId, at),
     { journal },
   );
 
   world.invite = (input = {}) =>
     InviteMember.execute(
       world.memberships,
+      world.roles,
       world.seats,
       world.pendingInvitations,
       world.invitations,

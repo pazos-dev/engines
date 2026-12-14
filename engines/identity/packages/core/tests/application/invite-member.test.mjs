@@ -67,6 +67,7 @@ test("inviteMember reads the seat limit and counts inside the company lock", asy
     `unlock:${COMPANY}`,
   ]);
   assert.deepEqual(world.unitOfWork.locks, [COMPANY]);
+  assert.deepEqual(world.pendingInvitations.calls.now, [world.clock.now()]);
 });
 
 test("inviteMember refuses a company whose seats are taken by memberships", async () => {
@@ -135,6 +136,37 @@ test("inviteMember refuses a malformed email before touching any port", async ()
 
   assert.deepEqual(world.journal, []);
   assert.equal(world.tokens.calls.issue, 0);
+});
+
+test("inviteMember refuses a role that is not in the company and writes nothing", async () => {
+  const world = createInvitationWorld({ maxUsers: 5 });
+
+  await rejectsWith(world.invite({ roleIds: ["r-member", "r-unknown"] }), "RoleNotFoundError");
+
+  assert.equal(world.invitations.calls.insert, 0);
+  assert.equal(world.invitations.size(), 0);
+  assert.equal(world.tokens.calls.issue, 0);
+});
+
+test("inviteMember refuses a role with the same id from another company", async () => {
+  const world = createInvitationWorld({
+    maxUsers: 5,
+    roles: [{ id: "r-member", companyId: "company-2" }],
+  });
+
+  await rejectsWith(world.invite(), "RoleNotFoundError");
+  assert.equal(world.invitations.calls.insert, 0);
+});
+
+test("inviteMember does not count an expired pending invitation as a reserved seat", async () => {
+  const world = createInvitationWorld({ maxUsers: 1 });
+  await world.seedInvitation({ expiresAt: new Date("2024-04-30T00:00:00.000Z") });
+
+  const { invitation } = await world.invite({ email: "new@example.com" });
+
+  assert.equal(invitation.status, "pending");
+  assert.equal(world.invitations.size(), 2);
+  assert.equal(world.invitations.pendingCount(COMPANY, world.clock.now()), 1);
 });
 
 test("inviteMember names the seat limit and never the plan", async () => {
