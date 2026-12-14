@@ -64,7 +64,7 @@ incluidos por la elección "Unión completa" del usuario.
 | T2 | S17 (actor remove) | inline | 15 → PR 15 | hecho | 5ac1e7c + 7827734 |
 | T3 | S10 | inline | 18 → PR 18 | hecho | 1899933 |
 | T4 | S9, S16, S15 (dominio) | worker | 19 → PR 19 | hecho | d9bae00 |
-| T5 | S11, S12, S15 (puertos) | worker | 20 → PR 20 | pendiente | — |
+| T5 | S11, S12, S15 (puertos) | worker | 20 → PR 20 | hecho | f6ab8d7 |
 | T6 | S4, S13 (gate), S14 (core), S3 (puertos), S15 | worker | 22 → PR 22 | pendiente | — |
 | T7 | S2 (core), S13 (productor) | worker | 23 → PR 23 | pendiente | — |
 | T8 | S1 (core), S19 (puerto) | worker | 24 → PR 24 | pendiente | — |
@@ -114,6 +114,15 @@ incluidos por la elección "Unión completa" del usuario.
 
 - **L9** — T4 cerrado vía worker (gentle-ai-worker). RED: 6 fallas exactas = los tests nuevos
   (isActiveAt antes de issuedAt activa; cap sin enforcement; open/reopenChain/rehydrate
+
+- **L10** — T5 cerrado vía worker. RED: 4 fallas S11 (Register sin parametro de unidad de trabajo) y
+  6 fallas S12 (estados del union inexistentes). GREEN: 227/227; verificación propia del padre
+  227/227; typecheck/prettier/oxlint limpios. Commit `f6ab8d7` en `wt/identity-20`. Contrato final:
+  `UserUnitOfWork` en `identity/ports.ts` con solo `run` (sin `runLocked`: no hay caso de uso todavia;
+  el texto del contrato le dice al login de T6 que pida su variante bloqueada sobre la misma forma).
+  `RegistrationError.emailTaken` eliminado (pin de ausencia); `alreadyRegistered` no lleva payload
+  (Object.keys exacto); hash fuera de la transaccion, escrituras adentro (falso con depth()).
+  Assess: medium, diferido.
   inexistentes), 194 preexistentes verdes. GREEN: 200/200, typecheck/prettier/oxlint limpios;
   verificación propia del padre: 200/200. Commit `d9bae00` en `wt/identity-19`. Desviaciones
   aceptadas: `open` exige `id` (el agregado no acuña ids), sello `Symbol` privado para que
