@@ -82,3 +82,17 @@ test("a status that is not one of the three is rejected instead of stored", () =
     );
   }
 });
+
+test("deleting a user anonymizes its email (D41)", () => {
+  const deleted = aUser({ id: new UserId("u-7") }).delete();
+
+  assert.ok(deleted.isDeleted);
+  assert.notEqual(deleted.email.value, "ana@example.com");
+  assert.match(deleted.email.value, /^deleted-/);
+  assert.match(deleted.email.value, /@users\.invalid$/);
+});
+
+test("suspending and reactivating keep the email untouched", () => {
+  assert.equal(aUser().suspend().email.value, "ana@example.com");
+  assert.equal(aUser({ status: "suspended" }).reactivate().email.value, "ana@example.com");
+});

@@ -1,4 +1,4 @@
-import type { Email } from "../shared/value-objects/email.js";
+import { Email } from "../shared/value-objects/email.js";
 import type { UserId } from "../shared/value-objects/user-id.js";
 import type { UserProps, UserStatus } from "./dto.js";
 import { UserError } from "./errors.js";
@@ -58,6 +58,23 @@ export class User {
       throw UserError.cannotTransition(this.status, status);
     }
 
+    // D41: la baja anonimiza el email y conserva la fila. La direccion derivada lleva el id para no
+    // chocar con la unicidad de `user(email_normalizado)` si dos personas distintas se dan de baja,
+    // y libera la direccion original para que la misma persona pueda volver a registrarse.
+    if (status === "deleted") {
+      return new User({ id: this.id, email: anonymizedEmail(this.id), status });
+    }
+
     return new User({ id: this.id, email: this.email, status });
   }
+}
+
+/** La direccion que queda en una baja: opaca, unica por usuario y con forma de email valida. */
+function anonymizedEmail(id: UserId): Email {
+  const marker = id.value
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+
+  return new Email(`deleted-${marker === "" ? "user" : marker}@users.invalid`);
 }
