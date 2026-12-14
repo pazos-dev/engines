@@ -19,6 +19,7 @@ import {
   createPasswordHasher,
   createSessionRepository,
   createTokenGenerator,
+  createUnitOfWork,
   createUserRepository,
 } from "./fakes.mjs";
 
@@ -65,6 +66,7 @@ async function setup({
   }
 
   return {
+    unitOfWork: createUnitOfWork(),
     clock,
     tokens,
     hasher,
@@ -90,6 +92,7 @@ function request(world, email = "ana@example.com") {
 
 function reset(world, input = {}) {
   return ResetPassword.execute(
+    world.unitOfWork,
     world.users,
     world.credentials,
     world.challenges,
@@ -228,7 +231,9 @@ test("resetPassword stores the new hash and consumes the challenge", async () =>
   assert.equal(stored.algorithm, "scrypt");
   assert.equal(stored.updatedAt.toISOString(), NOW.toISOString());
   assert.equal(world.hasher.calls.hash, 1);
-  assert.equal(world.challenges.calls.markConsumed, 1);
+  assert.equal(world.unitOfWork.calls.runLocked, 1);
+  assert.deepEqual(world.unitOfWork.locked, ["user-1"]);
+  assert.equal(world.challenges.calls.consumeOnce, 1);
 
   const challenge = world.challenges.forUser("user-1", "reset_password")[0];
   assert.equal(challenge.challenge.consumedAt.toISOString(), NOW.toISOString());
@@ -277,30 +282,30 @@ test("resetPassword accepts the challenge one millisecond before it expires", as
   await reset(world);
 
   assert.equal(world.credentials.forUser("user-1").passwordHash, world.hasher.encode(NEW_PASSWORD));
-  assert.equal(world.challenges.calls.markConsumed, 1);
+  assert.equal(world.challenges.calls.consumeOnce, 1);
 });
 
 test("resetPassword refuses the challenge at and after the expiry instant", async () => {
   for (const at of [EXPIRES_AT, new Date(EXPIRES_AT.getTime() + 1)]) {
     const world = await setup({ at });
 
-    await rejectsWith(reset(world), "ChallengeExpiredError");
+    await rejectsWith(reset(world), "UnknownChallengeError");
 
-    assert.equal(world.hasher.calls.hash, 0);
+    assert.equal(world.hasher.calls.hash, 1);
     assert.equal(world.credentials.calls.save, 0);
     assert.equal(world.sessions.calls.revoke, 0);
-    assert.equal(world.challenges.calls.markConsumed, 0);
+    assert.equal(world.challenges.calls.consumeOnce, 1);
   }
 });
 
 test("resetPassword refuses an already consumed challenge and changes nothing", async () => {
   const world = await setup({ challenges: [{ consumedAt: NOW }] });
 
-  await rejectsWith(reset(world), "ChallengeAlreadyConsumedError");
+  await rejectsWith(reset(world), "UnknownChallengeError");
 
   assert.equal(world.credentials.calls.save, 0);
   assert.equal(world.sessions.calls.revoke, 0);
-  assert.equal(world.challenges.calls.markConsumed, 0);
+  assert.equal(world.challenges.calls.consumeOnce, 1);
 });
 
 test("resetPassword refuses a verify_email token and leaves the sessions alone", async () => {
@@ -311,7 +316,7 @@ test("resetPassword refuses a verify_email token and leaves the sessions alone",
 
   assert.equal(world.credentials.calls.save, 0);
   assert.equal(world.sessions.calls.revoke, 0);
-  assert.equal(world.challenges.calls.markConsumed, 0);
+  assert.equal(world.challenges.calls.consumeOnce, 0);
 });
 
 test("resetPassword answers an unknown token exactly like a token of another purpose", async () => {
@@ -331,7 +336,7 @@ test("resetPassword refuses a challenge whose user no longer exists", async () =
   await rejectsWith(reset(world), "ChallengeUserNotFoundError");
 
   assert.equal(world.credentials.calls.save, 0);
-  assert.equal(world.challenges.calls.markConsumed, 0);
+  assert.equal(world.challenges.calls.consumeOnce, 0);
 });
 
 test("resetPassword rejects absent and invalid passwords with the shared rule (L13)", async () => {

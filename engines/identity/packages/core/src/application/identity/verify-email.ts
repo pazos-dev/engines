@@ -31,18 +31,14 @@ export interface VerifyEmailResult {
  *    distintos (L13).
  * 2. Un hash que no corresponde a ningun desafio de **verificacion** se rechaza con un solo error.
  *    Un token de recuperacion presentado aca cae en el mismo desenlace, porque el proposito filtra
- *    en el puerto y el agregado lo vuelve a exigir: no hay nada que distinguir entre "no existe" y
- *    "existe para otra cosa".
- * 3. Vencido y ya consumido los decide `IdentityChallenge.consume(now, "verify_email")`, que es
- *    donde vive el borde del tiempo (el instante del vencimiento ya no sirve) y la regla de un solo
- *    uso. El caso de uso no repite ninguna de las dos.
- * 4. El usuario se lee por el id del desafio y se verifica con `User.verifyEmail(now)`: un correo
+ *    en el puerto y el agregado lo vuelve a exigir.
+ * 3. El usuario se lee por el id del desafio y se verifica con `User.verifyEmail(now)`: un correo
  *    ya verificado y un usuario dado de baja mueren en el agregado, no en un `if` de aca.
+ * 4. `consumeOnce` reclama el desafio en una sola escritura condicionada. Si devuelve `null`, el
+ *    caso de uso responde el mismo rechazo opaco: el puerto no promete distinguir vencido de usado.
  *
- * La escritura del usuario va **antes** de marcar el desafio consumido: si la persistencia falla, el
- * enlace sigue vivo y el usuario puede reintentar; al reves, el token quedaria quemado sin que el
- * correo este verificado. El adaptador envuelve las dos escrituras en una transaccion (T14), y por
- * eso el orden importa solo para el corte.
+ * La escritura del usuario ocurre despues del claim; el adaptador debe compartir la transaccion del
+ *    caso de uso para que un fallo no deje el usuario verificado con el desafio sin consumir.
  */
 export class VerifyEmail {
   private constructor() {}
@@ -67,16 +63,18 @@ export class VerifyEmail {
     }
 
     const now = clock.now();
-    const consumed = record.challenge.consume(now, "verify_email");
-
     const user = await users.findById(record.userId);
     if (user === null) {
       throw EmailVerificationError.unknownUser();
     }
 
+    const claimed = await challenges.consumeOnce(tokenHash, "verify_email", now);
+    if (claimed === null) {
+      throw EmailVerificationError.unknownChallenge();
+    }
+
     const verified = user.verifyEmail(now);
     await users.update(verified);
-    await challenges.markConsumed({ userId: record.userId, challenge: consumed });
 
     return { user: verified };
   }

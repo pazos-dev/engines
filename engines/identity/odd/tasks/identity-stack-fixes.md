@@ -158,3 +158,11 @@ incluidos por la elección "Unión completa" del usuario.
   de rama sin rebuild) → `pretest` de build agregado al package.json del core (`7827734`), mismo
   criterio que S20 para el paquete postgres. Assess: medium (configuration_change), diferido al
   slice. Commits `5ac1e7c` + `7827734` en `wt/identity-15` (rebase del 15 sobre el 14 limpio).
+- **L13** — T7 continúa inline después de que el worker `mxndm9am-b-vazt` fallara sin entregar salida ni cambios.
+  RED observado: 367 tests, 348 pass, 19 fail al adaptar los contratos. Implementación actual: `consumeOnce`
+  reemplaza `markConsumed`; `ResetPassword` reclama el desafío dentro de `runLocked` y mantiene la
+  contraseña y revocación en la misma unidad; `VerifyEmail` usa claim-first; `Register` emite el desafío
+  `verify_email` y devuelve el token crudo al host; `Login` rechaza cuentas no verificadas con
+  `EmailNotVerifiedError`. GREEN actual: 368/368. El puerto devuelve `null` para inexistente, vencido o
+  consumido, por lo que esos casos conservan un rechazo opaco `UnknownChallengeError` sin inventar
+  taxonomía. Falta el commit del T7 y la adopción SQL en T13.

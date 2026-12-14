@@ -128,6 +128,10 @@ export class Login {
       throw AuthenticationError.invalidCredentials();
     }
 
+    if (!user.isEmailVerified) {
+      throw AuthenticationError.emailNotVerified();
+    }
+
     // Todo lo que decide y escribe corre bajo el bloqueo de la fila del usuario (S4): dos logins
     // simultaneos se serializan aca en vez de escribir los dos sobre lo mismo.
     return unitOfWork.runLocked(user.id, async () => {

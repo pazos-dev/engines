@@ -76,7 +76,7 @@ test("verifyEmail consumes the challenge and verifies the email at the clock ins
 
   const stored = world.challenges.forToken(await world.tokens.hash(TOKEN), "verify_email");
   assert.equal(stored.challenge.consumedAt.toISOString(), NOW.toISOString());
-  assert.equal(world.challenges.calls.markConsumed, 1);
+  assert.equal(world.challenges.calls.consumeOnce, 1);
 });
 
 test("verifyEmail answers a result that carries the user and never the token", async () => {
@@ -103,20 +103,20 @@ test("verifyEmail refuses the challenge at and after the expiry instant", async 
   for (const at of [EXPIRES_AT, new Date(EXPIRES_AT.getTime() + 1)]) {
     const world = await setup({ at });
 
-    await rejectsWith(verify(world, TOKEN), "ChallengeExpiredError");
+    await rejectsWith(verify(world, TOKEN), "UnknownChallengeError");
 
     assert.equal(world.users.calls.update, 0);
-    assert.equal(world.challenges.calls.markConsumed, 0);
+    assert.equal(world.challenges.calls.consumeOnce, 1);
   }
 });
 
 test("verifyEmail refuses an already consumed challenge and changes nothing", async () => {
   const world = await setup({ challenges: [{ consumedAt: NOW }] });
 
-  await rejectsWith(verify(world, TOKEN), "ChallengeAlreadyConsumedError");
+  await rejectsWith(verify(world, TOKEN), "UnknownChallengeError");
 
   assert.equal(world.users.calls.update, 0);
-  assert.equal(world.challenges.calls.markConsumed, 0);
+  assert.equal(world.challenges.calls.consumeOnce, 1);
 });
 
 test("verifyEmail refuses a token issued for another purpose, which stays unconsumed", async () => {
@@ -127,7 +127,7 @@ test("verifyEmail refuses a token issued for another purpose, which stays uncons
   const stored = world.challenges.forToken(await world.tokens.hash(TOKEN), "reset_password");
   assert.equal(stored.challenge.isConsumed, false);
   assert.equal(world.users.calls.update, 0);
-  assert.equal(world.challenges.calls.markConsumed, 0);
+  assert.equal(world.challenges.calls.consumeOnce, 0);
 });
 
 test("verifyEmail answers an unknown token exactly like a token of another purpose", async () => {
@@ -148,7 +148,7 @@ test("verifyEmail refuses a challenge whose user no longer exists", async () => 
   await rejectsWith(verify(world, TOKEN), "ChallengeUserNotFoundError");
 
   assert.equal(world.users.calls.update, 0);
-  assert.equal(world.challenges.calls.markConsumed, 0);
+  assert.equal(world.challenges.calls.consumeOnce, 0);
 });
 
 test("verifyEmail refuses an email that was already verified", async () => {

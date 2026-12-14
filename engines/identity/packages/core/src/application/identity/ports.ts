@@ -150,9 +150,10 @@ export interface IdentityChallengeRecord {
  *
  * `insert` guarda un desafio recien emitido.
  *
- * `markConsumed` persiste el consumo que el agregado ya decidio: recibe el registro con su
- * `consumedAt` puesto y el adaptador lo escribe con un `UPDATE` por hash y proposito. No decide
- * nada; marcar consumido un desafio que no lo esta seria inventar un hecho.
+ * `consumeOnce` reclama el desafio en una sola escritura condicionada por hash, proposito, estado y
+ * vencimiento. Devuelve el registro ya consumido si la base gano la carrera, o `null` si no existe,
+ * ya fue consumido o vencio. El adaptador hace el `UPDATE ... WHERE` y el caso de uso no reconstruye
+ * la garantia con una lectura separada.
  *
  * `deleteByUserAndPurpose` borra **todos** los desafios del usuario para ese proposito —consumidos o
  * no— cuando se emite uno nuevo. Es la regla que impide acumular enlaces de recuperacion vivos: con
@@ -168,7 +169,11 @@ export interface IdentityChallengeRepository {
 
   insert(record: IdentityChallengeRecord): Promise<void>;
 
-  markConsumed(record: IdentityChallengeRecord): Promise<void>;
+  consumeOnce(
+    tokenHash: string,
+    purpose: ChallengePurpose,
+    now: Date,
+  ): Promise<IdentityChallengeRecord | null>;
 
   deleteByUserAndPurpose(userId: UserId, purpose: ChallengePurpose): Promise<void>;
 }

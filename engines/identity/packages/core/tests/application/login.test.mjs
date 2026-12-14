@@ -52,7 +52,7 @@ function setup({
     ids: createIdGenerator("session"),
     tokens: createTokenGenerator(),
     unitOfWork: createUnitOfWork(),
-    users: createUserRepository(users ?? [buildUser({ email: EMAIL })]),
+    users: createUserRepository(users ?? [buildUser({ email: EMAIL, emailVerifiedAt: NOW })]),
     credentials: createCredentialRepository(
       credentials ?? [buildCredential({ passwordHash: passwordHasher.encode(PASSWORD) })],
     ),
@@ -222,6 +222,16 @@ test("login with a wrong password and with an unknown email answer the same erro
   assert.equal(wrong.name, "InvalidCredentialsError");
   assert.equal(unknown.name, wrong.name);
   assert.equal(unknown.message, wrong.message);
+});
+
+test("login refuses an unverified email after proving the password", async () => {
+  const world = setup({ users: [buildUser({ email: EMAIL })] });
+
+  await rejectsWith(login(world), "EmailNotVerifiedError");
+
+  assert.equal(world.hasher.calls.verify, 1);
+  assert.equal(world.memberships.calls.findByUserAndCompany, 0);
+  assert.equal(world.sessions.calls.insert, 0);
 });
 
 test("login of an unknown email still pays for one password verification", async () => {

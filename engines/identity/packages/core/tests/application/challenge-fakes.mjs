@@ -32,7 +32,7 @@ export function createIdentityChallengeRepository(initial = []) {
   const keyOf = (record) => `${record.challenge.purpose}:${record.challenge.tokenHash}`;
   const idOf = (userId) => (typeof userId === "string" ? userId : userId.value);
   const items = new Map(initial.map((record) => [keyOf(record), record]));
-  const calls = { findByTokenHash: 0, insert: 0, markConsumed: 0, deleteByUserAndPurpose: 0 };
+  const calls = { findByTokenHash: 0, consumeOnce: 0, insert: 0, deleteByUserAndPurpose: 0 };
   const asked = [];
 
   return {
@@ -51,12 +51,21 @@ export function createIdentityChallengeRepository(initial = []) {
 
       return items.get(`${purpose}:${tokenHash}`) ?? null;
     },
+    async consumeOnce(tokenHash, purpose, now) {
+      calls.consumeOnce += 1;
+      const record = items.get(`${purpose}:${tokenHash}`) ?? null;
+
+      if (record === null || !record.challenge.isConsumableAt(now)) {
+        return null;
+      }
+
+      const consumed = record.challenge.consume(now, purpose);
+      const claimed = { userId: record.userId, challenge: consumed };
+      items.set(keyOf(claimed), claimed);
+      return claimed;
+    },
     async insert(record) {
       calls.insert += 1;
-      items.set(keyOf(record), record);
-    },
-    async markConsumed(record) {
-      calls.markConsumed += 1;
       items.set(keyOf(record), record);
     },
     async deleteByUserAndPurpose(userId, purpose) {

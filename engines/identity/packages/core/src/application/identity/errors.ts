@@ -100,6 +100,14 @@ export class AuthenticationError extends ApplicationError {
       "NotAMemberOfCompanyError",
     );
   }
+
+  /** La contrasena verifico, pero el usuario todavia no confirmo su correo (S13). */
+  static emailNotVerified(): AuthenticationError {
+    return new AuthenticationError(
+      "the account email has not been verified",
+      "EmailNotVerifiedError",
+    );
+  }
 }
 
 /**
