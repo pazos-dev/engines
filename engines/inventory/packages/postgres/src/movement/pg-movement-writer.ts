@@ -37,10 +37,10 @@ export class MovementReadBackError extends ApplicationError {
 /** Lo unico que hace falta saber del insert: si devolvio la fila es porque la escribio. */
 type InsertedRow = { readonly id: string };
 
-const INSERT = `insert into movement (company_id, id, article_id, reason, reference,
+const INSERT = `insert into movement (company_id, id, article_id, reason, reference, actor_id,
   origin_warehouse_id, origin_lot_id, origin_location_id, destination_warehouse_id,
   destination_lot_id, destination_location_id, quantity, occurred_at)
-values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 on conflict (company_id, id) do nothing
 returning id`;
 
@@ -125,6 +125,9 @@ export class PgMovementWriter implements MovementWriter {
         movement.articleId.value,
         movement.reason,
         movement.reference,
+        // El actor es un dato del hecho y `null` es un hecho del sistema: la columna no distingue
+        // "no se sabe" de "no hubo", porque no hay otra respuesta que darle a la auditoria.
+        movement.actorId,
         movement.origin?.value ?? null,
         declaredLot(movement, "out"),
         movement.originLocation?.value ?? null,

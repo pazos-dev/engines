@@ -9,11 +9,12 @@ export interface MovementWriterContractFactory {
   readonly createWriter: () => MovementWriter | Promise<MovementWriter>;
 }
 
-function sampleMovement(id: string): Movement {
+function sampleMovement(id: string, actorId: string | null = null): Movement {
   return new Movement({
     id,
     articleId: "ART-1",
     reason: "purchase",
+    actorId,
     originWarehouseId: null,
     destinationWarehouseId: "WH-1",
     destinationLocationId: "LOC-1",
@@ -73,5 +74,26 @@ export function movementWriterContract({ createWriter }: MovementWriterContractF
       ]),
       [["WH-1", "in", "LOC-1"]],
     );
+  });
+
+  test("movement writer hands back the actor of the stored movement", async () => {
+    const writer = await createWriter();
+    await writer.insert(sampleMovement("MOV-1", "  USER-7  "));
+
+    const insertion = await writer.insert(sampleMovement("MOV-1", "  USER-7  "));
+
+    ok(insertion.status === "alreadyRecorded");
+    // El actor es un dato del hecho: vuelve recortado, como se declaro.
+    equal(insertion.movement.actorId, "USER-7");
+  });
+
+  test("movement writer hands back a null actor for a movement of the system", async () => {
+    const writer = await createWriter();
+    await writer.insert(sampleMovement("MOV-1"));
+
+    const insertion = await writer.insert(sampleMovement("MOV-1"));
+
+    ok(insertion.status === "alreadyRecorded");
+    equal(insertion.movement.actorId, null);
   });
 }

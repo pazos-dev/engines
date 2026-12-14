@@ -83,6 +83,25 @@ export class MovementRules {
     return TextRules.normalizeText(value);
   }
 
+  /**
+   * Identidad opaca de quien registro el hecho.
+   *
+   * Ausente es `null` y significa un hecho del sistema, sin actor conocido: no todo hecho lo tiene y
+   * exigirlo romperia cada punto de registro. Presente es texto recortado, como toda identidad de este
+   * dominio; que signifique algo es de `identity` y el inventario no lo interpreta.
+   */
+  static actorOrNull(value: string | null | undefined): string | null {
+    if (value === null || value === undefined) {
+      return null;
+    }
+
+    if (!TextRules.isNonEmptyText(value)) {
+      throw MovementError.invalidActor();
+    }
+
+    return TextRules.normalizeText(value);
+  }
+
   static kind(effects: readonly StockEffect[]): MovementKind {
     const [first, second] = effects;
 
