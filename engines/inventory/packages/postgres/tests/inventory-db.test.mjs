@@ -11,6 +11,7 @@ import {
   resetDatabase,
 } from "./support/database.mjs";
 import { seedLocation, seedWarehouse } from "./support/seed.mjs";
+import { silentAlerts } from "./support/alerts.mjs";
 
 const pool = createPool();
 // La empresa es el alcance de la instancia: toda fachada de esta suite se arma con la misma.
@@ -80,12 +81,14 @@ test("the facade hands the core the dependencies of a registration", async () =>
     company: COMPANY,
     describe: async () => null,
   };
+  const alerts = silentAlerts();
 
-  const dependencies = db.movementDependencies(articles, lots);
+  const dependencies = db.movementDependencies(articles, lots, alerts);
 
-  // Las diez claves son las que `MovementDependencies` declara; los catalogos son los que se pasaron y el
-  // orden de ingreso lo aporta el motor, porque es una lectura de su propio historial.
+  // Las once claves son las que `MovementDependencies` declara; los catalogos y el sink son los que se
+  // pasaron y el orden de ingreso lo aporta el motor, porque es una lectura de su propio historial.
   assert.deepEqual(Object.keys(dependencies).toSorted(), [
+    "alerts",
     "arrivals",
     "articles",
     "locations",
@@ -99,6 +102,7 @@ test("the facade hands the core the dependencies of a registration", async () =>
   ]);
   assert.equal(dependencies.articles, articles);
   assert.equal(dependencies.lots, lots);
+  assert.equal(dependencies.alerts, alerts);
   assert.equal(dependencies.arrivals, db.lotArrivals);
   assert.equal(dependencies.unitOfWork, db.unitOfWork);
   assert.equal(dependencies.stocks, db.stocks.repository);

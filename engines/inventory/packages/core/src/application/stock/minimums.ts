@@ -1,7 +1,14 @@
 import { ArticleId } from "../../domain/shared/index.js";
 import { StockMinimum, type StockMinimumDto } from "../../domain/stock/index.js";
 import { WarehouseId } from "../../domain/warehouse/index.js";
-import type { StockMinimumKey, StockMinimumReader, StockMinimumWriter } from "./ports.js";
+import { PaginationRules } from "../shared/pagination/rules.js";
+import type { Page } from "../shared/pagination/page.js";
+import type {
+  BelowMinimumEntry,
+  StockMinimumKey,
+  StockMinimumReader,
+  StockMinimumWriter,
+} from "./ports.js";
 
 /** El par llega como texto porque viene del borde; la identidad se valida antes de tocar el puerto. */
 export interface StockMinimumKeyInput {
@@ -57,5 +64,26 @@ export class StockMinimumQueries {
     inputs: readonly StockMinimumKeyInput[],
   ): Promise<readonly StockMinimum[]> {
     return reader.findMany(inputs.map(key));
+  }
+
+  /**
+   * Una pagina de los pares que hoy estan bajo su minimo, desde el cursor: es la otra pregunta del
+   * mismo concepto —que minimos no se alcanzan—, con otro recorrido.
+   *
+   * La pagina y el cursor se validan aca, antes del puerto, y el caso de uso pide `limit + 1` para
+   * responder `hasMore` sin exigirle un `COUNT` al adaptador. La disponible y el minimo ya vienen del
+   * adaptador: el caso de uso no resta nada, porque la cuenta es la misma que hace el registro y dos
+   * formulas serian dos respuestas del mismo par.
+   */
+  static async listBelowAfter(
+    reader: StockMinimumReader,
+    after: StockMinimumKeyInput | null,
+    limit: number,
+  ): Promise<Page<BelowMinimumEntry>> {
+    const pageSize = PaginationRules.limit(limit);
+
+    const found = await reader.listBelowAfter(after === null ? null : key(after), pageSize + 1);
+
+    return { items: found.slice(0, pageSize), hasMore: found.length > pageSize };
   }
 }

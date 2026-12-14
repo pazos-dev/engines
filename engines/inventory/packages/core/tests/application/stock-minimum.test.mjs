@@ -2,11 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  ArticleId,
   ArticleIdError,
+  Quantity,
   StockMinimum,
   StockMinimumCommands,
   StockMinimumQueries,
   WarehouseError,
+  WarehouseId,
 } from "../../dist/index.js";
 
 const article = "ART-1";
@@ -69,7 +72,54 @@ function createForbiddenStore() {
     throw new Error("the port must not be asked with an invalid identity");
   };
 
-  return { reader: { findMany: refuse }, writer: { save: refuse, remove: refuse } };
+  return {
+    reader: { findMany: refuse, listBelowAfter: refuse },
+    writer: { save: refuse, remove: refuse },
+  };
+}
+
+/**
+ * Doble de la lectura global: guarda los pares con su disponible y su minimo, y pagina por keyset en
+ * el orden del contrato —articulo y almacen— recortando con el `limit` que recibe. Apunta cada
+ * peticion para ver el cursor que viaja al puerto y la sonda de `limit + 1` que pide el caso de uso.
+ */
+function createBelowStore(entries = []) {
+  const calls = [];
+
+  const reader = {
+    findMany: async () => [],
+    listBelowAfter: async (after, limit) => {
+      calls.push({ after, limit });
+      const position = (entry) => `${entry.articleId}|${entry.warehouseId}`;
+      const under = entries
+        .filter((entry) => entry.available.value < entry.minimum.value)
+        .toSorted((left, right) => position(left).localeCompare(position(right)))
+        .filter(
+          (entry) =>
+            after === null ||
+            position(entry) > `${after.articleId.value}|${after.warehouseId.value}`,
+        );
+
+      return under.slice(0, limit).map((entry) => ({
+        articleId: new ArticleId(entry.articleId),
+        warehouseId: new WarehouseId(entry.warehouseId),
+        available: entry.available,
+        minimum: entry.minimum,
+      }));
+    },
+  };
+
+  return { reader, calls: () => calls };
+}
+
+/** Un par de la lectura global, con la disponible y el minimo que el adaptador ya calculo. */
+function below(articleId, warehouseId, availableValue, minimumValue) {
+  return {
+    articleId,
+    warehouseId,
+    available: new Quantity(availableValue),
+    minimum: new Quantity(minimumValue),
+  };
 }
 
 test("setting a minimum saves it once and reading it back returns it", async () => {
@@ -150,6 +200,85 @@ test("listing minimums asks the reader once for the whole set of keys", async ()
     [`${article}|${first}`, `${otherArticle}|${first}`].toSorted(),
   );
   assert.deepEqual(store.calls, { findMany: 1, save: 0, remove: 0 });
+});
+
+test("the global below-minimum reading pages by keyset with the limit + 1 probe", async () => {
+  const store = createBelowStore([
+    below(article, first, 2, 5),
+    below(article, second, 0, 7),
+    below(otherArticle, first, 1, 4),
+    // Un par por encima de su minimo: la lectura es de lo que esta debajo, no de todo lo que tiene minimo.
+    below(otherArticle, second, 9, 4),
+  ]);
+
+  const head = await StockMinimumQueries.listBelowAfter(store.reader, null, 2);
+
+  assert.equal(head.items.length, 2);
+  assert.equal(head.hasMore, true);
+  // El caso de uso pide uno de mas para responder `hasMore` sin exigirle un `COUNT` al adaptador.
+  assert.equal(store.calls()[0].limit, 3);
+  assert.equal(store.calls()[0].after, null);
+  assert.deepEqual(
+    head.items.map((entry) => `${entry.articleId.value}|${entry.warehouseId.value}`),
+    [`${article}|${first}`, `${article}|${second}`],
+  );
+  // La disponible del par viaja tal como la calculo el adaptador: fisica menos reservas activas.
+  assert.deepEqual(
+    head.items.map((entry) => `${entry.available.value}|${entry.minimum.value}`),
+    ["2|5", "0|7"],
+  );
+
+  const last = head.items[head.items.length - 1];
+  const tail = await StockMinimumQueries.listBelowAfter(
+    store.reader,
+    { articleId: last.articleId.value, warehouseId: last.warehouseId.value },
+    2,
+  );
+
+  // El cursor es el ultimo par leido y la pagina siguiente es el tramo que va despues: sin repetir
+  // ni saltear, que es lo que hace que paginas consecutivas compongan una sola secuencia.
+  assert.deepEqual(
+    tail.items.map((entry) => `${entry.articleId.value}|${entry.warehouseId.value}`),
+    [`${otherArticle}|${first}`],
+  );
+  assert.equal(tail.hasMore, false);
+  assert.equal(store.calls()[1].after.articleId.value, article);
+  assert.equal(store.calls()[1].after.warehouseId.value, second);
+});
+
+test("the global below-minimum reading does not report more when the page fits the limit", async () => {
+  const store = createBelowStore([below(article, first, 2, 5), below(article, second, 0, 7)]);
+
+  const page = await StockMinimumQueries.listBelowAfter(store.reader, null, 2);
+
+  // La sonda vuelve con dos y el recorte no sobra: `hasMore` no puede inventar una pagina mas.
+  assert.equal(page.items.length, 2);
+  assert.equal(page.hasMore, false);
+  assert.equal(store.calls()[0].limit, 3);
+});
+
+test("the global below-minimum reading answers an empty page when nothing is below", async () => {
+  const store = createBelowStore([below(article, first, 9, 5)]);
+
+  const page = await StockMinimumQueries.listBelowAfter(store.reader, null, 2);
+
+  assert.deepEqual(page.items, []);
+  assert.equal(page.hasMore, false);
+});
+
+test("the global below-minimum reading rejects an invalid cursor before the port", async () => {
+  const store = createForbiddenStore();
+
+  await assert.rejects(
+    () =>
+      StockMinimumQueries.listBelowAfter(store.reader, { articleId: "  ", warehouseId: first }, 2),
+    (error) => error instanceof ArticleIdError && error.name === "InvalidArticleIdError",
+  );
+  await assert.rejects(
+    () =>
+      StockMinimumQueries.listBelowAfter(store.reader, { articleId: article, warehouseId: " " }, 2),
+    (error) => error instanceof WarehouseError && error.name === "InvalidWarehouseIdError",
+  );
 });
 
 test("an invalid identity is rejected before the port is asked", async () => {

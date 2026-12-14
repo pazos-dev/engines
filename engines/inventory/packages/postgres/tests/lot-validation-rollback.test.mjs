@@ -14,6 +14,7 @@ import {
 import { InventoryDb } from "../dist/index.js";
 import { TEST_APPLICATION_ROLE, createPool, resetDatabase } from "./support/database.mjs";
 import { seedLocation, seedWarehouse } from "./support/seed.mjs";
+import { silentAlerts } from "./support/alerts.mjs";
 
 const pool = createPool();
 const COMPANY = new CompanyId("lot-validation-rollback");
@@ -96,7 +97,7 @@ function chain(lots) {
     engine,
     insertions,
     dependencies: {
-      ...engine.movementDependencies(articles, lots),
+      ...engine.movementDependencies(articles, lots, silentAlerts()),
       minimums,
       reservations,
       reservationWriter,

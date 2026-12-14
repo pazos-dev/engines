@@ -11,6 +11,7 @@ export type { StockLevels } from "./levels.js";
 export type {
   LotArrivalKey,
   LotArrivalReader,
+  BelowMinimumEntry,
   StockFilter,
   StockKey,
   StockMinimumKey,

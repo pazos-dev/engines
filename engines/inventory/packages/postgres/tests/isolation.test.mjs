@@ -5,6 +5,7 @@ import { ArticleId, Movement, Warehouse, WarehouseId } from "@pazos-dev/inventor
 
 import { InventoryDb } from "../dist/index.js";
 import { TEST_APPLICATION_ROLE, createPool, resetDatabase } from "./support/database.mjs";
+import { silentAlerts } from "./support/alerts.mjs";
 
 // Aislamiento entre empresas, probado por la superficie publica del motor.
 //
@@ -197,7 +198,7 @@ test("a catalogue that answers for another company is refused before it answers"
   const ownLots = { ...foreignLots, company: alfa.session.requireCompany() };
 
   assert.throws(
-    () => alfa.movementDependencies(foreign, ownLots),
+    () => alfa.movementDependencies(foreign, ownLots, silentAlerts()),
     (error) => error.name === "CatalogScopeMismatchError",
   );
 
@@ -208,13 +209,18 @@ test("a catalogue that answers for another company is refused before it answers"
       alfa.movementDependencies(
         { ...foreign, company: alfa.session.requireCompany() },
         foreignLots,
+        silentAlerts(),
       ),
     (error) => error.name === "CatalogScopeMismatchError",
   );
 
   // Y los de la misma empresa arman sin ruido: el guardia rechaza el ajeno, no cualquier catalogo.
   assert.ok(
-    alfa.movementDependencies({ ...foreign, company: alfa.session.requireCompany() }, ownLots),
+    alfa.movementDependencies(
+      { ...foreign, company: alfa.session.requireCompany() },
+      ownLots,
+      silentAlerts(),
+    ),
   );
 });
 

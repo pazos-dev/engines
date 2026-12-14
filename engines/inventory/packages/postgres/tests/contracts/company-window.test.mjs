@@ -20,6 +20,7 @@ import {
 } from "../../dist/index.js";
 import { TEST_APPLICATION_ROLE, createPool, resetDatabase } from "../support/database.mjs";
 import { seedLocation, seedWarehouse } from "../support/seed.mjs";
+import { silentAlerts } from "../support/alerts.mjs";
 
 const pool = createPool();
 // Dos empresas sobre la misma base y con los mismos codigos de almacen: lo unico que las separa es el
@@ -234,7 +235,7 @@ test("a registration of another company does not wait for the rebuild window", a
   const beta = InventoryDb.fromPool(pool, BETA.value, { applicationRole: TEST_APPLICATION_ROLE });
   let registered = false;
   const registration = MovementCommands.register(
-    beta.movementDependencies(articles, lots),
+    beta.movementDependencies(articles, lots, silentAlerts()),
     purchase("MOV-BETA", 5),
   ).then((result) => {
     registered = true;

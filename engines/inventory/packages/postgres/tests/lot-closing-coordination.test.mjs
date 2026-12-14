@@ -6,6 +6,7 @@ import { ArticleId, CompanyId, MovementCommands, WarehouseId } from "@pazos-dev/
 import { InventoryDb } from "../dist/index.js";
 import { TEST_APPLICATION_ROLE, createPool, resetDatabase } from "./support/database.mjs";
 import { seedWarehouse } from "./support/seed.mjs";
+import { silentAlerts } from "./support/alerts.mjs";
 
 // El patron de coordinacion del maestro de lotes, pineado contra una base real.
 //
@@ -169,7 +170,7 @@ test("the close of a lot waits for the movement transaction that locked its row"
   const lots = lotCatalog(engine, { lock: true, described, release });
 
   const registration = MovementCommands.register(
-    engine.movementDependencies(articles, lots),
+    engine.movementDependencies(articles, lots, silentAlerts()),
     purchase(),
   );
 
@@ -212,7 +213,7 @@ test("without the row lock the close goes through while the movement is still op
   const lots = lotCatalog(engine, { lock: false, described, release });
 
   const registration = MovementCommands.register(
-    engine.movementDependencies(articles, lots),
+    engine.movementDependencies(articles, lots, silentAlerts()),
     purchase(),
   );
 
