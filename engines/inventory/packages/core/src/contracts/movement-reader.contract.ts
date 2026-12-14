@@ -4,6 +4,8 @@ import test from "node:test";
 import type { PageQuery } from "../application/shared/index.js";
 import type { MovementReader } from "../application/movement/index.js";
 import { ArticleId } from "../domain/shared/index.js";
+import { LotId } from "../domain/stock/index.js";
+import { Quantity } from "../domain/shared/value-objects/quantity.js";
 import { Movement, type MovementId } from "../domain/movement/index.js";
 
 /**
@@ -177,6 +179,56 @@ export function movementReaderContract({
         [
           ["WH-1", "out", "LOC-1"],
           ["WH-2", "in", "LOC-2"],
+        ],
+      ],
+    );
+  });
+
+  test("movement reader hands back the allocation the movement stores", async () => {
+    // Una salida sin lote repartida por primera entrada: el reparto se guarda con el hecho, asi que el
+    // historial lo devuelve como estaba y no lo recalcula.
+    const allocated = new Movement({
+      id: "MOV-ALLOCATED",
+      articleId: "ART-1",
+      reason: "sale",
+      originWarehouseId: "WH-1",
+      destinationWarehouseId: null,
+      quantity: 20,
+      occurredAt: JANUARY,
+    }).withAllocation([
+      { direction: "out", lotId: new LotId("LOT-2"), locationId: null, quantity: new Quantity(15) },
+      { direction: "out", lotId: new LotId("LOT-1"), locationId: null, quantity: new Quantity(5) },
+    ]);
+    const reader = await createReader([allocated]);
+
+    const listed = await reader.list(page(1, 0));
+
+    // El reparto es un conjunto de identidades: el orden de las filas no forma parte de lo que el lector
+    // promete, la cantidad de cada identidad si.
+    deepEqual(
+      listed.map((movement) =>
+        movement.allocation
+          .map((entry) => [entry.direction, entry.lotId?.value ?? null, entry.quantity.value])
+          .toSorted(),
+      ),
+      [
+        [
+          ["out", "LOT-1", 5],
+          ["out", "LOT-2", 15],
+        ],
+      ],
+    );
+    // Los efectos del hecho leido son los del reparto: una identidad por lote alcanzado.
+    deepEqual(
+      listed.map((movement) =>
+        movement.effects
+          .map((effect) => [effect.direction, effect.lotId?.value ?? null])
+          .toSorted(),
+      ),
+      [
+        [
+          ["out", "LOT-1"],
+          ["out", "LOT-2"],
         ],
       ],
     );

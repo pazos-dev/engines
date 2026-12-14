@@ -45,6 +45,12 @@ export class MovementError extends DomainError {
     return new MovementError(message, "InvalidMovementReferenceError");
   }
 
+  /**
+   * Falta el lote de una entrada.
+   *
+   * Solo la entrada lo exige: crear existencia nueva bajo un lote es nombrar el lote. La salida de un
+   * articulo con lotes puede omitirlo y el motor la reparte por primera entrada.
+   */
   static lotRequired(
     message = "the article requires a lot on every effect of the movement",
   ): MovementError {

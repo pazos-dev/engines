@@ -182,12 +182,14 @@ export class MovementRules {
   /**
    * La politica del articulo decide si el hecho declara lote.
    *
-   * No se adivina ni se reparte: si el articulo se sigue por lote, cada lado del movimiento tiene
-   * que declararlo; si no se sigue por lote, declararlo apuntaria a una existencia que no existe.
+   * La entrada lo exige: crear existencia nueva bajo un lote es nombrar el lote. La salida puede
+   * omitirlo, y entonces el motor reparte la cantidad por primera entrada del lote y por ubicacion
+   * (`allocateOutbound`); el caso de uso es el unico que puede repartir, porque necesita la existencia
+   * guardada. Si no se sigue por lote, declararlo apuntaria a una existencia que no existe.
    */
   static assertLotPolicy(effects: readonly StockEffect[], policy: LotPolicy): void {
     if (policy === "required") {
-      if (effects.some((effect) => effect.lotId === null)) {
+      if (effects.some((effect) => effect.direction === "in" && effect.lotId === null)) {
         throw MovementError.lotRequired();
       }
 
@@ -196,6 +198,91 @@ export class MovementRules {
 
     if (effects.some((effect) => effect.lotId !== null)) {
       throw MovementError.lotNotAllowed();
+    }
+  }
+
+  /**
+   * Lo que el movimiento aplica a la existencia, en orden: un efecto por identidad y la cantidad que le
+   * toca.
+   *
+   * Sin asignacion, cada efecto declarado lleva la cantidad entera del hecho. Con asignacion, el lado
+   * repartido se abre en una identidad por entrada —el almacen lo sigue diciendo el efecto declarado— y
+   * la cantidad es la que el reparto ya resolvio como dato (D5). Ni se reparte aca ni se consulta el
+   * orden de llegada: la asignacion entra entera o no entra.
+   */
+  static applications(
+    effects: readonly StockEffect[],
+    quantity: Quantity,
+    allocation: readonly MovementAllocationEntry[],
+  ): readonly StockApplication[] {
+    if (allocation.length === 0) {
+      return Object.freeze(effects.map((effect) => Object.freeze({ effect, quantity })));
+    }
+
+    MovementRules.assertAllocation(effects, quantity, allocation);
+
+    const applications: StockApplication[] = [];
+
+    for (const effect of effects) {
+      const entries = allocation.filter((entry) => entry.direction === effect.direction);
+
+      if (entries.length === 0) {
+        applications.push(Object.freeze({ effect, quantity }));
+        continue;
+      }
+
+      for (const entry of entries) {
+        applications.push(
+          Object.freeze({
+            effect: Object.freeze({
+              warehouseId: effect.warehouseId,
+              lotId: entry.lotId,
+              locationId: entry.locationId,
+              direction: effect.direction,
+            } as const),
+            quantity: entry.quantity,
+          }),
+        );
+      }
+    }
+
+    return Object.freeze(applications);
+  }
+
+  /**
+   * La asignacion resuelta tiene que describir el mismo hecho: un lado que el movimiento no tiene no se
+   * puede repartir, y la parte de un lado suma la cantidad del hecho.
+   *
+   * Lo segundo no es cosmetico: aplicar un reparto que no suma dejaria una existencia que el historial
+   * no puede explicar, ni al aplicar ni al reconstruir.
+   */
+  private static assertAllocation(
+    effects: readonly StockEffect[],
+    quantity: Quantity,
+    allocation: readonly MovementAllocationEntry[],
+  ): void {
+    const declared = new Set(effects.map((effect) => effect.direction));
+    const totals = new Map<"in" | "out", number>([
+      ["in", 0],
+      ["out", 0],
+    ]);
+
+    for (const entry of allocation) {
+      if (!declared.has(entry.direction)) {
+        throw MovementError.missingWarehouse(
+          "the movement allocation names a side the movement does not have",
+        );
+      }
+
+      totals.set(entry.direction, (totals.get(entry.direction) ?? 0) + entry.quantity.value);
+    }
+
+    for (const total of totals.values()) {
+      if (total !== 0 && total !== quantity.value) {
+        throw MovementError.invalidQuantity(
+          "the movement allocation does not add up to the movement quantity",
+        );
+      }
     }
   }
 }
@@ -210,4 +297,23 @@ export interface StockEffect {
   readonly lotId: LotId | null;
   readonly locationId: LocationId | null;
   readonly direction: "in" | "out";
+}
+
+/** Un efecto y la cantidad que el movimiento le aplica: la existencia se mueve con los dos. */
+export interface StockApplication {
+  readonly effect: StockEffect;
+  readonly quantity: Quantity;
+}
+
+/**
+ * Una entrada del reparto resuelto: la identidad que recibe la cantidad, en el lado del hecho.
+ *
+ * Lleva el lado porque es lo que el historial guarda —una fila por identidad y por lado— y el almacen
+ * no, porque ya lo dice el efecto declarado de ese lado.
+ */
+export interface MovementAllocationEntry {
+  readonly direction: "in" | "out";
+  readonly lotId: LotId | null;
+  readonly locationId: LocationId | null;
+  readonly quantity: Quantity;
 }

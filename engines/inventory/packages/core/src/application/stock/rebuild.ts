@@ -73,14 +73,17 @@ export class StockRebuild {
           for (const movement of page) {
             movements += 1;
 
-            for (const effect of movement.effects) {
+            // Efecto por efecto con su cantidad: un movimiento repartido por FIFO aplica la parte de cada
+            // identidad tal como se guardo, y esta reconstruccion no vuelve a repartir ni consulta el orden
+            // de llegada (S6).
+            for (const { effect, quantity } of movement.applications) {
               const key = stockIdentity(movement.articleId, effect);
               const current =
                 rebuilt.get(key) ??
                 Stock.zero(movement.articleId, effect.warehouseId, effect.lotId, effect.locationId);
 
               try {
-                rebuilt.set(key, MovementRules.applyTo(effect, current, movement.quantity));
+                rebuilt.set(key, MovementRules.applyTo(effect, current, quantity));
               } catch (error) {
                 if (error instanceof StockError && error.name === "InsufficientStockError") {
                   throw StockRebuildError.inconsistentHistory(movement.id, error);

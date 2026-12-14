@@ -4,9 +4,12 @@ import test from "node:test";
 import {
   ApplicationError,
   ArticleId,
+  LotId,
+  lotIdentity,
   Movement,
   MovementCommands,
   PaginationError,
+  Quantity,
   Stock,
   StockError,
   StockRebuild,
@@ -673,6 +676,7 @@ test("rebuilding the history after registering the movements reproduces the stor
 function createLedger() {
   const movements = new Map();
   const stocks = new Map();
+  const allocations = { written: 0 };
 
   const movementStore = {
     insert: async (item) => {
@@ -683,6 +687,12 @@ function createLedger() {
 
       movements.set(item.id.value, item);
       return { status: "inserted" };
+    },
+    // El adaptador guarda la asignacion junto al hecho: el historial que se lee despues devuelve el
+    // movimiento repartido, que es lo que la reconstruccion tiene que aplicar.
+    insertAllocation: async (movement) => {
+      allocations.written += 1;
+      movements.set(movement.id.value, movement);
     },
     findById: async (id) => movements.get(id.value) ?? null,
     list: async (query) => [...movements.values()].slice(query.offset, query.offset + query.limit),
@@ -742,6 +752,7 @@ function createLedger() {
     stocks: stockStore,
     unitOfWork: { run: async (task) => task() },
     all: () => [...stocks.values()],
+    allocations: () => allocations,
   };
 }
 
@@ -894,4 +905,135 @@ test("rebuilding after registering located movements reproduces the stored stock
   assert.equal(result.movements, 2);
   assert.deepEqual(describeLocatedStocks(result.stocks), describeLocatedStocks(ledger.all()));
   assert.deepEqual(describeLocatedStocks(store.all()), describeLocatedStocks(ledger.all()));
+});
+
+test("rebuilding applies the allocation the movement stores instead of recomputing the split", async () => {
+  const history = createHistory([
+    movementOf("MOV-1", new Date("2026-01-01T00:00:00.000Z"), {
+      destinationLotId: lot,
+      quantity: 30,
+    }),
+    movementOf("MOV-2", new Date("2026-01-02T00:00:00.000Z"), {
+      destinationLotId: "LOT-2",
+      quantity: 20,
+    }),
+    // El reparto guardado no es el que saldria de repartir por primera entrada —ese empezaria por
+    // LOT-1—: la reconstruccion aplica lo que el hecho dejo guardado y no vuelve a repartir.
+    movementOf("MOV-3", new Date("2026-01-03T00:00:00.000Z"), {
+      reason: "sale",
+      originWarehouseId: first,
+      destinationWarehouseId: null,
+      quantity: 20,
+    }).withAllocation([
+      { direction: "out", lotId: new LotId("LOT-2"), locationId: null, quantity: new Quantity(15) },
+      { direction: "out", lotId: new LotId(lot), locationId: null, quantity: new Quantity(5) },
+    ]),
+  ]);
+  const store = createStore();
+  const unitOfWork = createUnitOfWork();
+
+  const result = await rebuild(rebuildDeps({ history, store, unitOfWork: unitOfWork.unitOfWork }));
+
+  assert.equal(result.movements, 3);
+  assert.equal(result.stocks.length, 2);
+  assert.deepEqual(describeStocks(result.stocks), [
+    `${article}|${first}|${lot}|25`,
+    `${article}|${first}|LOT-2|5`,
+  ]);
+  assert.deepEqual(describeStocks(store.all()), describeStocks(result.stocks));
+});
+
+test("rebuilding after registering a lotless outbound reproduces the stored split", async () => {
+  const occurred = (day) => new Date(`2026-01-0${day}T00:00:00.000Z`);
+
+  const ledger = createLedger();
+  const articles = { describe: async () => ({ exists: true, lotPolicy: "required" }) };
+  // El maestro conoce los dos lotes: son del articulo y nacieron en el almacen de destino.
+  const lots = {
+    describe: async () => ({
+      articleId: new ArticleId(article),
+      warehouseId: new WarehouseId(first),
+      closedAt: null,
+    }),
+  };
+  // El orden de ingreso lo cuenta el historial: LOT-1 entro antes que LOT-2.
+  const arrivals = {
+    firstEntryOrder: async (keys) =>
+      new Map(
+        keys.flatMap((key) => {
+          const seq = { [lot]: 1, "LOT-2": 2 }[key.lotId?.value ?? ""];
+
+          return seq === undefined
+            ? []
+            : [[lotIdentity(key.articleId, key.warehouseId, key.lotId), seq]];
+        }),
+      ),
+  };
+  const dependencies = {
+    movements: ledger.movements,
+    stocks: ledger.stocks,
+    articles,
+    lots,
+    arrivals,
+    // Ningun par tiene minimo y ningun hecho tiene reserva: el registro no vuelve a leer por ellos.
+    minimums: { findMany: async () => [] },
+    reservations: { findActiveFor: async () => [] },
+    reservationWriter: { updateStatus: async () => false },
+    locations: { existsIn: async () => true },
+    unitOfWork: ledger.unitOfWork,
+  };
+  const history = [
+    {
+      id: "MOV-1",
+      articleId: article,
+      reason: "purchase",
+      originWarehouseId: null,
+      destinationWarehouseId: first,
+      destinationLotId: lot,
+      quantity: 10,
+      occurredAt: occurred(1),
+    },
+    {
+      id: "MOV-2",
+      articleId: article,
+      reason: "purchase",
+      originWarehouseId: null,
+      destinationWarehouseId: first,
+      destinationLotId: "LOT-2",
+      quantity: 10,
+      occurredAt: occurred(2),
+    },
+    // La salida no nombra lote: el motor reparte por primera entrada y guarda el reparto.
+    {
+      id: "MOV-SALE",
+      articleId: article,
+      reason: "sale",
+      originWarehouseId: first,
+      destinationWarehouseId: null,
+      quantity: 12,
+      occurredAt: occurred(3),
+    },
+  ];
+
+  for (const dto of history) {
+    await MovementCommands.register(dependencies, dto);
+  }
+
+  assert.equal(ledger.allocations().written, 1);
+  assert.deepEqual(describeStocks(ledger.all()), [
+    `${article}|${first}|${lot}|0`,
+    `${article}|${first}|LOT-2|8`,
+  ]);
+
+  const store = createStore();
+  const unitOfWork = createUnitOfWork();
+
+  const result = await rebuild({
+    movements: ledger.movements,
+    stocks: store.repository,
+    unitOfWork: unitOfWork.unitOfWork,
+  });
+
+  assert.equal(result.movements, 3);
+  assert.deepEqual(describeStocks(result.stocks), describeStocks(ledger.all()));
 });
