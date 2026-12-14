@@ -67,6 +67,14 @@ export class CompanyMemberships {
     const target = this.require(membershipId);
     const actor = this.require(actorMembershipId);
 
+    // Quien autoriza una baja tiene que estar activo, decida sobre un owner o sobre un miembro
+    // (S18): la comprobacion corre antes de mirar al objetivo, porque un actor suspendido o
+    // removido no gobierna nada, y si dependiera de quien le toca volveria a mandar sobre los
+    // miembros que no son owners.
+    if (!actor.isActive) {
+      throw OwnershipError.inactiveActor();
+    }
+
     if (this.isOwner(target)) {
       if (!this.isOwner(actor)) {
         throw OwnershipError.adminCannotChangeOwner();

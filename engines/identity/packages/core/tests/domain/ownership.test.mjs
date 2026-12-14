@@ -316,10 +316,22 @@ test("a suspended owner cannot remove another owner", () => {
   const suspended = aMembership("m-b", [OWNER], { status: "suspended" });
   const team = aTeam(active, suspended);
 
-  assert.throws(
-    () => team.remove(active.id, suspended.id),
-    aRefusal("InactiveActorCannotChangeOwnerError"),
-  );
+  assert.throws(() => team.remove(active.id, suspended.id), aRefusal("InactiveActorError"));
+});
+
+test("a suspended or removed actor cannot remove an active member", () => {
+  for (const status of ["suspended", "removed"]) {
+    const team = aTeam(
+      aMembership("m-1", [OWNER]),
+      aMembership("m-victim", [MEMBER]),
+      aMembership("m-actor", [MEMBER], { status }),
+    );
+
+    assert.throws(
+      () => team.remove(new MembershipId("m-victim"), new MembershipId("m-actor")),
+      aRefusal("InactiveActorError"),
+    );
+  }
 });
 
 test("a suspended owner cannot demote another owner", () => {

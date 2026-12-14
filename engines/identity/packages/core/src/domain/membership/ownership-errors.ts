@@ -45,6 +45,18 @@ export class OwnershipError extends DomainError {
   }
 
   /**
+   * Una baja la autoriza alguien activo, sea quien sea el objetivo. La comprobacion corre antes de
+   * mirar al objetivo: si dependiera de quien le toca, un actor suspendido o removido podria
+   * remover a los miembros que no son owners.
+   */
+  static inactiveActor(): OwnershipError {
+    return new OwnershipError(
+      "a member who is not active cannot remove another member",
+      "InactiveActorError",
+    );
+  }
+
+  /**
    * Una membresia suspendida conserva el rol `owner`, pero no gobierna: quien no esta activo no
    * decide sobre el ownership de los demas. Sin esto, suspender a un owner no le quita el mando.
    */
