@@ -70,3 +70,9 @@ Estado: **implementado** en `feat/inventory-lot-validation` — T1 `41fb73c`, T2
   porque el seed repite códigos de lote entre artículos. Defecto preexistente encontrado y reportado
   (no arreglado, es anterior a la rama): `bench/src/fakes.mjs:16` pasa `company` como string plano y
   `movementDependencies` le llama `.equals`, así que el modo `engine` del bench ya fallaba en `main`.
+- **D8** — Follow-ups que dejó el verificador independiente (veredicto: approve con follow-ups): las
+  reservas siguen aceptando un `lotId` arbitrario sin validar (fuera de S1–S6, que hablan de «un
+  movimiento»); el defecto preexistente del bench deja el modo `engine` muerto también en `main`; y el
+  camino insert → describe → rollback solo está probado contra el falso UoW, sin composición propia
+  en postgres. Los dos ejemplos de README que quedaron desactualizados y el pineo de la política
+  «none» (el registro sin lote no consulta al maestro) se corrigieron en esta misma rama.
