@@ -41,6 +41,16 @@ function reservationOf(id, reference, quantity = 1, status = "active") {
   return status === "active" ? reservation : reservation.withStatus(status);
 }
 
+/** Reserva con vencimiento, para los casos del barrido: el instante lo aporta el caso. */
+function expiringReservationOf(id, reference, expiresAt, status = "active") {
+  const reservation = new Reservation({
+    ...reservationDto(id, reference),
+    expiresAt,
+  });
+
+  return status === "active" ? reservation : reservation.withStatus(status);
+}
+
 /** Doble del lector de existencias: solo responde por pares y cuenta cada lectura. */
 function createStockReader(initial = []) {
   const stocks = [...initial];
@@ -146,7 +156,14 @@ function lotFacts(id, { articleId: owner = article, warehouseId = first, closedA
  */
 function createReservationStore(initial = []) {
   const reservations = new Map(initial.map((reservation) => [reservation.id.value, reservation]));
-  const calls = { findById: 0, findActiveFor: 0, findByReference: 0, insert: 0, updateStatus: 0 };
+  const calls = {
+    findById: 0,
+    findActiveFor: 0,
+    findByReference: 0,
+    insert: 0,
+    updateStatus: 0,
+    expireDue: 0,
+  };
 
   const reader = {
     findById: async (id) => {
@@ -171,6 +188,12 @@ function createReservationStore(initial = []) {
         (reservation) => reservation.reference === reference,
       );
     },
+    // Las vencidas que el barrido marca: activas y con la fecha ya cumplida. No entra en `calls`
+    // para no mover las cuentas de los casos que ya comparan el objeto entero.
+    findSweepable: async (now) =>
+      [...reservations.values()].filter(
+        (reservation) => reservation.status === "active" && reservation.isExpiredAt(now),
+      ),
   };
 
   const writer = {
@@ -193,6 +216,25 @@ function createReservationStore(initial = []) {
 
       reservations.set(id.value, stored.withStatus(status));
       return true;
+    },
+    expireDue: async (now) => {
+      calls.expireDue += 1;
+      const swept = [];
+
+      // La condicion vive aca y no en una lectura previa: una reserva que otra transicion movio en
+      // el medio queda intocada, que es lo que el barrido le debe a su estado terminal.
+      for (const [id, stored] of reservations) {
+        if (
+          stored.status === "active" &&
+          stored.expiresAt !== null &&
+          stored.expiresAt.getTime() <= now.getTime()
+        ) {
+          reservations.set(id, stored.withStatus("expired"));
+          swept.push(stored.id);
+        }
+      }
+
+      return swept;
     },
   };
 
@@ -246,6 +288,7 @@ test("reserving inserts the reservation and returns it", async () => {
     findByReference: 0,
     insert: 1,
     updateStatus: 0,
+    expireDue: 0,
   });
 
   const found = await ReservationQueries.get(store.reader, "RSV-1");
@@ -613,6 +656,7 @@ test("releasing an active reservation moves it to released", async () => {
     findByReference: 0,
     insert: 0,
     updateStatus: 1,
+    expireDue: 0,
   });
 });
 
@@ -670,6 +714,7 @@ test("listing by reference returns every reservation of that reference", async (
     findByReference: 1,
     insert: 0,
     updateStatus: 0,
+    expireDue: 0,
   });
 });
 
@@ -721,6 +766,7 @@ test("repeating a reservation answers the stored one even when the available no 
     findByReference: 0,
     insert: 1,
     updateStatus: 0,
+    expireDue: 0,
   });
 });
 
@@ -737,4 +783,51 @@ test("consuming or releasing twice answers true both times", async () => {
   assert.equal((await ReservationQueries.get(store.reader, "RSV-1")).status, "consumed");
   // El segundo consume no vuelve a escribir: ya estaba en el estado pedido.
   assert.equal(store.calls.updateStatus, 1);
+});
+
+const NOW = new Date("2026-03-01T12:00:00.000Z");
+
+test("the sweep expires the due reservations and leaves the rest alone", async () => {
+  const store = createReservationStore([
+    expiringReservationOf("RSV-DUE", "SALE-1", new Date("2026-03-01T11:59:59.000Z")),
+    expiringReservationOf("RSV-NOT-YET", "SALE-2", new Date("2026-03-01T12:00:01.000Z")),
+    expiringReservationOf(
+      "RSV-CONSUMED",
+      "SALE-3",
+      new Date("2026-03-01T10:00:00.000Z"),
+      "consumed",
+    ),
+    reservationOf("RSV-NO-EXPIRY", "SALE-4"),
+  ]);
+
+  const swept = await ReservationCommands.sweepExpired(store.writer, NOW);
+
+  assert.equal(swept.length, 1);
+  assert.equal(swept[0].value, "RSV-DUE");
+  assert.equal((await ReservationQueries.get(store.reader, "RSV-DUE")).status, "expired");
+  assert.equal((await ReservationQueries.get(store.reader, "RSV-NOT-YET")).status, "active");
+  assert.equal((await ReservationQueries.get(store.reader, "RSV-CONSUMED")).status, "consumed");
+  assert.equal((await ReservationQueries.get(store.reader, "RSV-NO-EXPIRY")).status, "active");
+  // El barrido es una sola escritura condicional: no hay lectura previa que contar.
+  assert.equal(store.calls.expireDue, 1);
+});
+
+test("the sweep at the exact expiry expires the reservation: the expiry is the limit", async () => {
+  const store = createReservationStore([expiringReservationOf("RSV-DUE", "SALE-1", NOW)]);
+
+  assert.equal((await ReservationCommands.sweepExpired(store.writer, NOW)).length, 1);
+  assert.equal((await ReservationQueries.get(store.reader, "RSV-DUE")).status, "expired");
+});
+
+test("sweeping twice answers nothing the second time", async () => {
+  const store = createReservationStore([
+    expiringReservationOf("RSV-DUE", "SALE-1", new Date("2026-02-01T00:00:00.000Z")),
+  ]);
+
+  const first = await ReservationCommands.sweepExpired(store.writer, NOW);
+  const second = await ReservationCommands.sweepExpired(store.writer, NOW);
+
+  assert.equal(first.length, 1);
+  assert.deepEqual(second, []);
+  assert.equal((await ReservationQueries.get(store.reader, "RSV-DUE")).status, "expired");
 });

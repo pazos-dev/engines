@@ -33,6 +33,7 @@ function reservation(
   status: ReservationStatus = "active",
   articleId: string = article,
   warehouseId: string = first,
+  expiresAt: Date | null = null,
 ): Reservation {
   return new Reservation(
     {
@@ -43,7 +44,7 @@ function reservation(
       locationId: null,
       quantity: 1,
       reference,
-      expiresAt: null,
+      expiresAt,
     },
     status,
   );
@@ -131,5 +132,63 @@ export function reservationReaderContract({
 
     // La referencia agrupa las reservas que salieron del mismo hecho, esten en el estado que esten.
     deepEqual(ids(found), ["RSV-1", "RSV-2", "RSV-3"]);
+  });
+
+  test("reservation reader finds the active reservations due at that instant", async () => {
+    const now = new Date("2026-03-01T12:00:00.000Z");
+    const reader = await createReader();
+    await seedReservations(reader, [
+      reservation(
+        "RSV-DUE",
+        "SALE-1",
+        "active",
+        article,
+        first,
+        new Date("2026-03-01T11:00:00.000Z"),
+      ),
+      // El vencimiento es el limite: justo en `expiresAt` ya vencio.
+      reservation("RSV-EXACT", "SALE-2", "active", article, first, now),
+      reservation(
+        "RSV-LATER",
+        "SALE-3",
+        "active",
+        article,
+        first,
+        new Date("2026-03-01T13:00:00.000Z"),
+      ),
+      // Sin vencimiento no vence nunca, y una consumida ya no compromete existencia.
+      reservation("RSV-NO-EXPIRY", "SALE-4"),
+      reservation(
+        "RSV-CONSUMED",
+        "SALE-5",
+        "consumed",
+        article,
+        first,
+        new Date("2026-02-01T00:00:00.000Z"),
+      ),
+    ]);
+
+    const found = await reader.findSweepable(now);
+
+    deepEqual(ids(found), ["RSV-DUE", "RSV-EXACT"]);
+    ok(found.every((each) => each.status === "active"));
+  });
+
+  test("reservation reader finds nothing to sweep while every expiry is ahead", async () => {
+    const now = new Date("2026-03-01T12:00:00.000Z");
+    const reader = await createReader();
+    await seedReservations(reader, [
+      reservation(
+        "RSV-LATER",
+        "SALE-1",
+        "active",
+        article,
+        first,
+        new Date("2026-03-01T13:00:00.000Z"),
+      ),
+      reservation("RSV-NO-EXPIRY", "SALE-2"),
+    ]);
+
+    deepEqual(await reader.findSweepable(now), []);
   });
 }

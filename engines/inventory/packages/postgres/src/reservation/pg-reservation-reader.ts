@@ -44,7 +44,7 @@ function toReservation(row: ReservationRow): Reservation {
   );
 }
 
-/** Lectura de reservas por id, por par activo y por referencia. */
+/** Lectura de reservas por id, por par activo, por referencia y por vencimiento. */
 export class PgReservationReader implements ReservationReader {
   readonly #session: PgSession;
 
@@ -105,6 +105,26 @@ export class PgReservationReader implements ReservationReader {
     const { rows } = await this.#session.query<ReservationRow>(
       `${SELECT_RESERVATION} where company_id = $1 and reference = $2`,
       [company.value, reference],
+    );
+
+    return rows.map(toReservation);
+  }
+
+  /**
+   * Las activas cuyo vencimiento ya llego: la lectura del barrido.
+   *
+   * La comparacion es `<=` porque el vencimiento es el limite —en `expires_at` exacto la reserva ya
+   * vencio— y el instante viaja en UTC, como el que escribe. El `status = 'active'` no es redundante
+   * con el indice parcial: una vencida ya barrida no vuelve a aparecer, que es lo que hace idempotente
+   * al barrido.
+   */
+  async findSweepable(now: Date): Promise<readonly Reservation[]> {
+    const company = this.#session.requireCompany();
+
+    const { rows } = await this.#session.query<ReservationRow>(
+      `${SELECT_RESERVATION}
+        where company_id = $1 and status = 'active' and expires_at <= $2`,
+      [company.value, now.toISOString()],
     );
 
     return rows.map(toReservation);

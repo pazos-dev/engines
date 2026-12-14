@@ -123,6 +123,22 @@ export class ReservationCommands {
   }
 
   /**
+   * Barre las reservas vencidas: las que ya cumplieron su fecha pasan a `expired` y responde sus ids.
+   *
+   * `now` lo aporta quien llama —el dominio no lee el reloj—, asi que el mismo instante se puede
+   * repetir y el barrido es idempotente: la segunda corrida no encuentra ninguna activa vencida y
+   * responde vacio. La escritura es una sola y condicional —`active -> expired` en el `where`—: leer
+   * y despues escribir dejaba una ventana en la que otra transaccion consumia la reserva y el barrido
+   * pisaba su estado terminal.
+   */
+  static async sweepExpired(
+    writer: ReservationWriter,
+    now: Date,
+  ): Promise<readonly ReservationId[]> {
+    return writer.expireDue(now);
+  }
+
+  /**
    * Lee la reserva, la mueve con la regla del agregado y pide la escritura.
    *
    * La ausencia es una respuesta —`false`: no hubo fila que actualizar— y la transicion invalida
