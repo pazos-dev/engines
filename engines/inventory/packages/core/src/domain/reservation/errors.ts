@@ -42,4 +42,42 @@ export class ReservationError extends DomainError {
       "InvalidReservationTransitionError",
     );
   }
+
+  /**
+   * El lote que la reserva nombra no esta en el maestro.
+   *
+   * Lo decide el caso de uso y no el dominio porque el maestro del lote es de otro modulo: la
+   * reserva guarda el lote como clave opaca y quien la crea pregunta.
+   */
+  static unknownLot(lotId: string): ReservationError {
+    return new ReservationError(
+      `the reservation lot ${lotId} is not in the lot catalog`,
+      "UnknownReservationLotError",
+    );
+  }
+
+  /**
+   * El lote existe, pero es de otro articulo.
+   *
+   * Los dos articulos van en el mensaje porque el rechazo solo se entiende con ellos: el lote
+   * pertenece a uno y la reserva lo nombra para el otro.
+   */
+  static lotArticleMismatch(
+    lotId: string,
+    ownerArticleId: string,
+    articleId: string,
+  ): ReservationError {
+    return new ReservationError(
+      `the reservation lot ${lotId} belongs to article ${ownerArticleId}, not to article ${articleId}`,
+      "ReservationLotArticleMismatchError",
+    );
+  }
+
+  /** Un lote cerrado no admite reservas nuevas: el stock que queda ya tiene dueno. */
+  static lotClosed(lotId: string): ReservationError {
+    return new ReservationError(
+      `the reservation lot ${lotId} is closed and accepts no new reservations`,
+      "ReservationLotClosedError",
+    );
+  }
 }

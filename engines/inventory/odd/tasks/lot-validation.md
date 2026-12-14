@@ -83,3 +83,8 @@ Estado: **implementado** en `feat/inventory-lot-validation` — T1 `41fb73c`, T2
   `review-67bf360af6cf8cc9`). El tramo de docs (`c797186..876c8e5`) quedó assessado medium con
   `reviewDue: false`. Follow-ups abiertos: el bench roto en `main` (`fakes.mjs` pasa `company` como
   string), el `lotId` sin validar de las reservas, y la composición del rollback en postgres.
+- **L4** — Cierre de follow-ups (2026-12-13): el bench quedó arreglado en `fix/inventory-bench-company`
+  (PR #38) y el `lotId` de las reservas pasó a validarse contra `LotCatalog`:
+  `reserve(stocks, lots, reservations, writer, dto)` rechaza lote desconocido, de otro artículo o
+  cerrado —sin mirar el almacén de nacimiento, porque el lote pudo llegar por traslado— y el reintento
+  del alta no revalida. Queda abierto: la composición del rollback en postgres.
