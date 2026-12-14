@@ -7,16 +7,16 @@ las identidades y los errores son del motor; acá solo se guardan y se vuelven a
 
 ## Requisitos
 
-| Requisito | Por qué |
-| --- | --- |
-| Node >= 24 y pnpm >= 10 | lo que declara `engines` en la raíz del monorepo; el paquete es ESM `NodeNext` |
-| Postgres >= 15 | el `UNIQUE NULLS NOT DISTINCT` de `stock` no existe antes, y sin él la existencia sin lote deja de ser una sola fila |
+| Requisito                                           | Por qué                                                                                                                                                           |
+| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Node >= 24 y pnpm >= 10                             | lo que declara `engines` en la raíz del monorepo; el paquete es ESM `NodeNext`                                                                                    |
+| Postgres >= 15                                      | el `UNIQUE NULLS NOT DISTINCT` de `stock` no existe antes, y sin él la existencia sin lote deja de ser una sola fila                                              |
 | `DATABASE_URL`, o el Postgres del sistema instalado | con la variable, la base es esa; sin ella, la primera corrida levanta un clúster descartable (`initdb`, `pg_ctl`, `pg_isready`, `psql` y `createdb` en el `PATH`) |
 
 ## Cómo se arma
 
 ```ts
-import { InventoryDb } from '@pazos-dev/inventory-postgres';
+import { InventoryDb } from "@pazos-dev/inventory-postgres";
 
 const db = InventoryDb.connect({ connectionString: process.env.DATABASE_URL });
 
@@ -41,10 +41,10 @@ usan las pruebas que necesitan dos conexiones a la vez para mirar una carrera.
 Una fachada que no acota sus esperas puede quedarse esperando para siempre, así que `connect` abre el
 pool con dos límites:
 
-| Ajuste | Default | Qué evita |
-| --- | --- | --- |
+| Ajuste                    | Default | Qué evita                                                           |
+| ------------------------- | ------- | ------------------------------------------------------------------- |
 | `connectionTimeoutMillis` | `10000` | el registro esperando un cliente libre del pool que nunca se libera |
-| `statement_timeout` | `30000` | una consulta reteniendo su cliente sin límite y vaciando el pool |
+| `statement_timeout`       | `30000` | una consulta reteniendo su cliente sin límite y vaciando el pool    |
 
 Los dos son defaults y no reglas: quien llama los pisa pasando su propio valor en la config.
 
@@ -79,16 +79,16 @@ además el bloqueo de la ventana exclusiva (ver [La ventana exclusiva](#la-venta
 
 Cada área tiene sus clases, y todas reciben **la misma sesión**, nunca el `pool`:
 
-| Clase | Puerto del core | Constructor |
-| --- | --- | --- |
-| `PgSession` | — (canal, no un puerto) | `new PgSession(pool)` |
-| `PgUnitOfWork` | `UnitOfWork` | `new PgUnitOfWork(session)` |
-| `PgWarehouseReader` · `PgWarehouseWriter` | `WarehouseReader` · `WarehouseWriter` | `new PgWarehouseReader(session)` |
-| `PgLocationReader` · `PgLocationWriter` · `PgLocationDirectory` | `LocationReader` · `LocationWriter` · `LocationDirectory` | `new PgLocationReader(session)` |
-| `PgMovementReader` · `PgMovementWriter` | `MovementReader` · `MovementWriter` | `new PgMovementReader(session)` |
-| `PgStockReader` · `PgStockRepository` | `StockReader` · `StockRepository` | `new PgStockRepository(session)`, que hereda el lector |
-| `PgStockMinimumReader` · `PgStockMinimumWriter` | `StockMinimumReader` · `StockMinimumWriter` | `new PgStockMinimumReader(session)` |
-| `PgReservationReader` · `PgReservationWriter` | `ReservationReader` · `ReservationWriter` | `new PgReservationReader(session)` |
+| Clase                                                           | Puerto del core                                           | Constructor                                            |
+| --------------------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------ |
+| `PgSession`                                                     | — (canal, no un puerto)                                   | `new PgSession(pool)`                                  |
+| `PgUnitOfWork`                                                  | `UnitOfWork`                                              | `new PgUnitOfWork(session)`                            |
+| `PgWarehouseReader` · `PgWarehouseWriter`                       | `WarehouseReader` · `WarehouseWriter`                     | `new PgWarehouseReader(session)`                       |
+| `PgLocationReader` · `PgLocationWriter` · `PgLocationDirectory` | `LocationReader` · `LocationWriter` · `LocationDirectory` | `new PgLocationReader(session)`                        |
+| `PgMovementReader` · `PgMovementWriter`                         | `MovementReader` · `MovementWriter`                       | `new PgMovementReader(session)`                        |
+| `PgStockReader` · `PgStockRepository`                           | `StockReader` · `StockRepository`                         | `new PgStockRepository(session)`, que hereda el lector |
+| `PgStockMinimumReader` · `PgStockMinimumWriter`                 | `StockMinimumReader` · `StockMinimumWriter`               | `new PgStockMinimumReader(session)`                    |
+| `PgReservationReader` · `PgReservationWriter`                   | `ReservationReader` · `ReservationWriter`                 | `new PgReservationReader(session)`                     |
 
 El escritor de movimientos y el de reservas se arman su propio lector sobre la misma sesión: lo que
 devuelven en `alreadyRecorded` o `idTaken` es la fila guardada, leída con la consulta del lector.
@@ -174,14 +174,14 @@ psql "$DATABASE_URL" -f schema.sql
 cascade` y después incluye `schema/<número>-<tabla>.sql`, un archivo por tabla en orden de
 dependencia:
 
-| Archivo | Tabla |
-| --- | --- |
-| `schema/01-warehouse.sql` | `warehouse` |
-| `schema/02-location.sql` | `location` |
-| `schema/03-movement.sql` | `movement` |
-| `schema/04-stock.sql` | `stock` |
+| Archivo                       | Tabla           |
+| ----------------------------- | --------------- |
+| `schema/01-warehouse.sql`     | `warehouse`     |
+| `schema/02-location.sql`      | `location`      |
+| `schema/03-movement.sql`      | `movement`      |
+| `schema/04-stock.sql`         | `stock`         |
 | `schema/05-stock-minimum.sql` | `stock_minimum` |
-| `schema/06-reservation.sql` | `reservation` |
+| `schema/06-reservation.sql`   | `reservation`   |
 
 Cada archivo trae su tabla y sus índices. El `\ir` de psql resuelve la ruta contra el archivo que lo
 incluye y no contra el directorio desde donde se corre, así que la reconstrucción funciona igual
@@ -207,21 +207,21 @@ caso, dejan las tablas vacías con
 Diecisiete índices explícitos, ninguno por si acaso: cada uno sirve a una consulta del adaptador o al
 chequeo de una clave foránea en un `delete`.
 
-| Índice | Lo que lo pide |
-| --- | --- |
-| `location_warehouse_id` `(company_id, warehouse_id, id)` | las dos lecturas del listado: filtra por empresa y almacén y ordena por id, y `LocationReader.listByWarehouseAfter` lo recorre como rango desde el cursor |
-| `movement_article` `(article_id, recorded_seq)` | `MovementReader.findByArticle`: filtra por artículo y pagina en orden de registro |
-| `movement_company_recorded` `(company_id, recorded_seq)` | el historial de una empresa en orden de registro, que es como lo recorren `MovementReader.list` y `listAfter` |
-| `movement_lot_arrival` `(company_id, article_id, destination_warehouse_id, destination_lot_id, recorded_seq)` | `LotArrivalReader.firstEntryOrder`: filtra por empresa, artículo, almacén y lote y deja el primer ingreso de cada identidad como la primera entrada de su tramo |
-| `movement_reference` `(reference)` | `MovementReader.findByReference` |
-| `movement_origin_warehouse` · `movement_destination_warehouse` · `movement_origin_location` · `movement_destination_location` | el chequeo de la clave foránea que dispara `WarehouseWriter.delete` / `LocationWriter.delete` |
-| `stock_article_keyset` `(company_id, article_id, warehouse_id, coalesce(lot_id, ''), coalesce(location_id, ''))` | `StockReader.findByArticleAfter`: filtra por artículo y pagina en orden de almacén, lote y ubicación con los nulos primero, desde el cursor |
-| `stock_warehouse` `(warehouse_id)` | `StockReader.existsInWarehouse` y el mismo chequeo en `delete from warehouse` |
-| `stock_location` `(location_id) where location_id is not null` | `StockReader.findByLocation` y el chequeo en `delete from location` |
-| `stock_minimum_warehouse` `(warehouse_id)` | el chequeo de la clave foránea: el almacén va segundo en la clave primaria |
-| `reservation_active_pair` `(article_id, warehouse_id) where status = 'active'` | `ReservationReader.findActiveFor` |
-| `reservation_reference` `(reference)` | `ReservationReader.findByReference` |
-| `reservation_warehouse` · `reservation_location` | el chequeo de la clave foránea; el índice del par activo no sirve porque el almacén va segundo y no filtra por estado |
+| Índice                                                                                                                        | Lo que lo pide                                                                                                                                                  |
+| ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `location_warehouse_id` `(company_id, warehouse_id, id)`                                                                      | las dos lecturas del listado: filtra por empresa y almacén y ordena por id, y `LocationReader.listByWarehouseAfter` lo recorre como rango desde el cursor       |
+| `movement_article` `(article_id, recorded_seq)`                                                                               | `MovementReader.findByArticle`: filtra por artículo y pagina en orden de registro                                                                               |
+| `movement_company_recorded` `(company_id, recorded_seq)`                                                                      | el historial de una empresa en orden de registro, que es como lo recorren `MovementReader.list` y `listAfter`                                                   |
+| `movement_lot_arrival` `(company_id, article_id, destination_warehouse_id, destination_lot_id, recorded_seq)`                 | `LotArrivalReader.firstEntryOrder`: filtra por empresa, artículo, almacén y lote y deja el primer ingreso de cada identidad como la primera entrada de su tramo |
+| `movement_reference` `(reference)`                                                                                            | `MovementReader.findByReference`                                                                                                                                |
+| `movement_origin_warehouse` · `movement_destination_warehouse` · `movement_origin_location` · `movement_destination_location` | el chequeo de la clave foránea que dispara `WarehouseWriter.delete` / `LocationWriter.delete`                                                                   |
+| `stock_article_keyset` `(company_id, article_id, warehouse_id, coalesce(lot_id, ''), coalesce(location_id, ''))`              | `StockReader.findByArticleAfter`: filtra por artículo y pagina en orden de almacén, lote y ubicación con los nulos primero, desde el cursor                     |
+| `stock_warehouse` `(warehouse_id)`                                                                                            | `StockReader.existsInWarehouse` y el mismo chequeo en `delete from warehouse`                                                                                   |
+| `stock_location` `(location_id) where location_id is not null`                                                                | `StockReader.findByLocation` y el chequeo en `delete from location`                                                                                             |
+| `stock_minimum_warehouse` `(warehouse_id)`                                                                                    | el chequeo de la clave foránea: el almacén va segundo en la clave primaria                                                                                      |
+| `reservation_active_pair` `(article_id, warehouse_id) where status = 'active'`                                                | `ReservationReader.findActiveFor`                                                                                                                               |
+| `reservation_reference` `(reference)`                                                                                         | `ReservationReader.findByReference`                                                                                                                             |
+| `reservation_warehouse` · `reservation_location`                                                                              | el chequeo de la clave foránea; el índice del par activo no sirve porque el almacén va segundo y no filtra por estado                                           |
 
 No hay índices que repitan las columnas iniciales de otro sin agregar algo: el único de `stock`
 `(company_id, article_id, warehouse_id, lot_id, location_id)` sirve a `findMany` y `findByPairs`, y
@@ -259,12 +259,12 @@ medido: 234 ms por una clave y 54 ms por cien, contra 0,5 ms y 1,8 ms con el pre
 Con `DATABASE_URL` definido, el paquete usa esa base y no hace nada más. Sin la variable, la primera
 corrida levanta un clúster propio con el Postgres ya instalado (`scripts/ensure-database.mjs`):
 
-| Qué | Valor por defecto | Variable |
-| --- | --- | --- |
-| Directorio de datos | `/tmp/inventory-pg` | `INVENTORY_PG_DATA` |
-| Puerto | `55432` en `127.0.0.1` | `INVENTORY_PG_PORT` |
-| Base | `inventory_test` | `INVENTORY_PG_DATABASE` |
-| URL resultante | `postgres://postgres@127.0.0.1:55432/inventory_test` | — |
+| Qué                 | Valor por defecto                                    | Variable                |
+| ------------------- | ---------------------------------------------------- | ----------------------- |
+| Directorio de datos | `/tmp/inventory-pg`                                  | `INVENTORY_PG_DATA`     |
+| Puerto              | `55432` en `127.0.0.1`                               | `INVENTORY_PG_PORT`     |
+| Base                | `inventory_test`                                     | `INVENTORY_PG_DATABASE` |
+| URL resultante      | `postgres://postgres@127.0.0.1:55432/inventory_test` | —                       |
 
 Lo crea con `initdb --auth=trust` y lo arranca con `fsync`, `full_page_writes` y
 `synchronous_commit` apagados: es una base de pruebas que se reconstruye entera en cada corrida. Si el
@@ -306,11 +306,11 @@ trabajar—.
 `applicationRole: 'not-checked'` apaga el guardia:
 
 ```ts
-type ScopedEngineOptions = { applicationRole?: 'required' | 'not-checked' };
+type ScopedEngineOptions = { applicationRole?: "required" | "not-checked" };
 
 // Solo para pruebas que comparten la conexión de dueño del clúster descartable: en un despliegue es
 // quedarse sin la segunda capa de aislamiento.
-const db = InventoryDb.fromPool(pool, 'ACME', { applicationRole: 'not-checked' });
+const db = InventoryDb.fromPool(pool, "ACME", { applicationRole: "not-checked" });
 ```
 
 Las suites del paquete lo apagan con `TEST_APPLICATION_ROLE` (`tests/support/database.mjs`) porque
@@ -335,10 +335,10 @@ to inventory_app;
 grant usage, select on all sequences in schema public to inventory_app;
 ```
 
-| Quién | Rol | Para qué |
-| --- | --- | --- |
-| La aplicación | `inventory_app` | `InventoryDb.connect`/`fromPool`; el guardia exige que no alcance todas las filas |
-| El mantenimiento | `inventory_owner` | `psql -f schema.sql` y `connectSystem`/`fromPoolSystem` para `rebuildAll` |
+| Quién            | Rol               | Para qué                                                                          |
+| ---------------- | ----------------- | --------------------------------------------------------------------------------- |
+| La aplicación    | `inventory_app`   | `InventoryDb.connect`/`fromPool`; el guardia exige que no alcance todas las filas |
+| El mantenimiento | `inventory_owner` | `psql -f schema.sql` y `connectSystem`/`fromPoolSystem` para `rebuildAll`         |
 
 Los grants son los que el adaptador necesita y **nada más**: sin `usage` en el esquema la conexión no
 resuelve los nombres, y sin `usage` en las secuencias no puede insertar. Si `public` no está en el
@@ -351,16 +351,16 @@ motor, importada de `@pazos-dev/inventory-core/contracts`, contra una base real 
 recién aplicado en cada caso. Son **15 suites y 120 pruebas**, más las 8 del lector del esquema y las 8
 de la fachada:
 
-| Área | Suites | Archivo |
-| --- | --- | --- |
-| Almacén | `warehouseReaderContract`, `warehouseWriterContract` | `tests/contracts/warehouse.test.mjs` |
-| Ubicación y su directorio | `locationReaderContract`, `locationWriterContract`, `locationDirectoryContract` | `tests/contracts/location.test.mjs` |
-| Movimientos | `movementReaderContract`, `movementWriterContract` | `tests/contracts/movement.test.mjs` |
-| Existencias | `stockReaderContract`, `stockRepositoryContract` | `tests/contracts/stock-reader.test.mjs`, `stock-repository.test.mjs` |
-| Mínimos | `stockMinimumReaderContract`, `stockMinimumWriterContract` | `tests/contracts/stock-minimum-reader.test.mjs`, `stock-minimum-writer.test.mjs` |
-| Reservas | `reservationReaderContract`, `reservationWriterContract` | `tests/contracts/reservation-reader.test.mjs`, `reservation-writer.test.mjs` |
-| Orden de ingreso de los lotes | `lotArrivalReaderContract` | `tests/contracts/lot-arrival-reader.test.mjs` |
-| Unidad de trabajo | `unitOfWorkContract` | `tests/contracts/unit-of-work.test.mjs` |
+| Área                          | Suites                                                                          | Archivo                                                                          |
+| ----------------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Almacén                       | `warehouseReaderContract`, `warehouseWriterContract`                            | `tests/contracts/warehouse.test.mjs`                                             |
+| Ubicación y su directorio     | `locationReaderContract`, `locationWriterContract`, `locationDirectoryContract` | `tests/contracts/location.test.mjs`                                              |
+| Movimientos                   | `movementReaderContract`, `movementWriterContract`                              | `tests/contracts/movement.test.mjs`                                              |
+| Existencias                   | `stockReaderContract`, `stockRepositoryContract`                                | `tests/contracts/stock-reader.test.mjs`, `stock-repository.test.mjs`             |
+| Mínimos                       | `stockMinimumReaderContract`, `stockMinimumWriterContract`                      | `tests/contracts/stock-minimum-reader.test.mjs`, `stock-minimum-writer.test.mjs` |
+| Reservas                      | `reservationReaderContract`, `reservationWriterContract`                        | `tests/contracts/reservation-reader.test.mjs`, `reservation-writer.test.mjs`     |
+| Orden de ingreso de los lotes | `lotArrivalReaderContract`                                                      | `tests/contracts/lot-arrival-reader.test.mjs`                                    |
+| Unidad de trabajo             | `unitOfWorkContract`                                                            | `tests/contracts/unit-of-work.test.mjs`                                          |
 
 `articleCatalogContract` queda **fuera**: el catálogo de artículos es de otro módulo. El adaptador
 guarda `article_id` como identificador opaco y no promete describirlo; la política de lote la decide
@@ -377,16 +377,16 @@ la excepción que no toca la base: comprueba el corte de `schema/` y el lector q
 
 ## Del puerto a la tabla
 
-| Puerto | Tabla | Lo que el adaptador no puede perder |
-| --- | --- | --- |
-| `WarehouseReader` · `WarehouseWriter` | `warehouse` | `insert` responde `idTaken` con la fila guardada, no con la intentada; `delete` responde si borró. |
-| `LocationReader` · `LocationWriter` · `LocationDirectory` | `location` | El almacén de una ubicación no se muda: `update` solo toca segmentos y el código derivado. `listByWarehouse` pagina por `limit`/`offset` y `listByWarehouseAfter` por keyset, las dos en orden de `id` —el mismo, para que den el mismo recorrido—; en la de cursor un cursor que no existe falla con `UnknownLocationCursorError` en vez de responder una página vacía. `existsIn` es falso si el par no coincide. |
-| `MovementReader` · `MovementWriter` | `movement` | `list` y `listAfter` en orden de `recorded_seq`, el segundo como rango desde el cursor, así que la página no se pasea por el índice; `findByArticle` estable entre páginas; la repetición no pisa el hecho guardado. |
-| `StockReader` · `StockRepository` | `stock` | `findMany` compara con `is not distinct from`, para no perder la existencia sin lote ni ubicar; `findByPairs` va en un solo viaje; `findByArticle` pagina por `limit`/`offset` y `findByArticleAfter` por keyset, las dos en orden de almacén, lote y ubicación con los nulos primero —el mismo, para que den el mismo recorrido—, y en la de cursor un cursor que no existe falla con `UnknownStockCursorError` en vez de responder una página vacía; `lockByPairs` toma `pg_advisory_xact_lock` por par —el bloqueo de fila no bloquea la identidad que todavía no existe—, con las claves ordenadas para que dos registros no se esperen en círculo, y es lo que cierra la ventana entre la lectura y el `saveMany` absoluto; la columna `version` es la cuenta de escrituras y `saveMany` compara y escribe en un solo statement —acepta la escritura solo si el valor previo de la clave, la fila o la ausencia, es `version - 1`, y la que no continúa rechaza el lote entero con `StockVersionConflictError`, y un lote que repite una identidad la escribe en rondas, en el orden en que llega, no con un solo valor final—, mientras `replaceAll` es la época: antes de borrar lee las versiones guardadas de la empresa en la misma transacción y escribe `max(calculada, guardada + 1)` por fila —la identidad que no estaba guardada lleva exactamente la calculada—, así el lector que leyó antes de reconstruir no tiene una versión que continúe la fila reconstruida. |
-| `StockMinimumReader` · `StockMinimumWriter` | `stock_minimum` | El par es la clave y `minimum` nulo es «sin mínimo»; `remove` no falla si el par no estaba. |
-| `ReservationReader` · `ReservationWriter` | `reservation` | `findActiveFor` solo ve las `active`, y las `expired` solo cuando la bandera `includeExpired` las pide —el índice del par activo sirve al camino por defecto, no a ese—; `updateStatus` responde si el id existe, no si cambió. |
-| `LotArrivalReader` | `movement` | `firstEntryOrder` responde el `min(recorded_seq)` del **primer ingreso** de cada identidad —artículo, almacén y lote, con la ubicación afuera—, comparando `destination_lot_id` con igualdad y resolviendo el ingreso sin lote en una segunda consulta; una identidad sin historial no aparece en la respuesta, y el instante de la secuencia viaja como número y no como el texto del `bigint`. |
-| `UnitOfWork` | la conexión | `run` abre una transacción, traduce `snapshot` y `exclusive`, y deja el trabajo adentro; una anidada se une a la de afuera. |
+| Puerto                                                    | Tabla           | Lo que el adaptador no puede perder                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| --------------------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `WarehouseReader` · `WarehouseWriter`                     | `warehouse`     | `insert` responde `idTaken` con la fila guardada, no con la intentada; `delete` responde si borró.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `LocationReader` · `LocationWriter` · `LocationDirectory` | `location`      | El almacén de una ubicación no se muda: `update` solo toca segmentos y el código derivado. `listByWarehouse` pagina por `limit`/`offset` y `listByWarehouseAfter` por keyset, las dos en orden de `id` —el mismo, para que den el mismo recorrido—; en la de cursor un cursor que no existe falla con `UnknownLocationCursorError` en vez de responder una página vacía. `existsIn` es falso si el par no coincide.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `MovementReader` · `MovementWriter`                       | `movement`      | `list` y `listAfter` en orden de `recorded_seq`, el segundo como rango desde el cursor, así que la página no se pasea por el índice; `findByArticle` estable entre páginas; la repetición no pisa el hecho guardado.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `StockReader` · `StockRepository`                         | `stock`         | `findMany` compara con `is not distinct from`, para no perder la existencia sin lote ni ubicar; `findByPairs` va en un solo viaje; `findByArticle` pagina por `limit`/`offset` y `findByArticleAfter` por keyset, las dos en orden de almacén, lote y ubicación con los nulos primero —el mismo, para que den el mismo recorrido—, y en la de cursor un cursor que no existe falla con `UnknownStockCursorError` en vez de responder una página vacía; `lockByPairs` toma `pg_advisory_xact_lock` por par —el bloqueo de fila no bloquea la identidad que todavía no existe—, con las claves ordenadas para que dos registros no se esperen en círculo, y es lo que cierra la ventana entre la lectura y el `saveMany` absoluto; la columna `version` es la cuenta de escrituras y `saveMany` compara y escribe en un solo statement —acepta la escritura solo si el valor previo de la clave, la fila o la ausencia, es `version - 1`, y la que no continúa rechaza el lote entero con `StockVersionConflictError`, y un lote que repite una identidad la escribe en rondas, en el orden en que llega, no con un solo valor final—, mientras `replaceAll` es la época: antes de borrar lee las versiones guardadas de la empresa en la misma transacción y escribe `max(calculada, guardada + 1)` por fila —la identidad que no estaba guardada lleva exactamente la calculada—, así el lector que leyó antes de reconstruir no tiene una versión que continúe la fila reconstruida. |
+| `StockMinimumReader` · `StockMinimumWriter`               | `stock_minimum` | El par es la clave y `minimum` nulo es «sin mínimo»; `remove` no falla si el par no estaba.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `ReservationReader` · `ReservationWriter`                 | `reservation`   | `findActiveFor` solo ve las `active`, y las `expired` solo cuando la bandera `includeExpired` las pide —el índice del par activo sirve al camino por defecto, no a ese—; `updateStatus` responde si el id existe, no si cambió.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `LotArrivalReader`                                        | `movement`      | `firstEntryOrder` responde el `min(recorded_seq)` del **primer ingreso** de cada identidad —artículo, almacén y lote, con la ubicación afuera—, comparando `destination_lot_id` con igualdad y resolviendo el ingreso sin lote en una segunda consulta; una identidad sin historial no aparece en la respuesta, y el instante de la secuencia viaja como número y no como el texto del `bigint`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `UnitOfWork`                                              | la conexión     | `run` abre una transacción, traduce `snapshot` y `exclusive`, y deja el trabajo adentro; una anidada se une a la de afuera.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 **`listAfter` es un rango, no un salto.** La consulta es
 `where recorded_seq > (select recorded_seq from movement where id = $1) order by recorded_seq limit $2`:
@@ -542,8 +542,8 @@ El almacén de destino y el artículo tienen que existir antes: las claves forá
 primero, y el catálogo de artículos lo pregunta el core para el segundo.
 
 ```ts
-import { Pool } from 'pg';
-import { MovementCommands, MovementQueries } from '@pazos-dev/inventory-core';
+import { Pool } from "pg";
+import { MovementCommands, MovementQueries } from "@pazos-dev/inventory-core";
 import {
   PgLocationDirectory,
   PgMovementReader,
@@ -554,7 +554,7 @@ import {
   PgStockMinimumReader,
   PgStockRepository,
   PgUnitOfWork,
-} from '@pazos-dev/inventory-postgres';
+} from "@pazos-dev/inventory-postgres";
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 const session = new PgSession(pool);
@@ -565,6 +565,8 @@ const result = await MovementCommands.register(
     stocks: new PgStockRepository(session),
     // El catálogo de artículos es de otro módulo: el puerto lo implementa el paquete que lo posee.
     articles: catalog,
+    // El maestro de lotes también es de otro módulo: responde por la misma empresa que el motor.
+    lots: lotCatalog,
     minimums: new PgStockMinimumReader(session),
     reservations: new PgReservationReader(session),
     reservationWriter: new PgReservationWriter(session),
@@ -572,18 +574,21 @@ const result = await MovementCommands.register(
     unitOfWork: new PgUnitOfWork(session),
   },
   {
-    id: 'MOV-1',
-    articleId: 'ART-1',
-    reason: 'purchase',
+    id: "MOV-1",
+    articleId: "ART-1",
+    reason: "purchase",
     originWarehouseId: null,
-    destinationWarehouseId: 'WH-1',
+    destinationWarehouseId: "WH-1",
     quantity: 5,
-    occurredAt: new Date('2026-01-15T10:00:00.000Z'),
+    occurredAt: new Date("2026-01-15T10:00:00.000Z"),
   },
 );
 
-if (result.status === 'recorded') {
-  const { items } = await MovementQueries.list(new PgMovementReader(session), { limit: 10, offset: 0 });
+if (result.status === "recorded") {
+  const { items } = await MovementQueries.list(new PgMovementReader(session), {
+    limit: 10,
+    offset: 0,
+  });
   // items va en orden de registro: del movimiento más viejo al más nuevo, no por occurredAt.
 }
 
@@ -595,10 +600,10 @@ el hecho salda se escriben juntos o no se escriben.
 
 ## Comandos
 
-| Comando | Qué hace |
-| --- | --- |
-| `pnpm typecheck` | `tsc --noEmit` |
-| `pnpm build` | emite `dist/`; hay que construirlo antes de probar, porque las pruebas leen `dist/` |
-| `pnpm test` | `node scripts/run-tests.mjs` sobre `tests/**/*.test.mjs`, en serie |
-| `pnpm check` | en la raíz del monorepo: typecheck, build y test de todos los paquetes |
+| Comando                                | Qué hace                                                                                                                                                                                                                          |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm typecheck`                       | `tsc --noEmit`                                                                                                                                                                                                                    |
+| `pnpm build`                           | emite `dist/`; hay que construirlo antes de probar, porque las pruebas leen `dist/`                                                                                                                                               |
+| `pnpm test`                            | `node scripts/run-tests.mjs` sobre `tests/**/*.test.mjs`, en serie                                                                                                                                                                |
+| `pnpm check`                           | en la raíz del monorepo: typecheck, build y test de todos los paquetes                                                                                                                                                            |
 | `node scripts/bench.mjs [movimientos]` | siembra `inventory_bench` con ese historial (1.000.000 por defecto) y mide las consultas de la feature con reloj de pared y `EXPLAIN (ANALYZE, BUFFERS)`; `BENCH_RUNS` cambia las repeticiones y `BENCH_SEED_ONLY=1` solo siembra |

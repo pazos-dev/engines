@@ -420,6 +420,8 @@ test("an inbound movement creates the stock at zero and increases it", async () 
   assert.equal(result.stocks.length, 1);
   assert.equal(d.stocks.get("ART-1", "WH-1").quantity.value, 10);
   assert.equal(d.movements.get("MOV-1").kind, "inbound");
+  // El artículo no se sigue por lote y el hecho no declara ninguno: el maestro de lotes no se consulta.
+  assert.deepEqual(d.lots.asked(), []);
 });
 
 test("an outbound movement decreases the stock of its warehouse", async () => {
