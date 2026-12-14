@@ -31,7 +31,10 @@ create table session (
   constraint session_window_ck check (
     expires_at > issued_at and absolute_expires_at >= expires_at
   ),
-  constraint session_issuance_ck check (absolute_expires_at >= issued_at)
+  constraint session_issuance_ck check (absolute_expires_at >= issued_at),
+  -- S14: la compania activa de la sesion es una compania de la que el usuario es miembro.
+  constraint session_membership_fk foreign key (company_id, user_id)
+    references membership (company_id, user_id)
 );
 
 -- S7 en la base: como maximo una sesion viva por usuario.

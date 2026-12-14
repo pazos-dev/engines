@@ -256,7 +256,7 @@ test("addMember takes the seat that a definitive removal freed", async () => {
 
   await rejectsWith(world.add({ userId: "user-new" }), "SeatLimitReachedError");
 
-  await RemoveMember.execute(world.memberships, world.unitOfWork, {
+  await RemoveMember.execute(world.memberships, world.unitOfWork, world.clock, {
     companyId: COMPANY,
     ownerRoleId: "r-owner",
     membershipId: "membership-2",

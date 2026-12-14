@@ -57,7 +57,7 @@ integrationTest(
 integrationTest("update replaces a stored user and refuses an id that is not there", async () => {
   await withAdapterDatabase(async ({ pool }) => {
     const users = new PgUserRepository(new PgDatabase(pool));
-    const stored = await seedUser(pool, { email: "ana@example.com" });
+    const stored = await seedUser(pool, { email: "ana@example.com", emailVerifiedAt: null });
     const user = await users.findById(userIdOf(stored.id));
 
     assert.ok(user !== null);
@@ -230,6 +230,57 @@ integrationTest(
         }),
         PG_ERROR.FOREIGN_KEY_VIOLATION,
         "un desafio pertenece a un usuario que existe",
+      );
+    });
+  },
+);
+
+integrationTest(
+  "consumeOnce claims a live challenge once and refuses expired or wrong-purpose tokens",
+  async () => {
+    await withAdapterDatabase(async ({ pool }) => {
+      const challenges = new PgIdentityChallengeRepository(new PgDatabase(pool));
+      const user = await seedUser(pool);
+      const userId = userIdOf(user.id);
+      const hash = "sha256:" + "f".repeat(64);
+      const expiredHash = "sha256:" + "9".repeat(64);
+
+      await challenges.insert({
+        userId,
+        challenge: new IdentityChallenge({
+          tokenHash: hash,
+          purpose: "verify_email",
+          expiresAt: at(60_000),
+        }),
+      });
+      await challenges.insert({
+        userId,
+        challenge: new IdentityChallenge({
+          tokenHash: expiredHash,
+          purpose: "reset_password",
+          expiresAt: at(1000),
+        }),
+      });
+
+      assert.equal(
+        await challenges.consumeOnce(hash, "reset_password", at(1000)),
+        null,
+        "el proposito equivocado no reclama nada",
+      );
+
+      const claimed = await challenges.consumeOnce(hash, "verify_email", at(1000));
+
+      assert.equal(claimed?.challenge.isConsumed, true);
+      assert.equal(claimed?.challenge.consumedAt?.getTime(), at(1000).getTime());
+      assert.equal(
+        await challenges.consumeOnce(hash, "verify_email", at(2000)),
+        null,
+        "un desafio consumido no se reclama dos veces",
+      );
+      assert.equal(
+        await challenges.consumeOnce(expiredHash, "reset_password", at(1000)),
+        null,
+        "en el plazo exacto el desafio ya vencio",
       );
     });
   },

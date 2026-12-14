@@ -6,6 +6,7 @@ import { CompanyId, Login, Session, SessionId, UserId } from "@pazos-dev/identit
 import {
   PgCredentialRepository,
   PgDatabase,
+  PgMembershipRepository,
   PgSessionRepository,
   PgUserRepository,
   PgUserUnitOfWork,
@@ -46,16 +47,18 @@ function adapterOf(pool) {
     usersWork: new PgUserUnitOfWork(database),
     users: new PgUserRepository(database),
     credentials: new PgCredentialRepository(database),
+    memberships: new PgMembershipRepository(database),
     sessions: new PgSessionRepository(database),
   };
 }
 
 function loginIn(adapter, companyId, email) {
   return Login.execute(
+    adapter.usersWork,
     adapter.users,
     adapter.credentials,
+    adapter.memberships,
     adapter.sessions,
-    adapter.usersWork,
     fakeHasher(),
     fakeTokens(),
     uuidGenerator(),
@@ -72,7 +75,7 @@ function endedSession({ userId, companyId, tokenHash }) {
     tokenHash,
     issuedAt: at(-2 * SESSION_TTL_MS),
     expiresAt: at(-SESSION_TTL_MS),
-    absoluteExpiresAt: at(SESSION_MAX_LIFETIME_MS),
+    absoluteExpiresAt: at(SESSION_MAX_LIFETIME_MS - 2 * SESSION_TTL_MS),
   });
 }
 
@@ -169,7 +172,7 @@ integrationTest(
     await withAdapterDatabase(async ({ pool }) => {
       const adapter = adapterOf(pool);
       const company = await seedCompany(pool);
-      const user = await seedUser(pool);
+      const user = await seedUser(pool, { companyId: company.id });
 
       await seedCredential(pool, { userId: user.id });
 
@@ -242,7 +245,7 @@ integrationTest(
     await withAdapterDatabase(async ({ pool }) => {
       const adapter = adapterOf(pool);
       const company = await seedCompany(pool);
-      const user = await seedUser(pool);
+      const user = await seedUser(pool, { companyId: company.id });
 
       await seedCredential(pool, { userId: user.id });
 
@@ -276,7 +279,7 @@ integrationTest(
     await withAdapterDatabase(async ({ pool }) => {
       const adapter = adapterOf(pool);
       const company = await seedCompany(pool);
-      const user = await seedUser(pool);
+      const user = await seedUser(pool, { companyId: company.id });
       const stale = endedSession({
         userId: user.id,
         companyId: company.id,

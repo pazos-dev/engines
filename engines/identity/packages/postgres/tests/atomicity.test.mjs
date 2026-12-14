@@ -77,18 +77,26 @@ function adapterOf(pool) {
 }
 
 function registerIn(adapter, clock, email) {
-  return Register.execute(adapter.users, adapter.credentials, adapter.hasher, adapter.ids, clock, {
-    email,
-    password: PASSWORD,
-  });
+  return Register.execute(
+    adapter.usersWork,
+    adapter.users,
+    adapter.credentials,
+    adapter.challenges,
+    adapter.hasher,
+    adapter.ids,
+    adapter.tokens,
+    clock,
+    { email, password: PASSWORD },
+  );
 }
 
 function loginIn(adapter, clock, email, companyId) {
   return Login.execute(
+    adapter.usersWork,
     adapter.users,
     adapter.credentials,
+    adapter.memberships,
     adapter.sessions,
-    adapter.usersWork,
     adapter.hasher,
     adapter.tokens,
     adapter.ids,
@@ -153,8 +161,14 @@ integrationTest(
     await withAdapterDatabase(async ({ pool }) => {
       const adapter = adapterOf(pool);
       const email = "halfwritten@example.com";
+      const untransacted = {
+        run: (work) => work(),
+        runLocked: (_userId, work) => work(),
+      };
 
-      await assert.rejects(() => registerIn(adapter, brokenClock(), email));
+      await assert.rejects(() =>
+        registerIn({ ...adapter, usersWork: untransacted }, brokenClock(), email),
+      );
 
       const left = await adapter.users.findByEmail(emailOf(email));
 
@@ -193,7 +207,7 @@ integrationTest(
     await withAdapterDatabase(async ({ pool }) => {
       const adapter = adapterOf(pool);
       const company = await seedCompany(pool);
-      const user = await seedUser(pool, { email: "ana@example.com" });
+      const user = await seedUser(pool, { email: "ana@example.com", companyId: company.id });
       const live = sessionOf({
         userId: user.id,
         companyId: company.id,
@@ -203,13 +217,19 @@ integrationTest(
       await seedCredential(pool, { userId: user.id, passwordHash: PASSWORD_HASH });
       await adapter.sessions.insert(live);
 
-      // El unico que decide es la clave foranea: la compania de la sesion nueva no existe, asi que la
-      // segunda escritura del login falla despues de la revocacion. La transaccion la abre el propio login
-      // —`usersWork.runLocked`, S7/L33—, asi que no hace falta envolverlo en la de la compania.
+      // La falla ocurre despues de la revocacion: el token nuevo reusa el hash del que ya existe, asi que
+      // el alta choca con el unico `token_hash`. La transaccion la abre el propio login, y el rollback
+      // tiene que devolver la revocacion.
+      const collidingTokens = {
+        issue: async () => ({ token: "collision-token", tokenHash: live.tokenHash }),
+        hash: adapter.tokens.hash,
+      };
+      const failing = { ...adapter, tokens: collidingTokens };
+
       await assert.rejects(
-        () => loginIn(adapter, fixedClock(T0), user.email, uuid()),
+        () => loginIn(failing, fixedClock(T0), user.email, company.id),
         (error) => {
-          assert.equal(error.code, PG_ERROR.FOREIGN_KEY_VIOLATION);
+          assert.equal(error.code, PG_ERROR.UNIQUE_VIOLATION);
           return true;
         },
       );
@@ -232,7 +252,7 @@ integrationTest(
     await withAdapterDatabase(async ({ pool }) => {
       const adapter = adapterOf(pool);
       const company = await seedCompany(pool);
-      const user = await seedUser(pool, { email: "ana@example.com" });
+      const user = await seedUser(pool, { email: "ana@example.com", companyId: company.id });
       const live = sessionOf({
         userId: user.id,
         companyId: company.id,
@@ -244,10 +264,19 @@ integrationTest(
 
       // El control: la misma unidad de trabajo, sin la transaccion ni el bloqueo. Si el login no abre su
       // propia transaccion, la revocacion queda escrita y el alta no, y el usuario se queda sin nada.
-      const untransacted = { runLocked: (_userId, work) => work() };
+      const untransacted = { run: (work) => work(), runLocked: (_userId, work) => work() };
+      const collidingTokens = {
+        issue: async () => ({ token: "collision-token", tokenHash: live.tokenHash }),
+        hash: adapter.tokens.hash,
+      };
 
       await assert.rejects(() =>
-        loginIn({ ...adapter, usersWork: untransacted }, fixedClock(T0), user.email, uuid()),
+        loginIn(
+          { ...adapter, usersWork: untransacted, tokens: collidingTokens },
+          fixedClock(T0),
+          user.email,
+          company.id,
+        ),
       );
 
       assert.deepEqual(

@@ -41,8 +41,9 @@ create table invitation (
   constraint invitation_company_id_uk unique (company_id, id)
 );
 
--- El cupo efectivo: pendientes por compania.
-create index invitation_pending_idx on invitation (company_id) where status = 'pending';
+-- El cupo efectivo: pendientes y vigentes por compania (S7). `expires_at` entra en la clave y en el
+-- predicado para que el conteo sea una lectura de indice sin traer vencidas.
+create index invitation_pending_idx on invitation (company_id, expires_at) where status = 'pending';
 
 -- La busqueda por correo dentro de una compania, que es como se decide si la invitacion crea
 -- membresia o usuario nuevo (D40).

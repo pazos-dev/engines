@@ -54,21 +54,28 @@ export class PgIdentityChallengeRepository implements IdentityChallengeRepositor
 
     const [row] = rows;
 
-    if (row === undefined) {
-      return null;
-    }
+    return row === undefined ? null : toRecord(row);
+  }
 
-    const consumedAt = row.consumed_at;
+  async consumeOnce(
+    tokenHash: string,
+    purpose: ChallengePurpose,
+    now: Date,
+  ): Promise<IdentityChallengeRecord | null> {
+    const { rows } = await this.#database.query<ChallengeRow>(
+      `update identity_challenge
+          set consumed_at = $3
+        where token_hash = $1
+          and purpose = $2
+          and consumed_at is null
+          and expires_at > $3
+        returning ${CHALLENGE_COLUMNS}`,
+      [tokenHash, purpose, now],
+    );
 
-    return {
-      userId: new UserId(row.user_id),
-      challenge: new IdentityChallenge({
-        tokenHash: row.token_hash,
-        purpose: row.purpose,
-        expiresAt: row.expires_at,
-        ...(consumedAt === null ? {} : { consumedAt }),
-      }),
-    };
+    const [row] = rows;
+
+    return row === undefined ? null : toRecord(row);
   }
 
   async insert(record: IdentityChallengeRecord): Promise<void> {
@@ -111,4 +118,18 @@ export class PgIdentityChallengeRepository implements IdentityChallengeRepositor
       [userId.value, purpose],
     );
   }
+}
+
+function toRecord(row: ChallengeRow): IdentityChallengeRecord {
+  const consumedAt = row.consumed_at;
+
+  return {
+    userId: new UserId(row.user_id),
+    challenge: new IdentityChallenge({
+      tokenHash: row.token_hash,
+      purpose: row.purpose,
+      expiresAt: row.expires_at,
+      ...(consumedAt === null ? {} : { consumedAt }),
+    }),
+  };
 }

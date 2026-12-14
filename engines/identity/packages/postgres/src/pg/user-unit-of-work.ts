@@ -36,6 +36,10 @@ export class PgUserUnitOfWork implements UserUnitOfWork {
     this.#database = database;
   }
 
+  run<T>(work: () => Promise<T>): Promise<T> {
+    return this.#database.transaction(work);
+  }
+
   runLocked<T>(userId: UserId, work: () => Promise<T>): Promise<T> {
     return this.#database.transaction(async () => {
       const { rowCount } = await this.#database.query(USER_LOCK_SQL, [userId.value]);

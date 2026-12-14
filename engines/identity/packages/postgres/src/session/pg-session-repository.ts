@@ -123,6 +123,67 @@ export class PgSessionRepository implements SessionRepository {
     return rowCount ?? 0;
   }
 
+  async revoke(sessionId: SessionId, now: Date): Promise<boolean> {
+    const { rowCount } = await this.#database.query(
+      `update session
+          set revoked_at = $2
+        where id = $1
+          and revoked_at is null
+          and closed_at is null
+          and expires_at > $2
+          and absolute_expires_at > $2`,
+      [sessionId.value, now],
+    );
+
+    return (rowCount ?? 0) === 1;
+  }
+
+  async moveCompany(
+    sessionId: SessionId,
+    previousTokenHash: string,
+    companyId: CompanyId,
+    now: Date,
+  ): Promise<boolean> {
+    const { rowCount } = await this.#database.query(
+      `update session
+          set company_id = $3
+        where id = $1
+          and token_hash = $2
+          and revoked_at is null
+          and closed_at is null
+          and expires_at > $4
+          and absolute_expires_at > $4`,
+      [sessionId.value, previousTokenHash, companyId.value, now],
+    );
+
+    return (rowCount ?? 0) === 1;
+  }
+
+  async rotate(previousTokenHash: string, rotated: Session): Promise<boolean> {
+    const { rowCount } = await this.#database.query(
+      `update session
+          set token_hash = $4,
+              issued_at = $5,
+              expires_at = $6
+        where id = $1
+          and token_hash = $2
+          and revoked_at is null
+          and closed_at is null
+          and expires_at > $3
+          and absolute_expires_at > $3`,
+      [
+        rotated.id.value,
+        previousTokenHash,
+        rotated.issuedAt,
+        rotated.tokenHash,
+        rotated.issuedAt,
+        rotated.expiresAt,
+      ],
+    );
+
+    return (rowCount ?? 0) === 1;
+  }
+
   async insert(session: Session): Promise<void> {
     await this.#database.query(
       `insert into session

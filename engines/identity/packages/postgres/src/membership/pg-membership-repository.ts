@@ -4,6 +4,7 @@ import {
   MembershipId,
   RoleId,
   UserId,
+  type MembershipInsertion,
   type MembershipRepository,
   type MembershipStatus,
 } from "@pazos-dev/identity-core";
@@ -72,6 +73,11 @@ export class PgMembershipRepository implements MembershipRepository {
     return rows.map(toMembership);
   }
 
+  /** Alias del puerto `MembershipReader` del login: mismo hecho, nombre de la otra lectura. */
+  async findByUserAndCompany(companyId: CompanyId, userId: UserId): Promise<Membership | null> {
+    return this.findByCompanyAndUser(companyId, userId);
+  }
+
   async findByCompanyAndUser(companyId: CompanyId, userId: UserId): Promise<Membership | null> {
     const { rows } = await this.#database.query<MembershipRow>(
       `select ${MEMBERSHIP_COLUMNS}
@@ -104,13 +110,31 @@ export class PgMembershipRepository implements MembershipRepository {
     return row === undefined ? null : toMembership(row);
   }
 
-  async insert(membership: Membership): Promise<void> {
-    await this.#database.query(
-      `insert into membership (id, company_id, user_id, status) values ($1, $2, $3, $4)`,
+  async insert(membership: Membership): Promise<MembershipInsertion> {
+    const { rows } = await this.#database.query<{ id: string }>(
+      `insert into membership (id, company_id, user_id, status)
+       values ($1, $2, $3, $4)
+       on conflict (company_id, user_id) do nothing
+       returning id`,
       [membership.id.value, membership.companyId.value, membership.userId.value, membership.status],
     );
 
+    if (rows.length === 0) {
+      const existing = await this.findByCompanyAndUser(membership.companyId, membership.userId);
+
+      if (existing === null) {
+        throw new RecordVanishedError(
+          "membership",
+          `${membership.companyId.value}/${membership.userId.value}`,
+        );
+      }
+
+      return { status: "alreadyExists", membership: existing };
+    }
+
     await this.#writeRoles(membership);
+
+    return { status: "inserted" };
   }
 
   async update(membership: Membership): Promise<void> {

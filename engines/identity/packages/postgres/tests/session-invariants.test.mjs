@@ -35,10 +35,11 @@ import {
 
 function loginAt(adapter, companyId, email, clock) {
   return Login.execute(
+    adapter.userWork,
     adapter.users,
     adapter.credentials,
+    adapter.memberships,
     adapter.sessions,
-    adapter.userWork,
     fakeHasher(),
     adapter.tokens,
     adapter.ids,
@@ -63,7 +64,7 @@ async function liveSessions(adapter, userId) {
 integrationTest("a second login revokes the first one: one live session per user", async () => {
   await withAdapterDatabase(async ({ pool }) => {
     const company = await seedCompany(pool);
-    const user = await seedUser(pool);
+    const user = await seedUser(pool, { companyId: company.id });
     const adapter = adapterOf(pool);
 
     await seedCredential(pool, { userId: user.id });
@@ -107,7 +108,7 @@ integrationTest("a second login revokes the first one: one live session per user
 integrationTest("a session stops working at its deadline", async () => {
   await withAdapterDatabase(async ({ pool }) => {
     const company = await seedCompany(pool);
-    const user = await seedUser(pool);
+    const user = await seedUser(pool, { companyId: company.id });
     const adapter = adapterOf(pool);
 
     await seedCredential(pool, { userId: user.id });
@@ -133,7 +134,7 @@ integrationTest("a session stops working at its deadline", async () => {
 integrationTest("a revoked session stops working", async () => {
   await withAdapterDatabase(async ({ pool }) => {
     const company = await seedCompany(pool);
-    const user = await seedUser(pool);
+    const user = await seedUser(pool, { companyId: company.id });
     const adapter = adapterOf(pool);
 
     await seedCredential(pool, { userId: user.id });
@@ -165,7 +166,7 @@ integrationTest("a revoked session stops working", async () => {
 integrationTest("a password reset revokes every live session of the user", async () => {
   await withAdapterDatabase(async ({ pool }) => {
     const company = await seedCompany(pool);
-    const user = await seedUser(pool);
+    const user = await seedUser(pool, { companyId: company.id });
     const adapter = adapterOf(pool);
 
     await seedCredential(pool, { userId: user.id });
@@ -186,6 +187,7 @@ integrationTest("a password reset revokes every live session of the user", async
     await validating(adapter, token, fixedClock(at(1500)));
 
     const reset = await ResetPassword.execute(
+      adapter.userWork,
       adapter.users,
       adapter.credentials,
       adapter.challenges,

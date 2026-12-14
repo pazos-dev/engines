@@ -5,6 +5,7 @@ import { Login, Session } from "@pazos-dev/identity-core";
 import {
   PgCredentialRepository,
   PgDatabase,
+  PgMembershipRepository,
   PgSessionRepository,
   PgUserRepository,
   PgUserUnitOfWork,
@@ -16,6 +17,7 @@ import {
   SESSION_TTL_MS,
   T0,
   at,
+  companyIdOf,
   countRows,
   countWhere,
   fakeHasher,
@@ -23,6 +25,7 @@ import {
   fixedClock,
   seedCompany,
   seedCredential,
+  seedMembership,
   seedUser,
   sessionOf,
   userIdOf,
@@ -45,7 +48,7 @@ integrationTest("a session round-trips through insert and findByTokenHash", asyn
   await withAdapterDatabase(async ({ pool }) => {
     const sessions = new PgSessionRepository(new PgDatabase(pool));
     const company = await seedCompany(pool);
-    const user = await seedUser(pool);
+    const user = await seedUser(pool, { companyId: company.id });
     const session = sessionOf({
       userId: user.id,
       companyId: company.id,
@@ -74,7 +77,7 @@ integrationTest(
     await withAdapterDatabase(async ({ pool }) => {
       const sessions = new PgSessionRepository(new PgDatabase(pool));
       const company = await seedCompany(pool);
-      const user = await seedUser(pool);
+      const user = await seedUser(pool, { companyId: company.id });
       const userId = userIdOf(user.id);
       const first = sessionOf({ userId: user.id, companyId: company.id, tokenHash: SESSION_A });
       const second = sessionOf({ userId: user.id, companyId: company.id, tokenHash: SESSION_B });
@@ -116,14 +119,14 @@ integrationTest(
     await withAdapterDatabase(async ({ pool }) => {
       const sessions = new PgSessionRepository(new PgDatabase(pool));
       const company = await seedCompany(pool);
-      const user = await seedUser(pool);
+      const user = await seedUser(pool, { companyId: company.id });
       const stale = sessionOf({
         userId: user.id,
         companyId: company.id,
         tokenHash: SESSION_A,
         issuedAt: at(-2 * SESSION_TTL_MS),
         expiresAt: at(-SESSION_TTL_MS),
-        absoluteExpiresAt: at(SESSION_MAX_LIFETIME_MS),
+        absoluteExpiresAt: at(SESSION_MAX_LIFETIME_MS - 2 * SESSION_TTL_MS),
       });
 
       await sessions.insert(stale);
@@ -160,9 +163,9 @@ integrationTest(
       const sessions = new PgSessionRepository(new PgDatabase(pool));
       const company = await seedCompany(pool);
       const users = [
-        await seedUser(pool, { email: "before@example.com" }),
-        await seedUser(pool, { email: "at@example.com" }),
-        await seedUser(pool, { email: "after@example.com" }),
+        await seedUser(pool, { companyId: company.id, email: "before@example.com" }),
+        await seedUser(pool, { companyId: company.id, email: "at@example.com" }),
+        await seedUser(pool, { companyId: company.id, email: "after@example.com" }),
       ];
 
       for (const [index, user] of users.entries()) {
@@ -217,12 +220,12 @@ integrationTest("the sweep is idempotent and leaves other users alone", async ()
   await withAdapterDatabase(async ({ pool }) => {
     const sessions = new PgSessionRepository(new PgDatabase(pool));
     const company = await seedCompany(pool);
-    const mine = await seedUser(pool);
-    const other = await seedUser(pool, { email: "beto@example.com" });
+    const mine = await seedUser(pool, { companyId: company.id });
+    const other = await seedUser(pool, { companyId: company.id, email: "beto@example.com" });
     const expired = {
       issuedAt: at(-2 * SESSION_TTL_MS),
       expiresAt: at(-SESSION_TTL_MS),
-      absoluteExpiresAt: at(SESSION_MAX_LIFETIME_MS),
+      absoluteExpiresAt: at(SESSION_MAX_LIFETIME_MS - 2 * SESSION_TTL_MS),
     };
 
     await sessions.insert(
@@ -255,14 +258,14 @@ integrationTest("the sweep frees the single-live slot without revoking", async (
   await withAdapterDatabase(async ({ pool }) => {
     const sessions = new PgSessionRepository(new PgDatabase(pool));
     const company = await seedCompany(pool);
-    const user = await seedUser(pool);
+    const user = await seedUser(pool, { companyId: company.id });
     const stale = sessionOf({
       userId: user.id,
       companyId: company.id,
       tokenHash: SESSION_A,
       issuedAt: at(-2 * SESSION_TTL_MS),
       expiresAt: at(-SESSION_TTL_MS),
-      absoluteExpiresAt: at(SESSION_MAX_LIFETIME_MS),
+      absoluteExpiresAt: at(SESSION_MAX_LIFETIME_MS - 2 * SESSION_TTL_MS),
     });
     const fresh = sessionOf({
       userId: user.id,
@@ -294,8 +297,8 @@ integrationTest(
     await withAdapterDatabase(async ({ pool }) => {
       const sessions = new PgSessionRepository(new PgDatabase(pool));
       const company = await seedCompany(pool);
-      const revoked = await seedUser(pool);
-      const swept = await seedUser(pool, { email: "beto@example.com" });
+      const revoked = await seedUser(pool, { companyId: company.id });
+      const swept = await seedUser(pool, { companyId: company.id, email: "beto@example.com" });
 
       const byHand = sessionOf({
         userId: revoked.id,
@@ -313,7 +316,7 @@ integrationTest(
           tokenHash: SESSION_B,
           issuedAt: at(-2 * SESSION_TTL_MS),
           expiresAt: at(-SESSION_TTL_MS),
-          absoluteExpiresAt: at(SESSION_MAX_LIFETIME_MS),
+          absoluteExpiresAt: at(SESSION_MAX_LIFETIME_MS - 2 * SESSION_TTL_MS),
         }),
       );
 
@@ -357,14 +360,14 @@ integrationTest(
       const database = new PgDatabase(pool);
       const sessions = new PgSessionRepository(database);
       const company = await seedCompany(pool);
-      const user = await seedUser(pool);
+      const user = await seedUser(pool, { companyId: company.id });
       const stale = sessionOf({
         userId: user.id,
         companyId: company.id,
         tokenHash: SESSION_A,
         issuedAt: at(-2 * SESSION_TTL_MS),
         expiresAt: at(-SESSION_TTL_MS),
-        absoluteExpiresAt: at(SESSION_MAX_LIFETIME_MS),
+        absoluteExpiresAt: at(SESSION_MAX_LIFETIME_MS - 2 * SESSION_TTL_MS),
       });
 
       await seedCredential(pool, { userId: user.id, passwordHash: PASSWORD_HASH });
@@ -372,10 +375,11 @@ integrationTest(
 
       // La prueba de arriba fija el defecto: sin barrido, este login muere en el 23505. Aca entra.
       const { session } = await Login.execute(
+        new PgUserUnitOfWork(database),
         new PgUserRepository(database),
         new PgCredentialRepository(database),
+        new PgMembershipRepository(database),
         sessions,
-        new PgUserUnitOfWork(database),
         fakeHasher(),
         fakeTokens(),
         uuidGenerator(),
@@ -412,8 +416,8 @@ integrationTest("the live reads compare against the instant the core passes", as
   await withAdapterDatabase(async ({ pool }) => {
     const sessions = new PgSessionRepository(new PgDatabase(pool));
     const company = await seedCompany(pool);
-    const user = await seedUser(pool);
-    const other = await seedUser(pool, { email: "beto@example.com" });
+    const user = await seedUser(pool, { companyId: company.id });
+    const other = await seedUser(pool, { companyId: company.id, email: "beto@example.com" });
     const userId = userIdOf(user.id);
     const session = sessionOf({ userId: user.id, companyId: company.id, tokenHash: SESSION_A });
 
@@ -440,11 +444,89 @@ integrationTest("the live reads compare against the instant the core passes", as
   });
 });
 
+integrationTest("revoke is a narrow write guarded by liveness", async () => {
+  await withAdapterDatabase(async ({ pool }) => {
+    const sessions = new PgSessionRepository(new PgDatabase(pool));
+    const company = await seedCompany(pool);
+    const user = await seedUser(pool, { companyId: company.id });
+    const other = await seedUser(pool, { companyId: company.id, email: "other@example.com" });
+    const live = sessionOf({ userId: user.id, companyId: company.id, tokenHash: SESSION_A });
+    const stale = sessionOf({
+      userId: other.id,
+      companyId: company.id,
+      tokenHash: SESSION_B,
+      issuedAt: at(-2 * SESSION_TTL_MS),
+      expiresAt: at(-SESSION_TTL_MS),
+      absoluteExpiresAt: at(SESSION_MAX_LIFETIME_MS - 2 * SESSION_TTL_MS),
+    });
+
+    await sessions.insert(live);
+    await sessions.insert(stale);
+
+    assert.equal(await sessions.revoke(live.id, at(1000)), true);
+    assert.equal(
+      (await sessions.findByTokenHash(SESSION_A))?.revokedAt?.getTime(),
+      at(1000).getTime(),
+      "revocar anota el instante y solo el instante",
+    );
+    assert.equal(
+      await sessions.revoke(live.id, at(2000)),
+      false,
+      "una revocada no se revoca dos veces",
+    );
+    assert.equal(await sessions.revoke(stale.id, at(0)), false, "una vencida no se revoca");
+  });
+});
+
+integrationTest("rotate and moveCompany guard the expected hash and liveness", async () => {
+  await withAdapterDatabase(async ({ pool }) => {
+    const sessions = new PgSessionRepository(new PgDatabase(pool));
+    const first = await seedCompany(pool);
+    const second = await seedCompany(pool, { name: "Other", slug: "other" });
+    const user = await seedUser(pool, { companyId: first.id });
+    await seedMembership(pool, { companyId: second.id, userId: user.id });
+    const session = sessionOf({ userId: user.id, companyId: first.id, tokenHash: SESSION_A });
+    const rotated = sessionOf({
+      id: session.id.value,
+      userId: user.id,
+      companyId: first.id,
+      tokenHash: SESSION_B,
+      issuedAt: at(1000),
+      expiresAt: at(1000 + SESSION_TTL_MS),
+      absoluteExpiresAt: at(1000 + SESSION_MAX_LIFETIME_MS),
+    });
+
+    await sessions.insert(session);
+
+    assert.equal(await sessions.rotate(SESSION_A, rotated), true);
+    const afterRotation = await sessions.findByTokenHash(SESSION_B);
+
+    assert.equal(afterRotation?.companyId.value, first.id, "rotar no mueve la compania");
+    assert.equal(afterRotation?.issuedAt.getTime(), at(1000).getTime());
+    assert.equal(await sessions.rotate(SESSION_A, rotated), false, "el hash viejo ya no rota");
+
+    assert.equal(
+      await sessions.moveCompany(session.id, SESSION_B, companyIdOf(second.id), at(2000)),
+      true,
+    );
+    assert.equal(
+      (await sessions.findByTokenHash(SESSION_B))?.companyId.value,
+      second.id,
+      "moveCompany mueve solo la compania activa",
+    );
+    assert.equal(
+      await sessions.moveCompany(session.id, SESSION_A, companyIdOf(first.id), at(3000)),
+      false,
+      "un hash que ya no es el de la fila no mueve nada",
+    );
+  });
+});
+
 integrationTest("update refuses a session that is not stored", async () => {
   await withAdapterDatabase(async ({ pool }) => {
     const sessions = new PgSessionRepository(new PgDatabase(pool));
     const company = await seedCompany(pool);
-    const user = await seedUser(pool);
+    const user = await seedUser(pool, { companyId: company.id });
     const missing = sessionOf({
       id: uuid(),
       userId: user.id,

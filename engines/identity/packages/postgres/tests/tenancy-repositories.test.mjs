@@ -179,13 +179,16 @@ integrationTest(
         new Membership({ id: new MembershipId(uuid()), status: "active", ...props }),
       );
 
-      await expectCode(
-        memberships.insert(
-          new Membership({ id: new MembershipId(uuid()), status: "active", ...props }),
-        ),
-        PG_ERROR.UNIQUE_VIOLATION,
-        "membership(company_id, user_id) es el unico de D35 y el adaptador no lo captura",
+      const raced = await memberships.insert(
+        new Membership({ id: new MembershipId(uuid()), status: "active", ...props }),
       );
+
+      assert.equal(
+        raced.status,
+        "alreadyExists",
+        "membership(company_id, user_id) es el unico de D35 y el puerto informa la carrera",
+      );
+      assert.equal(raced.membership.userId.value, user.id);
     });
   },
 );
@@ -543,8 +546,8 @@ integrationTest(
       await invitations.insert(invitationOf(company.id, "d@example.com", "accepted"));
       await invitations.insert(invitationOf(other.id, "e@example.com", "pending"));
 
-      assert.equal(await pending.countPendingByCompany(companyIdOf(company.id)), 2);
-      assert.equal(await pending.countPendingByCompany(companyIdOf(other.id)), 1);
+      assert.equal(await pending.countPendingByCompany(companyIdOf(company.id), at(0)), 2);
+      assert.equal(await pending.countPendingByCompany(companyIdOf(other.id), at(0)), 1);
     });
   },
 );

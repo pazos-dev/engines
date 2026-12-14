@@ -27,6 +27,12 @@ export function integrationTest(name, work) {
     const reason = await databaseAvailability();
 
     if (reason !== null) {
+      if (process.env.IDENTITY_TEST_DATABASE_URL !== undefined) {
+        throw new Error(
+          "IDENTITY_TEST_DATABASE_URL was set but the database is unreachable: " + reason,
+        );
+      }
+
       t.skip(reason);
       return;
     }

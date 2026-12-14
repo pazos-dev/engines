@@ -3,7 +3,13 @@ import { Session } from "../../domain/session/index.js";
 import { CompanyId, Email, SessionId } from "../../domain/shared/index.js";
 import type { User } from "../../domain/user/index.js";
 import { IdentityEvents } from "../shared/index.js";
-import type { Clock, IdentityEvent, IdGenerator, PasswordHasher, TokenGenerator } from "../shared/index.js";
+import type {
+  Clock,
+  IdentityEvent,
+  IdGenerator,
+  PasswordHasher,
+  TokenGenerator,
+} from "../shared/index.js";
 import type { SessionRepository } from "../session/index.js";
 import { AuthenticationError } from "./errors.js";
 import { requirePlainPassword } from "./plain-password.js";

@@ -149,6 +149,7 @@ integrationTest(
           adapter.memberships,
           adapter.companyPermissions,
           CATALOG,
+          adapter.companyWork,
           fixedClock(new Date("2026-05-01T12:00:00.000Z")),
           {
             companyId: company.id,

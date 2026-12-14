@@ -368,8 +368,7 @@ test("login closes the session that expired without being revoked, before insert
   // termino —su plazo—, no en el instante en que el login paso a limpiarla.
   const stored = world.sessions.byId("session-expired");
   assert.ok(stored !== null);
-  assert.equal(stored.revokedAt.getTime(), expired.expiresAt.getTime());
-  assert.notEqual(stored.revokedAt.getTime(), NOW.getTime());
+  assert.equal(stored.revokedAt, undefined, "el barrido no revoca: cierra");
   assert.equal(world.sessions.calls.revoke, 0, "una vencida no se revoca: se cierra");
   assert.deepEqual(world.sessions.closed, ["session-expired"]);
   assert.deepEqual(
@@ -407,7 +406,9 @@ test("the sweep boundary: one millisecond before the deadline the session is sti
       id: "session-previous",
       issuedAt: new Date(deadline.getTime() - 12 * 60 * 60 * 1000),
       expiresAt: deadline,
-      absoluteExpiresAt: new Date(deadline.getTime() + 7 * 24 * 60 * 60 * 1000),
+      absoluteExpiresAt: new Date(
+        deadline.getTime() + 6 * 24 * 60 * 60 * 1000 + 12 * 60 * 60 * 1000,
+      ),
       tokenHash: await world.tokens.hash(`previous-${label}`),
     });
     world.sessions = createSessionRepository([previous]);
@@ -423,10 +424,10 @@ test("the sweep boundary: one millisecond before the deadline the session is sti
     );
     assert.equal(world.sessions.calls.revoke, swept ? 0 : 1, `en ${label} la viva se revoca`);
     assert.equal(
-      world.sessions.byId("session-previous").revokedAt.getTime(),
-      swept ? deadline.getTime() : instant.getTime(),
+      world.sessions.byId("session-previous").revokedAt?.getTime(),
+      swept ? undefined : instant.getTime(),
       swept
-        ? `en ${label} se anota el plazo, no el instante del barrido`
+        ? `en ${label} se cierra, no se revoca: la fila no lleva revokedAt (L33)`
         : `en ${label} la revocacion anota el instante del login`,
     );
   }

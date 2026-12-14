@@ -17,10 +17,8 @@ sólo el core; una que necesita durabilidad instala además un adaptador.
 
 ## Estado
 
-T14 completa, salvo las dos piezas que el plan todavía no decide: `syncPermissions` (necesita el almacén
-de su propio bookkeeping) y el almacén de claves de idempotencia de D43 (necesita una decimocuarta
-tabla). Las dos quedan para T14c. `SeatLimitReader` no está acá a propósito: el plan vive en el host
-(D18) y al motor sólo cruza un número.
+T14 completa, salvo el almacén de claves de idempotencia de D43 (necesita una decimocuarta tabla).
+`SeatLimitReader` no está acá a propósito: el plan vive en el host (D18) y al motor sólo cruza un número.
 
 Tres huecos de puerto, anotados y **no** inventados acá:
 
@@ -60,6 +58,7 @@ import {
   PgCompanyUnitOfWork,
   PgDatabase,
   PgUserRepository,
+  PgUserUnitOfWork,
   Register,
 } from "@pazos-dev/identity-postgres";
 import { ... } from "@pazos-dev/identity-core";
@@ -67,9 +66,12 @@ import { ... } from "@pazos-dev/identity-core";
 const database = new PgDatabase(pool);
 const users = new PgUserRepository(database);
 const unitOfWork = new PgCompanyUnitOfWork(database);
+const userUnitOfWork = new PgUserUnitOfWork(database);
 
-// Register escribe el usuario y su credencial: la transacción es lo que lo hace todo o nada.
-await unitOfWork.run(() => Register.execute(users, credentials, hasher, ids, clock, input));
+// Register escribe usuario, credencial y desafío: la unidad de trabajo los hace todo o nada.
+await userUnitOfWork.run(() =>
+  Register.execute(userUnitOfWork, users, credentials, challenges, hasher, ids, tokens, clock, input),
+);
 
 // Toda mutación que cambie el cupo o el ownership va por acá, y la compañía se bloquea antes del trabajo.
 await unitOfWork.runLocked(companyId, async () => { ... });
@@ -84,17 +86,15 @@ await unitOfWork.runLocked(companyId, async () => { ... });
 - Las dos hacen `rollback` cuando el trabajo tira. Esa es la garantía que `Register`, `Login` y
   `AcceptInvitation` necesitan para no dejar media identidad escrita.
 - `PgSessionRepository.insert` **no** captura el `23505` del único parcial de S7. La secuencia honesta es
-  leer la viva, revocarla con `update` e insertar la nueva; esconder el error convertiría el invariante
-  en una sugerencia.
+  leer la viva, revocarla con `revoke` y cerrar la vencida con `closeExpiredByUser` antes de insertar; la
+  revocación y el cierre son dos finales distintos y la fila los distingue.
 
-### Riesgo abierto de S7
+### S7 resuelto en la base y en el barrido
 
-`session_single_live_uk` no mira las fechas, y `Session.revoke` rechaza una sesión vencida. Una sesión
-vencida y sin revocar sigue ocupando el lugar del único, y el puerto no tiene forma de cerrarla: el
-próximo login de ese usuario choca con `23505` hasta que algo la revoque. La prueba
-`an expired session that was never revoked still holds the single-live slot` fija ese estado. El arreglo
-es del core (que el login cierre por lista, o un método del agregado para vencer sin revocar), no de este
-adaptador.
+Una sesión vencida y sin revocar sigue ocupando el lugar del único mientras nadie la cierre: el único
+parcial no mira las fechas. `closeExpiredByUser` la cierra en una sola sentencia, anotando como
+`closed_at` el primero de sus dos plazos y sin inventar una revocación. El login lo llama antes del alta,
+así que el siguiente login libera el lugar y no choca contra `23505`.
 
 ## Lo que la base garantiza y el código no puede garantizar solo
 
@@ -110,7 +110,8 @@ consulta se acuerde de filtrar por `company_id`. Vive en dos formas.
 | `membership_role` | `(company_id, membership_id)` | `membership (company_id, id)` | una membresía de otra compañía |
 | `membership_role` | `(company_id, role_id)` | `role (company_id, id)` | **un rol de la compañía B en una membresía de A** |
 | `role_permission` | `(company_id, role_id)` | `role (company_id, id)` | un permiso escrito bajo otra compañía |
-| `session`, `invitation`, `security_audit` | `company_id` | `company (id)` | filas fuera de toda compañía |
+| `session` | `(company_id, user_id)` | `membership (company_id, user_id)` | una sesión en una compañía de la que el usuario no es miembro (S14) |
+| `invitation`, `security_audit` | `company_id` | `company (id)` | filas fuera de toda compañía |
 
 Los destinos `membership (company_id, id)` y `role (company_id, id)` existen por esto: sin ese par único
 la base no puede comparar la compañía de los dos extremos. Una clave foránea de una sola columna, por
@@ -172,7 +173,7 @@ import { Pool } from "pg";
 import { createSchema, dropSchema } from "@pazos-dev/identity-postgres";
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
-await createSchema(pool); // devuelve los catorce archivos aplicados, en orden
+await createSchema(pool); // devuelve los quince archivos aplicados, en orden
 await dropSchema(pool); // devuelve las trece tablas tiradas, en orden inverso
 ```
 
@@ -218,9 +219,9 @@ publicada tenga que cambiar.
 - **`invitation.role_ids` es `uuid[]`**, no una tabla de paso: D11 fija trece tablas y la asignación que
   necesita garantía de inquilino es la que queda en `membership_role` al aceptar. La contra, dicha: esos
   ids no tienen clave foránea compuesta mientras la invitación está pendiente.
-- **`session` tiene un único parcial `(user_id) where revoked_at is null`** porque S7 no se puede sostener
-  con dos logins simultáneos. La consecuencia está en «Riesgo abierto de S7»: el único no mira las fechas
-  y el agregado no deja revocar una sesión vencida.
+- **`session` tiene un único parcial `(user_id) where revoked_at is null and closed_at is null`** porque
+  S7 no se puede sostener con dos logins simultáneos. `closeExpiredByUser` cierra por vencimiento sin
+  revocar, y el barrido libera el lugar antes del alta.
 - **`security_audit.id` es `bigint identity`**, no `uuid`: el core no le da identidad a `AuditEntry` y un
   registro de sólo agregado no necesita que el host invente un id.
 - **El correo anonimizado de D41 tiene que tener forma válida** (`anon-<id>@deleted.invalid`): el `CHECK`
@@ -232,7 +233,7 @@ PostgreSQL 14 o superior, sin extensiones. El disparador está en `plpgsql`, que
 
 ## Pruebas
 
-Tres clases de prueba y ninguna se saltea en silencio:
+Cuatro clases de prueba y ninguna se saltea en silencio:
 
 - **Contrato estático** (`tests/schema-files.test.mjs`, `tests/public-api.test.mjs`): que los catorce
   archivos se lean en orden, que cada tabla se cree después de las que referencia, que el teardown tire
@@ -256,6 +257,7 @@ pnpm --filter @pazos-dev/identity-postgres run test
 ```
 
 La conexión se toma de `IDENTITY_TEST_DATABASE_URL` y, si falta, de
-`postgres://postgres@127.0.0.1:5432/postgres`. Si el servidor no responde, las pruebas de integración se
-**saltean** con el motivo escrito en el log y las estáticas siguen corriendo: el resultado dice qué se
-probó y qué no.
+`postgres://postgres@127.0.0.1:5432/postgres`. Si la variable **no** está definida y el servidor local no
+responde, las pruebas de integración se saltean con el motivo en el log. Si la variable **sí** está
+definida y la base no responde, la suite falla: no se saltea una integración pedida explícitamente.
+`pretest` reconstruye `dist` antes de correr, así que las pruebas nunca miran un build viejo.

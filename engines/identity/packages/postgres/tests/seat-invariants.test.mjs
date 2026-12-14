@@ -13,6 +13,7 @@ import { adapterOf, expectCompanyRowLocked, seatLimitReader } from "./helpers/ad
 import { integrationTest, withAdapterDatabase } from "./helpers/database.mjs";
 import {
   T0,
+  at,
   companyIdOf,
   countRows,
   countWhere,
@@ -37,6 +38,7 @@ import {
 function inviting(adapter, companyId, email) {
   return InviteMember.execute(
     adapter.memberships,
+    adapter.roles,
     adapter.seats,
     adapter.pendingInvitations,
     adapter.invitations,
@@ -51,6 +53,7 @@ function inviting(adapter, companyId, email) {
 function adding(adapter, companyId, userId) {
   return AddMember.execute(
     adapter.memberships,
+    adapter.roles,
     adapter.seats,
     adapter.pendingInvitations,
     adapter.companyWork,
@@ -117,7 +120,7 @@ integrationTest(
         "la reserva quedo escrita una sola vez",
       );
       assert.equal(
-        await adapter.pendingInvitations.countPendingByCompany(companyIdOf(company.id)),
+        await adapter.pendingInvitations.countPendingByCompany(companyIdOf(company.id), at(0)),
         1,
         "el puerto de pendientes cuenta lo que la base tiene",
       );
@@ -134,7 +137,7 @@ integrationTest(
 
       assert.equal(invited.invitation.status, "pending");
       assert.equal(
-        await adapter.pendingInvitations.countPendingByCompany(companyIdOf(company.id)),
+        await adapter.pendingInvitations.countPendingByCompany(companyIdOf(company.id), at(0)),
         1,
         "el lugar liberado lo tomo la invitacion que antes no entraba",
       );
@@ -255,7 +258,7 @@ integrationTest(
       assert.equal(accepted.membership.status, "active");
       assert.equal(await countRows(pool, "membership"), 1, "la reserva se convirtio en membresia");
       assert.equal(
-        await adapter.pendingInvitations.countPendingByCompany(companyIdOf(company.id)),
+        await adapter.pendingInvitations.countPendingByCompany(companyIdOf(company.id), at(0)),
         0,
         "ya no hay reservas: el total de asientos no cambio, siguio siendo uno",
       );

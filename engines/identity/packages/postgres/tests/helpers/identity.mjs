@@ -123,10 +123,34 @@ export async function seedCompany(pool, { id = uuid(), name = "Acme", slug = "ac
   return { id, name, slug };
 }
 
-export async function seedUser(pool, { id = uuid(), email = "ana@example.com" } = {}) {
-  await pool.query(`insert into "user" (id, email) values ($1, $2)`, [id, email]);
+export async function seedUser(
+  pool,
+  { id = uuid(), email = "ana@example.com", emailVerifiedAt = T0, companyId } = {},
+) {
+  await pool.query(`insert into "user" (id, email, email_verified_at) values ($1, $2, $3)`, [
+    id,
+    email,
+    emailVerifiedAt,
+  ]);
+
+  if (companyId !== undefined) {
+    await seedMembership(pool, { companyId, userId: id });
+  }
 
   return { id, email };
+}
+
+/** Una membresía mínima para satisfacer la FK compuesta de la sesión (S14). */
+export async function seedMembership(
+  pool,
+  { id = uuid(), companyId, userId, status = "active" } = {},
+) {
+  await pool.query(
+    "insert into membership (id, company_id, user_id, status) values ($1, $2, $3, $4)",
+    [id, companyId, userId, status],
+  );
+
+  return { id, companyId, userId, status };
 }
 
 export async function seedCredential(pool, { userId, passwordHash = PASSWORD_HASH } = {}) {

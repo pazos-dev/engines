@@ -3,7 +3,13 @@ import { IdentityChallenge } from "../../domain/challenge/index.js";
 import { Email, UserId, VERIFY_EMAIL_TTL_MS } from "../../domain/shared/index.js";
 import { User } from "../../domain/user/index.js";
 import { IdentityEvents } from "../shared/index.js";
-import type { Clock, IdentityEvent, IdGenerator, PasswordHasher, TokenGenerator } from "../shared/index.js";
+import type {
+  Clock,
+  IdentityEvent,
+  IdGenerator,
+  PasswordHasher,
+  TokenGenerator,
+} from "../shared/index.js";
 import { RegistrationError } from "./errors.js";
 import { requirePlainPassword } from "./plain-password.js";
 import type {

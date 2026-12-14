@@ -298,7 +298,7 @@ integrationTest("the accesses the core uses have an index", async () => {
       ["identity_challenge", "(token_hash, purpose)"],
       ["membership", "(company_id, user_id)"],
       ["user", "(email_normalized)"],
-      ["invitation", "(company_id)"],
+      ["invitation", "(company_id, expires_at)"],
       ["membership", "(company_id, status)"],
       ["membership_role", "(company_id, role_id)"],
     ];

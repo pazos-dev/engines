@@ -112,7 +112,7 @@ integrationTest(
       );
       assert.equal(
         refused[0].error.name,
-        "InactiveActorCannotChangeOwnerError",
+        "InactiveActorError",
         "el que pierde ya no gobierna: la membresia que se dio de baja fue la suya (L15)",
       );
       assert.equal(

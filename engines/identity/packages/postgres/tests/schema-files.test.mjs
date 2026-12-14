@@ -260,7 +260,7 @@ test("the indexes the core's queries need are declared", () => {
     "invitation_token_hash_uk unique (token_hash)",
     "identity_challenge_pk primary key (token_hash, purpose)",
     "session_single_live_uk on session (user_id) where revoked_at is null and closed_at is null",
-    "invitation_pending_idx on invitation (company_id) where status = 'pending'",
+    "invitation_pending_idx on invitation (company_id, expires_at) where status = 'pending'",
     "membership_company_status_idx on membership (company_id, status)",
     "membership_role_role_idx on membership_role (company_id, role_id)",
   ];

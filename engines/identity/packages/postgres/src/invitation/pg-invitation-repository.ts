@@ -124,11 +124,11 @@ export class PgPendingInvitationReader implements PendingInvitationReader {
     this.#database = database;
   }
 
-  async countPendingByCompany(companyId: CompanyId): Promise<number> {
+  async countPendingByCompany(companyId: CompanyId, now: Date): Promise<number> {
     const { rows } = await this.#database.query<{ count: number }>(
       `select count(*)::int as count from invitation
-       where company_id = $1 and status = 'pending'`,
-      [companyId.value],
+       where company_id = $1 and status = 'pending' and expires_at > $2`,
+      [companyId.value, now],
     );
 
     return rows[0]?.count ?? 0;

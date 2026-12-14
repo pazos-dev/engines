@@ -18,6 +18,7 @@ import {
 } from "./company-fakes.mjs";
 import { assertFrozenEvents, eventTypes, onlyEvent } from "./event-assertions.mjs";
 import { createClock, createIdGenerator } from "./fakes.mjs";
+import { createRoleReader } from "./role-reader-fakes.mjs";
 import { createPendingInvitationReader, createSeatLimitReader } from "./seat-fakes.mjs";
 
 /**
@@ -40,6 +41,7 @@ function setup({ companies = [], memberships = [], maxUsers = 10 } = {}) {
     ids: createIdGenerator("id"),
     companies: createCompanyRepository(companies, { journal }),
     memberships: createMembershipRepository(memberships, { journal }),
+    roles: createRoleReader(),
     unitOfWork: createCompanyUnitOfWork({ journal }),
     seats: createSeatLimitReader(maxUsers, { journal }),
     invitations: createPendingInvitationReader(0, { journal }),
@@ -107,6 +109,7 @@ test("addMember returns a MemberJoined event for the membership it wrote", async
 
   const { membership, events } = await AddMember.execute(
     world.memberships,
+    world.roles,
     world.seats,
     world.invitations,
     world.unitOfWork,
