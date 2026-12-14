@@ -1,9 +1,9 @@
-import type {
-  Reservation,
+import {
   ReservationId,
-  ReservationInsertion,
-  ReservationStatus,
-  ReservationWriter,
+  type Reservation,
+  type ReservationInsertion,
+  type ReservationStatus,
+  type ReservationWriter,
 } from "@pazos-dev/inventory-core";
 
 import type { PgSession } from "../pg/index.js";
@@ -74,5 +74,23 @@ export class PgReservationWriter implements ReservationWriter {
     // `rowCount` cuenta las filas encontradas, no las cambiadas: el estado que ya era el pedido
     // responde `true` igual, porque el id existia.
     return rowCount !== null && rowCount > 0;
+  }
+
+  /**
+   * El barrido, en una sola escritura: la condicion de la transicion —activa y vencida— vive en el
+   * `where`, asi que una reserva que otra transaccion consumio en el medio queda intocada y no hay
+   * ventana entre leer y escribir. Responde los ids que pasaron a `expired`, para que quien barre
+   * sepa exactamente que barrido.
+   */
+  async expireDue(now: Date): Promise<readonly ReservationId[]> {
+    const company = this.#session.requireCompany();
+
+    const { rows } = await this.#session.query<{ id: string }>(
+      "update reservation set status = 'expired' " +
+        "where company_id = $1 and status = 'active' and expires_at <= $2 returning id",
+      [company.value, now.toISOString()],
+    );
+
+    return rows.map((row) => new ReservationId(row.id));
   }
 }

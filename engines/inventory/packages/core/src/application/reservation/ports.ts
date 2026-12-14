@@ -39,6 +39,16 @@ export interface ReservationReader {
 
   /** Todas las reservas de esa referencia, en cualquier estado, sin orden garantizado. */
   findByReference(reference: string): Promise<readonly Reservation[]>;
+
+  /**
+   * Las reservas **activas** cuyo vencimiento ya llego a `now`, sin orden garantizado.
+   *
+   * Es la lectura del barrido: `now` lo aporta quien llama porque el dominio no lee el reloj, y una
+   * reserva sin vencimiento nunca entra —no vence—. No es `findActiveFor` con otra pregunta: esa
+   * pregunta por pares y estados, esta por fecha, y lo que el barrido necesita es no recorrer la
+   * tabla entera para descubrir que no hay nada que hacer.
+   */
+  findSweepable(now: Date): Promise<readonly Reservation[]>;
 }
 
 /** `idTaken` trae la guardada: el conflicto de identidad no es un error. */
@@ -52,8 +62,14 @@ export type ReservationInsertion =
  * `insert` no pisa: la reserva guardada es una decision que ya se tomo. `updateStatus` responde si
  * habia una reserva con ese id —no si cambio algo—, porque la transicion ya la valido el agregado
  * antes de pedir la escritura.
+ *
+ * `expireDue` es el barrido: una sola escritura condicional que pasa a `expired` toda activa cuya
+ * fecha ya paso y responde sus ids. La condicion de la transicion —activa y vencida— vive en la
+ * propia escritura y no en una lectura previa, porque entre leer y escribir otra transaccion puede
+ * consumir la reserva, y el barrido jamas pisa un estado terminal.
  */
 export interface ReservationWriter {
   insert(reservation: Reservation): Promise<ReservationInsertion>;
   updateStatus(id: ReservationId, status: ReservationStatus): Promise<boolean>;
+  expireDue(now: Date): Promise<readonly ReservationId[]>;
 }

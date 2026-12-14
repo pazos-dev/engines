@@ -20,7 +20,8 @@
   "files": [
     "dist",
     "schema.sql",
-    "schema"
+    "schema",
+    "migrations"
   ],
   "publishConfig": {
     "access": "public"

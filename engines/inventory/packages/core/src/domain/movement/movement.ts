@@ -37,13 +37,15 @@ import { MovementId } from "./value-objects/movement-id.js";
  *
  * El motivo explica el hecho y ademas lo limita: cada motivo admite ciertas direcciones, asi que
  * una venta no puede aumentar la existencia. La referencia es opaca: el core la guarda recortada y
- * no la usa para decidir nada.
+ * no la usa para decidir nada. El actor es la identidad opaca de quien registro el hecho: `null` es
+ * un hecho del sistema y no un dato que falte.
  */
 export class Movement {
   readonly id: MovementId;
   readonly articleId: ArticleId;
   readonly reason: MovementReason;
   readonly reference: string | null;
+  readonly actorId: string | null;
   readonly origin: WarehouseId | null;
   readonly destination: WarehouseId | null;
   readonly originLocation: LocationId | null;
@@ -63,6 +65,7 @@ export class Movement {
     this.articleId = new ArticleId(dto.articleId);
     this.reason = MovementRules.reason(dto.reason);
     this.reference = MovementRules.reference(dto.reference);
+    this.actorId = MovementRules.actorOrNull(dto.actorId);
     this.origin = MovementRules.warehouseOrNull(dto.originWarehouseId);
     this.destination = MovementRules.warehouseOrNull(dto.destinationWarehouseId);
     this.originLocation = MovementRules.locationOrNull(dto.originLocationId);
@@ -108,6 +111,7 @@ export class Movement {
         articleId: this.articleId.value,
         reason: this.reason,
         reference: this.reference,
+        actorId: this.actorId,
         originWarehouseId: this.origin?.value ?? null,
         destinationWarehouseId: this.destination?.value ?? null,
         originLotId: declaredLot("out"),

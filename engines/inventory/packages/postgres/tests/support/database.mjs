@@ -4,18 +4,23 @@ import { ensureDatabase } from "../../scripts/ensure-database.mjs";
 import { readSchemaSql } from "../../scripts/schema-sql.mjs";
 
 // La base de los contratos es descartable: `schema.sql` la reconstruye entera y cada caso arranca
-// vacio. No hay datos que conservar y por eso no hay migraciones. El cliente no entiende `\ir`, asi
-// que el texto lo arma el lector de `schema/` en el mismo orden que `psql -f`.
+// vacio. Las migraciones son para la base que ya existe —`scripts/migrate.mjs`—, no para esta. El
+// cliente no entiende `\ir`, asi que el texto lo arma el lector de `schema/` en el mismo orden que
+// `psql -f`.
 
 export const databaseUrl = ensureDatabase();
 
 /**
  * El rol de las pruebas: el cluster descartable se crea con `--auth=trust` y su usuario es el
- * dueno de las tablas, que es exactamente la combinacion que una instancia acotada rechaza.
+ * superusuario del cluster, que esquiva las politicas de fila incluso con `force`.
  *
- * Las suites de puertos miden el adaptador y no la politica, asi que lo apagan; las que miden la
- * red —`application-role`, `isolation`, `isolation-app-role`— arman su propia conexion y deciden
- * por caso. En un despliegue este valor significa quedarse sin la segunda capa de aislamiento.
+ * Con `force` el dueno de las tablas deja de esquivarlas (S1), asi que la siembra y el mantenimiento
+ * de un despliegue corren con un rol explicito que declara `bypassrls`; el superusuario del cluster de
+ * pruebas hace ese papel aca, y `tests/rls-force.test.mjs` mide las dos cosas: que el dueno quede
+ * sujeto a las politicas y que el rol de mantenimiento siga sembrando. Las suites de puertos miden el
+ * adaptador y no la politica, asi que lo apagan; las que miden la red —`application-role`, `isolation`,
+ * `isolation-app-role`— arman su propia conexion y deciden por caso. En un despliegue este valor
+ * significa quedarse sin la segunda capa de aislamiento.
  */
 export const TEST_APPLICATION_ROLE = "not-checked";
 

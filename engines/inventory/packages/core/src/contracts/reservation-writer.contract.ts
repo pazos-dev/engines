@@ -31,6 +31,20 @@ function reservation(id: string, reference: string): Reservation {
   });
 }
 
+/** Reserva con vencimiento: el barrido la encuentra solo cuando su fecha ya paso. */
+function expiringReservation(id: string, reference: string, expiresAt: Date): Reservation {
+  return new Reservation({
+    id,
+    articleId: article,
+    warehouseId: first,
+    lotId: null,
+    locationId: null,
+    quantity: 2,
+    reference,
+    expiresAt,
+  });
+}
+
 export function reservationWriterContract({
   createHarness,
 }: ReservationWriterContractFactory): void {
@@ -88,5 +102,42 @@ export function reservationWriterContract({
     const updated = await writer.updateStatus(reservation("RSV-404", "SALE-9").id, "released");
 
     equal(updated, false);
+  });
+
+  test("reservation writer expires only the due actives in one atomic sweep", async () => {
+    const { writer, reader } = await createHarness();
+    const now = new Date("2026-03-01T12:00:00.000Z");
+    const due = expiringReservation("RSV-DUE", "SALE-1", new Date("2026-03-01T11:59:59.000Z"));
+    const notYet = expiringReservation(
+      "RSV-NOT-YET",
+      "SALE-2",
+      new Date("2026-03-01T12:00:01.000Z"),
+    );
+    const noExpiry = reservation("RSV-NO-EXPIRY", "SALE-3");
+    await writer.insert(due);
+    await writer.insert(notYet);
+    await writer.insert(noExpiry);
+    await writer.updateStatus(noExpiry.id, "consumed");
+
+    const swept = await writer.expireDue(now);
+
+    // Solo la vencida activa pasa: la que aun no vence y la consumida quedan como estaban, porque la
+    // condicion vive en la propia escritura y no en una lectura previa.
+    equal(swept.length, 1);
+    equal(swept[0]?.value, due.id.value);
+    equal((await reader.findById(due.id))?.status, "expired");
+    equal((await reader.findById(notYet.id))?.status, "active");
+    equal((await reader.findById(noExpiry.id))?.status, "consumed");
+  });
+
+  test("reservation writer sweep answers nothing the second time", async () => {
+    const { writer } = await createHarness();
+    const now = new Date("2026-03-01T12:00:00.000Z");
+    await writer.insert(
+      expiringReservation("RSV-DUE", "SALE-1", new Date("2026-03-01T11:00:00.000Z")),
+    );
+
+    equal((await writer.expireDue(now)).length, 1);
+    equal((await writer.expireDue(now)).length, 0);
   });
 }

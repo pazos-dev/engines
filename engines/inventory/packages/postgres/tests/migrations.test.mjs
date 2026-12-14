@@ -1,0 +1,258 @@
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import test, { after, before } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { Client, Pool } from "pg";
+
+import { ensureDatabase } from "../scripts/ensure-database.mjs";
+import { migrateDown, migrateUp, parseCommand } from "../scripts/migrate.mjs";
+import { readSchemaSql } from "../scripts/schema-sql.mjs";
+
+// Los escenarios corren en su propio esquema (namespace) y no en `public`: el baseline y las
+// migraciones se aplican con `search_path` puesto ahi, asi que el mismo DDL queda aislado y las demas
+// suites —que comparten `public` en esta misma base— no lo ven. Un cliente por escenario, porque el
+// `search_path` queda pegado a la conexion y el pool lo devolveria con el puesto.
+const TABLES = [
+  "warehouse",
+  "location",
+  "movement",
+  "movement_lot",
+  "stock",
+  "stock_minimum",
+  "reservation",
+];
+const SCENARIOS = ["fresh", "baseline", "legacy", "roundtrip", "broken"];
+
+const databaseUrl = ensureDatabase();
+const admin = new Pool({ connectionString: databaseUrl });
+const clients = new Map();
+
+async function scenario(name) {
+  const client = new Client({ connectionString: databaseUrl });
+
+  await client.connect();
+  await client.query(`set search_path to migration_${name}`);
+  clients.set(name, client);
+
+  return client;
+}
+
+before(async () => {
+  for (const name of SCENARIOS) {
+    await admin.query(`drop schema if exists migration_${name} cascade`);
+    await admin.query(`create schema migration_${name}`);
+    await scenario(name);
+  }
+});
+
+after(async () => {
+  for (const client of clients.values()) {
+    await client.end();
+  }
+
+  for (const name of SCENARIOS) {
+    await admin.query(`drop schema if exists migration_${name} cascade`);
+  }
+
+  await admin.end();
+});
+
+async function ledger(client) {
+  const { rows } = await client.query("select number from schema_migrations order by number");
+
+  return rows.map((row) => row.number);
+}
+
+/**
+ * Lo que las dos rutas tienen que igualar: las tablas con su aislamiento, sus politicas y sus
+ * columnas. Las columnas se comparan por nombre y no por posicion porque agregar una columna a una
+ * tabla que ya existe la deja al final, y `select *` no es una lectura de este adaptador: todas sus
+ * consultas nombran las columnas.
+ */
+async function snapshot(client) {
+  const { rows: columns } = await client.query(
+    `select table_name, column_name, data_type, is_nullable, column_default
+       from information_schema.columns
+      where table_schema = current_schema() and table_name = any($1::text[])
+      order by table_name, column_name`,
+    [TABLES],
+  );
+  const { rows: tables } = await client.query(
+    `select c.relname as table_name,
+            c.relrowsecurity as enabled,
+            c.relforcerowsecurity as forced
+       from pg_class c
+       join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = current_schema() and c.relname = any($1::text[])
+      order by c.relname`,
+    [TABLES],
+  );
+  const { rows: policies } = await client.query(
+    `select tablename, policyname, qual is not null as has_using, with_check is not null as has_check
+       from pg_policies
+      where schemaname = current_schema()
+      order by tablename, policyname`,
+  );
+
+  return { tables, columns, policies };
+}
+
+test("an empty database gets the baseline and every migration recorded", async () => {
+  const client = clients.get("fresh");
+
+  const result = await migrateUp(client);
+
+  assert.equal(result.baseline, true);
+  assert.deepEqual(
+    result.applied.map((entry) => `${entry.number}-${entry.name}`),
+    ["1-rls-force", "2-movement-actor"],
+  );
+  assert.deepEqual(await ledger(client), [1, 2]);
+
+  const state = await snapshot(client);
+
+  // Las siete tablas con la politica prendida y con `force`, que es lo que sujeta al dueno.
+  assert.deepEqual(
+    state.tables.map((table) => [table.table_name, table.enabled, table.forced]),
+    [...TABLES].toSorted().map((table) => [table, true, true]),
+  );
+  // Toda politica declara las dos caras: `using` decide que se ve y `with check` que se escribe.
+  assert.equal(state.policies.length, TABLES.length);
+  assert.deepEqual(
+    state.policies.filter((policy) => !policy.has_using || !policy.has_check),
+    [],
+  );
+  assert.ok(
+    state.columns.some(
+      (column) =>
+        column.table_name === "movement" &&
+        column.column_name === "actor_id" &&
+        column.is_nullable === "YES",
+    ),
+  );
+});
+
+test("creating from scratch and migrating a legacy base reach the same schema", async () => {
+  // La creacion desde cero es el baseline: el mismo texto que aplica `psql -f schema.sql`.
+  const fromScratch = clients.get("baseline");
+  await fromScratch.query(readSchemaSql());
+  const expected = await snapshot(fromScratch);
+
+  // La base vieja es la de antes de este slice: se migra, se revierte 001 y 002 y queda en el estado
+  // que tenia una base creada con el esquema anterior.
+  const legacy = clients.get("legacy");
+  await migrateUp(legacy);
+  await migrateDown(legacy, 1);
+
+  const legacyState = await snapshot(legacy);
+  assert.deepEqual(await ledger(legacy), []);
+  assert.equal(
+    legacyState.columns.some((column) => column.column_name === "actor_id"),
+    false,
+  );
+  assert.deepEqual(
+    legacyState.tables.map((table) => table.forced),
+    [false, false, false, false, false, false, false],
+  );
+  assert.deepEqual(
+    legacyState.policies.map((policy) => policy.has_check),
+    [false, false, false, false, false, false, false],
+  );
+
+  // Y desde ahi, solo lo pendiente: 001 y 002 sobre la base que ya existe.
+  const forward = await migrateUp(legacy);
+
+  assert.equal(forward.baseline, false);
+  assert.deepEqual(
+    forward.applied.map((entry) => entry.number),
+    [1, 2],
+  );
+  assert.deepEqual(await ledger(legacy), [1, 2]);
+  assert.deepEqual(await snapshot(legacy), expected);
+});
+
+test("down reverts the last migration and up applies it again", async () => {
+  const client = clients.get("roundtrip");
+  await migrateUp(client);
+
+  const reverted = await migrateDown(client, 2);
+  const afterDown = await snapshot(client);
+
+  assert.deepEqual(
+    reverted.map((entry) => entry.number),
+    [2],
+  );
+  assert.deepEqual(await ledger(client), [1]);
+  assert.equal(
+    afterDown.columns.some((column) => column.column_name === "actor_id"),
+    false,
+  );
+  // 001 sigue aplicada: bajar 002 no toca el aislamiento.
+  assert.deepEqual(
+    afterDown.tables.map((table) => table.forced),
+    [true, true, true, true, true, true, true],
+  );
+
+  const applied = await migrateUp(client);
+
+  assert.deepEqual(
+    applied.applied.map((entry) => entry.number),
+    [2],
+  );
+  assert.deepEqual(await ledger(client), [1, 2]);
+  assert.ok((await snapshot(client)).columns.some((column) => column.column_name === "actor_id"));
+});
+
+test("a migration that fails rolls back its schema change and leaves no ledger row", async () => {
+  const client = clients.get("broken");
+  await migrateUp(client);
+  const initialState = await snapshot(client);
+
+  // Sin la politica, el `down` de 001 falla despues de haber reescrito las anteriores: si la
+  // migracion y su libro mayor no commitearan juntos, esas escrituras quedarian y el registro no.
+  await client.query("drop policy movement_lot_company on movement_lot");
+
+  await assert.rejects(() => migrateDown(client, 1), /does not exist/);
+
+  // 002 si se revirtio (su transaccion cerro), y 001 no dejo rastro: ni sus politicas reescritas ni
+  // su fila del libro mayor. Eso es lo que commitea junto.
+  assert.deepEqual(await ledger(client), [1]);
+  const current = await snapshot(client);
+
+  assert.equal(
+    current.columns.some((column) => column.column_name === "actor_id"),
+    false,
+  );
+  // El rollback devolvio las politicas que el `down` ya habia reescrito, y las tablas siguen forzadas.
+  assert.deepEqual(current.tables, initialState.tables);
+});
+
+test("the cli rejects arguments it does not understand before touching the database", async () => {
+  const script = fileURLToPath(new URL("../scripts/migrate.mjs", import.meta.url));
+  const run = (args) =>
+    new Promise((resolve) => {
+      execFile(
+        process.execPath,
+        [script, ...args],
+        { env: { ...process.env, DATABASE_URL: "postgres://127.0.0.1:1/none" } },
+        (error, stdout, stderr) => resolve({ code: error?.code ?? 0, stdout, stderr }),
+      );
+    });
+
+  const preview = await run(["down", "001", "--dry-run"]);
+
+  assert.equal(preview.code, 1);
+  assert.match(preview.stderr, /down takes exactly one migration number/);
+  assert.equal(preview.stdout, "");
+
+  const upExtra = await run(["up", "--dry-run"]);
+
+  assert.equal(upExtra.code, 1);
+  assert.match(upExtra.stderr, /up takes no arguments/);
+
+  assert.throws(() => parseCommand(["down"]), /down takes exactly one migration number/);
+  assert.throws(() => parseCommand(["bogus"]), /unknown command bogus/);
+  assert.deepEqual(parseCommand(["down", "001"]), { command: "down", target: 1 });
+  assert.deepEqual(parseCommand([]), { command: "up" });
+});

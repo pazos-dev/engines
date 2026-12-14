@@ -427,6 +427,11 @@ function createReservationStore() {
     },
     findByReference: async (reference) =>
       [...reservations.values()].filter((reservation) => reservation.reference === reference),
+    // Las activas con la fecha cumplida: `isExpiredAt` ya trata el vencimiento nulo como "no vence".
+    findSweepable: async (now) =>
+      [...reservations.values()].filter(
+        (reservation) => reservation.status === "active" && reservation.isExpiredAt(now),
+      ),
     insert: async (reservation) => {
       const stored = reservations.get(reservation.id.value);
       if (stored !== undefined) {
@@ -449,6 +454,24 @@ function createReservationStore() {
 
       reservations.set(id.value, stored.withStatus(status));
       return true;
+    },
+    expireDue: async (now) => {
+      const swept = [];
+
+      // La condicion vive en la propia escritura: el barrido no pisa estados terminales de una
+      // reserva que otra transicion movio en el medio.
+      for (const [id, stored] of reservations) {
+        if (
+          stored.status === "active" &&
+          stored.expiresAt !== null &&
+          stored.expiresAt.getTime() <= now.getTime()
+        ) {
+          reservations.set(id, stored.withStatus("expired"));
+          swept.push(stored.id);
+        }
+      }
+
+      return swept;
     },
   };
 }

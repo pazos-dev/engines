@@ -46,6 +46,18 @@ export class MovementError extends DomainError {
   }
 
   /**
+   * El actor del hecho no es una identidad.
+   *
+   * Omitirlo es un hecho del sistema y no un error: quien no sabe quien lo hizo no tiene por que
+   * inventarlo. Presente, tiene que ser texto —una identidad opaca que el inventario no interpreta—.
+   */
+  static invalidActor(
+    message = "movement actor must be a non-empty string or null",
+  ): MovementError {
+    return new MovementError(message, "InvalidMovementActorError");
+  }
+
+  /**
    * Falta el lote de una entrada.
    *
    * Solo la entrada lo exige: crear existencia nueva bajo un lote es nombrar el lote. La salida de un

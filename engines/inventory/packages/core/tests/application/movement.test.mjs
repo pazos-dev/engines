@@ -1496,6 +1496,32 @@ test("querying movements by a blank reference fails before the port", async () =
   );
 });
 
+test("registering a movement with an actor round-trips it and without one stays null", async () => {
+  const d = deps();
+
+  const authored = await register(d, { ...enteringDto, id: "MOV-1", actorId: "  USER-7  " });
+  const system = await register(d, { ...enteringDto, id: "MOV-2" });
+
+  // El actor viaja recortado como toda identidad opaca, y el hecho del sistema no tiene actor.
+  assert.equal(authored.movement.actorId, "USER-7");
+  assert.equal(system.movement.actorId, null);
+  assert.equal((await MovementQueries.get(d.movements, "MOV-1")).actorId, "USER-7");
+  assert.equal((await MovementQueries.get(d.movements, "MOV-2")).actorId, null);
+});
+
+test("registering a movement with a blank actor fails before the port", async () => {
+  const d = deps();
+
+  await assert.rejects(
+    () => register(d, { ...enteringDto, actorId: "   " }),
+    (error) =>
+      error instanceof MovementError &&
+      error.name === "InvalidMovementActorError" &&
+      error.message === "movement actor must be a non-empty string or null",
+  );
+  assert.equal(d.movements.calls().insert, 0);
+});
+
 test("querying movements by article returns a page with the limit + 1 probe", async () => {
   const d = deps([], ["ART-1", "ART-2"]);
   await register(d, { ...enteringDto, id: "MOV-1" });

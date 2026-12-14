@@ -304,6 +304,43 @@ export function movementReaderContract({
     equal(after.length, 0);
   });
 
+  test("movement reader hands back the actor of each stored movement", async () => {
+    const reader = await createReader([
+      new Movement({
+        id: "MOV-BY-USER",
+        articleId: "ART-1",
+        reason: "purchase",
+        actorId: "USER-7",
+        originWarehouseId: null,
+        destinationWarehouseId: "WH-1",
+        destinationLocationId: "LOC-1",
+        quantity: 1,
+        occurredAt: JANUARY,
+      }),
+      new Movement({
+        id: "MOV-BY-SYSTEM",
+        articleId: "ART-1",
+        reason: "adjustment",
+        originWarehouseId: null,
+        destinationWarehouseId: "WH-1",
+        destinationLocationId: "LOC-1",
+        quantity: 1,
+        occurredAt: JANUARY,
+      }),
+    ]);
+
+    const listed = await reader.list(page(2, 0));
+
+    // El actor es parte del hecho guardado: `null` es un hecho del sistema y no un dato que falte.
+    deepEqual(
+      listed.map((movement) => [movement.id.value, movement.actorId]),
+      [
+        ["MOV-BY-USER", "USER-7"],
+        ["MOV-BY-SYSTEM", null],
+      ],
+    );
+  });
+
   test("movement reader returns every reason of a reference and nothing of another", async () => {
     const reader = await createReader([
       referencedMovement("MOV-PURCHASE", { reference: "SALE-9" }),

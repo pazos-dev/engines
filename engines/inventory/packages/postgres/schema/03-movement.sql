@@ -4,6 +4,10 @@ create table movement (
   article_id               text not null,
   reason                   text not null check (reason in ('purchase', 'return', 'sale', 'repair', 'writeOff', 'adjustment')),
   reference                text,
+  -- Quien registro el hecho, como identidad opaca de otro modulo. Nulo es un hecho del sistema, sin
+  -- actor conocido: no todo movimiento lo tiene y no hay otra respuesta que darle a la auditoria. No
+  -- lleva indice porque no se consulta por actor: es el dato, no un criterio de busqueda.
+  actor_id                 text,
   origin_warehouse_id      text,
   origin_lot_id            text,
   origin_location_id       text,
