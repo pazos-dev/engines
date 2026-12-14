@@ -5,20 +5,23 @@ encaje: la RLS no es `force` ni declara `WITH CHECK`, el movimiento no guarda qu
 escribe `expired` en las reservas, y no hay motor de migraciones (limitaciones 3, 6, 8 y 9 del
 encaje; decisiones D10 y D13 del dueño).
 
-Estado: **diseño cerrado en este documento; sin implementar.**
+Estado: **implementado y verificado en la rama `feat/inventory-fifo-default`; la entrega queda retenida por la revisión nativa del provider.**
 
 ## Specs
 
-- **S1** — RLS de verdad: `force row level security` en las ocho tablas y `with check` explícito en
-  todas las políticas. Con `force`, el dueño de las tablas deja de esquivar las políticas, así que la
-  siembra y el mantenimiento corren con un rol dedicado (`bypassrls` para el motor de sistema) y los
-  roles de aplicación quedan cubiertos por fila y por escritura.
+- **S1** — RLS de verdad: `force row level security` en las siete tablas de inquilino y `with check`
+  explícito en todas las políticas. Con `force`, el dueño de las tablas deja de esquivar las políticas,
+  así que la siembra y el mantenimiento corren con un rol dedicado (`bypassrls` para el motor de sistema)
+  y los roles de aplicación quedan cubiertos por fila y por escritura. `schema_migrations` no tiene
+  `company_id` y no forma parte de ese aislamiento.
 - **S2** — El movimiento guarda quién lo hizo: `actorId` opaco en el DTO (`null` = hecho del sistema,
   sin actor conocido), validado como identidad cuando viene, persistido en la columna `actor_id` y
   rehidratado por el lector. Sin consultas nuevas: es auditoría, no un criterio de búsqueda.
-- **S3** — El barrido de reservas vencidas: `ReservationCommands.sweepExpired(reservations, writer,
-now)` marca `expired` toda reserva activa cuyo `expiresAt` ya pasó, con `now` aportado por el
-  llamador — el dominio no lee el reloj. Idempotente: re correrlo no encuentra nada.
+- **S3** — El barrido de reservas vencidas: `ReservationCommands.sweepExpired(writer, now)` marca
+  `expired` toda reserva activa cuyo `expiresAt` ya pasó, con `now` aportado por el llamador —el dominio
+  no lee el reloj—. La transición la ejecuta el escritor en una sola escritura condicional
+  (`expireDue(now)`), que devuelve los ids barridos. Es idempotente: re correrlo no encuentra nada y no
+  pisa una reserva que otra transacción consumió o liberó.
 - **S4** — Correa de migraciones: tabla `schema_migrations` como libro mayor, migraciones incrementales
   `migrations/NNN-<topico>-{up,down}.sql`, y `migrate` que sobre una base vacía aplica el baseline
   (los `schema/*.sql` actuales, que quedan como fuente canónica de la creación desde cero) más las
@@ -29,23 +32,25 @@ now)` marca `expired` toda reserva activa cuyo `expiresAt` ya pasó, con `now` a
   Crear desde cero y migrar desde la base vieja llegan al mismo esquema.
 - **S6** — Las migraciones corren adentro de la transacción del libro mayor: o la migración y su
   registro committean juntos, o ninguna de las dos existe.
-- **S7** — Los contratos de puertos que cambian (el lector de reservas gana el camino del barrido, el
-  escritor/lector del movimiento gana `actor_id`) extienden sus suites, y el doble en memoria de
-  `contracts.test.mjs` los implementa.
+- **S7** — Los contratos de puertos que cambian (el lector de reservas conserva `findSweepable(now)`
+  para inspección y el escritor gana `expireDue(now)` para el barrido atómico; el escritor/lector del
+  movimiento gana `actor_id`) extienden sus suites, y el doble en memoria de `contracts.test.mjs` los
+  implementa.
 - **S8** — Ningún comportamiento aprobado cambia: `pnpm check` verde incluye las suites de contratos
   existentes, y la siembra de pruebas sigue funcionando con el rol que corresponda.
 
 ## Tasks
 
 - **T1** · S1 · inline · `feat(inventory): force row level security with explicit checks` — `force` en
-  las ocho tablas, `with check` en todas las políticas, el rol de siembra/mantenimiento explícito, y
-  la migración `001` con su `down`.
+  las siete tablas de inquilino, `with check` en todas las políticas, el rol de siembra/mantenimiento
+  explícito, y la migración `001` con su `down`.
 - **T2** · S2 · inline · `feat(inventory): record who moved in the movement` — `actorId` en el DTO y
   la entidad, la columna `actor_id` en el escritor/lector, la migración `002` con su `down`, y los
   tests del nuevo campo de punta a punta.
-- **T3** · S3 · inline · `feat(inventory): sweep expired reservations` — el camino de lectura
-  (`findSweepable(now)`), `sweepExpired`, su caso de contrato y los tests (incluida la idempotencia y
-  la que no debe barrerse).
+- **T3** · S3 · inline · `feat(inventory): sweep expired reservations` — `expireDue(now)` en el
+  escritor y `sweepExpired(writer, now)` en el caso de uso; `findSweepable(now)` queda como lectura de
+  inspección. Incluye el caso de contrato y los tests de idempotencia y de no pisar una reserva que
+  terminó en otra transacción.
 - **T4** · S4-S6 · inline · `feat(inventory): add the migration harness` — `schema_migrations`,
   `migrate up|down`, el baseline sobre base vacía, la corrida de `001` y `002` sobre la base vieja, y
   los tests de ida y vuelta.
@@ -89,3 +94,15 @@ now)` marca `expired` toda reserva activa cuyo `expiresAt` ya pasó, con `now` a
 - **D8** — Una base con el esquema actual pero SIN libro mayor (creada fuera de `migrate`) revienta
   al migrar: la correa es para la base que ya existía antes del slice o la que nace vacía; el caso
   intermedio está documentado en el README con su rechazo ruidoso.
+- **L3** — Cierre documental (2026-12-14): después de corregir el barrido para que `expireDue(now)` sea
+  atómico, el gate completo volvió a quedar verde contra `inventory_prod`: `pnpm check`, lint y
+  `pnpm format:check`; quedaron solo warnings preexistentes de `max-lines`. Las suites puntuales
+  pasaron 156/156 en core y 8/8 en PostgreSQL. También quedaron comprobados 4/4 casos de migraciones y
+  3/3 casos de RLS force. El fix de lint quedó en `fd419d9`.
+
+  Riesgos y límites que quedan explícitos: `actor_id` se agrega al final mediante la migración `002`
+  y nace nullable; su `down` es destructivo porque elimina la auditoría guardada. `findSweepable` no
+  tiene un índice dedicado y queda como camino de inspección, mientras que el cambio de producción usa
+  `expireDue`. Una base creada con el esquema actual pero sin `schema_migrations` falla ruidosamente en
+  vez de fingir que está versionada. La revisión nativa del candidato quedó iniciada pero sin reviewer
+  admitido por el límite semanal de OpenCode Go; por eso no hay push ni PR.
