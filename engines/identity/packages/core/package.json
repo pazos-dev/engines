@@ -25,6 +25,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "build": "tsc -p tsconfig.build.json",
+    "pretest": "pnpm run build",
     "test": "node scripts/run-tests.mjs"
   },
   "devDependencies": {
