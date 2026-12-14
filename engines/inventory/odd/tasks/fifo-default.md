@@ -24,7 +24,7 @@ sus pruebas, y los docs aparte.
   identidades vacías. «Cerrado» es una compuerta para lo que se declara (D7 de lotes), no un filtro de
   lo que ya está guardado; cerrar un lote con existencia física restante es un problema del maestro.
 - **S5** — La disponible del par no cambia: el registro sigue comprobando `cantidad <= física del par −
-  reservas activas restantes` **antes** de repartir, con `InsufficientAvailableStockError`. Como la
+reservas activas restantes` **antes** de repartir, con `InsufficientAvailableStockError`. Como la
   disponible nunca supera la física, el reparto siempre completa.
 - **S6** — El reparto queda auditado y la historia lo reproduce: el movimiento guarda su asignación por
   identidad (lado, lote, ubicación, cantidad), el lector la rehidrata junto al movimiento y
@@ -92,3 +92,14 @@ sus pruebas, y los docs aparte.
 - **D8** — El alcance declarado por ubicación puede quedar corto: la disponible se mide por par y no
   por ubicación, así que un reparto restringido a una ubicación que no alcanza falla con
   `InsufficientStockError` —el error del camino declarativo—. S5 vale sin restricción.
+- **L3** — Corrección de la revisión nativa (2026-12-14): el lente de riesgo encontró un CRÍTICO real
+  —un traslado del mismo depósito con FIFO en el origen podía repartir sobre la identidad que el
+  destino declara, y las dos aplicaciones de la misma identidad se pisaban (la fila de entrada
+  sobrescribía a la de salida): la existencia se inflaba en vez de netearse—. Corregido componiendo
+  las aplicaciones contra la fila que dejó la anterior, con test de regresión. El lente de
+  confiabilidad mandó revertir el mensaje de `lotRequired` al texto original (cambio observable no
+  pedido, R3-ERRMSG); revertido, y D7 queda anulado. El pipeline de corrección nativa quedó bloqueado
+  por el defecto canónico `Gentleman-Programming/gentle-ai#4921`: el slot `correction_lines` rechaza
+  el binding que emite su propio STATUS (dos intentos, string y objeto, hash esperado estable); la
+  lineage `review-9d68c4530ea6335c` queda en `correction_required` y la entrega del FIFO espera por
+  el lado del proveedor.
