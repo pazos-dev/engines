@@ -62,7 +62,7 @@ incluidos por la elección "Unión completa" del usuario.
 |----|----|------|---------------------------|--------|--------|
 | T1 | S8, S21 | inline | 14 → PR 14 | hecho | b0d3329 + 2a6e8ea |
 | T2 | S17 (actor remove) | inline | 15 → PR 15 | hecho | 5ac1e7c + 7827734 |
-| T3 | S10 | inline | 18 → PR 18 | pendiente | — |
+| T3 | S10 | inline | 18 → PR 18 | hecho | 1899933 |
 | T4 | S9, S16 | worker | 19 → PR 19 | pendiente | — |
 | T5 | S11, S12, S15 (puertos) | worker | 20 → PR 20 | pendiente | — |
 | T6 | S4, S13 (gate), S14 (core), S3 (puertos), S15 | worker | 22 → PR 22 | pendiente | — |
@@ -108,6 +108,15 @@ incluidos por la elección "Unión completa" del usuario.
   sobre árbol limpio: medium (executable_change), budget bajo, review diferido al cierre del slice.
 - **L7** — T2 cerrado. RED exacto (91 tests, única falla el test nuevo: `remove` con actor
   suspendido/removido sobre objetivo no-owner no lanzaba nada). Fix: guarda `actor.isActive` antes
+
+- **L8** — T3 cerrado. RED: la tabla de rechazos de `company-settings.test.mjs` revienta en
+  `https://cdn.example.com:99999/logo.png` (sin excepción). Fix: `HTTPS_URL` exige puerto de digitos
+  unico y `SettingsRules.isHttpsUrl` valida rango 1..65535 (el `:0` y el `:port` quedan afuera); pin
+  de aceptacion para `:8443`. Verde 150/150 tras corregir un `noUncheckedIndexedAccess` con `?? ""`.
+  Assess: medium, budget bajo, diferido. Commit `1899933` en `wt/identity-18`. Cadena: el rebase del
+  16 choco con `7458bda` (su refactor de nombres vs mi error uniforme) y se resolvio mergeando ambos;
+  leccion para el resto de la pila: `git rebase --onto wt/identity-(n-1) origin/feat/identity-(rama
+  del padre)` para no repetir commits ya absorbidos, y nunca enmascarar exits con `| tail`.
   de branchear en `CompanyMemberships.remove` con `InactiveActorError` nuevo (uniforme); el test
   preexistente de owner-actor actualizado al error uniforme; `demote`/`transferOwnership` ya
   validaban y no se tocaron. GREEN 91/91. Incidente dist-stale en el primer RED del slice (cambio
