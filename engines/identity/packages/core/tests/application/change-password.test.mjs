@@ -91,7 +91,7 @@ test("changePassword answers only how many sessions it revoked", async () => {
 
   const result = await change(world);
 
-  assert.deepEqual(Object.keys(result), ["revokedSessions"]);
+  assert.deepEqual(Object.keys(result), ["revokedSessions", "events"]);
   assert.equal(result.revokedSessions, 2);
   assert.ok(!JSON.stringify(result).includes(NEXT));
   assert.ok(!JSON.stringify(result).includes(world.hasher.encode(NEXT)));

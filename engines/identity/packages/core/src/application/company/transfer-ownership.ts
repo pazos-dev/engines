@@ -1,5 +1,7 @@
 import type { Membership } from "../../domain/membership/index.js";
 import { CompanyId, MembershipId, RoleId } from "../../domain/shared/index.js";
+import { IdentityEvents } from "../shared/index.js";
+import type { Clock, IdentityEvent } from "../shared/index.js";
 import { loadCompanyMemberships, persistChangedMemberships } from "./membership-collection.js";
 import type { CompanyUnitOfWork, MembershipRepository } from "./ports.js";
 
@@ -22,10 +24,15 @@ export interface TransferOwnershipInput {
  */
 export interface TransferOwnershipResult {
   readonly memberships: readonly Membership[];
+  /** `OwnershipTransferred`, con los dos extremos del traspaso (D36). */
+  readonly events: readonly IdentityEvent[];
 }
 
 /**
  * Transferencia explicita del ownership (S18, D22).
+ *
+ * El `Clock` del host entra por parametro desde T13: el evento que este caso de uso devuelve lleva el
+ * instante del hecho, y el core no lee el reloj (L20).
  *
  * Un traspaso, no una suma: el owner que transfiere deja de serlo y el destino pasa a serlo en la
  * misma operacion. Asignar el rol `owner` a alguien mas sin que el anterior se baje es otra
@@ -43,6 +50,7 @@ export class TransferOwnership {
   static async execute(
     memberships: MembershipRepository,
     unitOfWork: CompanyUnitOfWork,
+    clock: Clock,
     input: TransferOwnershipInput,
   ): Promise<TransferOwnershipResult> {
     const companyId = new CompanyId(input.companyId);
@@ -55,7 +63,17 @@ export class TransferOwnership {
       const next = collection.transferOwnership(toMembershipId, fromMembershipId);
       const changed = await persistChangedMemberships(memberships, collection, next);
 
-      return { memberships: changed };
+      return {
+        memberships: changed,
+        events: IdentityEvents.of(
+          IdentityEvents.ownershipTransferred({
+            companyId: companyId.value,
+            fromMembershipId: fromMembershipId.value,
+            toMembershipId: toMembershipId.value,
+            occurredAt: clock.now().getTime(),
+          }),
+        ),
+      };
     });
   }
 }

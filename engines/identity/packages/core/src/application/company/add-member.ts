@@ -1,6 +1,7 @@
 import { Membership } from "../../domain/membership/index.js";
 import { CompanyId, MembershipId, RoleId, UserId } from "../../domain/shared/index.js";
-import type { Clock, IdGenerator } from "../shared/index.js";
+import { IdentityEvents } from "../shared/index.js";
+import type { Clock, IdentityEvent, IdGenerator } from "../shared/index.js";
 import { MembershipManagementError } from "./errors.js";
 import type {
   CompanyRoleReader,
@@ -29,10 +30,15 @@ export interface AddMemberInput {
  */
 export interface AddMemberResult {
   readonly membership: Membership;
+  /** `MemberJoined`, armado recien despues de que el asiento existio de verdad (D36). */
+  readonly events: readonly IdentityEvent[];
 }
 
 /**
  * Sumar un miembro a una compania (S2, S15, S10).
+ *
+ * El `Clock` del host entra por parametro desde T13: el evento que este caso de uso devuelve lleva el
+ * instante del hecho, y el core no lee el reloj (L20).
  *
  * Es la mutacion que **si** consume cupo, asi que es la que obedece D16 al pie de la letra:
  *
@@ -81,7 +87,8 @@ export class AddMember {
 
     return unitOfWork.runLocked(companyId, async () => {
       await requireCompanyRoles(roles, companyId, membership.roleIds);
-      const usage = await readCompanySeats(seats, memberships, invitations, companyId, clock.now());
+      const now = clock.now();
+      const usage = await readCompanySeats(seats, memberships, invitations, companyId, now);
 
       if (usage.memberships.some((known) => known.userId.equals(userId))) {
         throw MembershipManagementError.alreadyMember(companyId, userId);
@@ -93,7 +100,17 @@ export class AddMember {
         throw MembershipManagementError.alreadyMember(companyId, userId);
       }
 
-      return { membership };
+      return {
+        membership,
+        events: IdentityEvents.of(
+          IdentityEvents.memberJoined({
+            companyId: membership.companyId.value,
+            membershipId: membership.id.value,
+            userId: membership.userId.value,
+            occurredAt: now.getTime(),
+          }),
+        ),
+      };
     });
   }
 }

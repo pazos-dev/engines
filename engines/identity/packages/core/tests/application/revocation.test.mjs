@@ -99,7 +99,7 @@ test("revokeSession revokes one of the acting user's own sessions", async () => 
 
   const result = await revoke(world, { sessionId: "session-old" });
 
-  assert.deepEqual(Object.keys(result), ["session"]);
+  assert.deepEqual(Object.keys(result), ["session", "events"]);
   assert.equal(result.session.id.value, "session-old");
   assert.equal(result.session.revokedAt.toISOString(), ISSUED_AT.toISOString());
   assert.equal(world.sessions.byId("session-old").revokedAt.toISOString(), ISSUED_AT.toISOString());
@@ -171,7 +171,7 @@ test("revokeAllSessions revokes every live session of the user and counts them",
 
   const result = await revokeAll(world);
 
-  assert.deepEqual(Object.keys(result), ["revokedSessions"]);
+  assert.deepEqual(Object.keys(result), ["revokedSessions", "events"]);
   assert.equal(result.revokedSessions, 2);
   assert.equal(world.sessions.calls.revoke, 2);
   assert.equal(world.sessions.byId("session-old").revokedAt.toISOString(), ISSUED_AT.toISOString());

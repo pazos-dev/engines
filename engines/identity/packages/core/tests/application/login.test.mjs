@@ -128,7 +128,7 @@ test("login answers a session, the raw token and the active company", async () =
   assert.equal(result.session.userId.value, "user-1");
   assert.equal(result.session.companyId.value, "company-1");
   assert.equal(result.session.revokedAt, undefined);
-  assert.deepEqual(Object.keys(result), ["session", "token"]);
+  assert.deepEqual(Object.keys(result), ["session", "token", "events"]);
 });
 
 test("login opens a fresh window capped by the absolute lifetime of the chain", async () => {

@@ -237,7 +237,7 @@ test("resetPassword stores the new hash and consumes the challenge", async () =>
 
   const challenge = world.challenges.forUser("user-1", "reset_password")[0];
   assert.equal(challenge.challenge.consumedAt.toISOString(), NOW.toISOString());
-  assert.deepEqual(Object.keys(result), ["revokedSessions"]);
+  assert.deepEqual(Object.keys(result), ["revokedSessions", "events"]);
 });
 
 test("resetPassword revokes every session of the user (D33)", async () => {

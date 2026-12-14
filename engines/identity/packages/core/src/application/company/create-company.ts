@@ -1,7 +1,8 @@
 import { Company } from "../../domain/company/index.js";
 import { Membership } from "../../domain/membership/index.js";
 import { CompanyId, MembershipId, RoleId, Slug, UserId } from "../../domain/shared/index.js";
-import type { IdGenerator } from "../shared/index.js";
+import { IdentityEvents } from "../shared/index.js";
+import type { Clock, IdGenerator, IdentityEvent } from "../shared/index.js";
 import { CompanyManagementError } from "./errors.js";
 import type { CompanyRepository, CompanyUnitOfWork, MembershipRepository } from "./ports.js";
 
@@ -35,10 +36,18 @@ export interface CreateCompanyInput {
 export interface CreateCompanyResult {
   readonly company: Company;
   readonly membership: Membership;
+  /**
+   * `CompanyCreated` y `MemberJoined`, en ese orden: son un solo hecho —la compania nace con su primer
+   * owner— y las dos filas se escribieron en la misma unidad de trabajo (D22, D36).
+   */
+  readonly events: readonly IdentityEvent[];
 }
 
 /**
  * Alta de una compania con su primer owner (S5, S18, D22).
+ *
+ * El `Clock` del host entra por parametro desde T13: los dos eventos que devuelve —`CompanyCreated` y
+ * `MemberJoined`— llevan el instante del hecho, y el core no lee el reloj (L20).
  *
  * No hay contenedor de inyeccion (D7): los puertos entran por parametro y los compone el host. El
  * orden es el de la seguridad y el de no escribir de gusto:
@@ -73,6 +82,7 @@ export class CreateCompany {
     memberships: MembershipRepository,
     unitOfWork: CompanyUnitOfWork,
     ids: IdGenerator,
+    clock: Clock,
     input: CreateCompanyInput,
   ): Promise<CreateCompanyResult> {
     const slug = input.slug === undefined ? Slug.fromName(input.name) : new Slug(input.slug);
@@ -93,6 +103,7 @@ export class CreateCompany {
     }
 
     return unitOfWork.run(async () => {
+      const now = clock.now();
       const insertion = await companies.insert(company);
 
       if (insertion.status === "slugTaken") {
@@ -109,7 +120,22 @@ export class CreateCompany {
 
       await memberships.insert(membership);
 
-      return { company, membership };
+      return {
+        company,
+        membership,
+        events: IdentityEvents.of(
+          IdentityEvents.companyCreated({
+            companyId: company.id.value,
+            occurredAt: now.getTime(),
+          }),
+          IdentityEvents.memberJoined({
+            companyId: company.id.value,
+            membershipId: membership.id.value,
+            userId: membership.userId.value,
+            occurredAt: now.getTime(),
+          }),
+        ),
+      };
     });
   }
 }

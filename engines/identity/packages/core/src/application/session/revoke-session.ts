@@ -1,6 +1,7 @@
 import type { Session } from "../../domain/session/index.js";
 import { SessionId, UserId } from "../../domain/shared/index.js";
-import type { Clock } from "../shared/index.js";
+import { IdentityEvents } from "../shared/index.js";
+import type { Clock, IdentityEvent } from "../shared/index.js";
 import { SessionRevocationError } from "./errors.js";
 import type { SessionRepository } from "./ports.js";
 
@@ -19,6 +20,8 @@ export interface RevokeSessionInput {
 /** La sesion que quedo revocada, como quedo guardada. */
 export interface RevokeSessionResult {
   readonly session: Session;
+  /** `SessionRevoked` para la sesion propia que se tumbo (D36). */
+  readonly events: readonly IdentityEvent[];
 }
 
 /**
@@ -66,6 +69,16 @@ export class RevokeSession {
       throw SessionRevocationError.notRevocable();
     }
 
-    return { session: revoked };
+    return {
+      session: revoked,
+      events: IdentityEvents.of(
+        IdentityEvents.sessionRevoked({
+          sessionId: revoked.id.value,
+          userId: revoked.userId.value,
+          companyId: revoked.companyId.value,
+          occurredAt: now.getTime(),
+        }),
+      ),
+    };
   }
 }

@@ -1,7 +1,8 @@
 import { Invitation } from "../../domain/invitation/index.js";
 import { CompanyId, INVITATION_TTL_MS, InvitationId } from "../../domain/shared/index.js";
 import type { CompanyUnitOfWork } from "../company/index.js";
-import type { Clock, IdGenerator, TokenGenerator } from "../shared/index.js";
+import { IdentityEvents } from "../shared/index.js";
+import type { Clock, IdGenerator, IdentityEvent, TokenGenerator } from "../shared/index.js";
 import { InvitationManagementError } from "./errors.js";
 import type { InvitationRepository } from "./ports.js";
 
@@ -15,6 +16,11 @@ export interface ResendInvitationInput {
 export interface ResendInvitationResult {
   readonly invitation: Invitation;
   readonly token: string;
+  /**
+   * `MemberInvited` por la invitacion **nueva**: reenviar emite otro token, asi que el hecho que
+   * ocurrio es el mismo que el de invitar, con otro id. El token crudo no entra al evento (D36).
+   */
+  readonly events: readonly IdentityEvent[];
 }
 
 /**
@@ -73,7 +79,19 @@ export class ResendInvitation {
       await invitations.update(revoked);
       await invitations.insert(replacement);
 
-      return { invitation: replacement, token: issued.token };
+      return {
+        invitation: replacement,
+        token: issued.token,
+        events: IdentityEvents.of(
+          IdentityEvents.memberInvited({
+            companyId: replacement.companyId.value,
+            invitationId: replacement.id.value,
+            roleIds: replacement.roleIds.map((roleId) => roleId.value),
+            expiresAt: replacement.expiresAt.getTime(),
+            occurredAt: now.getTime(),
+          }),
+        ),
+      };
     });
   }
 }

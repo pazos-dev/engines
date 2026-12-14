@@ -2,7 +2,8 @@ import { Credential } from "../../domain/credential/index.js";
 import { IdentityChallenge } from "../../domain/challenge/index.js";
 import { Email, UserId, VERIFY_EMAIL_TTL_MS } from "../../domain/shared/index.js";
 import { User } from "../../domain/user/index.js";
-import type { Clock, IdGenerator, PasswordHasher, TokenGenerator } from "../shared/index.js";
+import { IdentityEvents } from "../shared/index.js";
+import type { Clock, IdentityEvent, IdGenerator, PasswordHasher, TokenGenerator } from "../shared/index.js";
 import { RegistrationError } from "./errors.js";
 import { requirePlainPassword } from "./plain-password.js";
 import type {
@@ -33,7 +34,12 @@ export interface RegisterInput {
  * guarda ni se envia desde el core.
  */
 export type RegistrationResult =
-  | { readonly status: "registered"; readonly user: User; readonly verificationToken: string }
+  | {
+      readonly status: "registered";
+      readonly user: User;
+      readonly verificationToken: string;
+      readonly events: readonly IdentityEvent[];
+    }
   | { readonly status: "alreadyRegistered" };
 
 /**
@@ -111,7 +117,14 @@ export class Register {
         }),
       });
 
-      return { status: "registered", user, verificationToken: issued.token };
+      return {
+        status: "registered",
+        user,
+        verificationToken: issued.token,
+        events: IdentityEvents.of(
+          IdentityEvents.userRegistered({ userId: user.id.value, occurredAt: now.getTime() }),
+        ),
+      };
     });
   }
 }

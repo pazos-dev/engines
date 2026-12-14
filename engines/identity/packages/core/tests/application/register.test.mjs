@@ -121,7 +121,7 @@ test("register answers a result object that carries the status, the user and no 
 
   const result = await register(world, { email: "ana@example.com", password: "correct horse" });
 
-  assert.deepEqual(Object.keys(result), ["status", "user", "verificationToken"]);
+  assert.deepEqual(Object.keys(result), ["status", "user", "verificationToken", "events"]);
   assert.equal(typeof result.verificationToken, "string");
   assert.ok(!JSON.stringify(result).includes("correct horse"));
   const challenge = world.challenges.forUser(result.user.id, "verify_email")[0];

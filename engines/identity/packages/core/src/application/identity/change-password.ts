@@ -1,5 +1,5 @@
 import { UserId } from "../../domain/shared/index.js";
-import type { Clock, PasswordHasher } from "../shared/index.js";
+import type { Clock, IdentityEvent, PasswordHasher } from "../shared/index.js";
 import { RevokeAllSessions, type SessionRepository } from "../session/index.js";
 import { AuthenticationError } from "./errors.js";
 import { requirePlainPassword } from "./plain-password.js";
@@ -20,6 +20,11 @@ export interface ChangePasswordInput {
 /** Lo que devuelve el cambio: cuantas sesiones quedo sin vida (D33). */
 export interface PasswordChangeResult {
   readonly revokedSessions: number;
+  /**
+   * Los `SessionRevoked` de D33. Se reenvian tal como los devuelve `RevokeAllSessions`: el hecho es
+   * el mismo y rearmarlos aca seria una segunda copia de la misma descripcion (D36).
+   */
+  readonly events: readonly IdentityEvent[];
 }
 
 /**
@@ -74,10 +79,10 @@ export class ChangePassword {
     const passwordHash = await hasher.hash(newPassword);
     await credentials.save(credential.withHash(hasher.algorithm, passwordHash, now));
 
-    const { revokedSessions } = await RevokeAllSessions.execute(sessions, clock, {
+    const { revokedSessions, events } = await RevokeAllSessions.execute(sessions, clock, {
       userId: userId.value,
     });
 
-    return { revokedSessions };
+    return { revokedSessions, events };
   }
 }

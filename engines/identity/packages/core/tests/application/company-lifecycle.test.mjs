@@ -7,19 +7,21 @@ import {
   createCompanyRepository,
   createCompanyUnitOfWork,
 } from "./company-fakes.mjs";
+import { createClock } from "./fakes.mjs";
 
 function setup(companies = []) {
   const journal = [];
 
   return {
     journal,
+    clock: createClock(),
     companies: createCompanyRepository(companies, { journal }),
     unitOfWork: createCompanyUnitOfWork({ journal }),
   };
 }
 
 function suspend(world, companyId = "company-1") {
-  return SuspendCompany.execute(world.companies, world.unitOfWork, { companyId });
+  return SuspendCompany.execute(world.companies, world.unitOfWork, world.clock, { companyId });
 }
 
 function archive(world, companyId = "company-1") {
@@ -40,7 +42,7 @@ test("suspendCompany suspends an active company", async () => {
 
   assert.ok(result.company instanceof Company);
   assert.equal(result.company.status, "suspended");
-  assert.deepEqual(Object.keys(result), ["company"]);
+  assert.deepEqual(Object.keys(result), ["company", "events"]);
 });
 
 test("suspendCompany persists the company the aggregate returned", async () => {

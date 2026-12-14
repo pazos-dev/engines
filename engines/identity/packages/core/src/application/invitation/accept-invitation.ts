@@ -11,7 +11,8 @@ import type {
   UserInsertion,
   UserRepository,
 } from "../identity/index.js";
-import type { Clock, IdGenerator, TokenGenerator } from "../shared/index.js";
+import { IdentityEvents } from "../shared/index.js";
+import type { Clock, IdGenerator, IdentityEvent, TokenGenerator } from "../shared/index.js";
 import { InvitationManagementError } from "./errors.js";
 import { InvitationAcceptanceRules } from "./invitation-acceptance-rules.js";
 import type { InvitationRepository } from "./ports.js";
@@ -33,6 +34,11 @@ export interface AcceptInvitationResult {
   readonly user: User;
   readonly membership: Membership;
   readonly emailVerificationToken: string | null;
+  /**
+   * `MemberJoined` por la membresia que la aceptacion creo. Ni el token del enlace ni el de
+   * verificacion entran al evento: los dos son secretos y el host ya los tiene (D32, D36).
+   */
+  readonly events: readonly IdentityEvent[];
 }
 
 /**
@@ -120,7 +126,20 @@ export class AcceptInvitation {
 
       await invitations.update(accepted);
 
-      return { invitation: accepted, user, membership, emailVerificationToken };
+      return {
+        invitation: accepted,
+        user,
+        membership,
+        emailVerificationToken,
+        events: IdentityEvents.of(
+          IdentityEvents.memberJoined({
+            companyId: membership.companyId.value,
+            membershipId: membership.id.value,
+            userId: membership.userId.value,
+            occurredAt: clock.now().getTime(),
+          }),
+        ),
+      };
     });
   }
 }
