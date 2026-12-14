@@ -45,3 +45,22 @@ test("a slug longer than the limit is rejected", () => {
     },
   );
 });
+
+test("every name the company accepts derives a valid slug", () => {
+  const manyWords = Array.from({ length: 70 }, (_, index) => `pal${index}`).join(" ");
+  const slug = Slug.fromName(manyWords);
+
+  assert.ok(slug.value.length <= 63);
+  assert.match(slug.value, /^pal0-pal1/);
+  assert.ok(!slug.value.endsWith("-"));
+});
+
+test("a single long token is hard-cut to the slug limit", () => {
+  assert.equal(Slug.fromName("x".repeat(100)).value, "x".repeat(63));
+});
+
+test("a name whose slug fits is not truncated", () => {
+  const thirtyTwoWords = Array.from({ length: 32 }, () => "a").join(" ");
+
+  assert.equal(Slug.fromName(thirtyTwoWords).value.length, 63);
+});
