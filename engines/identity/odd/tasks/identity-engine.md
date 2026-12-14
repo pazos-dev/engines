@@ -786,3 +786,28 @@ Tablas (12 + auditoría): `user`, `credential`, `session`, `company`, `membershi
     transacción— y la forma cerrada es lo que impide que se cuele uno.
   - API pública: `AuditEntry`, `IdentityEvents`. Gate verificado: `pnpm check` (identity-core **525 pruebas**,
     2170 en el monorepo), `pnpm lint` exit 0, `pnpm format:check` exit 0.
+
+- **L31** (2026-12-13, T14 primera mitad en la rama `feat/identity-postgres-schema`): nace el paquete
+  `@pazos-dev/identity-postgres` con el DDL de D11 y las garantías de D35, y `createSchema`/`dropSchema`
+  con la forma del adaptador de `contability`.
+  - **D35 en la base, no sólo en el código**: `membership_role` tiene **las dos** claves foráneas
+    compuestas —`(company_id, membership_id)` y `(company_id, role_id)`— contra pares `(company_id, id)`
+    únicos en `membership` y `role`, así que una membresía de la compañía A con un rol de B la rechaza
+    PostgreSQL, no el caso de uso. Hay prueba que lo intenta y verifica el rechazo, con su control positivo
+    al lado (el mismo par de la misma compañía entra).
+  - **S7 en la base**: índice único parcial `session (user_id) where revoked_at is null`. Una segunda
+    sesión viva no se puede insertar; la segunda mitad tiene que revocar la anterior primero, y esa
+    obligación quedó anotada.
+  - **D41**: ninguna clave de identidad lleva `ON DELETE CASCADE`; hay prueba de que la cadena no existe.
+  - Los estados son `text` + `CHECK` en vez de enums (un enum no se altera fuera de transacción y D42 pide
+    migraciones compatibles).
+  - La verificación de meta-comandos de `psql` es del runner de `inventory`, no del adaptador de
+    `contability`: el worker lo corrigió y la implementó acá.
+  - Evidencia: **34 pruebas, 34 pasan, 0 saltadas** — 15 estáticas y **19 de integración contra PostgreSQL
+    real** (18.6.1), una base descartable por test. `pnpm lint` exit 0, `pnpm format:check` exit 0,
+    `pnpm check` del monorepo exit 0.
+  - Nota de proceso: este trabajo se hizo en un **worktree propio**
+    (`engines-worktrees/identity`), porque otro agente cambió de rama en el checkout compartido mientras
+    corría. La rama y los 216 archivos de identity estaban intactos.
+  - Queda para la segunda mitad: repositorios, la unidad de trabajo con `SELECT ... FOR UPDATE`, el almacén
+    de idempotencia de D43 y `syncPermissions` idempotente.

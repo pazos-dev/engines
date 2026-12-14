@@ -1,0 +1,178 @@
+# @pazos-dev/identity-postgres
+
+Adaptador PostgreSQL del motor de identidad, tenencia y autorización: es el dueño del esquema canónico y
+de las garantías durables que el almacenamiento tiene que cumplir para que las reglas de
+[`@pazos-dev/identity-core`](https://www.npmjs.com/package/@pazos-dev/identity-core) sobrevivan al primer
+fallo. Es la implementación de referencia: cualquier otro adaptador durable se alinea a este DDL.
+
+## Qué es y qué no es
+
+Son dos cosas hoy: el DDL de las trece tablas de
+[`odd/tasks/identity-engine.md`](../../odd/tasks/identity-engine.md) (D11) y las dos funciones que lo
+aplican y lo revierten. **No** es todavía un adaptador: los repositorios, la unidad de trabajo con
+`SELECT ... FOR UPDATE` sobre la fila de `company` y `syncPermissions` son la segunda mitad de T14.
+
+El motor no depende de este paquete. Una aplicación que sólo necesita las reglas de identidad instala
+sólo el core; una que necesita durabilidad instala además un adaptador.
+
+## Estado
+
+Primera mitad de T14: esquema, `createSchema`, `dropSchema` y las pruebas que sostienen D35. Los puertos
+durables (`UnitOfWork`, `UserRepository`, `MembershipRepository`, `RoleRepository`, …) llegan después.
+
+## Lo que la base garantiza y el código no puede garantizar solo
+
+D35 es la razón de existir de este paquete: el aislamiento entre compañías no puede depender de que cada
+consulta se acuerde de filtrar por `company_id`. Vive en dos formas.
+
+**Claves foráneas compuestas** — el límite de inquilino cruza la fila, así que la base lo comprueba:
+
+| Tabla | Clave | Destino | Qué impide |
+| --- | --- | --- | --- |
+| `role` | `company_id` | `company (id)` | un rol huérfano de compañía |
+| `membership` | `company_id` | `company (id)` | una membresía huérfana de compañía |
+| `membership_role` | `(company_id, membership_id)` | `membership (company_id, id)` | una membresía de otra compañía |
+| `membership_role` | `(company_id, role_id)` | `role (company_id, id)` | **un rol de la compañía B en una membresía de A** |
+| `role_permission` | `(company_id, role_id)` | `role (company_id, id)` | un permiso escrito bajo otra compañía |
+| `session`, `invitation`, `security_audit` | `company_id` | `company (id)` | filas fuera de toda compañía |
+
+Los destinos `membership (company_id, id)` y `role (company_id, id)` existen por esto: sin ese par único
+la base no puede comparar la compañía de los dos extremos. Una clave foránea de una sola columna, por
+`id`, aceptaría el cruce.
+
+**Únicos** — la carrera la resuelve la base, no una pre-consulta del caso de uso:
+
+| Único | Archivo | Qué cierra |
+| --- | --- | --- |
+| `user (email_normalized)` | `030-user.sql` | dos usuarios con el mismo correo |
+| `company (slug)` | `020-company.sql` | dos altas simultáneas con el mismo slug (L24) |
+| `membership (company_id, user_id)` | `090-membership.sql` | dos membresías del mismo usuario |
+| `role (company_id, name_normalized)` | `060-role.sql` | dos roles de la misma compañía |
+| `membership_role (membership_id, role_id)` | `100-membership-role.sql` | el mismo rol dos veces |
+| `role_permission (role_id, permission_key)` | `070-role-permission.sql` | el mismo permiso dos veces |
+| `company_disabled_permission (company_id, permission_key)` | `080-company-disabled-permission.sql` | desactivar dos veces |
+
+**Índices que las consultas del core usan**, para que ninguna de ellas recorra una tabla:
+
+| Índice | Archivo | Consulta |
+| --- | --- | --- |
+| `session (token_hash)` único | `130-session.sql` | `SessionRepository.findByTokenHash` |
+| `invitation (token_hash)` único | `110-invitation.sql` | `InvitationRepository.findByTokenHash` |
+| `identity_challenge (token_hash, purpose)` | `120-identity-challenge.sql` | `findByTokenHash(hash, purpose)` |
+| `invitation (company_id) where pending` | `110-invitation.sql` | `countPendingByCompany` (L25) |
+| `membership (company_id, status)` | `090-membership.sql` | el cupo efectivo, en un `COUNT` |
+| `membership_role (company_id, role_id)` | `100-membership-role.sql` | `countMembers` de `DeleteRole` (L28) |
+
+Y una ausencia deliberada: **ninguna clave foránea lleva `ON DELETE CASCADE`** (D41). Dar de baja a un
+usuario es anonimizar su correo y conservar su historial; borrar a quien operó tiene que fallar, y falla
+con `23503`.
+
+## Archivos del esquema
+
+Una creación por concepto y en orden de dependencia. Los números son **orden de aplicación, no
+versiones**: `010` va antes que `020` porque el segundo usa lo que crea el primero.
+
+| Archivo | Qué crea |
+| --- | --- |
+| `010-support.sql` | El dominio `identity_settings` (D14, D42) y la función `identity_touch_updated_at()`. |
+| `020-company.sql` | `company`, su único de slug y su trigger. |
+| `030-user.sql` | `"user"` (palabra reservada, siempre entre comillas), `email_normalized` generada y su único. |
+| `040-credential.sql` | `credential`, una por usuario, con `algorithm` (D38) y el bloqueo por intentos (D34). |
+| `050-permission.sql` | `permission`, el espejo del catálogo del host con `active`/`retired` (D21, D28). |
+| `060-role.sql` | `role`, con `name_normalized` y el par `(company_id, id)` como destino de claves compuestas. |
+| `070-role-permission.sql` | `role_permission` y su clave foránea compuesta. |
+| `080-company-disabled-permission.sql` | `company_disabled_permission`. |
+| `090-membership.sql` | `membership`, sus dos únicos y los índices del cupo. |
+| `100-membership-role.sql` | `membership_role`: **las dos claves compuestas de D35**. |
+| `110-invitation.sql` | `invitation`, su único de token y el índice parcial de pendientes. |
+| `120-identity-challenge.sql` | `identity_challenge`, con el par `(token_hash, purpose)` como clave. |
+| `130-session.sql` | `session`, el único de token y el único parcial de S7 (una sesión viva por usuario). |
+| `140-security-audit.sql` | `security_audit` (D37), con las dos claves foráneas que sostienen D41. |
+
+## Creación y teardown
+
+```ts
+import { Pool } from "pg";
+import { createSchema, dropSchema } from "@pazos-dev/identity-postgres";
+
+const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+await createSchema(pool); // devuelve los catorce archivos aplicados, en orden
+await dropSchema(pool); // devuelve las trece tablas tiradas, en orden inverso
+```
+
+- `createSchema` aplica los archivos dentro de una transacción. Si algo falla, revierte todo: no queda
+  medio esquema.
+- Se niega a correr si alguna de las trece tablas ya existe (`SCHEMA_ALREADY_PRESENT`, nombrando la
+  primera que encuentra). Crear un esquema sobre otro tiene que fallar en voz alta, porque un no-op en
+  silencio no se puede distinguir de una base a medio crear.
+- `dropSchema` tira las tablas en orden inverso al de creación, después la función y el dominio, también
+  en una transacción. Es idempotente: sobre una base limpia no hace nada y no falla. Sin el orden inverso
+  el primer `drop` chocaría con una clave foránea, así que el orden es la prueba de que las dependencias
+  están bien declaradas.
+- Con un `Pool` las dos toman una conexión y la devuelven, también cuando fallan. `begin` y `commit`
+  enviados a un pool pueden caer en dos conexiones distintas.
+- Un archivo cuyo nombre no respeta `NNN-topic.sql` se rechaza antes de tocar la base, y un
+  **meta-comando de psql** (`\set`, `\ir`, …) también: el cliente de node-postgres no los entiende, así
+  que un archivo que los use no crearía el esquema y el error aparecería lejos de su causa. Los dos
+  rechazos son `SCHEMA_FILE_INVALID`.
+- El paquete nunca crea el esquema al importarse. Si el anfitrión prefiere su propia herramienta, los
+  archivos SQL son válidos para cualquier runner que respete el orden.
+
+### Por qué no hay registro de versiones
+
+Nada está desplegado y el esquema es una **creación**, no un historial: un registro con checksums
+resolvería un problema que todavía no existe. La primera migración nace cuando la primera versión
+publicada tenga que cambiar.
+
+## Decisiones que un revisor va a querer discutir
+
+- **`CLAVES FORÁNEAS ENTRE AGREGADOS, AL REVÉS QUE EL MOTOR CONTABLE.** El adaptador de `contability` no
+  las usa porque su core comprueba existencia al leer. Acá D35 las exige: son la garantía que el código
+  no puede dar. La diferencia es deliberada.
+- **`nombre_normalizado` y `email_normalized` son columnas generadas** (`lower(btrim(...))`), no texto que
+  el adaptador tenga que acordarse de escribir normalizado. Un `Ana@Example.com` no entra: el único sólo
+  sirve si la forma guardada es una sola.
+- **Estados como `text` + `CHECK` y no como `enum`.** Agregar un estado a un enum necesita
+  `ALTER TYPE ... ADD VALUE`, que no puede correr dentro de una transacción y que en ninguna versión debe
+  usarse en la misma transacción que lo agrega. Las uniones cerradas del core ya están cerradas en el
+  dominio; acá se rechaza lo que no pertenece a la unión.
+- **Configuraciones como dominio `jsonb` validado** (D14), no como blob: objeto, `schemaVersion` entero
+  positivo y 4 KB de tope. Las claves conocidas las valida el value object del core; la base se niega a
+  guardar lo que no se podría migrar después (D42).
+- **`invitation.role_ids` es `uuid[]`**, no una tabla de paso: D11 fija trece tablas y la asignación que
+  necesita garantía de inquilino es la que queda en `membership_role` al aceptar. La contra, dicha: esos
+  ids no tienen clave foránea compuesta mientras la invitación está pendiente.
+- **`session` tiene un único parcial `(user_id) where revoked_at is null`** porque S7 no se puede sostener
+  con dos logins simultáneos. Consecuencia para la segunda mitad: el adaptador tiene que revocar la sesión
+  viva —vencida incluida— antes de insertar, como ya promete el contrato de `SessionRepository`.
+- **`security_audit.id` es `bigint identity`**, no `uuid`: el core no le da identidad a `AuditEntry` y un
+  registro de sólo agregado no necesita que el host invente un id.
+- **El correo anonimizado de D41 tiene que tener forma válida** (`anon-<id>@deleted.invalid`): el `CHECK`
+  del correo se aplica también a la baja, y así el único sigue siendo confiable.
+
+## Requisitos
+
+PostgreSQL 14 o superior, sin extensiones. El disparador está en `plpgsql`, que viene con el motor.
+
+## Pruebas
+
+Dos clases de prueba y ninguna se saltea en silencio:
+
+- **Contrato estático** (`tests/schema-files.test.mjs`, `tests/public-api.test.mjs`): que los catorce
+  archivos se lean en orden, que cada tabla se cree después de las que referencia, que el teardown tire
+  todo en orden inverso, que no haya meta-comandos y que las claves de D35 estén declaradas en el código
+  —no en un comentario—.
+- **Integración contra PostgreSQL real** (`tests/schema.test.mjs`, `tests/tenancy.test.mjs`): una base
+  descartable por prueba. Se crea el esquema, se intenta **violar** D35 y se afirma que la base rechaza
+  con el código correcto: una membresía de la compañía A con un rol de la compañía B, dos membresías del
+  mismo usuario en la misma compañía, dos usuarios con el mismo correo, dos roles con el mismo nombre,
+  sesiones vivas duplicadas y el borrado de un usuario que operó.
+
+```bash
+pnpm --filter @pazos-dev/identity-postgres run test
+```
+
+La conexión se toma de `IDENTITY_TEST_DATABASE_URL` y, si falta, de
+`postgres://postgres@127.0.0.1:5432/postgres`. Si el servidor no responde, las pruebas de integración se
+**saltean** con el motivo escrito en el log y las estáticas siguen corriendo: el resultado dice qué se
+probó y qué no.
