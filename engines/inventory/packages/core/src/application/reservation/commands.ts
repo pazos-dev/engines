@@ -1,13 +1,50 @@
 import {
   Reservation,
+  ReservationError,
   ReservationId,
   type CreateReservationDto,
   type ReservationStatus,
 } from "../../domain/reservation/index.js";
+import type { LotCatalog } from "../movement/index.js";
 import { totalQuantity } from "../shared/quantity-total.js";
 import type { StockPair, StockReader } from "../stock/index.js";
 import { InsufficientAvailableStockError } from "./errors.js";
 import type { ReservationReader, ReservationWriter } from "./ports.js";
+
+/**
+ * El lote que la reserva nombra tiene que existir, ser del articulo del par y estar abierto.
+ *
+ * Lo pregunta quien reserva y no el dominio, por la misma razon que el registro de un movimiento: el
+ * maestro del lote es de otro modulo y el dominio no tiene repositorios. El almacen de nacimiento no
+ * se mira: la reserva es del par articulo + almacen y el lote pudo llegar a ese almacen por traslado.
+ * Una reserva sin lote no consulta el maestro, porque `null` es "cualquier lote".
+ *
+ * Va despues del read-back del reintento —que ya salio por arriba— y antes de medir la disponible:
+ * un lote que no sirve no tiene por que costar dos lecturas de existencias.
+ */
+async function assertLot(lots: LotCatalog, reservation: Reservation): Promise<void> {
+  if (reservation.lotId === null) {
+    return;
+  }
+
+  const facts = await lots.describe(reservation.lotId);
+
+  if (facts === null) {
+    throw ReservationError.unknownLot(reservation.lotId.value);
+  }
+
+  if (!facts.articleId.equals(reservation.articleId)) {
+    throw ReservationError.lotArticleMismatch(
+      reservation.lotId.value,
+      facts.articleId.value,
+      reservation.articleId.value,
+    );
+  }
+
+  if (facts.closedAt !== null) {
+    throw ReservationError.lotClosed(reservation.lotId.value);
+  }
+}
 
 export class ReservationCommands {
   private constructor() {}
@@ -19,9 +56,13 @@ export class ReservationCommands {
    * las reservas activas ya comprometieron, y las dos cosas se leen por puertos. Se leen una sola
    * vez cada una —`findByPairs` y `findActiveFor`—, primero la fisica y despues lo reservado, y la
    * escritura ocurre recien cuando la cantidad entra en la disponible.
+   *
+   * El lote declarado se valida contra el maestro despues del read-back y antes de medir: el reintento
+   * del mismo alta no vuelve a preguntar por un lote que quiza ya no este disponible.
    */
   static async reserve(
     stocks: StockReader,
+    lots: LotCatalog,
     reservations: ReservationReader,
     writer: ReservationWriter,
     dto: CreateReservationDto,
@@ -39,6 +80,8 @@ export class ReservationCommands {
     if (stored !== null) {
       return stored;
     }
+
+    await assertLot(lots, reservation);
 
     const physical = totalQuantity(await stocks.findByPairs([pair])).value;
     const reserved = totalQuantity(await reservations.findActiveFor([pair])).value;

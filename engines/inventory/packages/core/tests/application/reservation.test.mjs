@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   ApplicationError,
+  ArticleId,
   ArticleIdError,
   InsufficientAvailableStockError,
   Reservation,
@@ -10,6 +11,7 @@ import {
   ReservationError,
   ReservationQueries,
   Stock,
+  WarehouseId,
   WarehouseError,
 } from "../../dist/index.js";
 
@@ -60,6 +62,46 @@ function createStockReader(initial = []) {
         stocks.some((stock) => stock.warehouseId.value === warehouseId.value),
     },
     calls,
+  };
+}
+
+/**
+ * Doble del maestro de lotes: devuelve los hechos sembrados y `null` para el lote que no conoce.
+ *
+ * Guarda cada consulta porque lo que hay que medir es cuantas veces se pregunta: una reserva sin lote
+ * no consulta el maestro, y un reintento resuelto por read-back tampoco vuelve a preguntar.
+ */
+function createLotCatalog(lots = []) {
+  const known = new Map(lots.map((lot) => [lot.lotId, lot]));
+  const asked = [];
+
+  return {
+    describe: async (lotId) => {
+      asked.push(lotId.value);
+      const facts = known.get(lotId.value);
+
+      if (facts === undefined) {
+        return null;
+      }
+
+      return {
+        articleId: facts.articleId,
+        warehouseId: facts.warehouseId,
+        closedAt: facts.closedAt,
+      };
+    },
+    asked: () => asked,
+    count: () => asked.length,
+  };
+}
+
+/** Los hechos que el maestro de lotes devuelve: de que articulo es, donde nacio y si esta cerrado. */
+function lotFacts(id, { articleId: owner = article, warehouseId = first, closedAt = null } = {}) {
+  return {
+    lotId: id,
+    articleId: new ArticleId(owner),
+    warehouseId: new WarehouseId(warehouseId),
+    closedAt,
   };
 }
 
@@ -136,6 +178,7 @@ function createForbiddenPorts() {
 
   return {
     stocks: { findByPairs: refuse },
+    lots: { describe: refuse },
     reader: { findById: refuse, findActiveFor: refuse, findByReference: refuse },
     writer: { insert: refuse, updateStatus: refuse },
   };
@@ -145,9 +188,15 @@ test("reserving inserts the reservation and returns it", async () => {
   const stocks = createStockReader([stockOf(null, 5)]);
   const store = createReservationStore();
 
-  const reserved = await ReservationCommands.reserve(stocks.reader, store.reader, store.writer, {
-    ...reservationDto(" RSV-1 ", "  SALE-9  ", 3),
-  });
+  const reserved = await ReservationCommands.reserve(
+    stocks.reader,
+    createLotCatalog(),
+    store.reader,
+    store.writer,
+    {
+      ...reservationDto(" RSV-1 ", "  SALE-9  ", 3),
+    },
+  );
 
   assert.ok(reserved instanceof Reservation);
   assert.equal(reserved.id.value, "RSV-1");
@@ -182,7 +231,7 @@ test("reserving counts every active reservation of the pair, whatever its refere
   // las liberadas y consumidas no cuentan, asi que la disponible es 5.
   await assert.rejects(
     () =>
-      ReservationCommands.reserve(stocks.reader, store.reader, store.writer, {
+      ReservationCommands.reserve(stocks.reader, createLotCatalog(), store.reader, store.writer, {
         ...reservationDto("RSV-NEW", "SALE-9", 6),
       }),
     (error) =>
@@ -203,9 +252,15 @@ test("reserving exactly the available quantity is allowed", async () => {
   const stocks = createStockReader([stockOf("LOT-1", 5), stockOf("LOT-2", 7)]);
   const store = createReservationStore([reservationOf("RSV-A", "SALE-1", 3)]);
 
-  const reserved = await ReservationCommands.reserve(stocks.reader, store.reader, store.writer, {
-    ...reservationDto("RSV-NEW", "SALE-9", 9),
-  });
+  const reserved = await ReservationCommands.reserve(
+    stocks.reader,
+    createLotCatalog(),
+    store.reader,
+    store.writer,
+    {
+      ...reservationDto("RSV-NEW", "SALE-9", 9),
+    },
+  );
 
   assert.equal(reserved.quantity.value, 9);
   assert.equal(store.size(), 2);
@@ -217,7 +272,7 @@ test("reserving a pair with no stock answers nothing available", async () => {
 
   await assert.rejects(
     () =>
-      ReservationCommands.reserve(stocks.reader, store.reader, store.writer, {
+      ReservationCommands.reserve(stocks.reader, createLotCatalog(), store.reader, store.writer, {
         ...reservationDto("RSV-NEW", "SALE-9", 1),
       }),
     (error) => error instanceof InsufficientAvailableStockError && error.available === 0,
@@ -225,12 +280,166 @@ test("reserving a pair with no stock answers nothing available", async () => {
   assert.equal(store.calls.insert, 0);
 });
 
+test("a reservation that names an unknown lot is rejected without writing anything", async () => {
+  const stocks = createStockReader([stockOf(null, 5)]);
+  const store = createReservationStore();
+  const lots = createLotCatalog();
+
+  await assert.rejects(
+    () =>
+      ReservationCommands.reserve(stocks.reader, lots, store.reader, store.writer, {
+        ...reservationDto("RSV-NEW", "SALE-9", 1),
+        lotId: "LOT-9",
+      }),
+    (error) =>
+      error instanceof ReservationError &&
+      error.name === "UnknownReservationLotError" &&
+      error.message === "the reservation lot LOT-9 is not in the lot catalog",
+  );
+
+  // Nada escrito y ninguna lectura de existencias: el lote se valida antes de medir la disponible.
+  assert.equal(store.size(), 0);
+  assert.deepEqual(stocks.calls, { findByPairs: 0 });
+  assert.deepEqual(lots.asked(), ["LOT-9"]);
+});
+
+test("a reservation that names the lot of another article is rejected", async () => {
+  const stocks = createStockReader([stockOf(null, 5)]);
+  const store = createReservationStore();
+  const lots = createLotCatalog([lotFacts("LOT-2", { articleId: "ART-2" })]);
+
+  await assert.rejects(
+    () =>
+      ReservationCommands.reserve(stocks.reader, lots, store.reader, store.writer, {
+        ...reservationDto("RSV-NEW", "SALE-9", 1),
+        lotId: "LOT-2",
+      }),
+    (error) =>
+      error instanceof ReservationError &&
+      error.name === "ReservationLotArticleMismatchError" &&
+      error.message === "the reservation lot LOT-2 belongs to article ART-2, not to article ART-1",
+  );
+
+  assert.equal(store.size(), 0);
+  assert.deepEqual(stocks.calls, { findByPairs: 0 });
+});
+
+test("a closed lot rejects any reservation that names it", async () => {
+  const stocks = createStockReader([stockOf("LOT-1", 10)]);
+  const store = createReservationStore();
+  const lots = createLotCatalog([
+    lotFacts("LOT-1", { closedAt: new Date("2026-01-10T00:00:00.000Z") }),
+  ]);
+
+  await assert.rejects(
+    () =>
+      ReservationCommands.reserve(stocks.reader, lots, store.reader, store.writer, {
+        ...reservationDto("RSV-NEW", "SALE-9", 1),
+        lotId: "LOT-1",
+      }),
+    (error) =>
+      error instanceof ReservationError &&
+      error.name === "ReservationLotClosedError" &&
+      error.message === "the reservation lot LOT-1 is closed and accepts no new reservations",
+  );
+
+  assert.equal(store.size(), 0);
+  assert.deepEqual(stocks.calls, { findByPairs: 0 });
+});
+
+test("a reservation accepts a lot born in another warehouse", async () => {
+  const stocks = createStockReader([stockOf("LOT-1", 10)]);
+  const store = createReservationStore();
+  // La reserva es del par articulo + almacen: el lote pudo llegar por traslado, asi que su almacen
+  // de nacimiento no dice nada sobre este alta.
+  const lots = createLotCatalog([lotFacts("LOT-1", { warehouseId: "WH-2" })]);
+
+  const reserved = await ReservationCommands.reserve(
+    stocks.reader,
+    lots,
+    store.reader,
+    store.writer,
+    { ...reservationDto("RSV-NEW", "SALE-9", 1), lotId: "LOT-1" },
+  );
+
+  assert.equal(reserved.lotId.value, "LOT-1");
+  assert.equal(reserved.warehouseId.value, first);
+  assert.deepEqual(lots.asked(), ["LOT-1"]);
+});
+
+/** El catalogo responde una sola vez y despues falla: un reintento que revalidara el lote se caeria. */
+function createOneShotLotCatalog() {
+  const asked = [];
+
+  return {
+    describe: async (lotId) => {
+      if (asked.length > 0) {
+        throw new Error("a replay must not consult the lot catalog");
+      }
+
+      asked.push(lotId.value);
+
+      return {
+        articleId: new ArticleId(article),
+        warehouseId: new WarehouseId(first),
+        closedAt: null,
+      };
+    },
+    asked: () => asked,
+  };
+}
+
+test("repeating a reservation with a lot resolves by read-back without asking the catalog again", async () => {
+  const stocks = createStockReader([stockOf("LOT-1", 2)]);
+  const store = createReservationStore();
+  const lots = createOneShotLotCatalog();
+  const dto = { ...reservationDto("RSV-1", "SALE-9", 2), lotId: "LOT-1" };
+
+  const saved = await ReservationCommands.reserve(
+    stocks.reader,
+    lots,
+    store.reader,
+    store.writer,
+    dto,
+  );
+  const repeated = await ReservationCommands.reserve(
+    stocks.reader,
+    lots,
+    store.reader,
+    store.writer,
+    dto,
+  );
+
+  assert.equal(saved.lotId.value, "LOT-1");
+  assert.equal(repeated.id.value, saved.id.value);
+  assert.deepEqual(lots.asked(), ["LOT-1"]);
+  assert.equal(store.size(), 1);
+  assert.equal(store.calls.insert, 1);
+});
+
+test("a reservation without a lot never asks the lot catalog", async () => {
+  const stocks = createStockReader([stockOf(null, 5)]);
+  const store = createReservationStore();
+  const lots = createLotCatalog();
+
+  const reserved = await ReservationCommands.reserve(
+    stocks.reader,
+    lots,
+    store.reader,
+    store.writer,
+    reservationDto("RSV-1", "SALE-9", 5),
+  );
+
+  assert.equal(reserved.lotId, null);
+  assert.deepEqual(lots.asked(), []);
+});
+
 test("reserving an invalid identity fails before any port is asked", async () => {
   const ports = createForbiddenPorts();
 
   await assert.rejects(
     () =>
-      ReservationCommands.reserve(ports.stocks, ports.reader, ports.writer, {
+      ReservationCommands.reserve(ports.stocks, ports.lots, ports.reader, ports.writer, {
         ...reservationDto("RSV-NEW", "SALE-9", 1),
         articleId: "   ",
       }),
@@ -238,7 +447,7 @@ test("reserving an invalid identity fails before any port is asked", async () =>
   );
   await assert.rejects(
     () =>
-      ReservationCommands.reserve(ports.stocks, ports.reader, ports.writer, {
+      ReservationCommands.reserve(ports.stocks, ports.lots, ports.reader, ports.writer, {
         ...reservationDto("RSV-NEW", "SALE-9", 1),
         warehouseId: "",
       }),
@@ -246,14 +455,14 @@ test("reserving an invalid identity fails before any port is asked", async () =>
   );
   await assert.rejects(
     () =>
-      ReservationCommands.reserve(ports.stocks, ports.reader, ports.writer, {
+      ReservationCommands.reserve(ports.stocks, ports.lots, ports.reader, ports.writer, {
         ...reservationDto("  ", "SALE-9", 1),
       }),
     (error) => error instanceof ReservationError && error.name === "InvalidReservationIdError",
   );
   await assert.rejects(
     () =>
-      ReservationCommands.reserve(ports.stocks, ports.reader, ports.writer, {
+      ReservationCommands.reserve(ports.stocks, ports.lots, ports.reader, ports.writer, {
         ...reservationDto("RSV-NEW", "SALE-9", 0),
       }),
     (error) =>
@@ -359,9 +568,21 @@ test("repeating a reservation answers the stored one even when the available no 
     reference: "SALE-9",
   };
 
-  const prior = await ReservationCommands.reserve(stocks.reader, store.reader, store.writer, dto);
+  const prior = await ReservationCommands.reserve(
+    stocks.reader,
+    createLotCatalog(),
+    store.reader,
+    store.writer,
+    dto,
+  );
   // El reintento llega cuando la primera reserva ya comprometio toda la existencia.
-  const second = await ReservationCommands.reserve(stocks.reader, store.reader, store.writer, dto);
+  const second = await ReservationCommands.reserve(
+    stocks.reader,
+    createLotCatalog(),
+    store.reader,
+    store.writer,
+    dto,
+  );
 
   assert.equal(second.id.value, prior.id.value);
   assert.equal(second.status, "active");
