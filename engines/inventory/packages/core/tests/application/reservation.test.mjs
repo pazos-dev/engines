@@ -824,10 +824,10 @@ test("sweeping twice answers nothing the second time", async () => {
     expiringReservationOf("RSV-DUE", "SALE-1", new Date("2026-02-01T00:00:00.000Z")),
   ]);
 
-  const first = await ReservationCommands.sweepExpired(store.writer, NOW);
+  const firstSweep = await ReservationCommands.sweepExpired(store.writer, NOW);
   const second = await ReservationCommands.sweepExpired(store.writer, NOW);
 
-  assert.equal(first.length, 1);
+  assert.equal(firstSweep.length, 1);
   assert.deepEqual(second, []);
   assert.equal((await ReservationQueries.get(store.reader, "RSV-DUE")).status, "expired");
 });
