@@ -12,6 +12,9 @@
 -- La ventana se guarda como dos instantes absolutos: `expires_at` (la ventana vigente, que la rotacion
 -- corre hacia adelante) y `absolute_expires_at` (el tope de la cadena). `expires_at` nunca pasa el
 -- tope, y el tope nunca pasa por detras de la ventana.
+--
+-- Como termina una fila —revocada por alguien o cerrada por vencimiento, y el predicado exacto del unico
+-- parcial de S7— vive en `135-session-ending.sql`, el archivo siguiente de la creacion del esquema.
 
 create table session (
   id uuid primary key,

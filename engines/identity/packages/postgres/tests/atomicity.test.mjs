@@ -21,6 +21,7 @@ import {
   PgRoleRepository,
   PgSessionRepository,
   PgUserRepository,
+  PgUserUnitOfWork,
 } from "../dist/index.js";
 import { PG_ERROR, integrationTest, withAdapterDatabase } from "./helpers/database.mjs";
 import {
@@ -60,6 +61,7 @@ function adapterOf(pool) {
   return {
     database,
     unitOfWork: new PgCompanyUnitOfWork(database),
+    usersWork: new PgUserUnitOfWork(database),
     users: new PgUserRepository(database),
     credentials: new PgCredentialRepository(database),
     sessions: new PgSessionRepository(database),
@@ -86,6 +88,7 @@ function loginIn(adapter, clock, email, companyId) {
     adapter.users,
     adapter.credentials,
     adapter.sessions,
+    adapter.usersWork,
     adapter.hasher,
     adapter.tokens,
     adapter.ids,
@@ -185,7 +188,7 @@ integrationTest("Register inside run commits the user and the credential togethe
 });
 
 integrationTest(
-  "Login inside run does not revoke the previous session when the new one cannot be written",
+  "Login is atomic on its own: a failed login does not revoke the previous session",
   async () => {
     await withAdapterDatabase(async ({ pool }) => {
       const adapter = adapterOf(pool);
@@ -201,9 +204,10 @@ integrationTest(
       await adapter.sessions.insert(live);
 
       // El unico que decide es la clave foranea: la compania de la sesion nueva no existe, asi que la
-      // segunda escritura del login falla despues de la revocacion.
+      // segunda escritura del login falla despues de la revocacion. La transaccion la abre el propio login
+      // —`usersWork.runLocked`, S7/L33—, asi que no hace falta envolverlo en la de la compania.
       await assert.rejects(
-        () => adapter.unitOfWork.run(() => loginIn(adapter, fixedClock(T0), user.email, uuid())),
+        () => loginIn(adapter, fixedClock(T0), user.email, uuid()),
         (error) => {
           assert.equal(error.code, PG_ERROR.FOREIGN_KEY_VIOLATION);
           return true;
@@ -223,7 +227,7 @@ integrationTest(
 );
 
 integrationTest(
-  "without the transaction the same Login failure leaves the user without any session",
+  "without the user unit of work the same Login failure leaves the user without any session",
   async () => {
     await withAdapterDatabase(async ({ pool }) => {
       const adapter = adapterOf(pool);
@@ -238,7 +242,13 @@ integrationTest(
       await seedCredential(pool, { userId: user.id, passwordHash: PASSWORD_HASH });
       await adapter.sessions.insert(live);
 
-      await assert.rejects(() => loginIn(adapter, fixedClock(T0), user.email, uuid()));
+      // El control: la misma unidad de trabajo, sin la transaccion ni el bloqueo. Si el login no abre su
+      // propia transaccion, la revocacion queda escrita y el alta no, y el usuario se queda sin nada.
+      const untransacted = { runLocked: (_userId, work) => work() };
+
+      await assert.rejects(() =>
+        loginIn({ ...adapter, usersWork: untransacted }, fixedClock(T0), user.email, uuid()),
+      );
 
       assert.deepEqual(
         await adapter.sessions.listActiveByUser(userIdOf(user.id), at(60_000)),

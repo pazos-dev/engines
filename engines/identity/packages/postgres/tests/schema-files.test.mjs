@@ -70,6 +70,7 @@ test("the schema is one file per concept, with the naming the creator accepts", 
       "110-invitation.sql",
       "120-identity-challenge.sql",
       "130-session.sql",
+      "135-session-ending.sql",
       "140-security-audit.sql",
     ],
     "los archivos, en orden de aplicacion",
@@ -258,7 +259,7 @@ test("the indexes the core's queries need are declared", () => {
     "session_token_hash_uk unique (token_hash)",
     "invitation_token_hash_uk unique (token_hash)",
     "identity_challenge_pk primary key (token_hash, purpose)",
-    "session_single_live_uk on session (user_id) where revoked_at is null",
+    "session_single_live_uk on session (user_id) where revoked_at is null and closed_at is null",
     "invitation_pending_idx on invitation (company_id) where status = 'pending'",
     "membership_company_status_idx on membership (company_id, status)",
     "membership_role_role_idx on membership_role (company_id, role_id)",
@@ -267,6 +268,26 @@ test("the indexes the core's queries need are declared", () => {
   for (const index of indexes) {
     assert.ok(sql.includes(index), `falta el acceso que el core usa: ${index}`);
   }
+});
+
+test("S7: the single-live slot is freed by both endings, revocation and close", () => {
+  const sql = codeOnly().replaceAll(/\s+/g, " ");
+
+  assert.ok(
+    sql.includes("closed_at timestamptz"),
+    "una sesion que vencio y se cerro necesita su propia columna: `revoked_at` no puede decir\n" +
+      "      las dos cosas (L33)",
+  );
+  assert.ok(
+    sql.includes("session_ending_ck check (revoked_at is null or closed_at is null)"),
+    "una fila termina de una sola forma: revocada o cerrada, nunca las dos",
+  );
+  assert.ok(
+    sql.includes(
+      "session_single_live_uk on session (user_id) where revoked_at is null and closed_at is null",
+    ),
+    "el unico parcial de S7 tiene que mirar las dos columnas, no solo la revocacion",
+  );
 });
 
 test("no identity foreign key cascades anything (D41)", () => {

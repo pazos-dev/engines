@@ -7,6 +7,7 @@ import {
   PgDatabase,
   PgSessionRepository,
   PgUserRepository,
+  PgUserUnitOfWork,
 } from "../dist/index.js";
 import { PG_ERROR, expectCode, integrationTest, withAdapterDatabase } from "./helpers/database.mjs";
 import {
@@ -29,11 +30,13 @@ import {
   uuidGenerator,
 } from "./helpers/identity.mjs";
 
-// S7 en la base: `session_single_live_uk` es un unico parcial sobre `(user_id) where revoked_at is null`.
-// Lo que estas pruebas fijan es la relacion entre esa restriccion y el repositorio: la secuencia honesta
-// —revocar la viva y despues insertar— se puede escribir, y la secuencia ingenua falla en el motor en vez
-// de quedar tapada por un `catch`. El unico no mira las fechas, asi que una sesion vencida y sin revocar
-// ocupa el lugar igual: `closeExpiredByUser` es el barrido que la cierra anotando cuando murio.
+// S7 en la base: `session_single_live_uk` es un unico parcial sobre `(user_id) where revoked_at is null
+// and closed_at is null`. Lo que estas pruebas fijan es la relacion entre esa restriccion y el
+// repositorio: la secuencia honesta —revocar la viva y despues insertar— se puede escribir, y la
+// secuencia ingenua falla en el motor en vez de quedar tapada por un `catch`. El unico no mira las fechas,
+// asi que una sesion vencida y sin revocar ocupa el lugar igual: `closeExpiredByUser` es el barrido que la
+// cierra anotando cuando murio. Cerrar y revocar son dos finales distintos y la fila los distingue:
+// `revoked_at` es que alguien la revoco, `closed_at` es que vencio y el barrido la cerro.
 
 const SESSION_A = "sha256:" + "1".repeat(64);
 const SESSION_B = "sha256:" + "2".repeat(64);
@@ -182,24 +185,29 @@ integrationTest(
 
       const closed = async (userId) => {
         const { rows } = await pool.query(
-          "select revoked_at, expires_at from session where user_id = $1",
+          "select closed_at, revoked_at, expires_at from session where user_id = $1",
           [userId.value],
         );
 
         return rows[0];
       };
 
-      assert.equal((await closed(before)).revoked_at, null, "un milisegundo antes sigue viva");
+      assert.equal((await closed(before)).closed_at, null, "un milisegundo antes sigue viva");
       // El instante escrito es el plazo, no el `now` del barrido: la fila dice cuando murio la sesion.
       assert.equal(
-        (await closed(exact)).revoked_at.getTime(),
+        (await closed(exact)).closed_at.getTime(),
         at(SESSION_TTL_MS).getTime(),
         "en el plazo exacto se cierra anotando el plazo",
       );
       assert.equal(
-        (await closed(after)).revoked_at.getTime(),
+        (await closed(after)).closed_at.getTime(),
         at(SESSION_TTL_MS).getTime(),
         "un milisegundo despues se anota el plazo, no el instante del barrido",
+      );
+      assert.equal(
+        (await closed(after)).revoked_at,
+        null,
+        "cerrar no es revocar: nadie decidio terminar esa sesion, se termino (L33)",
       );
     });
   },
@@ -231,12 +239,116 @@ integrationTest("the sweep is idempotent and leaves other users alone", async ()
       "la segunda pasada no encuentra nada que cerrar",
     );
     assert.equal(
-      await countWhere(pool, "session", "user_id = $1 and revoked_at is null", [other.id]),
+      await countWhere(
+        pool,
+        "session",
+        "user_id = $1 and closed_at is null and revoked_at is null",
+        [other.id],
+      ),
       1,
       "el barrido es de un usuario, no de la tabla",
     );
   });
 });
+
+integrationTest("the sweep frees the single-live slot without revoking", async () => {
+  await withAdapterDatabase(async ({ pool }) => {
+    const sessions = new PgSessionRepository(new PgDatabase(pool));
+    const company = await seedCompany(pool);
+    const user = await seedUser(pool);
+    const stale = sessionOf({
+      userId: user.id,
+      companyId: company.id,
+      tokenHash: SESSION_A,
+      issuedAt: at(-2 * SESSION_TTL_MS),
+      expiresAt: at(-SESSION_TTL_MS),
+      absoluteExpiresAt: at(SESSION_MAX_LIFETIME_MS),
+    });
+    const fresh = sessionOf({
+      userId: user.id,
+      companyId: company.id,
+      tokenHash: SESSION_B,
+    });
+
+    await sessions.insert(stale);
+    assert.equal(await sessions.closeExpiredByUser(userIdOf(user.id), at(0)), 1);
+
+    // Con el unico parcial mirando las dos columnas, la fila cerrada ya no ocupa el lugar: el alta pasa sin
+    // revocar nada. Antes de L33 esta misma insercion moria en el 23505.
+    await sessions.insert(fresh);
+
+    assert.deepEqual(
+      (await sessions.listActiveByUser(userIdOf(user.id), at(0))).map(
+        (session) => session.id.value,
+      ),
+      [fresh.id.value],
+      "la unica viva es la nueva",
+    );
+    assert.equal(await countRows(pool, "session"), 2, "la cerrada sigue guardada");
+  });
+});
+
+integrationTest(
+  "revoking and closing are different endings and the row tells them apart",
+  async () => {
+    await withAdapterDatabase(async ({ pool }) => {
+      const sessions = new PgSessionRepository(new PgDatabase(pool));
+      const company = await seedCompany(pool);
+      const revoked = await seedUser(pool);
+      const swept = await seedUser(pool, { email: "beto@example.com" });
+
+      const byHand = sessionOf({
+        userId: revoked.id,
+        companyId: company.id,
+        tokenHash: SESSION_A,
+      });
+
+      await sessions.insert(byHand);
+      await sessions.update(byHand.revoke(at(1000)));
+
+      await sessions.insert(
+        sessionOf({
+          userId: swept.id,
+          companyId: company.id,
+          tokenHash: SESSION_B,
+          issuedAt: at(-2 * SESSION_TTL_MS),
+          expiresAt: at(-SESSION_TTL_MS),
+          absoluteExpiresAt: at(SESSION_MAX_LIFETIME_MS),
+        }),
+      );
+
+      assert.equal(await sessions.closeExpiredByUser(userIdOf(swept.id), at(0)), 1);
+
+      const { rows } = await pool.query(
+        "select user_id, revoked_at, closed_at from session order by user_id",
+      );
+      const endingOf = (userId) => rows.find((row) => row.user_id === userId);
+
+      assert.ok(endingOf(revoked.id).revoked_at instanceof Date, "la revocada lleva revoked_at");
+      assert.equal(endingOf(revoked.id).closed_at, null, "y no lleva closed_at");
+      assert.ok(endingOf(swept.id).closed_at instanceof Date, "la barrida lleva closed_at");
+      assert.equal(endingOf(swept.id).revoked_at, null, "y no lleva revoked_at");
+
+      // La restriccion de la fila lo dice tambien: una sesion no se puede revocar y cerrar a la vez.
+      await expectCode(
+        pool.query("update session set revoked_at = $1, closed_at = $2 where user_id = $3", [
+          at(1000),
+          at(2000),
+          revoked.id,
+        ]),
+        PG_ERROR.CHECK_VIOLATION,
+        "una fila termina de una sola forma",
+      );
+
+      // Y el barrido no toca lo que ya esta revocado: no hay nada que cerrar.
+      assert.equal(
+        await sessions.closeExpiredByUser(userIdOf(revoked.id), at(10 * SESSION_TTL_MS)),
+        0,
+        "lo revocado no se barre",
+      );
+    });
+  },
+);
 
 integrationTest(
   "Login works after a session expired without being revoked, because the sweep frees the slot",
@@ -263,6 +375,7 @@ integrationTest(
         new PgUserRepository(database),
         new PgCredentialRepository(database),
         sessions,
+        new PgUserUnitOfWork(database),
         fakeHasher(),
         fakeTokens(),
         uuidGenerator(),
@@ -280,16 +393,17 @@ integrationTest(
       assert.equal(await countRows(pool, "session"), 2, "la vieja sigue guardada, cerrada");
 
       const { rows } = await pool.query(
-        "select revoked_at, expires_at from session where id = $1",
+        "select closed_at, revoked_at, expires_at from session where id = $1",
         [stale.id.value],
       );
 
       assert.equal(
-        rows[0].revoked_at.getTime(),
+        rows[0].closed_at.getTime(),
         stale.expiresAt.getTime(),
         "se anota el instante en que de verdad termino",
       );
-      assert.ok(rows[0].revoked_at.getTime() < T0.getTime(), "nunca el instante del login");
+      assert.ok(rows[0].closed_at.getTime() < T0.getTime(), "nunca el instante del login");
+      assert.equal(rows[0].revoked_at, null, "el login no revoca la vencida: la cierra");
     });
   },
 );

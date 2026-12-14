@@ -96,6 +96,7 @@ test("the package exposes exactly the intended public surface", () => {
     "SlugError",
     "SuspendCompany",
     "SuspendMember",
+    "SyncPermissions",
     "TransferOwnership",
     "UpdateRolePermissions",
     "User",

@@ -177,3 +177,31 @@ export interface IdentityChallengeRepository {
 
   deleteByUserAndPurpose(userId: UserId, purpose: ChallengePurpose): Promise<void>;
 }
+
+/**
+ * La unidad de trabajo por usuario (S7, D33, L33), sin SQL adentro.
+ *
+ * Existe por la misma razon que `CompanyUnitOfWork` existe para el cupo: "lee la sesion viva, revocala
+ * y escribe la nueva" son tres llamadas, y una transaccion sola **no serializa**. Dos logins del mismo
+ * usuario a la vez leen los dos la misma sesion vieja, los dos la revocan y los dos insertan: el unico
+ * parcial de `session` —`(user_id) where revoked_at is null and closed_at is null`— rechaza al segundo
+ * con un `23505` crudo, que el core no puede traducir a nada util y el usuario ve como un error del
+ * servidor.
+ *
+ * Lo que serializa es este adaptador tomando
+ * `SELECT id FROM "user" WHERE id = $1 FOR UPDATE` **antes** del trabajo, igual que D16 lo hace con la
+ * fila de la compania. El que llega segundo espera a que el primero commitee, y cuando entra ya ve la
+ * sesion que el primero dejo: la revoca normalmente y su alta pasa. El resultado es el de S7 —una sola
+ * viva, la ultima— sin un solo `catch` sobre el error del unico.
+ *
+ * `runLocked` es atomicidad **mas** el bloqueo del usuario, y el trabajo corre entero adentro: la lectura
+ * de la viva, la revocacion, el barrido de la que vencio y el alta. Un usuario sin fila falla en vez de
+ * correr sin bloqueo, porque un `FOR UPDATE` que no bloqueo nada es peor que un error.
+ *
+ * No hay `run` sin bloqueo a proposito: el unico uso de este puerto es el login, y ofrecer la variante sin
+ * serializar es ofrecer la carrera. El bloqueo es **por usuario** y no global: dos personas distintas
+ * entrando a la vez no se esperan (D24 es por inquilino y esto es por persona).
+ */
+export interface UserUnitOfWork {
+  runLocked<T>(userId: UserId, work: () => Promise<T>): Promise<T>;
+}

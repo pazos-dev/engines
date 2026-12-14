@@ -18,28 +18,36 @@ interface SessionRow {
   readonly expires_at: Date;
   readonly absolute_expires_at: Date;
   readonly revoked_at: Date | null;
+  readonly closed_at: Date | null;
 }
 
 const SESSION_COLUMNS =
-  "id, user_id, company_id, token_hash, issued_at, expires_at, absolute_expires_at, revoked_at";
+  "id, user_id, company_id, token_hash, issued_at, expires_at, absolute_expires_at, revoked_at, closed_at";
 
 /**
- * "Viva en `$2`" es el predicado de `Session.isActiveAt`, y nada mas: no revocada y antes del primero de
- * sus dos plazos. Se compara contra el instante que aporta el core y no contra `now()` de la base, porque
- * dos relojes distintos son dos respuestas distintas.
+ * "Viva en `$2`" es el predicado de `Session.isActiveAt`, y nada mas: no revocada, no cerrada por
+ * vencimiento y antes del primero de sus dos plazos. Se compara contra el instante que aporta el core y no
+ * contra `now()` de la base, porque dos relojes distintos son dos respuestas distintas. `closed_at is
+ * null` no cambia el resultado —una fila cerrada esta vencida y la fecha ya la descarta— pero deja escrito
+ * que una sesion cerrada no esta viva por ninguna de las dos razones.
  */
-const LIVE_SESSION = `revoked_at is null and expires_at > $2 and absolute_expires_at > $2`;
+const LIVE_SESSION = `revoked_at is null and closed_at is null and expires_at > $2 and absolute_expires_at > $2`;
 
 /**
  * El repositorio de sesiones contra la tabla `session` (S2, S7, D33, D39).
  *
  * **S7 vive aca y en la base.** `session_single_live_uk` —un unico parcial sobre `(user_id) where
- * revoked_at is null`— hace que un usuario no pueda tener dos sesiones vivas. Este repositorio no lo
- * esconde: `insert` no captura el `23505`. La secuencia honesta es la del login y esta escrita abajo:
- * leer la viva, revocarla con `update` y recien despues insertar la nueva. Atrapar el error del unico
- * para "seguir" convertiria el invariante en una sugerencia, que es justo lo que la restriccion existe
- * para impedir; una sesion vencida y sin revocar tambien hay que cerrarla antes del alta, porque el
+ * revoked_at is null and closed_at is null`— hace que un usuario no pueda tener dos sesiones vivas. Este
+ * repositorio no lo esconde: `insert` no captura el `23505`. La secuencia honesta es la del login y esta
+ * escrita abajo: leer la viva, revocarla con `update` y recien despues insertar la nueva. Atrapar el error
+ * del unico para "seguir" convertiria el invariante en una sugerencia, que es justo lo que la restriccion
+ * existe para impedir; una sesion vencida y sin revocar tambien hay que cerrarla antes del alta, porque el
  * unico parcial no mira las fechas, y la que la cierra es `closeExpiredByUser`.
+ *
+ * Los dos finales de una sesion estan separados en la fila (L33): `revoked_at` es que alguien la revoco
+ * —lo escribe `update` con el `revokedAt` que decidio el agregado— y `closed_at` es que vencio y el barrido
+ * la cerro. La restriccion `session_ending_ck` impide las dos a la vez, y el unico parcial mira las dos:
+ * una sesion no ocupa el lugar de S7 por ninguna de las dos razones.
  *
  * `findByTokenHash` resuelve la igualdad con `session(token_hash)`; el token crudo nunca llega aca, llega
  * su hash (D39). `update` reemplaza una fila ya guardada —rotar cambia el hash y la ventana, revocar
@@ -47,10 +55,11 @@ const LIVE_SESSION = `revoked_at is null and expires_at > $2 and absolute_expire
  * hecho que nunca ocurrio.
  *
  * `closeExpiredByUser` es el barrido de L32, en **una** sentencia: cierra las filas del usuario que
- * vencieron sin ser revocadas y escribe como `revoked_at` el instante en que de verdad terminaron —el
- * primero de sus dos plazos— y nunca `now()`, porque anotar `now` diria que la sesion murio mas tarde de
- * lo que murio. No es una revocacion y no toca `Session.revoke`: nadie decidio terminar esas sesiones.
- * Devuelve cuantas filas cerro, que es cero cuando no habia nada que cerrar.
+ * vencieron sin ser revocadas y escribe como `closed_at` el instante en que de verdad terminaron —el
+ * primero de sus dos plazos— y nunca `now()`, porque anotar `now` diria que la sesion murio mas tarde de lo
+ * que murio. No es una revocacion y no toca `Session.revoke`: nadie decidio terminar esas sesiones. No
+ * toca las que ya tienen `revoked_at` ni las que ya tienen `closed_at`, asi que es idempotente. Devuelve
+ * cuantas filas cerro, que es cero cuando no habia nada que cerrar.
  */
 export class PgSessionRepository implements SessionRepository {
   readonly #database: PgDatabase;
@@ -96,16 +105,17 @@ export class PgSessionRepository implements SessionRepository {
   }
 
   /**
-   * El barrido de L32. Solo toca filas sin revocar y ya muertas por tiempo, y el instante que escribe es
-   * el plazo —`least(expires_at, absolute_expires_at)`, el mismo `Session.deadline`—, nunca el de la
-   * llamada. Es idempotente: lo que ya tiene `revoked_at` no se vuelve a tocar.
+   * El barrido de L32/L33. Solo toca filas sin revocar y sin cerrar, ya muertas por tiempo, y el instante
+   * que escribe es el plazo —`least(expires_at, absolute_expires_at)`, el mismo `Session.deadline`—, nunca
+   * el de la llamada. Es idempotente: lo que ya tiene `revoked_at` o `closed_at` no se vuelve a tocar.
    */
   async closeExpiredByUser(userId: UserId, now: Date): Promise<number> {
     const { rowCount } = await this.#database.query(
       `update session
-          set revoked_at = least(expires_at, absolute_expires_at)
+          set closed_at = least(expires_at, absolute_expires_at)
         where user_id = $1
           and revoked_at is null
+          and closed_at is null
           and least(expires_at, absolute_expires_at) <= $2`,
       [userId.value, now],
     );
@@ -158,6 +168,11 @@ export class PgSessionRepository implements SessionRepository {
   }
 }
 
+/**
+ * La fila al agregado. `closed_at` **no** se mapea a proposito: el `Session` del core no tiene ese estado
+ * (L33). Cerrar es un acto de persistencia, y una sesion cerrada llega al dominio como lo que es, una
+ * sesion vencida que nadie revoco.
+ */
 function toSession(row: SessionRow): Session {
   const revokedAt = row.revoked_at;
 

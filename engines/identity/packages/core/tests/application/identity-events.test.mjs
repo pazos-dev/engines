@@ -28,6 +28,7 @@ import {
   createSessionRepository,
   createTokenGenerator,
   createUserRepository,
+  createUserUnitOfWork,
 } from "./fakes.mjs";
 
 /**
@@ -61,6 +62,7 @@ function setup({ sessions = [], users } = {}) {
       buildCredential({ passwordHash: hasher.encode(PASSWORD), updatedAt: NOW }),
     ]),
     sessions: createSessionRepository(sessions),
+    usersWork: createUserUnitOfWork(),
     challenges: createIdentityChallengeRepository(),
   };
 }
@@ -82,6 +84,7 @@ function login(world, password = PASSWORD) {
     world.users,
     world.credentials,
     world.sessions,
+    world.usersWork,
     world.hasher,
     world.tokens,
     world.ids,

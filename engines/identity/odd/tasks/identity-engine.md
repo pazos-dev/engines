@@ -854,3 +854,36 @@ Tablas (12 + auditoría): `user`, `credential`, `session`, `company`, `membershi
     pierde reciba un 23505 crudo; arreglarlo pide serializar los logins por usuario, y la tarea prohibía
     atrapar el error; (2) `revoked_at` ahora significa dos cosas —"alguien la revocó" y "venció y se cerró"— y
     la fila no las distingue; separarlas pide una columna, o sea un cambio de esquema.
+
+- **L34** (2026-12-13, T14 cierre en la rama `feat/identity-postgres-schema`, worker + tres decisiones del
+  humano aplicadas): T14 queda cerrada.
+  - **`revoked_at` deja de significar dos cosas**: archivo `135-session-ending.sql` con `closed_at`, un
+    `CHECK` que impide que una sesión esté revocada **y** cerrada a la vez, y el índice único parcial movido
+    a `where revoked_at is null and closed_at is null`. El barrido escribe `closed_at` y no toca
+    `revoked_at`: revocar y cerrar son dos hechos distintos y ahora se pueden auditar por separado.
+  - **Logins concurrentes serializados por usuario**: puerto `UserUnitOfWork.runLocked` y
+    `PgUserUnitOfWork` con `select id from "user" where id = $1 for update`, tomado al principio de `Login`.
+    Prueba: dos logins simultáneos del mismo usuario **los dos resuelven**, queda una sola sesión viva y el
+    sobreviviente es el que terminó último; un `nowait` desde otra conexión da `55P03`, y un usuario
+    inexistente da `USER_NOT_LOCKABLE` en vez de colgarse.
+  - **`SyncPermissions` (D28)**: `PgPermissionRepository` aplica `PlanPermissionSync` en una transacción, con
+    `insert ... on conflict do update` para que una carrera no explote. Prueba de primera corrida, de segunda
+    corrida **idempotente** (`updated_at` sin cambiar, plan vacío), de clave retirada que conserva sus
+    asignaciones y no concede nada, de reactivación, y de renombre que migra las asignaciones — incluso para
+    un rol que ya tenía la clave nueva. Una falla forzada deja la tabla vacía: la transacción hace su
+    trabajo.
+  - **D43 queda como deuda explícita**, por decisión del humano: sin tabla, sin puerto, sin parámetro.
+  - Evidencia: identity-core **539 pruebas**, identity-postgres **96 pruebas** (0 saltadas, PostgreSQL real),
+    `pnpm lint` exit 0, `pnpm format:check` exit 0, `pnpm check` del monorepo exit 0.
+  - Nota de esquema: `135-session-ending.sql` usa `alter table`, así que una base creada **antes** de este
+    archivo no se migra sola (`createSchema` se niega si ya existe). Pre-release, sin consumidores.
+
+### Deuda declarada al cerrar T14
+
+- **D43** — claves de idempotencia: necesitan una tabla que D11 no cuenta. Decisión del humano: después.
+- **D34** — `credential.failed_attempts` y `locked_until` existen en el esquema y ningún puerto los escribe.
+- **`AuditWriter`** — es el único puerto del core sin adaptador; la tabla `security_audit` está creada.
+- **`SeatLimitReader`** — es del host por D18, no del adaptador.
+- **Settings** — `Company`/`User` no llevan settings y ningún puerto los expone: las columnas quedan `NULL`.
+- **`DeleteRole`** — cuenta y después borra en dos viajes; pide `DELETE` guardado o conteo bajo el lock.
+- **Un rol sin claves** es asignable por cualquiera (no concede nada, pero conviene saberlo).

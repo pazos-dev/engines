@@ -62,3 +62,24 @@ export class CompanyNotLockableError extends Error {
     this.companyId = companyId;
   }
 }
+
+/**
+ * `runLocked` sobre un usuario que no tiene fila (S7, L33).
+ *
+ * Mismo razonamiento que `CompanyNotLockableError`: un `SELECT ... FOR UPDATE` que no encontro nada no
+ * bloqueo nada, y correr el login igual dejaria la carrera de vuelta sin que nadie se entere. La ausencia
+ * se reporta antes de la primera lectura del trabajo.
+ */
+export class UserNotLockableError extends Error {
+  readonly code = "USER_NOT_LOCKABLE";
+  readonly userId: string;
+
+  constructor(userId: string) {
+    super(
+      `the user ${userId} is not there, so SELECT id FROM "user" WHERE id = $1 FOR UPDATE locked ` +
+        "nothing: running the login without it would bring back the 23505 the lock exists to avoid (S7)",
+    );
+    this.name = "UserNotLockableError";
+    this.userId = userId;
+  }
+}

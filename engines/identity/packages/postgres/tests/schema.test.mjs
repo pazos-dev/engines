@@ -30,7 +30,7 @@ integrationTest("creates the schema in order and the thirteen tables exist", asy
   await withDatabase(async (client) => {
     const files = readSchema();
 
-    assert.equal(files.length, 14, "el esquema se crea con catorce archivos");
+    assert.equal(files.length, 15, "el esquema se crea con quince archivos");
     assert.deepEqual(
       files.map((file) => file.name),
       [...files.map((file) => file.name)].toSorted(),

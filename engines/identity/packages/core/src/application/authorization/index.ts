@@ -18,7 +18,12 @@ export type {
 export { PermissionContext } from "./permission-context.js";
 export type { PermissionContextProps } from "./permission-context.js";
 export { PlanPermissionSync } from "./plan-permission-sync.js";
-export type { CompanyPermissionRepository, RoleRepository } from "./ports.js";
+export type {
+  CompanyPermissionRepository,
+  PermissionRepository,
+  PermissionUnitOfWork,
+  RoleRepository,
+} from "./ports.js";
 export { RevokeRole } from "./revoke-role.js";
 export type { RevokeRoleInput, RevokeRoleResult } from "./revoke-role.js";
 export type {
@@ -29,6 +34,7 @@ export type {
   PermissionUpdate,
   StoredPermissionRow,
 } from "./sync-plan.js";
+export { SyncPermissions } from "./sync-permissions.js";
 export { UpdateRolePermissions } from "./update-role-permissions.js";
 export type {
   UpdateRolePermissionsInput,
