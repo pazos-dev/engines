@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import {
@@ -11,14 +12,17 @@ import {
 } from "../../dist/index.js";
 import {
   buildCredential,
+  buildMembership,
   buildSession,
   buildUser,
   createClock,
   createCredentialRepository,
   createIdGenerator,
+  createMembershipReader,
   createPasswordHasher,
   createSessionRepository,
   createTokenGenerator,
+  createUnitOfWork,
   createUserRepository,
 } from "./fakes.mjs";
 
@@ -32,7 +36,14 @@ const EMAIL = "ana@example.com";
  * El hasher de hoy y el viejo se crean por separado para poder probar la migracion perezosa de
  * D38: una credencial guardada con otros parametros se reconoce y se re-hashea al entrar.
  */
-function setup({ users, credentials, sessions = [], clock = createClock(NOW), hasher } = {}) {
+function setup({
+  users,
+  credentials,
+  memberships = [buildMembership()],
+  sessions = [],
+  clock = createClock(NOW),
+  hasher,
+} = {}) {
   const passwordHasher = hasher ?? createPasswordHasher();
 
   return {
@@ -40,18 +51,22 @@ function setup({ users, credentials, sessions = [], clock = createClock(NOW), ha
     hasher: passwordHasher,
     ids: createIdGenerator("session"),
     tokens: createTokenGenerator(),
+    unitOfWork: createUnitOfWork(),
     users: createUserRepository(users ?? [buildUser({ email: EMAIL })]),
     credentials: createCredentialRepository(
       credentials ?? [buildCredential({ passwordHash: passwordHasher.encode(PASSWORD) })],
     ),
+    memberships: createMembershipReader(memberships),
     sessions: createSessionRepository(sessions),
   };
 }
 
 function login(world, input = {}) {
   return Login.execute(
+    world.unitOfWork,
     world.users,
     world.credentials,
+    world.memberships,
     world.sessions,
     world.hasher,
     world.tokens,
@@ -59,6 +74,41 @@ function login(world, input = {}) {
     world.clock,
     { email: EMAIL, password: PASSWORD, companyId: "company-1", ...input },
   );
+}
+
+/** Envuelve los puertos para anotar a que profundidad de la unidad de trabajo corre cada llamada. */
+function recordDepths(world) {
+  const depths = { verify: [], findByUserId: [], save: [], insert: [] };
+
+  return {
+    depths,
+    ...world,
+    hasher: {
+      ...world.hasher,
+      verify: async (plainPassword, storedHash) => {
+        depths.verify.push(world.unitOfWork.depth());
+        return world.hasher.verify(plainPassword, storedHash);
+      },
+    },
+    credentials: {
+      ...world.credentials,
+      findByUserId: async (userId) => {
+        depths.findByUserId.push(world.unitOfWork.depth());
+        return world.credentials.findByUserId(userId);
+      },
+      save: async (credential) => {
+        depths.save.push(world.unitOfWork.depth());
+        return world.credentials.save(credential);
+      },
+    },
+    sessions: {
+      ...world.sessions,
+      insert: async (session) => {
+        depths.insert.push(world.unitOfWork.depth());
+        return world.sessions.insert(session);
+      },
+    },
+  };
 }
 
 async function rejectsWith(promise, name) {
@@ -89,6 +139,53 @@ test("login opens a fresh window capped by the absolute lifetime of the chain", 
   assert.equal(session.issuedAt.toISOString(), NOW.toISOString());
   assert.equal(session.expiresAt.getTime(), NOW.getTime() + SESSION_TTL_MS);
   assert.equal(session.absoluteExpiresAt.getTime(), NOW.getTime() + SESSION_MAX_LIFETIME_MS);
+});
+
+test("login reopens the previous chain under its original cap instead of starting one (S16)", async () => {
+  const world = setup();
+  const cap = new Date(NOW.getTime() + 60 * 60 * 1000);
+  const previous = buildSession({
+    id: "session-old",
+    issuedAt: new Date(NOW.getTime() - 60 * 60 * 1000),
+    expiresAt: cap,
+    absoluteExpiresAt: cap,
+    tokenHash: await world.tokens.hash("old"),
+  });
+  world.sessions = createSessionRepository([previous]);
+
+  const { session } = await login(world);
+
+  // La ventana nueva son 12 horas, pero el tope de la cadena no se mueve: se recorta al cap que ya
+  // tenia la sesion anterior. Un login no regala siete dias nuevos mientras la cadena vive (D13).
+  assert.equal(session.issuedAt.toISOString(), NOW.toISOString());
+  assert.equal(session.expiresAt.getTime(), cap.getTime());
+  assert.equal(session.absoluteExpiresAt.getTime(), cap.getTime());
+});
+
+test("login opens the session in the requested company and still keeps the chain cap (S2, S16)", async () => {
+  const world = setup({
+    memberships: [
+      buildMembership(),
+      buildMembership({ id: "membership-2", companyId: "company-2" }),
+    ],
+  });
+  const cap = new Date(NOW.getTime() + 3 * 60 * 60 * 1000);
+  world.sessions = createSessionRepository([
+    buildSession({
+      id: "session-old",
+      issuedAt: new Date(NOW.getTime() - 60 * 60 * 1000),
+      expiresAt: cap,
+      absoluteExpiresAt: cap,
+      tokenHash: await world.tokens.hash("old"),
+    }),
+  ]);
+
+  const { session } = await login(world, { companyId: "company-2" });
+
+  // La sesion es de la compania con la que se entra; lo que se hereda es el tope de la cadena.
+  assert.equal(session.companyId.value, "company-2");
+  assert.equal(session.absoluteExpiresAt.getTime(), cap.getTime());
+  assert.equal(world.sessions.byId("session-old").revokedAt.toISOString(), NOW.toISOString());
 });
 
 test("login returns the raw token to the host and persists only its hash", async () => {
@@ -135,6 +232,26 @@ test("login of an unknown email still pays for one password verification", async
   // Un hash de relleno: sin esto, el tiempo delata que la cuenta no existe.
   assert.equal(world.hasher.calls.verify, 1);
   assert.equal(world.sessions.calls.insert, 0);
+});
+
+test("login without an account pays the decoy hash through the port (S15)", async () => {
+  const world = setup({ users: [buildUser({ email: "other@example.com" })] });
+
+  await rejectsWith(login(world), "InvalidCredentialsError");
+
+  // El relleno sale del puerto, que es el unico que conoce el algoritmo y los parametros de hoy:
+  // un literal en el core queda viejo el dia que los parametros cambien (S15).
+  assert.equal(world.hasher.calls.decoyHash, 1);
+  assert.equal(world.hasher.calls.verify, 1);
+});
+
+test("login without a credential row pays the decoy hash through the port (S15)", async () => {
+  const world = setup({ credentials: [] });
+
+  await rejectsWith(login(world), "InvalidCredentialsError");
+
+  assert.equal(world.hasher.calls.decoyHash, 1);
+  assert.equal(world.hasher.calls.verify, 1);
 });
 
 test("login refuses a suspended user with the same error and opens no session", async () => {
@@ -240,6 +357,54 @@ test("login does not rewrite a credential that is already current", async () => 
   assert.equal(world.credentials.calls.save, 0);
 });
 
+test("login refuses a credential that changed before the lock and writes nothing from it (S4)", async () => {
+  const world = setup();
+  world.credentials = createCredentialRepository(
+    [buildCredential({ passwordHash: world.hasher.encode(PASSWORD) })],
+    {
+      // La contrasena se cambio en otro lado entre la lectura de afuera y la de adentro del bloqueo.
+      swapAfterFirstRead: () =>
+        buildCredential({ passwordHash: world.hasher.encode("rotated elsewhere") }),
+    },
+  );
+
+  await rejectsWith(login(world), "InvalidCredentialsError");
+
+  // Dos lecturas: la de afuera del bloqueo y la de adentro; ninguna escritura sale de la copia vieja.
+  assert.equal(world.credentials.calls.findByUserId, 2);
+  assert.equal(world.credentials.calls.save, 0);
+  assert.equal(world.sessions.calls.insert, 0);
+  assert.equal(world.sessions.size(), 0);
+});
+
+test("login verifies outside the lock and reads and writes inside it (S4, L11)", async () => {
+  const world = setup();
+  const observed = recordDepths(world);
+
+  await login(observed);
+
+  assert.equal(world.unitOfWork.calls.runLocked, 1);
+  assert.deepEqual(world.unitOfWork.locked, ["user-1"]);
+  // scrypt una sola vez y afuera (L11); la lectura que decide y la escritura de la sesion adentro.
+  assert.deepEqual(observed.depths.verify, [0]);
+  assert.deepEqual(observed.depths.findByUserId, [0, 1]);
+  assert.deepEqual(observed.depths.insert, [1]);
+  assert.equal(world.unitOfWork.depth(), 0);
+});
+
+test("login re-hashes the stale credential inside the lock, from the copy it re-read (D38, S4)", async () => {
+  const stale = createPasswordHasher({ parameters: "N=16384,r=8,p=1" });
+  const world = setup({
+    credentials: [buildCredential({ passwordHash: stale.encode(PASSWORD) })],
+  });
+  const observed = recordDepths(world);
+
+  await login(observed);
+
+  assert.equal(world.credentials.calls.save, 1);
+  assert.deepEqual(observed.depths.save, [1]);
+});
+
 test("login rejects an absent password as missing, before asking a port", async () => {
   const world = setup();
 
@@ -278,4 +443,73 @@ test("login rejects a missing or invalid company without opening a session", asy
 
     assert.equal(world.sessions.calls.insert, 0);
   }
+});
+
+test("login admits a member of the requested company (S14)", async () => {
+  const world = setup();
+
+  const { session } = await login(world);
+
+  assert.equal(session.companyId.value, "company-1");
+  assert.equal(world.memberships.calls.findByUserAndCompany, 1);
+  assert.deepEqual(world.memberships.asked, ["company-1/user-1"]);
+});
+
+test("login refuses a user with no membership in the requested company (S14)", async () => {
+  const world = setup({ memberships: [] });
+
+  await rejectsWith(login(world), "NotAMemberOfCompanyError");
+
+  assert.equal(world.sessions.calls.insert, 0);
+  assert.equal(world.sessions.size(), 0);
+});
+
+test("login refuses a suspended membership with the membership error (S14)", async () => {
+  const world = setup({ memberships: [buildMembership({ status: "suspended" })] });
+
+  await rejectsWith(login(world), "NotAMemberOfCompanyError");
+
+  assert.equal(world.sessions.calls.insert, 0);
+});
+
+test("login refuses a membership that belongs to another company (S14)", async () => {
+  const world = setup({
+    memberships: [buildMembership({ id: "membership-2", companyId: "company-2" })],
+  });
+
+  await rejectsWith(login(world), "NotAMemberOfCompanyError");
+
+  assert.equal(world.sessions.calls.insert, 0);
+});
+
+test("the membership refusal is distinguishable from a wrong password (S14)", async () => {
+  const nonMember = await login(setup({ memberships: [] })).catch((error) => error);
+  const wrongPassword = await login(setup(), { password: "not the password" }).catch(
+    (error) => error,
+  );
+
+  assert.equal(wrongPassword.name, "InvalidCredentialsError");
+  assert.notEqual(nonMember.name, wrongPassword.name);
+  assert.notEqual(nonMember.message, wrongPassword.message);
+});
+
+test("login proves the password before it says anything about membership (S14)", async () => {
+  const world = setup({ memberships: [] });
+
+  // El error de membresia dice que la cuenta existe y que la contrasena era correcta: solo se puede
+  // responder despues de probar la contrasena, o seria un oraculo de pertenencia para cualquiera.
+  await rejectsWith(login(world, { password: "not the password" }), "InvalidCredentialsError");
+
+  assert.equal(world.memberships.calls.findByUserAndCompany, 0);
+});
+
+test("login carries no hash literal of its own (S15)", () => {
+  // El relleno es del puerto: el archivo compilado no puede volver a traer un hash escrito a mano,
+  // ni siquiera uno con la forma del real, porque ese literal no sigue a los parametros de D13.
+  const built = readFileSync(
+    new URL("../../dist/application/identity/login.js", import.meta.url),
+    "utf8",
+  );
+
+  assert.ok(!/scrypt\$/.test(built));
 });

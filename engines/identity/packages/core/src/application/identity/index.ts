@@ -2,6 +2,7 @@ export { AuthenticationError, RegistrationError } from "./errors.js";
 export type { PasswordField } from "./errors.js";
 export type {
   CredentialRepository,
+  MembershipReader,
   UserInsertion,
   UserRepository,
   UserUnitOfWork,

@@ -1,36 +1,33 @@
 import type { Credential } from "../../domain/credential/index.js";
 import { Session } from "../../domain/session/index.js";
-import {
-  CompanyId,
-  Email,
-  SESSION_MAX_LIFETIME_MS,
-  SESSION_TTL_MS,
-  SessionId,
-} from "../../domain/shared/index.js";
+import { CompanyId, Email, SessionId } from "../../domain/shared/index.js";
+import type { User } from "../../domain/user/index.js";
 import type { Clock, IdGenerator, PasswordHasher, TokenGenerator } from "../shared/index.js";
 import type { SessionRepository } from "../session/index.js";
 import { AuthenticationError } from "./errors.js";
 import { requirePlainPassword } from "./plain-password.js";
-import type { CredentialRepository, UserRepository } from "./ports.js";
-
-/**
- * Hash de relleno, con la forma de un hash real y sin contrasena que lo satisfaga.
- *
- * Corre cuando el correo no existe o la cuenta no tiene credencial, para que ese intento cueste lo
- * mismo que una contrasena equivocada. Sin el, "esa cuenta no existe" responde en microsegundos y
- * "la contrasena esta mal" en 232 ms: el tiempo solo alcanza para listar el padron de usuarios.
- */
-const TIMING_DECOY_HASH = `scrypt$N=32768,r=8,p=1$${"0".repeat(64)}`;
+import type {
+  CredentialRepository,
+  MembershipReader,
+  UserRepository,
+  UserUnitOfWork,
+} from "./ports.js";
 
 /** Lo que manda el host para entrar: el correo, la contrasena y la compania con la que se entra. */
 export interface LoginInput {
   readonly email: string;
   readonly password: string;
   /**
-   * La compania activa de la sesion (S2).
+   * La compania activa de la sesion (S2, S14).
    *
-   * La resuelve el host a partir de la membresia (T10) y la sesion la fija: la misma persona en dos
-   * companias son dos sesiones distintas, nunca una sesion que cambia de compania por detras.
+   * El host elige **cual** —la que la persona selecciono, o la unica que tiene— y el motor verifica
+   * **si puede**: la membresia del usuario en esa compania tiene que existir y estar activa, o no se
+   * emite sesion. Lo que no vale es la palabra del host. Mientras la pertenencia se resolvia afuera,
+   * cualquiera con una contrasena valida entraba a una compania de la que no era miembro, y la
+   * compania viaja adentro de la sesion.
+   *
+   * La sesion la fija: la misma persona en dos companias son dos sesiones distintas, nunca una
+   * sesion que cambia de compania por detras.
    */
   readonly companyId: string;
 }
@@ -48,7 +45,7 @@ export interface LoginResult {
 }
 
 /**
- * Entrar: probar la contrasena y abrir la sesion unica del usuario (S1, S7, S8, D38, D39).
+ * Entrar: probar la contrasena y abrir la sesion unica del usuario (S1, S7, S8, S14, D38, D39).
  *
  * El orden importa y es el de la seguridad, no el de la escritura:
  *
@@ -56,30 +53,44 @@ export interface LoginResult {
  *    a ningun puerto.
  * 2. La contrasena se valida sin tocarla: ausente e invalida son dos errores distintos (L13). Esos
  *    dos mensajes son los unicos que distinguen algo, y no dicen nada de ninguna cuenta.
- * 3. La compania se valida antes de leer nada: una sesion sin compania no sirve para operar.
+ * 3. La compania se valida antes de leer nada: una sesion sin compania no sirve para operar. Que el
+ *    usuario **pueda** entrar a esa compania se decide mas abajo, con la membresia en la mano (S14).
  * 4. Todo desenlace del intento —correo desconocido, cuenta sin credencial, contrasena equivocada,
  *    usuario suspendido o dado de baja— responde **el mismo error con el mismo mensaje**. Distinguir
  *    "esa cuenta no existe" de "la contrasena esta mal" es entregarle a quien prueba contrasenas el
- *    padron de usuarios del sistema.
+ *    padron de usuarios del sistema. El relleno de S15 se paga por el puerto, no con un literal aca.
  * 5. La verificacion de la contrasena corre **antes** del chequeo de estado. Una cuenta suspendida
  *    tarda lo mismo que una activa con la contrasena mal: si respondiera antes, el tiempo diria que
  *    la cuenta existe y esta frenada.
- * 6. Un hash que quedo atras de los parametros de hoy se rehace aca (D38), con la contrasena que el
- *    usuario acaba de escribir, que es la unica vez que esta disponible en claro.
- * 7. La sesion anterior del usuario se revoca en la misma llamada (S7). Se revoca **antes** de
+ * 6. scrypt corre **una sola vez y afuera del bloqueo** (L11): se verifica contra la credencial
+ *    leida y despues se pide `runLocked(user.id)`. Todo lo que decide y todo lo que escribe corre
+ *    adentro de ese bloqueo, y lo primero que hace adentro es **releer** la credencial y exigir que
+ *    siga siendo la que se verifico (S4): la copia de afuera es una copia vieja con otro estado
+ *    posible, y ninguna escritura sale de ella. Si la fila cambio —otra contrasena, o la migracion
+ *    de D38 de otro login— el intento se rechaza y la persona vuelve a entrar.
+ * 7. La pertenencia se exige tambien adentro del bloqueo y **despues** de probar la contrasena: la
+ *    membresia del usuario en la compania pedida tiene que existir y estar activa (S14). Antes de
+ *    probarla seria un oraculo de pertenencia; despues de escribir, una escritura de mas.
+ * 8. Un hash que quedo atras de los parametros de hoy se rehace aca (D38), con la contrasena que el
+ *    usuario acaba de escribir, que es la unica vez que esta disponible en claro, y sobre la copia
+ *    leida adentro del bloqueo.
+ * 9. La sesion anterior del usuario se revoca en la misma llamada (S7). Se revoca **antes** de
  *    emitir la nueva: si la emision falla, el usuario queda sin sesion y vuelve a entrar, que es
- *    mejor que quedar con dos vivas. El adaptador envuelve las dos escrituras en una transaccion
- *    (T14); sin eso, un corte entre ellas deja al usuario con la sesion vieja revocada y sin la
- *    nueva, que tambien se arregla volviendo a entrar.
- * 8. La ventana nueva son 12 horas (D13) y la cadena arranca con un tope absoluto de 7 dias que
- *    rotar no mueve: un login es una cadena nueva, una rotacion no (T7).
+ *    mejor que quedar con dos vivas. El bloqueo de S4 hace que las dos escrituras y la emision sean
+ *    un solo paso visto desde afuera; un corte entre ellas se arregla volviendo a entrar.
+ * 10. Los instantes de la sesion nueva los deriva el agregado (S16). Sin sesion viva, `Session.open`
+ *    abre una cadena de 12 horas bajo un tope de 7 dias (D13). Con una sesion viva, `reopenChain`
+ *    rota la ventana **bajo el tope que la cadena ya tenia**: volver a entrar no regala siete dias
+ *    nuevos, y el login no hace aritmetica de plazos por su cuenta.
  */
 export class Login {
   private constructor() {}
 
   static async execute(
+    unitOfWork: UserUnitOfWork,
     users: UserRepository,
     credentials: CredentialRepository,
+    memberships: MembershipReader,
     sessions: SessionRepository,
     hasher: PasswordHasher,
     tokens: TokenGenerator,
@@ -96,17 +107,19 @@ export class Login {
 
     const user = await users.findByEmail(email);
     if (user === null) {
-      await hasher.verify(password, TIMING_DECOY_HASH);
+      await Login.payDecoy(hasher, password);
       throw AuthenticationError.invalidCredentials();
     }
 
-    const credential = await credentials.findByUserId(user.id);
-    if (credential === null) {
-      await hasher.verify(password, TIMING_DECOY_HASH);
+    const verified = await credentials.findByUserId(user.id);
+    if (verified === null) {
+      await Login.payDecoy(hasher, password);
       throw AuthenticationError.invalidCredentials();
     }
 
-    if (!(await hasher.verify(password, credential.passwordHash))) {
+    // scrypt corre una sola vez y afuera del bloqueo (L11): la contrasena se verifica contra la
+    // copia leida, y esa copia es la prueba que el bloqueo va a exigir que siga vigente (S4).
+    if (!(await hasher.verify(password, verified.passwordHash))) {
       throw AuthenticationError.invalidCredentials();
     }
 
@@ -115,28 +128,121 @@ export class Login {
       throw AuthenticationError.invalidCredentials();
     }
 
-    const now = clock.now();
-    await Login.rehashIfStale(credentials, hasher, credential, password, now);
+    // Todo lo que decide y escribe corre bajo el bloqueo de la fila del usuario (S4): dos logins
+    // simultaneos se serializan aca en vez de escribir los dos sobre lo mismo.
+    return unitOfWork.runLocked(user.id, async () => {
+      const credential = Login.assertStillCurrent(
+        await credentials.findByUserId(user.id),
+        verified,
+      );
 
-    const previous = await sessions.findActiveByUser(user.id, now);
-    if (previous !== null) {
-      await sessions.update(previous.revoke(now));
+      // S14: la pertenencia se exige despues de probar la contrasena y antes de escribir nada. Antes
+      // de probarla seria un oraculo de pertenencia; despues de rehashear o de emitir, habria una
+      // escritura que ya no corresponde.
+      const membership = await memberships.findByUserAndCompany(companyId, user.id);
+      if (membership === null || !membership.isActive) {
+        throw AuthenticationError.notAMemberOfCompany();
+      }
+
+      const now = clock.now();
+      await Login.rehashIfStale(credentials, hasher, credential, password, now);
+
+      const previous = await sessions.findActiveByUser(user.id, now);
+      if (previous !== null) {
+        await sessions.update(previous.revoke(now));
+      }
+
+      const issued = await tokens.issue();
+      const session = Login.openSession(previous, user, companyId, issued.tokenHash, ids, now);
+
+      await sessions.insert(session);
+
+      return { session, token: issued.token };
+    });
+  }
+
+  /**
+   * La credencial sobre la que se puede escribir, o nada (S4).
+   *
+   * Entre la lectura de afuera del bloqueo y esta pasaron cosas: la contrasena pudo cambiar, la fila
+   * pudo desaparecer. La verificacion que el caso de uso ya hizo vale para el hash que leyo, no para
+   * la fila de ahora, asi que la unica escritura segura es sobre una fila que sigue siendo la misma.
+   * Si cambio, se responde el error de siempre y ninguna escritura sale de la copia vieja.
+   *
+   * La comparacion es entre dos digests guardados en el servidor —no entre una contrasena y un
+   * hash—, asi que no hay secreto que el tiempo pueda delatar: lo que compara secretos es el hasher.
+   *
+   * Re-verificar aca la contrasena contra el hash de ahora seria lo mismo con el costo de scrypt
+   * adentro de la transaccion, que L11 prohibe: el bloqueo no se paga con 232 ms de KDF. Si el hash
+   * cambio, la prueba que hay en la mano es de otro estado y se rechaza (cierra, no adivina).
+   */
+  private static assertStillCurrent(
+    credential: Credential | null,
+    verified: Credential,
+  ): Credential {
+    if (credential === null || credential.passwordHash !== verified.passwordHash) {
+      throw AuthenticationError.invalidCredentials();
     }
 
-    const issued = await tokens.issue();
-    const session = new Session({
-      id: new SessionId(ids.newId()),
-      userId: user.id,
-      companyId,
-      tokenHash: issued.tokenHash,
-      issuedAt: now,
-      expiresAt: new Date(now.getTime() + SESSION_TTL_MS),
-      absoluteExpiresAt: new Date(now.getTime() + SESSION_MAX_LIFETIME_MS),
-    });
+    return credential;
+  }
 
-    await sessions.insert(session);
+  /**
+   * La sesion nueva, armada por el dominio (S16).
+   *
+   * Sin sesion viva es una cadena nueva: `Session.open` deriva los dos plazos de las constantes de
+   * D13 —12 horas de ventana y 7 dias de tope—, que es justo la aritmetica que antes vivia aca.
+   *
+   * Con una sesion viva la cadena sigue: `Session.reopenChain` rota la ventana **bajo el tope que la
+   * cadena ya tenia**, asi que volver a entrar no regala siete dias nuevos, y si a la ventana nueva
+   * le queda menos que el tope, se recorta al tope. Lo que se hereda son los tres instantes, no la
+   * fila: el id es nuevo porque el login revoca la sesion anterior y emite otra (S7), y la compania
+   * es la que se pidio, no la de la sesion que se esta cerrando.
+   *
+   * `reopenChain` rechaza una ventana gastada. En este flujo no puede pasar: `findActiveByUser` solo
+   * devuelve sesiones vivas en `now`, asi que rotarlas nunca las encuentra revocadas ni vencidas. Si
+   * pasara, el error del agregado sale antes de escribir y no se emite sesion: cerrado.
+   */
+  private static openSession(
+    previous: Session | null,
+    user: User,
+    companyId: CompanyId,
+    tokenHash: string,
+    ids: IdGenerator,
+    now: Date,
+  ): Session {
+    const id = new SessionId(ids.newId());
 
-    return { session, token: issued.token };
+    if (previous === null) {
+      return Session.open({ id, userId: user.id, companyId, tokenHash, now });
+    }
+
+    return Session.reopenChain(
+      {
+        id,
+        userId: user.id,
+        companyId,
+        tokenHash,
+        issuedAt: previous.issuedAt,
+        expiresAt: previous.expiresAt,
+        absoluteExpiresAt: previous.absoluteExpiresAt,
+      },
+      now,
+    );
+  }
+
+  /**
+   * El costo de un intento fallido, pagado donde corresponde (S15).
+   *
+   * El puerto produce un hash de relleno con la forma y el costo de uno real, de una contrasena que
+   * nadie conoce; aca se verifica contra el y se descarta la respuesta. El literal que vivia en este
+   * archivo se fue por dos razones: un hash escrito a mano queda con los parametros de ayer el dia
+   * que D38 los mueva, y el core no tiene por que conocer el formato del KDF. Sin este gasto, "esa
+   * cuenta no existe" responde en microsegundos y "la contrasena esta mal" en 232 ms: el tiempo solo
+   * alcanza para listar el padron de usuarios.
+   */
+  private static async payDecoy(hasher: PasswordHasher, password: string): Promise<void> {
+    await hasher.verify(password, await hasher.decoyHash());
   }
 
   /**

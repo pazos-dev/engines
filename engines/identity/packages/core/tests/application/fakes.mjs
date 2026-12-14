@@ -2,6 +2,8 @@ import {
   CompanyId,
   Credential,
   Email,
+  Membership,
+  MembershipId,
   Session,
   SessionId,
   User,
@@ -192,37 +194,78 @@ export function createUserRepository(initial = []) {
  * caso de uso abre una unidad de trabajo y a que profundidad llama cada puerto—, no el rollback, que
  * es del adaptador. `depth()` deja afirmar que las dos escrituras del alta corren adentro y que el
  * hash corre afuera.
+ *
+ * `runLocked` es el mismo doble con el bloqueo por usuario de S4: en memoria no hay `FOR UPDATE`, asi
+ * que lo que se puede afirmar es que el caso de uso lo pidio, por que usuario y en que orden respecto
+ * de cada lectura. `locked` guarda los ids pedidos, en orden.
  */
 export function createUnitOfWork() {
-  const calls = { run: 0 };
+  const calls = { run: 0, runLocked: 0 };
+  const locked = [];
   let depth = 0;
+
+  const enter = async (work) => {
+    depth += 1;
+
+    try {
+      return await work();
+    } finally {
+      depth -= 1;
+    }
+  };
 
   return {
     calls,
+    locked,
     depth: () => depth,
     async run(work) {
       calls.run += 1;
-      depth += 1;
-
-      try {
-        return await work();
-      } finally {
-        depth -= 1;
-      }
+      return enter(work);
+    },
+    async runLocked(userId, work) {
+      calls.runLocked += 1;
+      locked.push(typeof userId === "string" ? userId : userId.value);
+      return enter(work);
     },
   };
 }
 
-export function createCredentialRepository(initial = []) {
+/**
+ * Credenciales en memoria, con la carrera de S4 a pedido.
+ *
+ * `swapAfterFirstRead` reemplaza la fila **despues** de la primera lectura de cada usuario: la
+ * primera llamada sigue devolviendo la copia vieja —la que el caso de uso ya tiene en la mano— y las
+ * siguientes devuelven la nueva. Es la forma barata de simular que otra escritura gano la carrera
+ * entre la lectura de afuera del bloqueo y la de adentro, sin dormir y sin hilos (L11).
+ */
+export function createCredentialRepository(initial = [], { swapAfterFirstRead = null } = {}) {
   const items = new Map(initial.map((credential) => [credential.userId.value, credential]));
   const calls = { findByUserId: 0, save: 0 };
+  const reads = new Map();
 
   return {
     calls,
     size: () => items.size,
     async findByUserId(userId) {
       calls.findByUserId += 1;
-      return items.get(userId.value) ?? null;
+
+      const key = userId.value;
+      const seen = (reads.get(key) ?? 0) + 1;
+      reads.set(key, seen);
+
+      const current = items.get(key) ?? null;
+
+      if (swapAfterFirstRead !== null && seen === 1) {
+        const replacement = swapAfterFirstRead(current);
+
+        if (replacement === null) {
+          items.delete(key);
+        } else {
+          items.set(key, replacement);
+        }
+      }
+
+      return current;
     },
     async save(credential) {
       calls.save += 1;
@@ -298,6 +341,52 @@ export function createSessionRepository(initial = []) {
 /** Usuario armado por el dominio: los tests no fabrican objetos a mano. */
 export function buildUser({ id = "user-1", email = "ana@example.com", status } = {}) {
   return new User({ id: new UserId(id), email: new Email(email), status });
+}
+
+/** Membresia armada por el dominio (S14): sin `status` el agregado la completa con `active`. */
+export function buildMembership({
+  id = "membership-1",
+  userId = "user-1",
+  companyId = "company-1",
+  status,
+  roleIds = [],
+} = {}) {
+  return new Membership({
+    id: new MembershipId(id),
+    userId: new UserId(userId),
+    companyId: new CompanyId(companyId),
+    status,
+    roleIds,
+  });
+}
+
+/**
+ * Membresias por (compania, usuario): lo que el login necesita para exigir pertenencia (S14).
+ *
+ * Devuelve la membresia tal como esta guardada, con su estado: quien decide si sirve es el caso de
+ * uso, porque "suspendida" es un hecho guardado y no una fila ausente.
+ */
+export function createMembershipReader(initial = []) {
+  const items = new Map(initial.map((membership) => [membershipKey(membership), membership]));
+  const calls = { findByUserAndCompany: 0 };
+  const asked = [];
+
+  return {
+    calls,
+    asked,
+    size: () => items.size,
+    async findByUserAndCompany(companyId, userId) {
+      calls.findByUserAndCompany += 1;
+      asked.push(`${companyId.value}/${userId.value}`);
+
+      return items.get(`${companyId.value}/${userId.value}`) ?? null;
+    },
+    put: (membership) => items.set(membershipKey(membership), membership),
+  };
+}
+
+function membershipKey(membership) {
+  return `${membership.companyId.value}/${membership.userId.value}`;
 }
 
 export function buildCredential({
