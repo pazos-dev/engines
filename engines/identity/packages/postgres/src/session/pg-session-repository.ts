@@ -39,12 +39,18 @@ const LIVE_SESSION = `revoked_at is null and expires_at > $2 and absolute_expire
  * leer la viva, revocarla con `update` y recien despues insertar la nueva. Atrapar el error del unico
  * para "seguir" convertiria el invariante en una sugerencia, que es justo lo que la restriccion existe
  * para impedir; una sesion vencida y sin revocar tambien hay que cerrarla antes del alta, porque el
- * unico parcial no mira las fechas.
+ * unico parcial no mira las fechas, y la que la cierra es `closeExpiredByUser`.
  *
  * `findByTokenHash` resuelve la igualdad con `session(token_hash)`; el token crudo nunca llega aca, llega
  * su hash (D39). `update` reemplaza una fila ya guardada —rotar cambia el hash y la ventana, revocar
  * escribe `revoked_at`— y falla si no toco ninguna, porque rotar o revocar una sesion que no existe es un
  * hecho que nunca ocurrio.
+ *
+ * `closeExpiredByUser` es el barrido de L32, en **una** sentencia: cierra las filas del usuario que
+ * vencieron sin ser revocadas y escribe como `revoked_at` el instante en que de verdad terminaron —el
+ * primero de sus dos plazos— y nunca `now()`, porque anotar `now` diria que la sesion murio mas tarde de
+ * lo que murio. No es una revocacion y no toca `Session.revoke`: nadie decidio terminar esas sesiones.
+ * Devuelve cuantas filas cerro, que es cero cuando no habia nada que cerrar.
  */
 export class PgSessionRepository implements SessionRepository {
   readonly #database: PgDatabase;
@@ -87,6 +93,24 @@ export class PgSessionRepository implements SessionRepository {
     );
 
     return rows.map(toSession);
+  }
+
+  /**
+   * El barrido de L32. Solo toca filas sin revocar y ya muertas por tiempo, y el instante que escribe es
+   * el plazo —`least(expires_at, absolute_expires_at)`, el mismo `Session.deadline`—, nunca el de la
+   * llamada. Es idempotente: lo que ya tiene `revoked_at` no se vuelve a tocar.
+   */
+  async closeExpiredByUser(userId: UserId, now: Date): Promise<number> {
+    const { rowCount } = await this.#database.query(
+      `update session
+          set revoked_at = least(expires_at, absolute_expires_at)
+        where user_id = $1
+          and revoked_at is null
+          and least(expires_at, absolute_expires_at) <= $2`,
+      [userId.value, now],
+    );
+
+    return rowCount ?? 0;
   }
 
   async insert(session: Session): Promise<void> {

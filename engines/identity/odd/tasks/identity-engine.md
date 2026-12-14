@@ -834,3 +834,23 @@ Tablas (12 + auditoría): `user`, `credential`, `session`, `company`, `membershi
   - Sin escribir y anotado: `credential.failed_attempts`/`locked_until` (D34), los `settings` y
     `security_audit` — ningún puerto los pide en esta mitad; `AuditWriter` sigue siendo el único puerto sin
     adaptador, junto con `SeatLimitReader`, que es del host por D18.
+
+- **L33** (2026-12-13, corrección del defecto de L32, rama `feat/identity-postgres-schema`): una sesión
+  vencida sin revocar **ya no deja al usuario trabado para siempre**.
+  - El core gana un método de puerto, no de dominio: `SessionRepository.closeExpiredByUser(userId, now)`
+    **cierra** las sesiones que ya terminaron por tiempo y no fueron revocadas. Cerrar no es revocar: nada
+    decidió que esa sesión terminara, terminó; y por eso `Session.revoke` sigue negándose a revocar una
+    vencida, mientras que el índice único parcial sólo mira `revoked_at is null`.
+  - `Login` hace **un** barrido, sin condiciones, entre revocar la sesión viva e insertar la nueva.
+  - El adaptador lo resuelve en una sola sentencia y anota el instante en que la sesión **de verdad**
+    terminó —`least(expires_at, absolute_expires_at)`—, nunca `now()`: escribir `now` diría que murió más
+    tarde de lo que murió.
+  - El índice único, `Session.revoke` y cualquier `catch` del 23505 quedan **intactos**: la obligación de
+    revocar antes de insertar sigue siendo del código.
+  - Rojo observado en los dos paquetes: en el core 4 pruebas por el barrido ausente, y en el adaptador el
+    defecto mismo, `duplicate key value violates unique constraint "session_single_live_uk"`. Verde:
+    **527/527** en identity-core y **79/79** en identity-postgres, PostgreSQL real, 0 saltadas.
+  - **Queda abierto, va con decisión**: (1) dos logins simultáneos del mismo usuario pueden hacer que el que
+    pierde reciba un 23505 crudo; arreglarlo pide serializar los logins por usuario, y la tarea prohibía
+    atrapar el error; (2) `revoked_at` ahora significa dos cosas —"alguien la revocó" y "venció y se cerró"— y
+    la fila no las distingue; separarlas pide una columna, o sea un cambio de esquema.

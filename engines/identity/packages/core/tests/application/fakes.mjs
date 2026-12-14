@@ -287,6 +287,27 @@ export function createCredentialRepository(initial = [], { swapAfterFirstRead = 
 }
 
 /**
+ * La misma sesion con el instante en que de verdad termino escrito en `revokedAt`.
+ *
+ * Es el primero de sus dos plazos y no el `now` del barrido: la fila tiene que decir cuando murio la
+ * sesion, no cuando alguien paso a limpiarla. El agregado no puede hacer esto —`Session.revoke`
+ * rechaza una vencida a proposito—, asi que la reconstruccion vive en el doble, igual que en el SQL
+ * del adaptador.
+ */
+function closedAtItsDeadline(session) {
+  return new Session({
+    id: session.id,
+    userId: session.userId,
+    companyId: session.companyId,
+    tokenHash: session.tokenHash,
+    issuedAt: session.issuedAt,
+    expiresAt: session.expiresAt,
+    absoluteExpiresAt: session.absoluteExpiresAt,
+    revokedAt: new Date(Math.min(session.expiresAt.getTime(), session.absoluteExpiresAt.getTime())),
+  });
+}
+
+/**
  * Sesiones en memoria. La clave es el id y no el hash: rotar cambia el hash y la sesion sigue
  * siendo la misma fila (S7), asi que el doble tiene que reemplazar por id igual que el adaptador.
  *
@@ -300,6 +321,9 @@ export function createCredentialRepository(initial = [], { swapAfterFirstRead = 
  *   `token_hash` guardado ya no es el esperado o si la fila no esta viva en el instante de la
  *   rotacion, y cuando contesta `true` mueve solo el hash, la emision y la ventana: el usuario, la
  *   compania y el tope absoluto salen de la fila, nunca de la copia del llamador.
+ *
+ * `journal` guarda las escrituras en el orden en que el caso de uso las pidio, que es lo unico que
+ * distingue "libero el lugar antes de insertar" de "inserto y despues se acordo".
  */
 export function createSessionRepository(initial = []) {
   const items = new Map(initial.map((session) => [session.id.value, session]));
@@ -307,16 +331,21 @@ export function createSessionRepository(initial = []) {
     findByTokenHash: 0,
     findActiveByUser: 0,
     listActiveByUser: 0,
+    closeExpiredByUser: 0,
     insert: 0,
     revoke: 0,
     moveCompany: 0,
     rotate: 0,
   };
   const asked = [];
+  const journal = [];
+  const closed = [];
 
   return {
     calls,
     asked,
+    journal,
+    closed,
     size: () => items.size,
     all: () => [...items.values()],
     byId: (value) => items.get(typeof value === "string" ? value : value.value) ?? null,
@@ -351,12 +380,36 @@ export function createSessionRepository(initial = []) {
         (session) => session.belongsTo(userId) && session.isActiveAt(now),
       );
     },
+    /**
+     * Cierra las sesiones vencidas y sin revocar de un usuario y dice cuantas cerro. Cierra, no
+     * revoca: nadie decidio terminarlas, se terminaron, y por eso el instante que queda escrito es
+     * el plazo y no el `now` del barrido (L19, L32).
+     */
+    async closeExpiredByUser(userId, now) {
+      calls.closeExpiredByUser += 1;
+      journal.push("closeExpiredByUser");
+
+      let freed = 0;
+      for (const [id, session] of items) {
+        if (!session.belongsTo(userId) || !session.isExpiredAt(now)) {
+          continue;
+        }
+
+        items.set(id, closedAtItsDeadline(session));
+        closed.push(id);
+        freed += 1;
+      }
+
+      return freed;
+    },
     async insert(session) {
       calls.insert += 1;
+      journal.push("insert");
       items.set(session.id.value, session);
     },
     async revoke(sessionId, now) {
       calls.revoke += 1;
+      journal.push("revoke");
       const id = typeof sessionId === "string" ? sessionId : sessionId.value;
       const stored = items.get(id);
 

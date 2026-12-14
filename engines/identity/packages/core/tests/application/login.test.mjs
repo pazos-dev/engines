@@ -307,6 +307,10 @@ test("login revokes the previous active session of the same user (S7)", async ()
   assert.equal(stored.revokedAt.toISOString(), NOW.toISOString());
   assert.equal(world.sessions.calls.revoke, 1);
   assert.equal(world.sessions.calls.rotate, 0);
+  // Viva y dentro de sus plazos: se revoca, no se barre. El barrido es solo para lo que ya murio.
+  assert.equal(world.sessions.calls.closeExpiredByUser, 1);
+  assert.deepEqual(world.sessions.closed, []);
+  assert.deepEqual(world.sessions.journal, ["revoke", "closeExpiredByUser", "insert"]);
   assert.notEqual(session.id.value, previous.id.value);
   assert.equal(await world.sessions.findActiveByUser(session.userId, NOW), session);
 });
@@ -349,7 +353,7 @@ test("login leaves the previous session of another user alive", async () => {
   assert.equal(world.sessions.calls.revoke, 0);
 });
 
-test("login does not try to revoke an expired previous session", async () => {
+test("login closes the session that expired without being revoked, before inserting (L32)", async () => {
   const world = setup();
   const expired = buildSession({
     id: "session-expired",
@@ -360,10 +364,72 @@ test("login does not try to revoke an expired previous session", async () => {
 
   const { session } = await login(world);
 
-  assert.equal(world.sessions.byId("session-expired").revokedAt, undefined);
-  assert.equal(world.sessions.calls.revoke, 0);
+  // La fila sigue ahi, pero ya no ocupa el unico de S7: quedo cerrada en el instante en que de verdad
+  // termino —su plazo—, no en el instante en que el login paso a limpiarla.
+  const stored = world.sessions.byId("session-expired");
+  assert.ok(stored !== null);
+  assert.equal(stored.revokedAt.getTime(), expired.expiresAt.getTime());
+  assert.notEqual(stored.revokedAt.getTime(), NOW.getTime());
+  assert.equal(world.sessions.calls.revoke, 0, "una vencida no se revoca: se cierra");
+  assert.deepEqual(world.sessions.closed, ["session-expired"]);
+  assert.deepEqual(
+    world.sessions.journal,
+    ["closeExpiredByUser", "insert"],
+    "el lugar se libera antes del alta, no despues",
+  );
   assert.equal(world.sessions.calls.insert, 1);
   assert.notEqual(session.id.value, "session-expired");
+  assert.equal(await world.sessions.findActiveByUser(session.userId, NOW), session);
+});
+
+test("login sweeps unconditionally, even with nothing to close", async () => {
+  const world = setup();
+
+  await login(world);
+
+  // Una llamada, sin condicional: preguntar antes seria una lectura de mas y una carrera entre la
+  // lectura y la escritura. El barrido es idempotente y no cuesta nada cuando no hay nada que cerrar.
+  assert.equal(world.sessions.calls.closeExpiredByUser, 1);
+  assert.deepEqual(world.sessions.closed, []);
+  assert.deepEqual(world.sessions.journal, ["closeExpiredByUser", "insert"]);
+});
+
+test("the sweep boundary: one millisecond before the deadline the session is still revoked", async () => {
+  const deadline = new Date(NOW.getTime());
+
+  for (const [label, instant, swept] of [
+    ["t-1", new Date(deadline.getTime() - 1), false],
+    ["t", deadline, true],
+    ["t+1", new Date(deadline.getTime() + 1), true],
+  ]) {
+    const world = setup();
+    const previous = buildSession({
+      id: "session-previous",
+      issuedAt: new Date(deadline.getTime() - 12 * 60 * 60 * 1000),
+      expiresAt: deadline,
+      absoluteExpiresAt: new Date(deadline.getTime() + 7 * 24 * 60 * 60 * 1000),
+      tokenHash: await world.tokens.hash(`previous-${label}`),
+    });
+    world.sessions = createSessionRepository([previous]);
+    world.clock.set(instant);
+
+    await login(world);
+
+    assert.equal(world.sessions.calls.closeExpiredByUser, 1, `el barrido corre en ${label}`);
+    assert.deepEqual(
+      world.sessions.closed,
+      swept ? ["session-previous"] : [],
+      `en ${label} el barrido ${swept ? "cierra" : "deja en paz"} la sesion`,
+    );
+    assert.equal(world.sessions.calls.revoke, swept ? 0 : 1, `en ${label} la viva se revoca`);
+    assert.equal(
+      world.sessions.byId("session-previous").revokedAt.getTime(),
+      swept ? deadline.getTime() : instant.getTime(),
+      swept
+        ? `en ${label} se anota el plazo, no el instante del barrido`
+        : `en ${label} la revocacion anota el instante del login`,
+    );
+  }
 });
 
 test("login re-hashes a stored credential that fell behind the current parameters (D38)", async () => {

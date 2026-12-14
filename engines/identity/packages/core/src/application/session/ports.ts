@@ -19,6 +19,16 @@ import type { CompanyId, SessionId, UserId } from "../../domain/shared/index.js"
  * lista, no la primera. Hoy S7 hace que sea de cero o una, pero el caso de uso no puede depender de
  * que el invariante se cumpla en la base para no dejar sesiones vivas de una cuenta comprometida.
  *
+ * `closeExpiredByUser` cierra la sesion que vencio sin ser revocada y asi libera el lugar de S7 que
+ * todavia ocupa. **No es una revocacion**: nadie decidio terminar esa sesion, se termino, y por eso
+ * `Session.revoke` sigue negandose a revocar una vencida (L19). El lugar hay que liberarlo igual,
+ * porque el unico parcial de la base mira `revoked_at is null` y no las fechas: sin este barrido, esa
+ * fila ocupa el unico del usuario para siempre y su siguiente login muere en el 23505 (L32). El
+ * instante que queda escrito es cuando de verdad termino —el primero de sus dos plazos, nunca `now`—
+ * y el metodo devuelve cuantas cerro, cero incluido. Es idempotente: la segunda pasada no encuentra
+ * nada. El login lo llama en cada alta, despues de revocar la viva y antes de insertar, sin
+ * preguntar antes: preguntar seria una lectura de mas y una carrera entre la lectura y la escritura.
+ *
  * `insert` guarda una sesion recien emitida. Que un usuario tenga una sola sesion viva no lo impone
  * el puerto —el login de T8 revoca la anterior (S7)— pero el adaptador lo respalda con su
  * restriccion, porque dos logins simultaneos no pueden depender del orden de dos escrituras.
@@ -54,6 +64,13 @@ export interface SessionRepository {
   findActiveByUser(userId: UserId, now: Date): Promise<Session | null>;
 
   listActiveByUser(userId: UserId, now: Date): Promise<readonly Session[]>;
+
+  /**
+   * Cierra las sesiones del usuario que ya terminaron por tiempo y no fueron revocadas, y devuelve
+   * cuantas cerro. Cerrar no es revocar: se anota el instante en que de verdad terminaron, que es el
+   * primero de los dos plazos, no el `now` de la llamada.
+   */
+  closeExpiredByUser(userId: UserId, now: Date): Promise<number>;
 
   insert(session: Session): Promise<void>;
 
