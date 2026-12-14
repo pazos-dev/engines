@@ -1,7 +1,7 @@
 import { Session } from "../../domain/session/index.js";
 import { CompanyId } from "../../domain/shared/index.js";
 import type { UserRepository } from "../identity/index.js";
-import { ValidateSession } from "../session/index.js";
+import { SessionValidationError, ValidateSession } from "../session/index.js";
 import type { SessionRepository } from "../session/index.js";
 import type { Clock, TokenGenerator } from "../shared/index.js";
 import { ActiveCompanyError } from "./errors.js";
@@ -77,7 +77,15 @@ export class ChangeActiveCompany {
     }
 
     const moved = sessionInCompany(session, companyId);
-    await sessions.update(moved);
+    const applied = await sessions.moveCompany(
+      session.id,
+      session.tokenHash,
+      companyId,
+      clock.now(),
+    );
+    if (!applied) {
+      throw SessionValidationError.staleSession();
+    }
 
     return { session: moved };
   }

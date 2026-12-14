@@ -4,6 +4,7 @@ import test from "node:test";
 import { Company, CreateCompany, Membership } from "../../dist/index.js";
 import {
   buildCompany,
+  buildMembership,
   createCompanyRepository,
   createCompanyUnitOfWork,
   createMembershipRepository,
@@ -120,6 +121,18 @@ test("createCompany answers a result object with the company and the membership"
   const result = await create(world);
 
   assert.deepEqual(Object.keys(result), ["company", "membership"]);
+});
+
+test("membership insertion reports an existing company member without a raw duplicate error", async () => {
+  const existing = buildMembership({ companyId: "company-1", userId: "user-1" });
+  const memberships = createMembershipRepository([existing]);
+
+  const outcome = await memberships.insert(
+    buildMembership({ id: "membership-2", companyId: "company-1", userId: "user-1" }),
+  );
+
+  assert.deepEqual(outcome, { status: "alreadyExists", membership: existing });
+  assert.equal(memberships.size(), 1);
 });
 
 test("createCompany refuses a slug that already belongs to another company", async () => {

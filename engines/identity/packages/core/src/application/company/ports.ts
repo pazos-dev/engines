@@ -60,12 +60,16 @@ export interface CompanyRepository {
  * `update` reemplaza una membresia **ya guardada** con el mismo `id`: suspender, reactivar, dar de baja
  * y cambiar roles devuelven una membresia nueva y la fila es la misma.
  */
+export type MembershipInsertion =
+  | { readonly status: "inserted" }
+  | { readonly status: "alreadyExists"; readonly membership: Membership };
+
 export interface MembershipRepository {
   listByCompany(companyId: CompanyId): Promise<readonly Membership[]>;
 
   findByCompanyAndUser(companyId: CompanyId, userId: UserId): Promise<Membership | null>;
 
-  insert(membership: Membership): Promise<void>;
+  insert(membership: Membership): Promise<MembershipInsertion>;
 
   update(membership: Membership): Promise<void>;
 }

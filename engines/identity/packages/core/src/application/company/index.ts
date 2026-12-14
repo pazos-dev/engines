@@ -3,6 +3,7 @@ export type {
   CompanyInsertion,
   CompanyRepository,
   CompanyUnitOfWork,
+  MembershipInsertion,
   MembershipRepository,
   SeatLimitReader,
 } from "./ports.js";

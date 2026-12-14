@@ -96,7 +96,18 @@ export function createMembershipRepository(initial = [], { journal } = {}) {
     async insert(membership) {
       calls.insert += 1;
       note("membership.insert");
+      const existing = [...items.values()].find(
+        (known) =>
+          known.companyId.value === membership.companyId.value &&
+          known.userId.value === membership.userId.value,
+      );
+
+      if (existing !== undefined) {
+        return { status: "alreadyExists", membership: existing };
+      }
+
       items.set(membership.id.value, membership);
+      return { status: "inserted" };
     },
     async update(membership) {
       calls.update += 1;

@@ -105,7 +105,7 @@ test("changeActiveCompany persists the moved session and does not issue a new to
 
   await world.change();
 
-  assert.equal(world.sessions.calls.update, 1);
+  assert.equal(world.sessions.calls.moveCompany, 1);
   assert.equal(world.sessions.size(), 1);
   assert.equal(world.sessions.byId("session-1").companyId.value, "company-2");
   assert.equal(world.tokens.calls.issue, 0);
@@ -115,7 +115,7 @@ test("changeActiveCompany refuses a suspended membership", async () => {
   const world = await setup(target({ membershipStatus: "suspended" }));
 
   await rejectsWith(world.change(), "ActiveCompanyNotAvailableError");
-  assert.equal(world.sessions.calls.update, 0);
+  assert.equal(world.sessions.calls.moveCompany, 0);
   assert.equal(world.sessions.byId("session-1").companyId.value, "company-1");
 });
 
@@ -123,21 +123,21 @@ test("changeActiveCompany refuses a removed membership", async () => {
   const world = await setup(target({ membershipStatus: "removed" }));
 
   await rejectsWith(world.change(), "ActiveCompanyNotAvailableError");
-  assert.equal(world.sessions.calls.update, 0);
+  assert.equal(world.sessions.calls.moveCompany, 0);
 });
 
 test("changeActiveCompany refuses a company the user has no membership in", async () => {
   const world = await setup({ companies: [buildCompany({ id: "company-1" })] });
 
   await rejectsWith(world.change(), "ActiveCompanyNotAvailableError");
-  assert.equal(world.sessions.calls.update, 0);
+  assert.equal(world.sessions.calls.moveCompany, 0);
 });
 
 test("changeActiveCompany refuses an archived company even with an active membership", async () => {
   const world = await setup(target({ companyStatus: "archived" }));
 
   await rejectsWith(world.change(), "ActiveCompanyNotAvailableError");
-  assert.equal(world.sessions.calls.update, 0);
+  assert.equal(world.sessions.calls.moveCompany, 0);
 });
 
 test("changeActiveCompany answers the same error for every unavailable company", async () => {
@@ -177,12 +177,12 @@ test("changeActiveCompany refuses a session whose user is no longer active", asy
   });
 
   await rejectsWith(world.change(), "InactiveUserError");
-  assert.equal(world.sessions.calls.update, 0);
+  assert.equal(world.sessions.calls.moveCompany, 0);
 });
 
 test("changeActiveCompany refuses a company id that is present but invalid", async () => {
   const world = await setup(target());
 
   await rejectsWith(world.change({ companyId: "" }), "InvalidCompanyIdError");
-  assert.equal(world.sessions.calls.update, 0);
+  assert.equal(world.sessions.calls.moveCompany, 0);
 });
