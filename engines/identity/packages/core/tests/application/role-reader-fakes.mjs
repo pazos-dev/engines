@@ -12,22 +12,25 @@ export function createRoleReader(
   initial = [{ id: "r-member" }, { id: "r-accountant" }, { id: "r-owner" }],
   { companyId = "company-1" } = {},
 ) {
-  const roles = new Map(
-    initial.map((row) => [
-      row.id,
-      new Role({
-        id: new RoleId(row.id),
-        companyId: new CompanyId(row.companyId ?? companyId),
-        name: row.name ?? row.id,
-        isSystem: row.isSystem,
-        permissionKeys: row.permissionKeys,
-      }),
-    ]),
-  );
+  const toRole = (row) =>
+    new Role({
+      id: new RoleId(row.id),
+      companyId: new CompanyId(row.companyId ?? companyId),
+      name: row.name ?? row.id,
+      isSystem: row.isSystem,
+      permissionKeys: row.permissionKeys,
+    });
+  const roles = new Map(initial.map((row) => [row.id, toRole(row)]));
   const calls = { findByIds: 0 };
 
   return {
     calls,
+    set(row) {
+      roles.set(row.id, toRole(row));
+    },
+    remove(id) {
+      roles.delete(id);
+    },
     async findByIds(scopeCompanyId, roleIds) {
       calls.findByIds += 1;
       const wanted = new Set(roleIds.map((roleId) => roleId.value));

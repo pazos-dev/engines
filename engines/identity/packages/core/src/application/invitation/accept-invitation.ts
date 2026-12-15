@@ -1,6 +1,7 @@
 import { IdentityChallenge } from "../../domain/challenge/index.js";
 import type { Invitation } from "../../domain/invitation/index.js";
 import { Membership } from "../../domain/membership/index.js";
+import type { PermissionCatalog } from "../../domain/permission/index.js";
 import {
   CompanyId,
   InvitationId,
@@ -10,13 +11,22 @@ import {
 } from "../../domain/shared/index.js";
 import type { Email } from "../../domain/shared/index.js";
 import { User } from "../../domain/user/index.js";
+import { ActorContext } from "../authorization/actor-context.js";
+import { GetEffectivePermissions } from "../authorization/get-effective-permissions.js";
+import type { CompanyPermissionRepository } from "../authorization/ports.js";
 import { MembershipManagementError } from "../company/index.js";
 import type {
+  CompanyOwnerRoleReader,
   CompanyRoleReader,
   CompanyUnitOfWork,
+  MembershipExistenceReader,
   MembershipRepository,
 } from "../company/index.js";
-import { requireCompanyRoles } from "../company/role-lookup.js";
+import {
+  requireCompanyRoles,
+  requireInvitableRoles,
+  requireNotOwnershipRoles,
+} from "../company/role-lookup.js";
 import type {
   IdentityChallengeRepository,
   UserInsertion,
@@ -91,15 +101,18 @@ export interface AcceptInvitationResult {
  * 2. Adentro del bloqueo se **vuelve a leer** la invitacion por id: entre el hash y el bloqueo pudo
  *    reenviarse o revocarse, y el estado que decide es el que se lee con el bloqueo tomado.
  * 3. `Invitation.accept(now)` decide el vencimiento y el unico uso (D30).
- * 4. **S2/A2**: los roles invitados se **vuelven a validar** contra la compania: los ids tienen que
+ * 4. **S2/A2/S9**: los roles invitados se **vuelven a validar** contra la compania: los ids tienen que
  *    seguir existiendo en ella. Entre la emision y la aceptacion pudieron borrarse o cambiar de dueno de
  *    inquilino, y la fila de la invitacion no se actualiza sola: sin esta lectura, aceptar guardaria una
  *    referencia que la clave foranea compuesta de D35 rechazaria al final, o que concederia un rol que ya
- *    no es de esta compania. El rol `owner` no se valida aca porque `InviteMember` ya no lo promete —una
- *    invitacion no entrega el gobierno (A3)—; una invitacion emitida antes de esa guarda se cierra con
- *    T11, que persiste quien invito y puede revalidar contra el.
+ *    no es de esta compania. Ademas, si la invitacion persiste quien la emitio (`invited_by_user_id`),
+ *    se resuelven su membresia y sus permisos **de hoy** y se exige que los roles sigan siendo
+ *    otorgables por el: si los permisos del rol crecieron o el emisor perdio su membresia activa, la
+ *    aceptacion se rechaza sin escribir nada. El rol `owner` nunca se acepta, ni siquiera en una
+ *    invitacion vieja sin emisor persistido (A3).
  * 5. El correo se resuelve **ahora** (D40): sin usuario se crea uno sin verificar y se emite su
- *    desafio de verificacion; con usuario se reusa, y no se crea otro.
+ *    desafio de verificacion; con usuario activo se reusa sin tocar credenciales, verificacion ni
+ *    sesiones; una cuenta suspendida o eliminada se rechaza (S9/T11).
  * 6. Una membresia que ya existe en la compania cierra el camino con `MembershipAlreadyExistsError`:
  *    el unico de D35 no distingue estados y reactivar no es aceptar.
  * 7. Se escribe la membresia activa con los roles invitados y **despues** se consume la invitacion:
@@ -113,9 +126,13 @@ export class AcceptInvitation {
   static async execute(
     users: UserRepository,
     memberships: MembershipRepository,
+    membershipExistence: MembershipExistenceReader,
     roles: CompanyRoleReader,
+    owners: CompanyOwnerRoleReader,
     invitations: InvitationRepository,
     challenges: IdentityChallengeRepository,
+    companyPermissions: CompanyPermissionRepository,
+    catalog: PermissionCatalog,
     unitOfWork: CompanyUnitOfWork,
     tokens: TokenGenerator,
     ids: IdGenerator,
@@ -153,12 +170,22 @@ export class AcceptInvitation {
 
           const accepted = current.accept(now);
 
-          await requireCompanyRoles(roles, current.companyId, current.roleIds);
+          await revalidateInvitedRoles(
+            roles,
+            memberships,
+            companyPermissions,
+            catalog,
+            owners,
+            current,
+          );
 
           const { user, created } = await resolveUser(users, ids, current.email);
-          const known = await memberships.findByCompanyAndUser(current.companyId, user.id);
+          const exists = await membershipExistence.existsByCompanyAndUser(
+            current.companyId,
+            user.id,
+          );
 
-          if (InvitationAcceptanceRules.refusesExistingMembership(known)) {
+          if (InvitationAcceptanceRules.refusesExistingMembership(exists)) {
             throw MembershipManagementError.alreadyMember(current.companyId, user.id);
           }
 
@@ -249,6 +276,62 @@ interface ResolvedUser {
   readonly created: boolean;
 }
 
+/**
+ * S9/T11: revalidar los roles prometidos con la compania y con el emisor persistido.
+ *
+ * Sin emisor (una fila anterior a T11 o sembrada por el host) solo se puede verificar que los roles
+ * existan y que ninguno sea el de ownership. Con emisor se resuelven sus permisos actuales dentro de
+ * la compania y se aplica la misma guarda anti-escalada que al emitir o reenviar (A2, D23): si los
+ * permisos del rol cambiaron entre la emision y la aceptacion, o si el emisor ya no tiene una
+ * membresia activa, se lanza un error con nombre antes de escribir una sola fila.
+ */
+async function revalidateInvitedRoles(
+  roles: CompanyRoleReader,
+  memberships: MembershipRepository,
+  companyPermissions: CompanyPermissionRepository,
+  catalog: PermissionCatalog,
+  owners: CompanyOwnerRoleReader,
+  invitation: Invitation,
+): Promise<void> {
+  const granted = await requireCompanyRoles(roles, invitation.companyId, invitation.roleIds);
+  const ownerRoleId = await owners.ownerRoleId(invitation.companyId);
+
+  if (invitation.invitedByUserId === undefined) {
+    requireNotOwnershipRoles(granted, ownerRoleId);
+    return;
+  }
+
+  const inviter = invitation.invitedByUserId;
+  const effective = await GetEffectivePermissions.execute(
+    memberships,
+    roles,
+    companyPermissions,
+    catalog,
+    { companyId: invitation.companyId.value, userId: inviter.value },
+  );
+
+  if (effective.membership === null || !effective.membership.isActive) {
+    throw InvitationManagementError.inviterNotEligible(invitation.companyId, inviter);
+  }
+
+  const actor = new ActorContext({
+    membership: effective.membership,
+    permissions: effective.permissions,
+    rolePermissionKeys: effective.rolePermissionKeys,
+  });
+
+  requireInvitableRoles(granted, actor, ownerRoleId);
+}
+
+/**
+ * El usuario que ya tenia el correo, o el que se acaba de crear sin verificar (D40).
+ *
+ * D40/S9: el token de la invitacion prueba control del correo, pero una cuenta existente no se
+ * apropia ni se modifica por aceptar: este camino solo agrega la membresia. No crea credenciales, no
+ * emite sesiones ni desafios, no cambia la contrasena ni marca el correo como verificado, y una
+ * cuenta suspendida o eliminada se rechaza con un error con nombre antes de escribir. El alta
+ * completa con desafio de verificacion queda reservada al usuario nuevo.
+ */
 async function resolveUser(
   users: UserRepository,
   ids: IdGenerator,
@@ -257,15 +340,23 @@ async function resolveUser(
   const known = await users.findByEmail(email);
 
   if (!InvitationAcceptanceRules.createsUnverifiedUser(known)) {
-    return { user: known, created: false };
+    return { user: requireActiveRecipient(known), created: false };
   }
 
   const candidate = new User({ id: new UserId(ids.newId()), email, status: "active" });
   const insertion: UserInsertion = await users.insert(candidate);
 
   return InvitationAcceptanceRules.resolvesToExistingUser(insertion)
-    ? { user: insertion.user, created: false }
+    ? { user: requireActiveRecipient(insertion.user), created: false }
     : { user: candidate, created: true };
+}
+
+function requireActiveRecipient(user: User): User {
+  if (!user.isActive) {
+    throw InvitationManagementError.recipientNotActive(user.id, user.status);
+  }
+
+  return user;
 }
 
 /**

@@ -26,7 +26,11 @@ import {
   createUserRepository,
 } from "./fakes.mjs";
 import { createRoleReader } from "./role-reader-fakes.mjs";
-import { createPendingInvitationReader, createSeatLimitReader } from "./seat-fakes.mjs";
+import {
+  createPendingInvitationReader,
+  createSeatLimitReader,
+  createSeatUsageQueries,
+} from "./seat-fakes.mjs";
 
 /**
  * El mundo de las invitaciones (D9): dobles funcionales de los puertos, ninguno nuevo de tecnica.
@@ -57,6 +61,9 @@ export function buildInvitation({
   status,
   expiresAt = new Date("2024-05-08T00:00:00.000Z"),
   tokenHash = "a".repeat(64),
+  invitedByUserId,
+  acceptedAt,
+  revokedAt,
 } = {}) {
   return new Invitation({
     id: new InvitationId(id),
@@ -66,6 +73,9 @@ export function buildInvitation({
     status,
     expiresAt,
     tokenHash,
+    ...(invitedByUserId === undefined ? {} : { invitedByUserId: new UserId(invitedByUserId) }),
+    ...(acceptedAt === undefined ? {} : { acceptedAt }),
+    ...(revokedAt === undefined ? {} : { revokedAt }),
   });
 }
 
@@ -83,7 +93,7 @@ export function buildInvitation({
  */
 export function createInvitationRepository(initial = [], { journal } = {}) {
   const items = new Map(initial.map((invitation) => [invitation.id.value, invitation]));
-  const calls = { findById: 0, findByTokenHash: 0, insert: 0, update: 0 };
+  const calls = { findById: 0, findByTokenHash: 0, findPendingByEmail: 0, insert: 0, update: 0 };
   const note = (entry) => journal?.push(entry);
 
   return {
@@ -119,6 +129,17 @@ export function createInvitationRepository(initial = [], { journal } = {}) {
       note("invitation.findByTokenHash");
 
       return [...items.values()].find((invitation) => invitation.tokenHash === tokenHash) ?? null;
+    },
+    async findPendingByEmail(companyId, email) {
+      calls.findPendingByEmail += 1;
+      note("invitation.findPendingByEmail");
+
+      return [...items.values()].filter(
+        (invitation) =>
+          invitation.companyId.value === companyId.value &&
+          invitation.email.value === email.value &&
+          invitation.status === "pending",
+      );
     },
     async insert(invitation) {
       calls.insert += 1;
@@ -174,6 +195,7 @@ export function createInvitationWorld({
     { key: "contability.entry.write" },
   ]);
 
+  const membershipRepository = createMembershipRepository([owner, ...memberships], { journal });
   const world = {
     journal,
     clock,
@@ -183,14 +205,22 @@ export function createInvitationWorld({
     tokens: createTokenGenerator(),
     catalog,
     users: createUserRepository(users),
-    memberships: createMembershipRepository([owner, ...memberships], { journal }),
+    memberships: membershipRepository,
+    membershipExistence: membershipRepository,
     roles: createRoleReader(
       roles ?? [{ id: OWNER_ROLE }, { id: "r-member" }, { id: "r-accountant" }],
     ),
     companyPermissions: createCompanyPermissionRepository(),
+    owners: { ownerRoleId: async () => new RoleId(OWNER_ROLE) },
     invitations: createInvitationRepository(invitations, { journal }),
     challenges: createIdentityChallengeRepository(),
     seats: createSeatLimitReader(maxUsers, { journal }),
+    seatUsage: createSeatUsageQueries(
+      (companyId) =>
+        membershipRepository.all().filter((m) => m.companyId.equals(companyId) && m.occupiesSeat)
+          .length,
+      { journal },
+    ),
     unitOfWork: createCompanyUnitOfWork({ journal, barrier }),
     actor: actor ?? { companyId: COMPANY, userId: OWNER_USER, membershipId: OWNER_MEMBERSHIP },
   };
@@ -205,6 +235,7 @@ export function createInvitationWorld({
       world.memberships,
       world.roles,
       world.seats,
+      world.seatUsage,
       world.pendingInvitations,
       world.invitations,
       world.companyPermissions,
@@ -227,21 +258,40 @@ export function createInvitationWorld({
 
   world.resend = (input = {}) =>
     ResendInvitation.execute(
+      world.memberships,
+      world.roles,
       world.invitations,
+      world.companyPermissions,
+      world.catalog,
       world.unitOfWork,
       world.tokens,
       world.ids,
       world.clock,
-      { companyId: COMPANY, invitationId: "invitation-1", ...input },
+      {
+        companyId: COMPANY,
+        invitationId: "invitation-1",
+        ownerRoleId: OWNER_ROLE,
+        ...input,
+        actor: Object.hasOwn(input, "actor") ? input.actor : world.actor,
+      },
       world.audit,
     );
 
   world.revoke = (input = {}) =>
     RevokeInvitation.execute(
+      world.memberships,
+      world.roles,
       world.invitations,
+      world.companyPermissions,
+      world.catalog,
       world.unitOfWork,
       world.clock,
-      { companyId: COMPANY, invitationId: "invitation-1", ...input },
+      {
+        companyId: COMPANY,
+        invitationId: "invitation-1",
+        ...input,
+        actor: Object.hasOwn(input, "actor") ? input.actor : world.actor,
+      },
       world.audit,
     );
 
@@ -249,9 +299,13 @@ export function createInvitationWorld({
     AcceptInvitation.execute(
       world.users,
       world.memberships,
+      world.membershipExistence,
       world.roles,
+      world.owners,
       world.invitations,
       world.challenges,
+      world.companyPermissions,
+      world.catalog,
       world.unitOfWork,
       world.tokens,
       world.ids,

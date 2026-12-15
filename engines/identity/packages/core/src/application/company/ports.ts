@@ -66,8 +66,10 @@ export interface CompanyRepository {
  * compania sin owner activo, y para saberlo hay que mirar cada vinculo, no solo una compania.
  *
  * `listByCompany` es la lectura completa de una compania, que es lo que necesitan `CompanyMemberships`
- * (los invariantes del owner, S18/D22) y el conteo de cupo: las dos cosas se resuelven **adentro** de
- * la unidad de trabajo bloqueada por compania (D16, D24), nunca antes.
+ * (los invariantes del owner, S18/D22). El conteo de cupo ya no pasa por aca: usa los puertos de
+ * lectura especializados (`SeatUsageQueries` y `MembershipExistenceReader`) para no hidratar entidades
+ * completas solo para contar o preguntar si existen (S10/A9). Las dos lecturas se resuelven **adentro**
+ * de la unidad de trabajo bloqueada por compania (D16, D24), nunca antes.
  *
  * `findById` es la lectura de las operaciones sobre una membresia concreta —asignarle o quitarle un rol—
  * cuando quien llama ya tiene la membresia y no la fila del usuario. Pide la compania porque los ids no
@@ -117,6 +119,14 @@ export interface MembershipRepository {
  * **El core nunca cuenta cupo fuera de `runLocked`.** No es una convencion de estilo: contar afuera
  * deja que dos altas simultaneas lean el mismo numero y entren las dos, que es exactamente el bug que
  * D16 existe para evitar. El mismo bloqueo serializa los cambios de ownership (D24).
+ *
+ * **Orden de bloqueos (A13)**: cuando una operacion necesite la compania y ademas una fila de usuario
+ * o de sesion/credencial, toma primero la fila de `company` y despues la otra; nunca al reves, para que
+ * dos flujos concurrentes no se esperen en circulo. Los cambios de plan del host tambien son parte de
+ * la coordinacion: si mueven `maxUsers`, tienen que leer y escribir el limite bajo el mismo bloqueo de
+ * la fila de `company` (`runLocked(companyId, ...)` o un `SELECT ... FOR UPDATE` equivalente en su
+ * transaccion). Cambiar el plan por fuera de ese lock deja una ventana en la que una operacion que
+ * consume cupo lee un limite viejo y sobreasigna asientos.
  */
 export interface CompanyUnitOfWork {
   run<T>(work: () => Promise<T>): Promise<T>;
@@ -136,12 +146,40 @@ export interface CompanyUnitOfWork {
  * que estaba vigente cuando se tomo el bloqueo. Leerlo antes deja la puerta abierta a que el plan se
  * reduzca entre la lectura y la escritura.
  *
- * Lo consulta el alta de un miembro, que es lo que esta mitad de T10 entrega; invitar, aceptar y
- * reactivar son de T12 y lo van a consultar igual. Las mutaciones de ownership no lo leen: quitar,
- * suspender o transferir no cambia el total de asientos ocupados.
+ * Lo consultan el alta de un miembro y la emision de una invitacion, que son las mutaciones que
+ * consumen cupo. Las mutaciones de ownership no lo leen: quitar, suspender o transferir no cambia el
+ * total de asientos ocupados. El cambio de plan es del host y debe leer/escribir este numero bajo el
+ * mismo bloqueo de la fila de `company` que toman esas mutaciones (ver `CompanyUnitOfWork`).
  */
 export interface SeatLimitReader {
   maxUsers(companyId: CompanyId): Promise<number>;
+}
+
+/**
+ * Los asientos ocupados por membresias de una compania, contados (S10/A9).
+ *
+ * Es un puerto de lectura especializado compatible con CQRS: pide un numero y nada mas, para que el
+ * adaptador lo resuelva con `COUNT(*) ... WHERE company_id = $1 AND status IN ('active', 'suspended')`
+ * sobre `membership_company_status_idx` sin hidratar entidades ni sus roles. Las suspendidas ocupan
+ * cupo (D26); las dadas de baja no.
+ *
+ * Se consulta adentro de `runLocked` y despues de leer `SeatLimitReader.maxUsers` (D16, D24): contar
+ * antes del bloqueo deja que dos altas simultaneas lean el mismo numero.
+ */
+export interface SeatUsageQueries {
+  countOccupied(companyId: CompanyId): Promise<number>;
+}
+
+/**
+ * La existencia de una membresia por compania y usuario, sin hidratar la fila (S10/A9).
+ *
+ * El unico `membership(company_id, user_id)` de D35 contesta la pregunta en una lectura de indice,
+ * incluyendo cualquier estado —una baja conserva su fila (D41)—. El alta de un miembro y la aceptacion
+ * de una invitacion solo necesitan saber si ya existe para rechazarla; no necesitan roles ni estado, y
+ * traer la entidad completa para tirarla seria la hidratacion que S10 elimina.
+ */
+export interface MembershipExistenceReader {
+  existsByCompanyAndUser(companyId: CompanyId, userId: UserId): Promise<boolean>;
 }
 
 /**
@@ -153,8 +191,7 @@ export interface SeatLimitReader {
  * por un numero y nada mas.
  *
  * Es un conteo y no una lista de invitaciones a proposito (L11): el adaptador lo resuelve con un
- * `COUNT` sobre las pendientes y vigentes en `now`, no trayendo filas para contarlas. El mismo puerto
- * lo va a usar T12 al invitar, que es la otra mutacion que cambia el cupo efectivo.
+ * `COUNT` sobre las pendientes y vigentes en `now`, no trayendo filas para contarlas.
  *
  * Como `SeatLimitReader`, se consulta adentro de `runLocked` y despues del bloqueo (D16, D24): contar
  * antes deja que dos altas simultaneas lean el mismo numero.

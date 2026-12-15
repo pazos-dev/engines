@@ -1,41 +1,57 @@
 import type { Invitation } from "../../domain/invitation/index.js";
+import type { PermissionCatalog } from "../../domain/permission/index.js";
 import { CompanyId, InvitationId } from "../../domain/shared/index.js";
-import type { CompanyUnitOfWork } from "../company/index.js";
+import type { ActorContextPorts, ActorContextProps } from "../authorization/actor-context.js";
+import { resolveActorContext } from "../authorization/actor-context.js";
+import type { CompanyPermissionRepository } from "../authorization/ports.js";
+import type {
+  CompanyRoleReader,
+  CompanyUnitOfWork,
+  MembershipRepository,
+} from "../company/index.js";
 import { AuditEntry } from "../shared/index.js";
 import type { AuditWriter, Clock } from "../shared/index.js";
 import { InvitationManagementError } from "./errors.js";
 import type { InvitationRepository } from "./ports.js";
 
-/** Que invitacion de que compania se revoca. */
+/** Que invitacion de que compania se revoca y quien lo pide (A2). */
 export interface RevokeInvitationInput {
   readonly companyId: string;
   readonly invitationId: string;
+  /** Quien revoca: se resuelve adentro del bloqueo, igual que en las demas mutaciones (A2). */
+  readonly actor: ActorContextProps;
   readonly correlationId?: string | undefined;
 }
 
-/** La invitacion como quedo guardada: revocada. */
+/** La invitacion como quedo guardada: revocada, con su instante y el emisor original. */
 export interface RevokeInvitationResult {
   readonly invitation: Invitation;
 }
 
 /**
- * Revocar una invitacion pendiente, que **libera el asiento reservado** (S15, D19).
+ * Revocar una invitacion pendiente, que **libera el asiento reservado** (S15, S19, D19).
  *
  * Es la unica operacion que devuelve un lugar sin que nadie entre, asi que corre adentro del bloqueo
  * de la compania (D16, L25): el lugar que libera lo puede tomar una invitacion concurrente, y las dos
- * tienen que ver el mismo conteo.
+ * tienen que ver el mismo conteo. El actor se resuelve adentro del bloqueo (A2): sin contexto, con una
+ * membresia inactiva o con un contexto de otra compania no se revoca nada.
  *
  * No consulta `maxUsers`: liberar lugar nunca puede pasarse del cupo, y una lectura que no cambia
  * ninguna decision es una lectura que confunde.
  *
  * La transicion la decide el agregado (D30): revocar algo aceptado es `InvitationTransitionError` y
  * revocar una vencida es `InvitationExpiredError`, porque primero vence y despues se revoca (L17).
+ * `revoke(now)` deja escrito el instante en `revoked_at` (S9, T11).
  */
 export class RevokeInvitation {
   private constructor() {}
 
   static async execute(
+    memberships: MembershipRepository,
+    roles: CompanyRoleReader,
     invitations: InvitationRepository,
+    companyPermissions: CompanyPermissionRepository,
+    catalog: PermissionCatalog,
     unitOfWork: CompanyUnitOfWork,
     clock: Clock,
     input: RevokeInvitationInput,
@@ -43,8 +59,10 @@ export class RevokeInvitation {
   ): Promise<RevokeInvitationResult> {
     const companyId = new CompanyId(input.companyId);
     const invitationId = new InvitationId(input.invitationId);
+    const ports: ActorContextPorts = { memberships, roles, companyPermissions, catalog };
 
     return unitOfWork.runLocked(companyId, async () => {
+      const actor = await resolveActorContext(ports, input.actor, companyId);
       const current = await invitations.findById(companyId, invitationId);
 
       if (current === null) {
@@ -62,6 +80,7 @@ export class RevokeInvitation {
           resourceType: "invitation",
           resourceId: revoked.id.value,
           occurredAt: now.getTime(),
+          actorUserId: actor.userId.value,
           companyId: companyId.value,
           correlationId: input.correlationId,
         }),

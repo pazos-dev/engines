@@ -1,4 +1,4 @@
-import type { CompanyId, InvitationId } from "../../domain/shared/index.js";
+import type { CompanyId, InvitationId, UserId } from "../../domain/shared/index.js";
 import { ApplicationError } from "../shared/index.js";
 
 /**
@@ -44,6 +44,49 @@ export class InvitationManagementError extends ApplicationError {
     return new InvitationManagementError(
       "the invitation token does not match any invitation",
       "InvitationTokenNotFoundError",
+    );
+  }
+
+  /**
+   * La compania ya tiene una invitacion pendiente y vigente para ese correo (S9, T11).
+   *
+   * Se rechaza el alta antes de emitir otro token: dos enlaces vivos para el mismo correo duplican
+   * la reserva de asiento y abren dos caminos de aceptacion para la misma persona. No repite el
+   * correo en el mensaje; el host ya lo tiene en la entrada.
+   */
+  static duplicatePending(companyId: CompanyId): InvitationManagementError {
+    return new InvitationManagementError(
+      `company ${companyId.value} already has a pending invitation for that email`,
+      "InvitationAlreadyPendingError",
+    );
+  }
+
+  /**
+   * El usuario que emitio la invitacion ya no puede sostenerla al aceptar (S9, T11).
+   *
+   * Sin una membresia activa en la compania no hay permisos vigentes contra los que revalidar los
+   * roles prometidos, asi que la aceptacion se rechaza en vez de conceder a ciegas.
+   */
+  static inviterNotEligible(
+    companyId: CompanyId,
+    inviterUserId: UserId,
+  ): InvitationManagementError {
+    return new InvitationManagementError(
+      `the inviter user ${inviterUserId.value} no longer has an active membership in company ${companyId.value}`,
+      "InvitationInviterNotEligibleError",
+    );
+  }
+
+  /**
+   * El correo de la invitacion pertenece a una cuenta suspendida o eliminada (S9, T11, D40).
+   *
+   * El token prueba control del correo, pero no convierte a una cuenta inactiva en una activa ni
+   * deja que una invitacion la resucite: se rechaza con su nombre sin tocar la cuenta.
+   */
+  static recipientNotActive(userId: UserId, status: string): InvitationManagementError {
+    return new InvitationManagementError(
+      `the existing user ${userId.value} with the invited email is ${status} and cannot accept invitations`,
+      "InvitationRecipientNotActiveError",
     );
   }
 }

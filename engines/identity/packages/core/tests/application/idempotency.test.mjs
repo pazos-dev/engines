@@ -126,13 +126,13 @@ test("the scope includes operation, actor and company, and absent actor or compa
   await world.invite({ idempotencyKey: "key", email: "a@example.com", roleIds: [] });
   await world.invite({
     idempotencyKey: "key",
-    email: "a@example.com",
+    email: "b@example.com",
     roleIds: [],
     actor: { companyId: COMPANY, userId: "user-2", membershipId: "membership-other" },
   });
   await world.invite({
     idempotencyKey: "key",
-    email: "a@example.com",
+    email: "c@example.com",
     roleIds: [],
     companyId: "company-2",
     ownerRoleId: "r-owner-2",
@@ -409,7 +409,7 @@ test("inviteMember keeps its exact behavior when no idempotency key is provided"
   const world = createInvitationWorld({ maxUsers: 5, idempotencyStore: store });
 
   const first = await world.invite({ email: INVITED });
-  const second = await world.invite({ email: INVITED });
+  const second = await world.invite({ email: "second@example.com" });
 
   assert.equal(typeof first.token, "string");
   assert.equal(typeof second.token, "string");

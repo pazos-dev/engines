@@ -9,9 +9,11 @@ import {
   PgIdentityChallengeRepository,
   PgIdempotencyStore,
   PgInvitationRepository,
+  PgMembershipExistenceReader,
   PgMembershipRepository,
   PgPendingInvitationReader,
   PgRoleRepository,
+  PgSeatUsageQueries,
   PgSessionRepository,
   PgUserRepository,
   PgUserUnitOfWork,
@@ -32,9 +34,10 @@ export const PASSWORD = "correct horse battery staple";
  * Todo el adaptador sobre un pool ya conectado a una base descartable.
  *
  * `seats` es el `SeatLimitReader` del host (D18) y `onMembershipList` es una sonda opcional: se llama
- * **antes** de la lectura de membresias, que es la primera lectura que una mutacion hace adentro del
- * bloqueo de compania. Con eso la prueba puede mirar el bloqueo desde otra conexion en el momento exacto
- * en que el caso de uso lo esta usando, en vez de afirmar que existe por leer el codigo.
+ * **antes** de la lectura de la coleccion de membresias, que es la lectura que hacen las mutaciones de
+ * ownership adentro del bloqueo de compania. Con eso la prueba puede mirar el bloqueo desde otra
+ * conexion en el momento exacto en que el caso de uso lo esta usando, en vez de afirmar que existe por
+ * leer el codigo.
  */
 export function adapterOf(pool, { catalog, seats, onMembershipList } = {}) {
   const database = new PgDatabase(pool);
@@ -49,6 +52,8 @@ export function adapterOf(pool, { catalog, seats, onMembershipList } = {}) {
     challenges: new PgIdentityChallengeRepository(database),
     invitations: new PgInvitationRepository(database),
     pendingInvitations: new PgPendingInvitationReader(database),
+    seatUsage: new PgSeatUsageQueries(database),
+    membershipExistence: new PgMembershipExistenceReader(database),
     idempotency: new PgIdempotencyStore(database),
     memberships:
       onMembershipList === undefined

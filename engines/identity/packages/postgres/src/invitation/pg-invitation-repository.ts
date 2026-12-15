@@ -4,6 +4,7 @@ import {
   Invitation,
   InvitationId,
   RoleId,
+  UserId,
   type InvitationRepository,
   type InvitationStatus,
   type PendingInvitationReader,
@@ -20,25 +21,29 @@ interface InvitationRow {
   readonly status: InvitationStatus;
   readonly role_ids: readonly string[];
   readonly expires_at: Date;
+  readonly accepted_at: Date | null;
+  readonly revoked_at: Date | null;
+  readonly invited_by_user_id: string | null;
 }
 
-const INVITATION_COLUMNS = "id, company_id, email, token_hash, status, role_ids, expires_at";
+const INVITATION_COLUMNS =
+  "id, company_id, email, token_hash, status, role_ids, expires_at, accepted_at, revoked_at, invited_by_user_id";
 
 /**
- * El repositorio de invitaciones contra la tabla `invitation` (S5, S15, D19, D30, D40).
+ * El repositorio de invitaciones contra la tabla `invitation` (S5, S9, S15, D19, D30, D40).
  *
  * `findByTokenHash` devuelve la fila **tal como esta** —pendiente, aceptada, revocada o vencida— porque
  * quien decide si todavia sirve es el agregado: filtrar por `pending` convertiria un vencimiento en "no
  * existe" y el invitado recibiria un mensaje falso. El token crudo no llega nunca aca, llega su hash.
  *
  * `findById` pide la compania porque los ids no son globales (D35, L15). `update` reemplaza una fila ya
- * guardada con el mismo id —aceptar y revocar devuelven una invitacion nueva— y falla si no toco ninguna.
+ * guardada con el mismo id —aceptar, revocar y reenviar devuelven una invitacion nueva— y falla si no
+ * toco ninguna. `accepted_at`, `revoked_at` e `invited_by_user_id` se escriben desde el agregado: el
+ * adaptador no lee el reloj ni inventa fechas.
  *
- * Dos columnas del esquema quedan **sin escribir** a proposito, y es un hueco del puerto, no del
- * adaptador: `accepted_at`/`revoked_at` no existen en el agregado, que solo lleva su estado, y
- * `invited_by_user_id` no lo pide ninguna firma. Escribirlas con `now()` de la base seria un segundo
- * reloj —el unico que lee el reloj es el core— y guardar una fecha que nadie decidio es inventar un
- * hecho. Queda anotado para cuando el puerto las pida.
+ * `findPendingByEmail` lista las pendientes de un correo en una compania, vencidas incluidas, para que
+ * el caso de uso distinga el duplicado vigente de la fila vencida que se cierra antes del reemplazo.
+ * El indice unico parcial de la migracion v6 respalda la regla en la base.
  *
  * El conteo de pendientes no vive aca: `PendingInvitationReader` es el puerto angosto que pide un numero
  * para el cupo (D19, L11) y se resuelve con un `COUNT` sobre `invitation_pending_idx`.
@@ -72,10 +77,23 @@ export class PgInvitationRepository implements InvitationRepository {
     return row === undefined ? null : toInvitation(row);
   }
 
+  async findPendingByEmail(companyId: CompanyId, email: Email): Promise<readonly Invitation[]> {
+    const { rows } = await this.#database.query<InvitationRow>(
+      `select ${INVITATION_COLUMNS} from invitation
+       where company_id = $1 and email_normalized = $2 and status = 'pending'
+       order by expires_at, id`,
+      [companyId.value, email.value],
+    );
+
+    return rows.map(toInvitation);
+  }
+
   async insert(invitation: Invitation): Promise<void> {
     await this.#database.query(
-      `insert into invitation (id, company_id, email, token_hash, status, role_ids, expires_at)
-       values ($1, $2, $3, $4, $5, $6, $7)`,
+      `insert into invitation
+         (id, company_id, email, token_hash, status, role_ids, expires_at,
+          accepted_at, revoked_at, invited_by_user_id)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
       [
         invitation.id.value,
         invitation.companyId.value,
@@ -84,13 +102,18 @@ export class PgInvitationRepository implements InvitationRepository {
         invitation.status,
         invitation.roleIds.map((roleId) => roleId.value),
         invitation.expiresAt,
+        invitation.acceptedAt ?? null,
+        invitation.revokedAt ?? null,
+        invitation.invitedByUserId?.value ?? null,
       ],
     );
   }
 
   async update(invitation: Invitation): Promise<void> {
     const { rowCount } = await this.#database.query(
-      `update invitation set status = $3, role_ids = $4, expires_at = $5
+      `update invitation
+       set status = $3, role_ids = $4, expires_at = $5,
+           accepted_at = $6, revoked_at = $7, invited_by_user_id = $8
        where company_id = $1 and id = $2`,
       [
         invitation.companyId.value,
@@ -98,6 +121,9 @@ export class PgInvitationRepository implements InvitationRepository {
         invitation.status,
         invitation.roleIds.map((roleId) => roleId.value),
         invitation.expiresAt,
+        invitation.acceptedAt ?? null,
+        invitation.revokedAt ?? null,
+        invitation.invitedByUserId?.value ?? null,
       ],
     );
 
@@ -144,5 +170,10 @@ function toInvitation(row: InvitationRow): Invitation {
     status: row.status,
     roleIds: row.role_ids.map((roleId) => new RoleId(roleId)),
     expiresAt: row.expires_at,
+    ...(row.accepted_at === null ? {} : { acceptedAt: row.accepted_at }),
+    ...(row.revoked_at === null ? {} : { revokedAt: row.revoked_at }),
+    ...(row.invited_by_user_id === null
+      ? {}
+      : { invitedByUserId: new UserId(row.invited_by_user_id) }),
   });
 }

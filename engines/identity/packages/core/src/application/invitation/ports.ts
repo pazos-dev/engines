@@ -1,5 +1,5 @@
 import type { Invitation } from "../../domain/invitation/index.js";
-import type { CompanyId, InvitationId } from "../../domain/shared/index.js";
+import type { CompanyId, Email, InvitationId } from "../../domain/shared/index.js";
 
 /**
  * Lectura y escritura de invitaciones (S5, S15, D19).
@@ -30,6 +30,13 @@ export interface InvitationRepository {
   findById(companyId: CompanyId, invitationId: InvitationId): Promise<Invitation | null>;
 
   findByTokenHash(tokenHash: string): Promise<Invitation | null>;
+
+  /**
+   * Las invitaciones en estado `pending` de la compania para ese correo normalizado, vencidas
+   * incluidas. El caso de uso distingue las vigentes (duplicado) de las vencidas que se cierran
+   * antes de emitir el reemplazo (S9, T11).
+   */
+  findPendingByEmail(companyId: CompanyId, email: Email): Promise<readonly Invitation[]>;
 
   insert(invitation: Invitation): Promise<void>;
 

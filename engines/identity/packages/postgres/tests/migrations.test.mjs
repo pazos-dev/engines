@@ -12,7 +12,13 @@ import {
   migrateSchema,
   readSchema,
 } from "../dist/index.js";
-import { connectionStringFor, integrationTest, withDatabase } from "./helpers/database.mjs";
+import {
+  PG_ERROR,
+  connectionStringFor,
+  expectCode,
+  integrationTest,
+  withDatabase,
+} from "./helpers/database.mjs";
 
 // Las migraciones versionadas de S14/A10: el libro mayor, el lock de ejecucion, la actualizacion con
 // datos y el rechazo de estados que no se pueden reconocer. Todo contra PostgreSQL real porque el
@@ -51,18 +57,25 @@ async function seedBaselineRows(client) {
 test("SCHEMA_MIGRATIONS is an ordered checksummed forward list from the schema files", () => {
   assert.equal(
     SCHEMA_MIGRATIONS.length,
-    5,
-    "baseline, session ending, contexto de auditoria, sesiones concurrentes e idempotencia",
+    6,
+    "baseline, session ending, auditoria, sesiones concurrentes, idempotencia e invitacion unica",
   );
 
   assert.deepEqual(
     SCHEMA_MIGRATIONS.map((migration) => migration.version),
-    [1, 2, 3, 4, 5],
+    [1, 2, 3, 4, 5, 6],
     "las versiones van en orden y sin huecos",
   );
   assert.deepEqual(
     SCHEMA_MIGRATIONS.map((migration) => migration.name),
-    ["baseline", "session-ending", "audit-context", "concurrent-sessions", "idempotency-key"],
+    [
+      "baseline",
+      "session-ending",
+      "audit-context",
+      "concurrent-sessions",
+      "idempotency-key",
+      "invitation-pending-email",
+    ],
     "cada version tiene un nombre estable",
   );
 
@@ -125,6 +138,16 @@ test("SCHEMA_MIGRATIONS is an ordered checksummed forward list from the schema f
     /create index idempotency_key_expires_idx on idempotency_key \(expires_at\)/,
     "la version 5 deja el indice de limpieza por vencimiento",
   );
+  assert.match(
+    SCHEMA_MIGRATIONS[5].sql,
+    /create unique index invitation_pending_email_uk\s+on invitation \(company_id, email_normalized\)/,
+    "la version 6 declara una sola invitacion pendiente por compania y correo",
+  );
+  assert.match(
+    SCHEMA_MIGRATIONS[5].sql,
+    /where status = 'pending'/,
+    "el indice de la version 6 es parcial sobre las pendientes",
+  );
   assert.deepEqual(
     readSchema().map((file) => file.name),
     [
@@ -154,8 +177,8 @@ integrationTest("a fresh migrate records both versions and a rerun applies nothi
 
     assert.deepEqual(
       [...applied],
-      [1, 2, 3, 4, 5],
-      "la base vacia aplica el baseline y los cuatro deltas",
+      [1, 2, 3, 4, 5, 6],
+      "la base vacia aplica el baseline y los cinco deltas",
     );
 
     const columns = await client.query(
@@ -276,8 +299,8 @@ integrationTest("concurrent migrateSchema calls apply each version exactly once"
 
       assert.deepEqual(
         applied,
-        [[], [1, 2, 3, 4, 5]],
-        "una conexion aplica las cinco versiones y la otra espera al lock y no aplica nada",
+        [[], [1, 2, 3, 4, 5, 6]],
+        "una conexion aplica las seis versiones y la otra espera al lock y no aplica nada",
       );
     } finally {
       await second.end();
@@ -285,14 +308,14 @@ integrationTest("concurrent migrateSchema calls apply each version exactly once"
 
     assert.deepEqual(
       (await ledger(client)).map((row) => row.version),
-      [1, 2, 3, 4, 5],
+      [1, 2, 3, 4, 5, 6],
       "el libro mayor tiene una sola fila por version",
     );
   });
 });
 
 integrationTest(
-  "upgrading a baseline with data applies versions 2 to 5 and preserves the rows",
+  "upgrading a baseline with data applies versions 2 to 6 and preserves the rows",
   async () => {
     await withDatabase(async (client) => {
       await client.query(SCHEMA_MIGRATIONS[0].sql);
@@ -302,13 +325,13 @@ integrationTest(
 
       assert.deepEqual(
         [...applied],
-        [1, 2, 3, 4, 5],
-        "adopta el baseline y aplica los cuatro deltas pendientes",
+        [1, 2, 3, 4, 5, 6],
+        "adopta el baseline y aplica los cinco deltas pendientes",
       );
       assert.deepEqual(
         (await ledger(client)).map((row) => row.version),
-        [1, 2, 3, 4, 5],
-        "quedan registradas las cinco versiones",
+        [1, 2, 3, 4, 5, 6],
+        "quedan registradas las seis versiones",
       );
 
       const company = await client.query(`select id, name, slug from company where id = $1`, [
@@ -362,7 +385,7 @@ integrationTest(
 
       assert.deepEqual(
         [...applied],
-        [1, 2, 3, 4, 5],
+        [1, 2, 3, 4, 5, 6],
         "el esquema legado completo se registra como adoptado y recibe los deltas pendientes",
       );
       assert.deepEqual(
@@ -395,8 +418,8 @@ integrationTest("createSchema followed by migrateSchema is a no-op", async () =>
 
     assert.deepEqual(
       [...adopted],
-      [1, 2, 3, 4, 5],
-      "migrateSchema adopta 1 y 2 y aplica los deltas de auditoria, sesiones e idempotencia",
+      [1, 2, 3, 4, 5, 6],
+      "migrateSchema adopta 1 y 2 y aplica los deltas de auditoria, sesiones, idempotencia e invitacion",
     );
     assert.deepEqual([...(await migrateSchema(client))], [], "y la segunda corrida no hace nada");
 
@@ -424,7 +447,7 @@ integrationTest("a recorded checksum that differs fails with the named drift err
     );
     assert.deepEqual(
       (await ledger(client)).map((row) => row.version),
-      [1, 2, 3, 4, 5],
+      [1, 2, 3, 4, 5, 6],
       "el rechazo no aplica ni registra nada",
     );
   });
@@ -483,7 +506,7 @@ integrationTest("migrateSchema with a Pool takes its own connection and returns 
     try {
       const applied = await migrateSchema(pool);
 
-      assert.deepEqual([...applied], [1, 2, 3, 4, 5]);
+      assert.deepEqual([...applied], [1, 2, 3, 4, 5, 6]);
       assert.equal(pool.idleCount, 1, "la conexion volvio al pool");
       assert.equal(pool.totalCount, 1, "no abrio una conexion por sentencia");
     } finally {
@@ -509,13 +532,13 @@ integrationTest(
 
       assert.deepEqual(
         [...applied],
-        [1, 2, 3, 4, 5],
-        "adopta 1 y 2 y aplica los deltas de auditoria, sesiones e idempotencia",
+        [1, 2, 3, 4, 5, 6],
+        "adopta 1 y 2 y aplica los deltas de auditoria, sesiones, idempotencia e invitacion",
       );
       assert.deepEqual(
         (await ledger(client)).map((row) => row.version),
-        [1, 2, 3, 4, 5],
-        "las cinco versiones quedan registradas en el libro mayor",
+        [1, 2, 3, 4, 5, 6],
+        "las seis versiones quedan registradas en el libro mayor",
       );
 
       const { rows } = await client.query(
@@ -538,7 +561,7 @@ integrationTest(
 );
 
 integrationTest(
-  "migrating from version 3 adopts it and applies versions 4 and 5 without losing sessions",
+  "migrating from version 3 adopts it and applies versions 4 to 6 without losing sessions",
   async () => {
     await withDatabase(async (client) => {
       await client.query(SCHEMA_MIGRATIONS[0].sql);
@@ -550,12 +573,12 @@ integrationTest(
 
       assert.deepEqual(
         [...applied],
-        [1, 2, 3, 4, 5],
-        "adopta 1, 2 y 3 y aplica las versiones 4 y 5 pendientes",
+        [1, 2, 3, 4, 5, 6],
+        "adopta 1, 2 y 3 y aplica las versiones 4, 5 y 6 pendientes",
       );
       assert.deepEqual(
         (await ledger(client)).map((row) => row.version),
-        [1, 2, 3, 4, 5],
+        [1, 2, 3, 4, 5, 6],
       );
 
       const session = await client.query(`select id, device_label from session where id = $1`, [
@@ -596,7 +619,7 @@ integrationTest(
 );
 
 integrationTest(
-  "migrating from version 4 applies version 5 and creates the idempotency table",
+  "migrating from version 4 applies versions 5 and 6 and creates the idempotency table",
   async () => {
     await withDatabase(async (client) => {
       await client.query(SCHEMA_MIGRATIONS[0].sql);
@@ -609,12 +632,12 @@ integrationTest(
 
       assert.deepEqual(
         [...applied],
-        [1, 2, 3, 4, 5],
-        "adopta 1 a 4 y aplica la version 5 pendiente",
+        [1, 2, 3, 4, 5, 6],
+        "adopta 1 a 4 y aplica las versiones 5 y 6 pendientes",
       );
       assert.deepEqual(
         (await ledger(client)).map((row) => row.version),
-        [1, 2, 3, 4, 5],
+        [1, 2, 3, 4, 5, 6],
       );
 
       const columns = await client.query(
@@ -640,6 +663,83 @@ integrationTest(
         (await client.query(`select count(*)::int as total from company`)).rows[0].total,
         1,
         "la migracion conserva los datos",
+      );
+    });
+  },
+);
+
+integrationTest(
+  "migrating to version 6 expires stale pending invitations and keeps one pending per email",
+  async () => {
+    await withDatabase(async (client) => {
+      for (const migration of SCHEMA_MIGRATIONS.slice(0, 5)) {
+        await client.query(migration.sql);
+      }
+
+      await client.query(
+        `insert into company (id, name, slug) values ($1, 'Legacy Co', 'legacy')`,
+        [COMPANY],
+      );
+
+      const insertInvitation = (id, tokenHash, status, expiresAt, createdAt) =>
+        client.query(
+          `insert into invitation (id, company_id, email, token_hash, status, expires_at, created_at)
+           values ($1, $2, 'dup@example.com', $3, $4, $5, $6)`,
+          [id, COMPANY, tokenHash, status, expiresAt, createdAt],
+        );
+
+      const expiredId = "00000000-0000-4000-8000-000000000101";
+      const olderId = "00000000-0000-4000-8000-000000000102";
+      const newerId = "00000000-0000-4000-8000-000000000103";
+
+      await insertInvitation(
+        expiredId,
+        "sha256:" + "1".repeat(64),
+        "pending",
+        "2026-01-01T00:00:00Z",
+        "2025-12-01T00:00:00Z",
+      );
+      await insertInvitation(
+        olderId,
+        "sha256:" + "2".repeat(64),
+        "pending",
+        "2027-01-01T00:00:00Z",
+        "2026-01-01T00:00:00Z",
+      );
+      await insertInvitation(
+        newerId,
+        "sha256:" + "3".repeat(64),
+        "pending",
+        "2027-01-01T00:00:00Z",
+        "2026-01-02T00:00:00Z",
+      );
+
+      const applied = await migrateSchema(client);
+
+      assert.deepEqual([...applied], [1, 2, 3, 4, 5, 6]);
+
+      const { rows } = await client.query(
+        `select id, status, revoked_at from invitation order by created_at`,
+      );
+
+      assert.deepEqual(
+        rows.map((row) => [row.id, row.status]),
+        [
+          [expiredId, "expired"],
+          [olderId, "revoked"],
+          [newerId, "pending"],
+        ],
+      );
+      assert.ok(rows[1].revoked_at instanceof Date, "el duplicado desplazado registra revoked_at");
+
+      await expectCode(
+        client.query(
+          `insert into invitation (id, company_id, email, token_hash, status, expires_at)
+           values ('00000000-0000-4000-8000-000000000104', $1, 'dup@example.com', $2, 'pending', '2027-02-01T00:00:00Z')`,
+          [COMPANY, "sha256:" + "4".repeat(64)],
+        ),
+        PG_ERROR.UNIQUE_VIOLATION,
+        "despues de la migracion solo puede quedar una pendiente por compania y correo",
       );
     });
   },

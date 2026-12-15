@@ -3,7 +3,12 @@ import test from "node:test";
 
 import { INVITATION_TTL_MS } from "../../dist/index.js";
 import { buildMembership } from "./company-fakes.mjs";
-import { buildInvitation, createInvitationWorld } from "./invitation-world.mjs";
+import {
+  buildInvitation,
+  createInvitationWorld,
+  OWNER_ROLE,
+  OWNER_USER,
+} from "./invitation-world.mjs";
 
 const COMPANY = "company-1";
 
@@ -49,6 +54,7 @@ test("resendInvitation does not move the seat count and never reads the limit", 
   assert.equal(world.pendingInvitations.calls.countPendingByCompany, 0);
   assert.deepEqual(world.journal, [
     `lock:${COMPANY}`,
+    "membership.findByCompanyAndUser",
     "invitation.findById",
     "invitation.update",
     "invitation.insert",
@@ -80,12 +86,26 @@ test("resendInvitation refuses an invitation that already expired", async () => 
 });
 
 test("resendInvitation refuses an invitation outside the company", async () => {
-  const world = createInvitationWorld();
+  const world = createInvitationWorld({
+    memberships: [
+      buildMembership({
+        id: "membership-owner-2",
+        companyId: "company-2",
+        userId: OWNER_USER,
+        roleIds: [OWNER_ROLE],
+      }),
+    ],
+  });
   await world.seedInvitation({ id: "invitation-1" });
 
   await rejectsWith(world.resend({ invitationId: "invitation-9" }), "InvitationNotFoundError");
   await rejectsWith(
-    world.resend({ companyId: "company-2", invitationId: "invitation-1" }),
+    world.resend({
+      companyId: "company-2",
+      ownerRoleId: OWNER_ROLE,
+      invitationId: "invitation-1",
+      actor: { companyId: "company-2", userId: OWNER_USER, membershipId: "membership-owner-2" },
+    }),
     "InvitationNotFoundError",
   );
   assert.equal(world.invitations.calls.insert, 0);
@@ -138,6 +158,7 @@ test("revokeInvitation runs inside the company lock and touches no seat port", a
   // limite: liberar lugar nunca puede pasarse del cupo.
   assert.deepEqual(world.journal, [
     `lock:${COMPANY}`,
+    "membership.findByCompanyAndUser",
     "invitation.findById",
     "invitation.update",
     `unlock:${COMPANY}`,
@@ -163,4 +184,81 @@ test("revokeInvitation refuses an invitation that already expired", async () => 
 
   await rejectsWith(world.revoke(), "InvitationExpiredError");
   assert.equal(world.invitations.calls.update, 0);
+});
+
+test("resendInvitation requires the actor context and writes nothing without it", async () => {
+  const world = createInvitationWorld();
+  await world.seedInvitation();
+
+  await rejectsWith(world.resend({ actor: null }), "ActorContextRequiredError");
+  await rejectsWith(
+    world.resend({ actor: { companyId: "company-2", userId: OWNER_USER, membershipId: "m-9" } }),
+    "ActorCompanyMismatchError",
+  );
+
+  assert.equal(world.invitations.byId("invitation-1").status, "pending");
+  assert.equal(world.invitations.calls.update, 0);
+  assert.equal(world.invitations.calls.insert, 0);
+});
+
+test("resendInvitation revalidates the invited roles against the company", async () => {
+  const missing = createInvitationWorld({ roles: [{ id: OWNER_ROLE }] });
+  await missing.seedInvitation({ roleIds: ["r-member"] });
+
+  await rejectsWith(missing.resend(), "RoleNotFoundError");
+  assert.equal(missing.invitations.byId("invitation-1").status, "pending");
+  assert.equal(missing.invitations.calls.update, 0);
+
+  const owner = createInvitationWorld();
+  await owner.seedInvitation({ roleIds: [OWNER_ROLE] });
+
+  await rejectsWith(owner.resend(), "OwnershipRoleNotInvitableError");
+  assert.equal(owner.invitations.byId("invitation-1").status, "pending");
+  assert.equal(owner.tokens.calls.issue, 0);
+});
+
+test("resendInvitation refuses roles the actor can no longer grant", async () => {
+  const world = createInvitationWorld({
+    roles: [
+      { id: OWNER_ROLE, permissionKeys: ["inventory.stock.read"] },
+      { id: "r-member", permissionKeys: ["contability.entry.write"] },
+    ],
+  });
+  await world.seedInvitation({ roleIds: ["r-member"] });
+
+  await rejectsWith(world.resend(), "RoleEscalationDeniedError");
+
+  assert.equal(world.invitations.byId("invitation-1").status, "pending");
+  assert.equal(world.invitations.calls.update, 0);
+  assert.equal(world.invitations.calls.insert, 0);
+});
+
+test("resendInvitation records the new inviter and the revocation instant", async () => {
+  const world = createInvitationWorld();
+  await world.seedInvitation();
+
+  const { invitation } = await world.resend();
+
+  const old = world.invitations.byId("invitation-1");
+  assert.equal(old.status, "revoked");
+  assert.equal(old.revokedAt.getTime(), world.clock.now().getTime());
+  assert.equal(invitation.invitedByUserId.value, OWNER_USER);
+});
+
+test("revokeInvitation requires the actor context and records the revocation", async () => {
+  const world = createInvitationWorld();
+  await world.seedInvitation({ invitedByUserId: OWNER_USER });
+
+  await rejectsWith(world.revoke({ actor: null }), "ActorContextRequiredError");
+  await rejectsWith(
+    world.revoke({ actor: { companyId: "company-2", userId: OWNER_USER, membershipId: "m-9" } }),
+    "ActorCompanyMismatchError",
+  );
+  assert.equal(world.invitations.byId("invitation-1").status, "pending");
+
+  const { invitation } = await world.revoke();
+
+  assert.equal(invitation.status, "revoked");
+  assert.equal(invitation.revokedAt.getTime(), world.clock.now().getTime());
+  assert.equal(invitation.invitedByUserId.value, OWNER_USER);
 });

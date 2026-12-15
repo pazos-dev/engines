@@ -1,4 +1,3 @@
-import type { Membership } from "../../domain/membership/index.js";
 import type { User } from "../../domain/user/index.js";
 import type { UserInsertion } from "../identity/index.js";
 
@@ -26,8 +25,8 @@ export class InvitationAcceptanceRules {
    * conserva, asi que insertar otra violaria la clave. Volver a dar de alta a alguien que se fue es
    * reactivar su membresia, no aceptar una invitacion.
    */
-  static refusesExistingMembership(known: Membership | null): boolean {
-    return known !== null;
+  static refusesExistingMembership(exists: boolean): boolean {
+    return exists;
   }
 
   /**

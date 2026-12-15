@@ -5,10 +5,12 @@ export type {
   CompanyRepository,
   CompanyRoleReader,
   CompanyUnitOfWork,
+  MembershipExistenceReader,
   MembershipInsertion,
   MembershipRepository,
   PendingInvitationReader,
   SeatLimitReader,
+  SeatUsageQueries,
 } from "./ports.js";
 export type { CompanyTransitionResult } from "./company-transition.js";
 export { transitionCompany } from "./company-transition.js";

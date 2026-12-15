@@ -62,8 +62,9 @@ test("inviteMember resolves the actor and reads the seat limit inside the compan
   assert.deepEqual(world.journal, [
     `lock:${COMPANY}`,
     "membership.findByCompanyAndUser",
+    "invitation.findPendingByEmail",
     "seat-limit.maxUsers",
-    "membership.listByCompany",
+    "seat-usage.countOccupied",
     "invitation.countPendingByCompany",
     "invitation.insert",
     `unlock:${COMPANY}`,
@@ -183,4 +184,38 @@ test("inviteMember names the seat limit and never the plan", async () => {
     return true;
   });
   assert.equal(world.tokens.calls.issue, 0);
+});
+
+test("inviteMember records the inviter user from the actor context", async () => {
+  const world = createInvitationWorld({ maxUsers: 5 });
+
+  const { invitation } = await world.invite();
+
+  assert.equal(invitation.invitedByUserId?.value, "user-owner");
+  assert.equal(world.invitations.byId(invitation.id.value).invitedByUserId.value, "user-owner");
+});
+
+test("inviteMember rejects a duplicate pending invitation for the same normalized email", async () => {
+  const world = createInvitationWorld({ maxUsers: 5 });
+
+  const first = await world.invite({ email: "Ana@Example.COM" });
+
+  await rejectsWith(world.invite({ email: "ana@example.com" }), "InvitationAlreadyPendingError");
+
+  assert.equal(world.invitations.size(), 1);
+  assert.equal(world.invitations.byId(first.invitation.id.value).status, "pending");
+  assert.equal(world.tokens.calls.issue, 1);
+});
+
+test("inviteMember supersedes an expired pending invitation for the same email", async () => {
+  const world = createInvitationWorld({ maxUsers: 5 });
+  await world.seedInvitation({ id: "invitation-old", email: "ana@example.com" });
+  world.clock.advance(8 * 24 * 60 * 60 * 1000);
+
+  const { invitation } = await world.invite({ email: "ana@example.com" });
+
+  assert.equal(world.invitations.byId("invitation-old").status, "expired");
+  assert.notEqual(invitation.id.value, "invitation-old");
+  assert.equal(invitation.status, "pending");
+  assert.equal(world.invitations.pendingCount(COMPANY, world.clock.now()), 1);
 });

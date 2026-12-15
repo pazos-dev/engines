@@ -475,6 +475,7 @@ integrationTest(
       const invitations = new PgInvitationRepository(databaseOf(pool));
       const company = await seedCompany(pool);
       const other = await seedCompany(pool, { name: "Other", slug: "other" });
+      const inviter = await seedUser(pool, { email: "inviter@example.com" });
       const role = await seedRole(pool, { companyId: company.id, name: "Member" });
       const hash = "sha256:" + "f".repeat(64);
       const invitation = new Invitation({
@@ -484,6 +485,7 @@ integrationTest(
         roleIds: [roleIdOf(role.id)],
         expiresAt: at(24 * 60 * 60 * 1000),
         tokenHash: hash,
+        invitedByUserId: userIdOf(inviter.id),
       });
 
       await invitations.insert(invitation);
@@ -492,6 +494,7 @@ integrationTest(
 
       assert.equal(byToken?.id.value, invitation.id.value);
       assert.equal(byToken?.status, "pending");
+      assert.equal(byToken?.invitedByUserId?.value, inviter.id);
       assert.deepEqual(
         byToken?.roleIds.map((roleId) => roleId.value),
         [role.id],
@@ -504,11 +507,42 @@ integrationTest(
 
       await invitations.update(byToken.accept(at(1000)));
 
-      assert.equal((await invitations.findByTokenHash(hash))?.status, "accepted");
+      const accepted = await invitations.findByTokenHash(hash);
+
+      assert.equal(accepted?.status, "accepted");
+      assert.equal(accepted?.acceptedAt?.getTime(), at(1000).getTime());
+      assert.equal(accepted?.invitedByUserId?.value, inviter.id);
       assert.equal(
-        await countWhere(pool, "invitation", "accepted_at is null", []),
+        await countWhere(pool, "invitation", "accepted_at = $1 and invited_by_user_id = $2", [
+          at(1000),
+          inviter.id,
+        ]),
         1,
-        "accepted_at no se escribe: el agregado no lleva el instante y el adaptador no lee un reloj",
+        "accepted_at e invited_by_user_id se persisten en la fila",
+      );
+
+      const secondHash = "sha256:" + "e".repeat(64);
+      const second = new Invitation({
+        id: new InvitationId(uuid()),
+        companyId: companyIdOf(company.id),
+        email: new Email("revoked@example.com"),
+        roleIds: [roleIdOf(role.id)],
+        expiresAt: at(24 * 60 * 60 * 1000),
+        tokenHash: secondHash,
+        invitedByUserId: userIdOf(inviter.id),
+      });
+
+      await invitations.insert(second);
+      await invitations.update(second.revoke(at(2000)));
+
+      const revoked = await invitations.findByTokenHash(secondHash);
+
+      assert.equal(revoked?.status, "revoked");
+      assert.equal(revoked?.revokedAt?.getTime(), at(2000).getTime());
+      assert.equal(
+        await countWhere(pool, "invitation", "revoked_at = $1", [at(2000)]),
+        1,
+        "revoked_at se persiste en la fila",
       );
 
       await assert.rejects(
