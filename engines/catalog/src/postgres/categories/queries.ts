@@ -77,6 +77,16 @@ export default class PostgresCategoryQueries {
     });
   }
 
+  async findAll(): Promise<readonly Category[]> {
+    return inSnapshot(this.session, async () => {
+      const { rows } = await this.session.query<CategoryRow>(
+        `select ${this.columns} from ${this.own}.categories order by id collate "C"`,
+      );
+
+      return this.resolved(rows);
+    });
+  }
+
   async search(filter: CategoryFilter): Promise<CategoryPage> {
     // `null` desactiva el filtro de texto: una sola consulta sirve para los dos casos.
     const folded = filter.text === undefined ? null : foldText(filter.text);

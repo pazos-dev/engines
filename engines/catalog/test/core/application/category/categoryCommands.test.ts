@@ -145,6 +145,10 @@ class CountingCategoryRepository implements CategoryRepository {
     return this._inner.findById(id);
   }
 
+  async findAll(): Promise<readonly Category[]> {
+    return this._inner.findAll();
+  }
+
   async save(category: Category): Promise<void> {
     await this._inner.save(category);
   }

@@ -343,6 +343,10 @@ class GatedCategoryRepository implements CategoryRepository {
     return found;
   }
 
+  async findAll(): Promise<readonly Category[]> {
+    return this._inner.findAll();
+  }
+
   async save(category: Category): Promise<void> {
     await this._inner.save(category);
   }
@@ -417,6 +421,11 @@ class DeferredCategoryRepository implements CategoryRepository {
   async findById(id: string): Promise<Category | null> {
     await Promise.resolve();
     return this._inner.findById(id);
+  }
+
+  async findAll(): Promise<readonly Category[]> {
+    await Promise.resolve();
+    return this._inner.findAll();
   }
 
   async save(category: Category): Promise<void> {

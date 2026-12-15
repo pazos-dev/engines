@@ -99,6 +99,10 @@ export default class PostgresCategoryRepository implements CategoryRepository {
     return this.queries.findById(id);
   }
 
+  async findAll(): Promise<readonly Category[]> {
+    return this.queries.findAll();
+  }
+
   async findSubtree(categoryId: string): Promise<readonly Category[]> {
     return this.queries.findSubtree(categoryId);
   }

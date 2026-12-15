@@ -232,4 +232,26 @@ describe("InMemoryCategoryRepository", () => {
     expect(idsOf(children)).toEqual(["cat-3", "cat-2"]);
     expect(idsOf(roots)).toEqual(["cat-1"]);
   });
+
+  it("findAll devuelve todas las categorías guardadas con su lista efectiva resuelta", async () => {
+    const repository = await repositoryWith([
+      new Category("cat-raiz", "Dispositivos", ["a-marca"]),
+      new Category("cat-hija", "Pantallas", ["a-pulgada"], { parentId: "cat-raiz" }),
+      new Category("cat-otra", "Carnes", ["a-origen"]),
+    ]);
+
+    const all = await repository.findAll();
+    const byId = new Map(all.map((category) => [category.id, category]));
+
+    expect(all.map((category) => category.id)).toEqual(["cat-hija", "cat-otra", "cat-raiz"]);
+    expect(byId.get("cat-hija")?.parentId).toBe("cat-raiz");
+    expect(byId.get("cat-hija")?.ownAttributeIds).toEqual(["a-pulgada"]);
+    expect(byId.get("cat-hija")?.attributeIds).toEqual(["a-marca", "a-pulgada"]);
+    expect(byId.get("cat-raiz")?.attributeIds).toEqual(["a-marca"]);
+    expect(byId.get("cat-otra")?.attributeIds).toEqual(["a-origen"]);
+  });
+
+  it("findAll devuelve una lista vacía cuando no hay categorías", async () => {
+    expect(await new InMemoryCategoryRepository().findAll()).toEqual([]);
+  });
 });

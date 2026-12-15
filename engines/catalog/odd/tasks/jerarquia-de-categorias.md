@@ -97,6 +97,18 @@ resuelve los atributos efectivos de toda la página en una lectura, no una por c
 `findSubtree` devuelve la categoría y todos sus descendientes en una sola consulta; el adaptador en
 memoria recorre el árbol con el mismo alcance.
 
+S14. **La consulta devuelve la jerarquía anidada.** Pedido del dueño: "si tiene que poder crear sub
+categorias y poder mostrarlas tambien mostrar la gerarquia si no no tiene sentido." (L11).
+`CategoryQueries.hierarchy({ rootId? })` devuelve un bosque ordenado de nodos
+`{ category, children }`: sin `rootId`, todas las categorías que son raíz dentro del conjunto con
+sus descendientes anidados; con `rootId`, el subárbol de esa categoría en un único nodo raíz
+(lista vacía si no existe). `category` es la `Category` resuelta (lista efectiva, propios y
+`parentId`). Hermanos y raíces se ordenan por nombre plegado y desempate por id, igual que
+`search`; la profundidad no tiene tope. El armado es una función pura de dominio
+(`buildCategoryTree`) y el puerto suma `findAll` para el bosque completo (en Postgres, cadenas y
+atributos propios de todo el conjunto en lecturas en bloque, sin N+1); con `rootId` reusa
+`findSubtree`.
+
 ## Tasks
 
 | ID  | Specs          | Qué entrega                                                                                                                                                                                                 | Route  | Commit |
@@ -106,6 +118,7 @@ memoria recorre el árbol con el mismo alcance.
 | T3  | S5, S10, S13   | Postgres: DDL (`parent_id`, FK, índice) y SQL generado; CTE recursivas de cadena y subárbol; atributos efectivos por página en una lectura; validación transaccional con lock; baja con hijos; filtro `parentId`; tests de integración y de carrera de ciclos | inline | 9a26be3 |
 | T4  | S8, S12        | Filtro de artículos por subárbol: `categoryIds` en el filtro del puerto, `categoryId` en `ArticleQueries` resolviendo el subárbol una vez; adaptadores en memoria y Postgres; tests y nota de contrato         | inline | 1ce715a |
 | T5  | S1-S13         | README (modelo, puertos, esquema Postgres, consultas, errores y nota de contrato), sincronización de pendientes y gates `pnpm check`, `pnpm lint`, `pnpm format:check`                                        | inline | —      |
+| T6  | S14            | Jerarquía consultable: `CategoryRepository.findAll`, regla pura `buildCategoryTree`, `CategoryQueries.hierarchy`, adaptadores en memoria y Postgres, README y tests                                              | inline | —      |
 
 ## Log
 
@@ -203,3 +216,9 @@ warnings de `max-lines`); `pnpm format:check` exit 1 únicamente por 9 archivos 
 `.worktrees/identity-hardening/**`, fuera de catálogo; `pnpm check` exit 0 con build, typecheck y
 tests verdes (catálogo: 46 archivos, 646 tests pasados; total del monorepo: 2526 tests pasados,
 0 fallos).
+
+L11. Pedido del dueño que amplía el alcance: "ahroa categoria debe poder crear sub categorias y
+mostrarlas eso lo hace?" y después "si tiene que poder crear sub categorias y poder mostrarlas
+tambien mostrar la gerarquia si no no tiene sentido." Crear subcategorías (`create` con `parentId`)
+y listar hijas directas (`search({ parentId })`) ya existían (S1, S11); lo que faltaba era mostrar
+la jerarquía completa, así que se agrega S14 y la tarea T6.

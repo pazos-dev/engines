@@ -1,6 +1,15 @@
 import type Category from "../../domain/category/category.js";
 import type CategoryRepository from "../../domain/category/categoryRepository.js";
+import { buildCategoryTree } from "../../domain/category/categoryTree.js";
+import type { CategoryTreeNode } from "../../domain/category/categoryTree.js";
 import { resolvePage } from "../shared/searchPage.js";
+
+export type { CategoryTreeNode };
+
+/** Pedido de jerarquía: sin `rootId` es todo el bosque; con id, ese subárbol. */
+export interface CategoryTreeInput {
+  readonly rootId?: string;
+}
 
 /** Página pedida por el llamador: las dos partes son opcionales. */
 export interface CategorySearchPage {
@@ -30,10 +39,11 @@ export interface CategorySearchResult {
 /**
  * Consultas de categoría: solo lectura, sin mutar nada.
  *
- * Una sola operación, `search`, que normaliza la página, llama una sola vez al
- * puerto y devuelve la ventana con el total del mismo filtro. No resuelve ni
- * crea atributos: la lectura no toca el puerto de atributos. Devuelve entidades
- * `Category`, sin DTO ni mapper.
+ * `search` normaliza la página, llama una sola vez al puerto y devuelve la
+ * ventana con el total del mismo filtro. `hierarchy` lee el conjunto completo o
+ * el subárbol pedido una sola vez y lo arma con la regla pura del dominio. No
+ * resuelve ni crea atributos: la lectura no toca el puerto de atributos.
+ * Devuelve entidades `Category`, sin DTO ni mapper.
  */
 export default class CategoryQueries {
   private readonly _categoryRepository: CategoryRepository;
@@ -61,5 +71,19 @@ export default class CategoryQueries {
       offset: page.offset,
       limit: page.limit,
     };
+  }
+
+  /**
+   * Devuelve la jerarquía anidada: el bosque de raíces con sus descendientes.
+   *
+   * Sin `rootId` lee todas las categorías una vez; con `rootId` reusa el
+   * subárbol, que queda en un único nodo raíz (lista vacía si no existe).
+   */
+  async hierarchy(input: CategoryTreeInput = {}): Promise<readonly CategoryTreeNode[]> {
+    if (input.rootId === undefined) {
+      return buildCategoryTree(await this._categoryRepository.findAll());
+    }
+
+    return buildCategoryTree(await this._categoryRepository.findSubtree(input.rootId));
   }
 }

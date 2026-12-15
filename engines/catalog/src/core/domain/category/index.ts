@@ -4,4 +4,6 @@ export { InvalidCategoryError, CategoryHasChildrenError } from "./categoryErrors
 export { mergeAttributeIds, resolveEffectiveAttributeIds } from "./categoryHierarchy.js";
 export type { CategoryHierarchyNode } from "./categoryHierarchy.js";
 export type { CategoryFilter, CategoryPage } from "./categoryQuery.js";
+export { buildCategoryTree } from "./categoryTree.js";
+export type { CategoryTreeNode } from "./categoryTree.js";
 export type { default as CategoryRepository } from "./categoryRepository.js";

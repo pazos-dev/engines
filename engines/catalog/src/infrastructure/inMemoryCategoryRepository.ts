@@ -71,6 +71,10 @@ export default class InMemoryCategoryRepository implements CategoryRepository {
     return category === undefined ? null : this.resolved(category);
   }
 
+  async findAll(): Promise<readonly Category[]> {
+    return [...this.stored.values()].toSorted(byId).map((category) => this.resolved(category));
+  }
+
   async save(category: Category): Promise<void> {
     // Todo se valida antes de escribir y sin esperar en el medio: nada de lo
     // que se comprueba acá puede cambiar entre la comprobación y la escritura.

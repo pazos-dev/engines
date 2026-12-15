@@ -110,11 +110,13 @@ A port per aggregate. Every port ships an in-memory implementation under
 `catalog/in-memory`.
 
 - `AttributeRepository` — `findById`, `findAll`, `save`, `remove`.
-- `CategoryRepository` — `findById`, `save`, `remove`, `findSubtree`, `search`.
-  Categories persist only their own attributes and `parent_id`; the effective list is
-  resolved on read with the pure domain rule and never stored twice. `findSubtree`
-  answers the category and all its descendants, resolved, in breadth-first order
-  without a fixed depth; an absent id is an empty list, not an error. `remove` rejects
+- `CategoryRepository` — `findById`, `findAll`, `save`, `remove`, `findSubtree`,
+  `search`. Categories persist only their own attributes and `parent_id`; the
+  effective list is resolved on read with the pure domain rule and never stored
+  twice. `findAll` answers every stored category resolved like `findById`, read in
+  block with no N+1; `findSubtree` answers the category and all its descendants,
+  resolved, in breadth-first order without a fixed depth; an absent id is an empty
+  list, not an error. `remove` rejects
   a category with children with `CATEGORY_HAS_CHILDREN`; the in-memory adapter does
   not know about articles because each aggregate has its own port, while PostgreSQL
   keeps rejecting removal with articles through the existing foreign key and message.
@@ -295,9 +297,9 @@ to their parent and are deleted with it.
 
 The category hierarchy lives in `categories.parent_id` with its index
 `categories_parent` on `parent_id`; `category_attributes` stores only what each
-category declares. Ancestor chains, subtrees and effective attributes for a page
-are read with recursive CTEs that assume no fixed depth and resolve the whole page
-in batch — no per-category read and no N+1. `findSubtree` returns the requested
+category declares. Ancestor chains, subtrees and effective attributes for a page or
+the whole set (`findAll`) are read with recursive CTEs that assume no fixed depth
+and resolve the whole set in batch — no per-category read and no N+1. `findSubtree` returns the requested
 category first and then each level, ordered by depth and `id`. Category writes run
 in a transaction that takes `lock table ... in share row exclusive mode` before
 re-reading the ancestor chain and descendants, so concurrent reparentings serialize
@@ -604,12 +606,13 @@ written.
 
 ## Queries
 
-`CategoryQueries` is the read side of the category aggregate: one operation,
-`search`, and no mutation at all. It receives the `CategoryRepository` and returns
-`Category` entities, without a DTO or a mapper, and it never resolves nor creates
-attributes. `search` accepts `parentId` alongside `text`: omitted means all
-categories, `null` roots and an id direct children, combined with text and
-pagination. An unknown `parentId` returns an empty window with total 0.
+`CategoryQueries` is the read side of the category aggregate: two operations,
+`search` and `hierarchy`, and no mutation at all. It receives the
+`CategoryRepository` and returns `Category` entities, without a DTO or a mapper,
+and it never resolves nor creates attributes. `search` accepts `parentId` alongside
+`text`: omitted means all categories, `null` roots and an id direct children,
+combined with text and pagination. An unknown `parentId` returns an empty window
+with total 0.
 
 ```ts
 import { CategoryQueries } from "catalog";
@@ -625,6 +628,12 @@ page.limit; // 20
 
 await categories.search({ text: "celu", page: { offset: 20, limit: 10 } });
 await categories.search({ parentId: null }); // only root categories
+
+const forest = await categories.hierarchy();
+forest; // [{ category, children: [...] }]: every root with its descendants nested
+
+const subtree = await categories.hierarchy({ rootId: "cat-cel" });
+subtree; // a single root node for that category with its descendants, or []
 ```
 
 `limit` defaults to 20 and is valid from 1 to 100; `offset` defaults to 0 and
@@ -635,6 +644,15 @@ travel to the port, so a real adapter resolves them instead of the application
 reading everything. `foldText` (lowercase, no accents) is the single folding rule
 behind the text filter and the ordering, and ties break by `id` so pages are
 stable.
+
+`hierarchy` returns the nested hierarchy as a forest of `{ category, children }`
+nodes: `category` is the resolved `Category` (effective list, own list and
+`parentId`), children nest arbitrarily deep, and roots and siblings are ordered by
+folded name with the same `id` tiebreak as `search`. Without `rootId` it reads every
+category once through `findAll` and returns all roots with their descendants; with
+`rootId` it reuses `findSubtree` and returns that category as the single root of
+its subtree, while an unknown `rootId` returns `[]`. The tree is assembled by the
+pure domain rule `buildCategoryTree`, and nothing is mutated.
 
 `ArticleQueries` is the read side of the article aggregate over the article
 port: one `search`, `Article` entities, no DTO, and no read of the attribute port.

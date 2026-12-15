@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import CategoryQueries from "../../src/core/application/category/categoryQueries.js";
 import Article from "../../src/core/domain/article/article.js";
 import Attribute from "../../src/core/domain/attribute/attribute.js";
 import Category from "../../src/core/domain/category/category.js";
@@ -7,6 +8,8 @@ import {
   CategoryHasChildrenError,
   InvalidCategoryError,
 } from "../../src/core/domain/category/categoryErrors.js";
+import type { CategoryTreeNode } from "../../src/core/domain/category/categoryTree.js";
+import InMemoryCategoryRepository from "../../src/infrastructure/inMemoryCategoryRepository.js";
 import { PostgresConstraintError, schemaNameOf } from "../../src/postgres/index.js";
 import { causeCodeOf, rejectionOf } from "./codeOf.js";
 import { openHarness, type PostgresHarness } from "./postgresHarness.js";
@@ -14,6 +17,34 @@ import { openHarness, type PostgresHarness } from "./postgresHarness.js";
 /** Los ids de una lista de categorías, en el orden en que salieron. */
 const idsOf = (categories: readonly Category[]): readonly string[] =>
   categories.map((category) => category.id);
+
+/** Forma plana del árbol: todo lo observable, sin depender de la clase. */
+interface TreeShape {
+  readonly id: string;
+  readonly name: string;
+  readonly parentId: string | null;
+  readonly attributeIds: readonly string[];
+  readonly ownAttributeIds: readonly string[];
+  readonly children: readonly TreeShape[];
+}
+
+const shapeOf = (nodes: readonly CategoryTreeNode[]): readonly TreeShape[] =>
+  nodes.map((node) => ({
+    id: node.category.id,
+    name: node.category.name,
+    parentId: node.category.parentId,
+    attributeIds: node.category.attributeIds,
+    ownAttributeIds: node.category.ownAttributeIds,
+    children: shapeOf(node.children),
+  }));
+
+/** Una semilla de categoría para armar el mismo árbol en los dos adaptadores. */
+interface HierarchySeed {
+  readonly id: string;
+  readonly name: string;
+  readonly parentId?: string;
+  readonly attribute: string;
+}
 
 describe("PostgresCategoryRepository: jerarquía de categorías", () => {
   let harness: PostgresHarness;
@@ -276,6 +307,94 @@ describe("PostgresCategoryRepository: jerarquía de categorías", () => {
     expect((error as Error).message).toBe(
       "la categoría cat-cel todavía tiene artículos: no se puede quitar mientras la usen",
     );
+  });
+
+  /** Arma un bosque con una cadena profunda en los dos adaptadores a la vez. */
+  const seedHierarchy = async () => {
+    const seeds: readonly HierarchySeed[] = [
+      { id: "cat-otros", name: "Otros", attribute: "origen" },
+      { id: "cat-disp", name: "Dispositivos", attribute: "marca" },
+      { id: "cat-a", name: "A", parentId: "cat-disp", attribute: "a" },
+      { id: "cat-hermana", name: "Hermana", parentId: "cat-disp", attribute: "hermana" },
+      { id: "cat-b", name: "B", parentId: "cat-a", attribute: "b" },
+      { id: "cat-c", name: "C", parentId: "cat-b", attribute: "c" },
+      { id: "cat-d", name: "D", parentId: "cat-c", attribute: "d" },
+      { id: "cat-e", name: "E", parentId: "cat-d", attribute: "e" },
+      { id: "cat-f", name: "F", parentId: "cat-e", attribute: "f" },
+      { id: "cat-g", name: "G", parentId: "cat-f", attribute: "g" },
+    ];
+
+    await saveAttributes(...seeds.map((seed) => seed.attribute));
+    const memory = new InMemoryCategoryRepository();
+
+    for (const seed of seeds) {
+      const category = new Category(seed.id, seed.name, [`a-${seed.attribute}`], {
+        parentId: seed.parentId ?? null,
+      });
+
+      await harness.categories.save(category);
+      await memory.save(category);
+    }
+
+    return {
+      postgres: new CategoryQueries(harness.categories),
+      memory: new CategoryQueries(memory),
+    };
+  };
+
+  it("la jerarquía coincide con el adaptador en memoria en un bosque con cadena profunda", async () => {
+    const { postgres, memory } = await seedHierarchy();
+
+    const postgresForest = await postgres.hierarchy();
+    const memoryForest = await memory.hierarchy();
+
+    expect(shapeOf(postgresForest)).toEqual(shapeOf(memoryForest));
+    expect(shapeOf(postgresForest).map((node) => node.id)).toEqual(["cat-disp", "cat-otros"]);
+
+    const dispositives = shapeOf(postgresForest)[0];
+
+    expect(dispositives?.children.map((node) => node.id)).toEqual(["cat-a", "cat-hermana"]);
+
+    // Siete niveles debajo de la raíz: el árbol no se corta en un tope fijo (S14).
+    let leaf = dispositives;
+    while (leaf !== undefined && leaf.children.length > 0) {
+      leaf = leaf.children[0];
+    }
+
+    expect(leaf?.id).toBe("cat-g");
+    expect(leaf?.ownAttributeIds).toEqual(["a-g"]);
+    expect(leaf?.attributeIds).toEqual([
+      "a-marca",
+      "a-a",
+      "a-b",
+      "a-c",
+      "a-d",
+      "a-e",
+      "a-f",
+      "a-g",
+    ]);
+  });
+
+  it("con rootId el subárbol coincide con memoria y queda en un único nodo raíz", async () => {
+    const { postgres, memory } = await seedHierarchy();
+
+    const postgresSubtree = await postgres.hierarchy({ rootId: "cat-c" });
+    const memorySubtree = await memory.hierarchy({ rootId: "cat-c" });
+
+    expect(shapeOf(postgresSubtree)).toEqual(shapeOf(memorySubtree));
+    expect(shapeOf(postgresSubtree).map((node) => node.id)).toEqual(["cat-c"]);
+    expect(shapeOf(postgresSubtree)[0]?.children.map((node) => node.id)).toEqual(["cat-d"]);
+
+    const dispositives = await postgres.hierarchy({ rootId: "cat-disp" });
+
+    expect(shapeOf(dispositives).map((node) => node.id)).toEqual(["cat-disp"]);
+  });
+
+  it("un rootId inexistente devuelve una lista vacía como en memoria", async () => {
+    const { postgres, memory } = await seedHierarchy();
+
+    expect(await postgres.hierarchy({ rootId: "cat-fantasma" })).toEqual([]);
+    expect(await memory.hierarchy({ rootId: "cat-fantasma" })).toEqual([]);
   });
 
   it("persiste solo los atributos propios y el padre, no la lista efectiva", async () => {

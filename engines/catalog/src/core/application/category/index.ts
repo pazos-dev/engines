@@ -15,4 +15,6 @@ export {
   type CategorySearchInput,
   type CategorySearchPage,
   type CategorySearchResult,
+  type CategoryTreeInput,
+  type CategoryTreeNode,
 } from "./categoryQueries.js";

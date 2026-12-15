@@ -268,3 +268,120 @@ describe("CategoryQueries", () => {
     expect(result.total).toBe(0);
   });
 });
+
+describe("CategoryQueries: jerarquía anidada (S14)", () => {
+  it("sin rootId devuelve el bosque completo con los descendientes anidados", async () => {
+    const { queries } = await scenario([
+      { id: "cat-disp", name: "Dispositivos" },
+      { id: "cat-pant", name: "Pantallas", parentId: "cat-disp" },
+      { id: "cat-tact", name: "Pantallas táctiles", parentId: "cat-pant" },
+      { id: "cat-auri", name: "Auriculares", parentId: "cat-disp" },
+      { id: "cat-carnes", name: "Carnes" },
+    ]);
+
+    const forest = await queries.hierarchy();
+
+    expect(forest.map((node) => node.category.id)).toEqual(["cat-carnes", "cat-disp"]);
+    expect(forest[1]?.children.map((node) => node.category.id)).toEqual(["cat-auri", "cat-pant"]);
+    expect(forest[1]?.children[1]?.children.map((node) => node.category.id)).toEqual(["cat-tact"]);
+    expect(forest[1]?.children[1]?.children[0]?.children).toEqual([]);
+  });
+
+  it("ordena raíces y hermanas por nombre plegado y desempata por id", async () => {
+    const { queries } = await scenario([
+      { id: "cat-raiz", name: "Dispositivos" },
+      { id: "cat-b", name: "ÁRBOL", parentId: "cat-raiz" },
+      { id: "cat-a", name: "arbol", parentId: "cat-raiz" },
+      { id: "cat-c", name: "Banana", parentId: "cat-raiz" },
+      { id: "cat-z", name: "Zeta" },
+      { id: "cat-m", name: "Árbol" },
+    ]);
+
+    const forest = await queries.hierarchy();
+
+    expect(forest.map((node) => node.category.id)).toEqual(["cat-m", "cat-raiz", "cat-z"]);
+    expect(forest[1]?.children.map((node) => node.category.id)).toEqual([
+      "cat-a",
+      "cat-b",
+      "cat-c",
+    ]);
+  });
+
+  it("resuelve los atributos efectivos y propios de las categorías anidadas", async () => {
+    const { queries } = await scenario([
+      { id: "cat-disp", name: "Dispositivos", attributes: ["a-marca"] },
+      {
+        id: "cat-pant",
+        name: "Pantallas",
+        parentId: "cat-disp",
+        attributes: ["a-pulgada"],
+      },
+      {
+        id: "cat-tact",
+        name: "Pantallas táctiles",
+        parentId: "cat-pant",
+        attributes: ["a-tactil"],
+      },
+    ]);
+
+    const forest = await queries.hierarchy();
+    const tactil = forest[0]?.children[0]?.children[0]?.category;
+
+    expect(tactil?.parentId).toBe("cat-pant");
+    expect(tactil?.ownAttributeIds).toEqual(["a-tactil"]);
+    expect(tactil?.attributeIds).toEqual(["a-marca", "a-pulgada", "a-tactil"]);
+  });
+
+  it("con rootId devuelve el subárbol en un único nodo raíz", async () => {
+    const { queries } = await scenario([
+      { id: "cat-disp", name: "Dispositivos" },
+      { id: "cat-pant", name: "Pantallas", parentId: "cat-disp" },
+      { id: "cat-tact", name: "Pantallas táctiles", parentId: "cat-pant" },
+      { id: "cat-auri", name: "Auriculares", parentId: "cat-disp" },
+    ]);
+
+    const subtree = await queries.hierarchy({ rootId: "cat-pant" });
+
+    expect(subtree.map((node) => node.category.id)).toEqual(["cat-pant"]);
+    expect(subtree[0]?.children.map((node) => node.category.id)).toEqual(["cat-tact"]);
+  });
+
+  it("un rootId inexistente devuelve una lista vacía", async () => {
+    const { queries } = await scenario([{ id: "cat-1", name: "Dispositivos" }]);
+
+    expect(await queries.hierarchy({ rootId: "cat-fantasma" })).toEqual([]);
+  });
+
+  it("no muta el repositorio: las categorías siguen siendo las mismas", async () => {
+    const { repository, queries, categories } = await scenario([
+      { id: "cat-disp", name: "Dispositivos", attributes: ["a-marca"] },
+      {
+        id: "cat-pant",
+        name: "Pantallas",
+        parentId: "cat-disp",
+        attributes: ["a-pulgada"],
+      },
+    ]);
+
+    const before = await Promise.all(
+      categories.map((category) => repository.findById(category.id)),
+    );
+    const first = await queries.hierarchy();
+    const second = await queries.hierarchy();
+    const subtree = await queries.hierarchy({ rootId: "cat-pant" });
+
+    expect(second).toEqual(first);
+    expect(subtree).toHaveLength(1);
+    for (const [index, category] of categories.entries()) {
+      const stored = await repository.findById(category.id);
+      const previous = before[index];
+
+      expect(stored?.name).toBe(category.name);
+      expect(stored?.name).toBe(previous?.name);
+      expect(stored?.parentId).toBe(category.parentId);
+      expect(stored?.parentId).toBe(previous?.parentId);
+      expect(stored?.attributeIds).toEqual(previous?.attributeIds);
+      expect(stored?.ownAttributeIds).toEqual(previous?.ownAttributeIds);
+    }
+  });
+});

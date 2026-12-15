@@ -10,6 +10,14 @@ import type { CategoryFilter, CategoryPage } from "./categoryQuery.js";
 export default interface CategoryRepository {
   findById(id: string): Promise<Category | null>;
 
+  /**
+   * Devuelve todas las categorías guardadas, resueltas como en `findById`.
+   *
+   * El adaptador las lee en bloque, sin una lectura por categoría ni una
+   * cadena por categoría, y no asume una profundidad fija del árbol.
+   */
+  findAll(): Promise<readonly Category[]>;
+
   save(category: Category): Promise<void>;
 
   /** El motor deja de encontrarla; borrar o marcar la fila es del repositorio. */
