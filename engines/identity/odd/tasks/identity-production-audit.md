@@ -509,7 +509,7 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
 | ID  | S# | Prio | Depende de | Ruta | Criterio de aceptación | Commit |
 | --- | --- | --- | --- | --- | --- | --- |
 | T1  | S1 | P0 | — | por asignar | CreateCompany crea compañía + roles iniciales (plantilla host) + rol owner + membership owner + membership_role en una tx; valida usuario activo; rollback total; test PostgreSQL real desde un solo usuario; el consumidor no pre-crea roles; README/tests actualizados | 171eb28 |
-| T2  | S2 | P0 | T1 | por asignar | Contexto de actor obligatorio fail-closed; anti-escalada en AddMember, InviteMember, AcceptInvitation, CreateRole, DeleteRole, Enable/DisablePermission, UpdateRolePermissions, SuspendMember, AssignRole, RevokeRole; owner/system protegidos sin depender de claves; chequeos dentro de tx/lock; tests de escalada por camino | — |
+| T2  | S2 | P0 | T1 | por asignar | Contexto de actor obligatorio fail-closed; anti-escalada en AddMember, InviteMember, AcceptInvitation, CreateRole, DeleteRole, Enable/DisablePermission, UpdateRolePermissions, SuspendMember, AssignRole, RevokeRole; owner/system protegidos sin depender de claves; chequeos dentro de tx/lock; tests de escalada por camino | 25261a0 |
 | T3  | S2, S3, S8 | P0 | T2 | por asignar | Login rechaza compañía no activa; ValidateCompanyContext (sesión + usuario + membresía activa + compañía activa + permisos); revocación de sesiones en SuspendMember/RemoveMember y Suspend/ArchiveCompany; use cases de suspender/eliminar usuario con anonimización D41 y revocación D33; tests core+PG concurrencia | — |
 | T4  | S3, S10 | P0 | T2 | por asignar | ChangePassword en UoW+lock (hash+revocación); VerifyEmail claim+update en una tx; ChangeActiveCompany revalida membership/company dentro del lock; retirado PgSessionRepository.update sin guard; tests concurrencia PG | — |
 | T5  | S4 | P0 | — | por asignar | D34 completo con política configurable y backoff progresivo; chequeo antes del KDF; contador atómico bajo lock; reset en éxito; error opaco; contrato rate-limit host documentado; tests unit+PG concurrencia | ccc826d |
@@ -606,3 +606,19 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
   GREEN postgres 133/133 (10 de migraciones nuevas), typecheck/lint/format exit 0. Desviación del plan: v1
   incluye 140 porque `140-security-audit` predata a 135; `createSchema` queda como creador legacy y
   `migrateSchema` adopta su resultado (`createSchema` + `migrateSchema` no-op).
+- **L11** — T2 cerrado (commit `25261a0`). A2/A3: `ActorContext` fail-closed resuelto dentro de
+  `CompanyUnitOfWork.runLocked` (permisos + membership + `rolePermissionKeys` crudos); errores nombrados
+  `ActorContextRequiredError`, `ActorMembershipNotFoundError`, `ActorMembershipMismatchError`,
+  `ActorMembershipInactiveError`, `ActorCompanyMismatchError`; anti-escalada en AddMember, InviteMember,
+  CreateRole, UpdateRolePermissions, DeleteRole, Enable/DisablePermission y AssignRole/RevokeRole;
+  AcceptInvitation revalida roleIds contra la compañía al aceptar; solo owner activo asigna/revoca rol owner
+  o suspende/quita/degrada owners (`CompanyMemberships.suspend` nuevo, `AdminCannotChangeOwnerError`);
+  invitaciones nunca prometen rol owner (`OwnershipRoleNotInvitableError`; "unless owner-issued" queda
+  fail-closed hasta T11); rol owner no editable/borrable (`OwnershipRoleNotEditableError`/
+  `OwnershipRoleNotDeletableError`); CreateRole/UpdateRolePermissions/DeleteRole/Enable/Disable/AssignRole/
+  RevokeRole dentro de `runLocked`; `GetEffectivePermissions` acepta `RolePermissionReader` y devuelve
+  membership + rolePermissionKeys. RED diferencial contra la base: 141 tests, 19 pass / 122 fail; GREEN core
+  672/672, postgres 134/134, lint/format exit 0. Cambio de contrato público de los casos de uso (actor
+  context) queda documentado para T16. Desviaciones: AcceptInvitation prohíbe rol owner al emitir (emisor no
+  persistido hasta T11); EnablePermission compara claves crudas de roles (el set efectivo no contiene claves
+  deshabilitadas, D21); Suspend/Remove/Transfer validan actor con la colección cargada e `InactiveActorError`.
