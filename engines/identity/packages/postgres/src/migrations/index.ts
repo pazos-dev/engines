@@ -11,9 +11,10 @@ import type { Queryable, SchemaTarget } from "../schema.js";
  * columnas de resultado y correlacion (S6/A6), la version 4 reemplaza el indice unico parcial de
  * sesion por uno no unico y agrega la etiqueta opcional de dispositivo (S22/A16), la version 5 crea
  * la tabla de claves de idempotencia (S7/A7/D43), la version 6 cierra las invitaciones pendientes
- * vencidas o duplicadas y crea el indice unico parcial por compania y correo (S9/T11), y la version 7
+ * vencidas o duplicadas y crea el indice unico parcial por compania y correo (S9/T11), la version 7
  * agrega los indices de consulta que faltaban para la revocacion por compania y el reemplazo de
- * permisos (S11/A13). Una base vacia aplica las siete y una base legada se adopta sin perder filas.
+ * permisos (S11/A13), y la version 8 agrega los indices de mantenimiento que faltaban (S15/A14).
+ * Una base vacia aplica las ocho y una base legada se adopta sin perder filas.
  * El lock y cada transaccion son del motor, no del host.
  */
 export interface SchemaMigration {
@@ -43,6 +44,13 @@ const IDEMPOTENCY_TABLE = "idempotency_key";
 const INVITATION_PENDING_EMAIL_INDEX = "invitation_pending_email_uk";
 const SESSION_COMPANY_LIVE_INDEX = "session_company_live_idx";
 const ROLE_PERMISSION_INDEX = "role_permission_permission_idx";
+const MAINTENANCE_INDEX_NAMES = [
+  "session_maintenance_idx",
+  "invitation_maintenance_idx",
+  "identity_challenge_maintenance_idx",
+  "security_audit_occurred_at_idx",
+  "user_deleted_idx",
+] as const;
 const LOCK_KEY = "identity:schema_migration";
 
 /** El delta de S6/A6: resultado y correlacion de cada entrada de auditoria. */
@@ -150,6 +158,36 @@ create index session_company_live_idx on session (company_id, user_id)
 -- role_permission_permission_idx: la reasignacion de permisos busca y borra por permission_key.
 create index role_permission_permission_idx on role_permission (permission_key, company_id, role_id);`;
 
+/**
+ * El delta de S15/A14: los indices que faltaban para los barridos de mantenimiento.
+ *
+ * session_maintenance_idx respalda PurgeEndedSessions, que filtra por el primer instante en que
+ * una sesion deja de servir (vencimiento, tope absoluto, revocacion o cierre).
+ * invitation_maintenance_idx respalda PurgeExpiredInvitations, que filtra por el instante
+ * terminal o de vencimiento sin compania en el predicado. identity_challenge_maintenance_idx
+ * respalda PurgeConsumedChallenges, que filtra por consumo o vencimiento. security_audit ya tenia
+ * indices que empiezan por compania o actor, pero no uno global por occurred_at para la poda por
+ * antiguedad. user_deleted_idx encuentra las cuentas dadas de baja para purgar sus secretos sin
+ * recorrer todas las cuentas activas. idempotency_key ya tenia expires_at indexado en la version 5.
+ */
+const MAINTENANCE_INDEXES_SQL = `-- session_maintenance_idx: PurgeEndedSessions compara el primer instante en que la sesion deja de servir.
+create index session_maintenance_idx on session
+  (least(expires_at, absolute_expires_at, revoked_at, closed_at));
+
+-- invitation_maintenance_idx: PurgeExpiredInvitations compara el instante terminal o de vencimiento.
+create index invitation_maintenance_idx on invitation
+  (coalesce(accepted_at, revoked_at, expires_at));
+
+-- identity_challenge_maintenance_idx: PurgeConsumedChallenges compara consumo y vencimiento.
+create index identity_challenge_maintenance_idx on identity_challenge
+  (least(expires_at, consumed_at));
+
+-- security_audit_occurred_at_idx: PruneSecurityAudit poda por antiguedad global sin compania ni actor.
+create index security_audit_occurred_at_idx on security_audit (occurred_at);
+
+-- user_deleted_idx: PurgeDeletedAccountSecrets busca cuentas dadas de baja sin recorrer las activas.
+create index user_deleted_idx on "user" (id) where status = 'deleted';`;
+
 function checksumOf(sql: string): string {
   return createHash("sha256").update(sql).digest("hex");
 }
@@ -212,6 +250,12 @@ function buildMigrations(): readonly SchemaMigration[] {
       name: "query-indexes",
       sql: QUERY_INDEXES_SQL,
       checksum: checksumOf(QUERY_INDEXES_SQL),
+    }),
+    Object.freeze({
+      version: 8,
+      name: "maintenance-indexes",
+      sql: MAINTENANCE_INDEXES_SQL,
+      checksum: checksumOf(MAINTENANCE_INDEXES_SQL),
     }),
   ]);
 }
@@ -356,6 +400,28 @@ async function migrateLocked(client: Queryable): Promise<readonly number[]> {
       );
     }
 
+    const expectedMaintenanceIndexes = recorded.includes(8);
+    const maintenanceIndexes = await maintenanceIndexState(client);
+
+    if (maintenanceIndexes === "partial") {
+      throw new SchemaMigrationError(
+        "SCHEMA_MIGRATION_STATE_UNKNOWN",
+        `schema_migration records versions up to ${recorded.at(-1)}, but only part of the ` +
+          "maintenance indexes of version 8 is present",
+      );
+    }
+
+    const hasMaintenanceIndexes = maintenanceIndexes === "all";
+
+    if (expectedMaintenanceIndexes !== hasMaintenanceIndexes) {
+      throw new SchemaMigrationError(
+        "SCHEMA_MIGRATION_STATE_UNKNOWN",
+        `schema_migration records versions up to ${recorded.at(-1)}, which expect the maintenance ` +
+          `indexes to be ${expectedMaintenanceIndexes ? "present" : "absent"}, but they are ` +
+          `${hasMaintenanceIndexes ? "present" : "absent"}`,
+      );
+    }
+
     await applyPending(client, migrations, recorded);
     return pendingVersions(migrations, recorded);
   }
@@ -437,6 +503,26 @@ async function migrateLocked(client: Queryable): Promise<readonly number[]> {
     adopted = migrations.slice(0, 7);
   }
 
+  const maintenanceIndexes = await maintenanceIndexState(client);
+
+  if (maintenanceIndexes === "partial") {
+    throw new SchemaMigrationError(
+      "SCHEMA_MIGRATION_STATE_UNKNOWN",
+      "the legacy schema has only part of the maintenance indexes of version 8",
+    );
+  }
+
+  if (maintenanceIndexes === "all") {
+    if (adopted.length !== 7) {
+      throw new SchemaMigrationError(
+        "SCHEMA_MIGRATION_STATE_UNKNOWN",
+        "the legacy schema has the maintenance indexes without the deltas that precede them",
+      );
+    }
+
+    adopted = migrations.slice(0, 8);
+  }
+
   const adoptedVersions = adopted.map((migration) => migration.version);
 
   await adoptLedger(client, adopted);
@@ -491,6 +577,21 @@ async function indexExists(client: Queryable, name: string): Promise<boolean> {
   );
 
   return result.rows.length === 1;
+}
+
+type MaintenanceIndexState = "all" | "none" | "partial";
+
+async function maintenanceIndexState(client: Queryable): Promise<MaintenanceIndexState> {
+  const result = await client.query<{ name: string }>(
+    `select indexname as name from pg_indexes
+      where schemaname = current_schema() and indexname = any($1::text[])`,
+    [[...MAINTENANCE_INDEX_NAMES]],
+  );
+
+  if (result.rows.length === 0) return "none";
+  if (result.rows.length === MAINTENANCE_INDEX_NAMES.length) return "all";
+
+  return "partial";
 }
 
 async function readLedger(client: Queryable): Promise<readonly LedgerRow[]> {

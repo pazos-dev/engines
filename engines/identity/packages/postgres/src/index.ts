@@ -42,6 +42,7 @@ export * from "./company/index.js";
 export * from "./membership/index.js";
 export * from "./role/index.js";
 export * from "./invitation/index.js";
+export * from "./maintenance/index.js";
 export * from "./challenge/index.js";
 export * from "./company-permission/index.js";
 export * from "./permission/index.js";

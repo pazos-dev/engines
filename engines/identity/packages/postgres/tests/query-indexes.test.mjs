@@ -46,14 +46,14 @@ test("migration version 7 declares the missing query indexes with their reasons"
   );
 });
 
-integrationTest("migrating to version 7 creates the query indexes", async () => {
+integrationTest("migrating to version 8 creates the query indexes", async () => {
   await withDatabase(async (client) => {
     const applied = await migrateSchema(client);
 
     assert.deepEqual(
       [...applied],
-      [1, 2, 3, 4, 5, 6, 7],
-      "the empty database applies the new forward migration",
+      [1, 2, 3, 4, 5, 6, 7, 8],
+      "the empty database applies the new forward migrations",
     );
 
     const indexes = await indexDefinitions(client, [
@@ -113,8 +113,8 @@ integrationTest(
 
       assert.deepEqual(
         [...applied],
-        [1, 2, 3, 4, 5, 6, 7],
-        "version 7 is applied over the existing version 6 schema",
+        [1, 2, 3, 4, 5, 6, 7, 8],
+        "versions 7 and 8 are applied over the existing version 6 schema",
       );
 
       const indexes = await indexDefinitions(client, [

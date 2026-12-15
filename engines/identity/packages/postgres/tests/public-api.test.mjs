@@ -20,6 +20,7 @@ test("the package exposes exactly the intended public surface", () => {
     "PgIdempotencyStore",
     "PgIdentityChallengeRepository",
     "PgInvitationRepository",
+    "PgMaintenanceStore",
     "PgMembershipExistenceReader",
     "PgMembershipRepository",
     "PgPendingInvitationReader",
