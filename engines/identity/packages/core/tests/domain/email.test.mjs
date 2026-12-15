@@ -37,6 +37,11 @@ test("an email without the shape of an address is rejected", () => {
   }
 });
 
+test("an email with an internationalized or literal domain is accepted", () => {
+  assert.equal(new Email("Ana@München.DE").value, "ana@münchen.de");
+  assert.equal(new Email("ana@[127.0.0.1]").value, "ana@[127.0.0.1]");
+});
+
 test("an email longer than the address limit is rejected", () => {
   const local = "a".repeat(250);
   assert.throws(

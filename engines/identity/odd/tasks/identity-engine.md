@@ -426,3 +426,41 @@ Tablas (12 + auditoría): `user`, `credential`, `session`, `company`, `membershi
     aprobado: es trabajo posterior, como pide la política de la revisión.
   - Lección para T3 en adelante: una guarda que valida un valor opcional tiene que distinguir "no vino"
     de "vino mal". Es el mismo patrón que van a necesitar `Invitation`, `Credential` y las settings.
+
+- **L14** (2026-12-12, T3 ejecutada en la rama `feat/identity-user-company-domain`, escrita por un
+  worker y verificada por el padre): `Membership` (`active|suspended|removed`, `occupiesSeat` verdadero
+  para activa **y** suspendida — S20/D26), `Role` (`isSystem`, claves de permiso opacas,
+  `assertCanBeDeleted` que se niega con la cantidad de miembros — S16/D20), `membership.roleIds` con
+  asignación y revocación por copia (S19/D27) y `resolveEffectivePermissions(membership, roles)` que
+  devuelve un `Set` nuevo en una sola pasada.
+  - **Invariantes del owner** como operaciones explícitas de `CompanyMemberships` (S18/D22):
+    `leave`, `remove`, `demote` y `transferOwnership`, con el rol `owner` identificado **por id** y
+    nunca por nombre (D23). El último owner activo no se va, no se quita y no se degrada; un `admin` no
+    toca al owner; la transferencia exige que quien transfiere sea owner activo y que el destino esté
+    activo y no sea owner todavía. La colección es inmutable: cada operación devuelve una nueva.
+  - Decisiones que el plan no fijaba y quedan acá: la transferencia es un traspaso (el que transfiere
+    pierde el rol), sumar otro owner es asignar el rol; los permisos efectivos no filtran por estado de
+    la membresía, eso lo decide `can()`/`require()` en T11 (D29).
+  - **L13 aplicada** a `status`, `roleIds`, `isSystem`, `permissionKeys` y `ownerRoleId`: cada uno
+    distingue "no vino" de "vino mal", con las dos ramas probadas.
+  - API pública: `CompanyMemberships`, `Membership`, `MembershipError`, `MembershipId`,
+    `MembershipIdError`, `OwnershipError`, `Role`, `RoleError`, `RoleId`, `RoleIdError`,
+    `resolveEffectivePermissions`. Gate verificado: `pnpm check` (identity-core **80 pruebas**),
+    `pnpm lint` exit 0, `pnpm format:check` exit 0.
+
+- **L15** (2026-12-13, revisión nativa de T3, lineage `review-34d52f60b6235706`): `risk` + `reliability`,
+  2 reviewers + 1 refuter + 1 validador. **Aprobado y acknowledgeado**, con una corrección obligatoria y
+  tres advertencias posteriores que también valían la pena.
+  - **CRÍTICO, corregido (`3fe25dd`)**: la forma del email que había estrechado en T2 rechazaba dominios
+    internacionalizados (`ana@münchen.de`) y literales de dirección que **sí** aceptaba la revisión base.
+    Regresión de entrada no pedida. Ahora solo se rechazan las etiquetas vacías alrededor de un punto; el
+    resto queda tan abierto como estaba.
+  - **CRÍTICO declarado refutado y corregido igual**: `remove`/`demote` autorizaban al actor con
+    `isOwner(actor)` y no con `isActiveOwner(actor)`, así que un owner suspendido conservaba el mando.
+    Refutado por el refuter, pero es real: una membresía inactiva no gobierna. Ahora tira
+    `InactiveActorCannotChangeOwnerError`.
+  - **Advertencias corregidas**: `resolveEffectivePermissions` ya no concede nada a un rol de otra
+    compañía con el mismo id (los ids no son globales), y `CompanyMemberships` rechaza dos membresías del
+    mismo usuario en la misma compañía (contaría el cupo dos veces).
+  - Lección para el resto del motor: **quien autoriza tiene que estar activo**. La misma pregunta va a
+    aparecer en `can()`/`require()` (T11) y en las operaciones con `FOR UPDATE` (T12/T14).

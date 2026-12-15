@@ -61,7 +61,7 @@ incluidos por la elección "Unión completa" del usuario.
 | ID | S# | Ruta | Slice (wt/identity-N → PR) | Estado | Commit |
 |----|----|------|---------------------------|--------|--------|
 | T1 | S8, S21 | inline | 14 → PR 14 | hecho | b0d3329 + 2a6e8ea |
-| T2 | S17 (actor remove) | inline | 15 → PR 15 | pendiente | — |
+| T2 | S17 (actor remove) | inline | 15 → PR 15 | hecho | 5ac1e7c + 7827734 |
 | T3 | S10 | inline | 18 → PR 18 | pendiente | — |
 | T4 | S9, S16 | worker | 19 → PR 19 | pendiente | — |
 | T5 | S11, S12, S15 (puertos) | worker | 20 → PR 20 | pendiente | — |
@@ -105,4 +105,12 @@ incluidos por la elección "Unión completa" del usuario.
   rechazando los explícitos largos). GREEN: 33/33, build ok, `pnpm lint` ok (solo warnings max-lines
   preexistentes de inventory/catalog), `pnpm format:check` ok tras prettier. Commits `b0d3329` y
   `2a6e8ea` en `wt/identity-14`. RDD: primer assess `unassessable` (doc sin trackear); re-assess
-  pendiente sobre árbol limpio.
+  sobre árbol limpio: medium (executable_change), budget bajo, review diferido al cierre del slice.
+- **L7** — T2 cerrado. RED exacto (91 tests, única falla el test nuevo: `remove` con actor
+  suspendido/removido sobre objetivo no-owner no lanzaba nada). Fix: guarda `actor.isActive` antes
+  de branchear en `CompanyMemberships.remove` con `InactiveActorError` nuevo (uniforme); el test
+  preexistente de owner-actor actualizado al error uniforme; `demote`/`transferOwnership` ya
+  validaban y no se tocaron. GREEN 91/91. Incidente dist-stale en el primer RED del slice (cambio
+  de rama sin rebuild) → `pretest` de build agregado al package.json del core (`7827734`), mismo
+  criterio que S20 para el paquete postgres. Assess: medium (configuration_change), diferido al
+  slice. Commits `5ac1e7c` + `7827734` en `wt/identity-15` (rebase del 15 sobre el 14 limpio).
