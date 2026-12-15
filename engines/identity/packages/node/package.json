@@ -1,0 +1,39 @@
+{
+  "name": "@pazos-dev/identity-node",
+  "version": "0.0.0",
+  "description": "Implementaciones de referencia para Node de los puertos criptograficos del motor de identidad: ScryptPasswordHasher y CryptoTokenGenerator",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pazos-dev/engines.git",
+    "directory": "engines/identity/packages/node"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "license": "MIT",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.build.json",
+    "pretest": "pnpm run build",
+    "test": "node scripts/run-tests.mjs"
+  },
+  "dependencies": {
+    "@pazos-dev/identity-core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "typescript": "5.9.3"
+  }
+}
