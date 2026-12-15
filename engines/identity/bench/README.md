@@ -160,23 +160,24 @@ pnpm --filter identity-bench run core -- --users=1000 --companies=10 --iteration
 ```
              operacion   peso    llamadas       ops/s      err%        p50        p95        p99       p999      q/op
 ----------------------  -----  ----------  ----------  --------  ---------  ---------  ---------  ---------  --------
-              register      1         100       320.5      0.00      0.380      0.737      0.981      6.269      0.00
-                 login      1         100       320.5      0.00      1.409      2.639      4.152     15.135      0.00
-      validate-session      1         100       320.5      0.00      1.211      2.133      3.767     11.689      0.00
-               refresh      1         100       320.5      0.00      1.037      1.929      2.988      8.014      0.00
- effective-permissions      1         100       320.5      0.00      0.249      0.616      1.018      3.420      0.00
-        create-company      1         100       320.5      0.00      0.394      0.956      2.353      9.898      0.00
-            add-member      1         100       320.5      0.00      0.602      3.157      8.072     12.045      0.00
-           assign-role      1         100       320.5      0.00      0.444      1.181      3.260     11.737      0.00
-         invite-member      1         100       320.5      0.00      2.220      4.116      5.127     12.270      0.00
-     accept-invitation      1         100       320.5      0.00      3.244      6.224      6.875     13.825      0.00
-      seat-calculation      1         100       320.5      0.00      0.563      0.979      1.064      3.109      0.00
-        revoke-session      1         100       320.5      0.00      0.621      1.056      1.660      2.274      0.00
-                 total     12        1200      3846.0      0.00      0.863      3.661      6.349     13.825      0.00
+              register      1         100       259.6      0.00      0.387      1.147      1.823      6.654      0.00
+                 login      1         100       259.6      0.00      1.838      4.057      5.052     16.079      0.00
+      validate-session      1         100       259.6      0.00      1.603      3.108      4.404     13.290      0.00
+               refresh      1         100       259.6      0.00      1.371      2.774      4.260      7.154      0.00
+ effective-permissions      1         100       259.6      0.00      0.241      0.581      0.793      3.730      0.00
+        create-company      1         100       259.6      0.00      0.320      0.825      1.456     10.605      0.00
+            add-member      1         100       259.6      0.00      0.653      3.168     11.549     16.913      0.00
+           assign-role      1         100       259.6      0.00      0.477      1.456      3.120     19.523      0.00
+         invite-member      1         100       259.6      0.00      2.949      5.641      7.598     16.429      0.00
+     accept-invitation      1         100       259.6      0.00      4.219      8.092      9.908     20.408      0.00
+      seat-calculation      1         100       259.6      0.00      0.696      1.259      1.548      1.727      0.00
+        revoke-session      1         100       259.6      0.00      0.830      1.752      2.743      5.535      0.00
+                 total     12        1200      3114.8      0.00      0.987      4.425      8.092     19.523      0.00
 
-medido: 0.31 s
-cpu: 0.37 s usuario + 0.02 s sistema = 125.2 % de un nucleo
-memoria: RSS 92.0 MB -> 113.6 MB, pico del proceso 113.6 MB
+medido: 0.39 s  latencia en ms; percentiles sobre las llamadas que terminaron; q/op es el promedio de consultas SQL por llamada (0.00 en core)
+
+cpu: 0.47 s usuario + 0.02 s sistema = 126.3 % de un nucleo
+memoria: RSS 94.7 MB -> 115.9 MB, pico del proceso 115.9 MB
 ```
 
 ### `core` — 10.000 usuarios, 10 compañías, concurrencia 5
@@ -188,23 +189,24 @@ pnpm --filter identity-bench run core -- --users=10000 --companies=10 --iteratio
 ```
              operacion   peso    llamadas       ops/s      err%        p50        p95        p99       p999      q/op
 ----------------------  -----  ----------  ----------  --------  ---------  ---------  ---------  ---------  --------
-              register      1         100        85.7      0.00      0.672      0.966      1.459      6.382      0.00
-                 login      1         100        85.7      0.00      6.513      8.817     12.347     23.826      0.00
-      validate-session      1         100        85.7      0.00      6.283      8.592     11.714     20.019      0.00
-               refresh      1         100        85.7      0.00      5.987      8.016     10.897     11.886      0.00
- effective-permissions      1         100        85.7      0.00      0.277      0.607      0.912      3.492      0.00
-        create-company      1         100        85.7      0.00      0.629      1.072      2.205     18.136      0.00
-            add-member      1         100        85.7      0.00      1.127     10.466     17.335     24.593      0.00
-           assign-role      1         100        85.7      0.00      0.708      4.136     12.280     23.836      0.00
-         invite-member      1         100        85.7      0.00     10.265     13.467     20.630     23.055      0.00
-     accept-invitation      1         100        85.7      0.00     14.191     18.830     25.799     28.036      0.00
-      seat-calculation      1         100        85.7      0.00      3.234      4.175      6.930     10.914      0.00
-        revoke-session      1         100        85.7      0.00      3.181      4.353      6.624     10.760      0.00
-                 total     12        1200      1028.5      0.00      3.339     14.225     18.830     25.799      0.00
+              register      1         100        60.9      0.00      0.667      4.739      5.375      6.558      0.00
+                 login      1         100        60.9      0.00     10.035     12.990     20.778     31.271      0.00
+      validate-session      1         100        60.9      0.00      9.741     12.032     20.232     28.199      0.00
+               refresh      1         100        60.9      0.00      9.327     11.178     17.078     19.550      0.00
+ effective-permissions      1         100        60.9      0.00      0.281      0.649      0.923      3.643      0.00
+        create-company      1         100        60.9      0.00      0.349      0.806      1.801     25.884      0.00
+            add-member      1         100        60.9      0.00      1.083     15.639     27.968     36.930      0.00
+           assign-role      1         100        60.9      0.00      0.722      5.342      6.643     51.267      0.00
+         invite-member      1         100        60.9      0.00     14.970     18.584     27.150     37.156      0.00
+     accept-invitation      1         100        60.9      0.00     20.143     25.274     33.138     47.684      0.00
+      seat-calculation      1         100        60.9      0.00      4.347      5.205      7.666      7.828      0.00
+        revoke-session      1         100        60.9      0.00      4.497      5.499      9.258      9.698      0.00
+                 total     12        1200       730.7      0.00      4.600     20.157     25.470     47.684      0.00
 
-medido: 1.17 s
-cpu: 1.23 s usuario + 0.03 s sistema = 108.2 % de un nucleo
-memoria: RSS 198.6 MB -> 230.3 MB, pico del proceso 230.3 MB
+medido: 1.64 s  latencia en ms; percentiles sobre las llamadas que terminaron; q/op es el promedio de consultas SQL por llamada (0.00 en core)
+
+cpu: 1.76 s usuario + 0.03 s sistema = 108.8 % de un nucleo
+memoria: RSS 196.7 MB -> 228.7 MB, pico del proceso 228.7 MB
 ```
 
 En `core` la caída de 10.000 usuarios viene de los puertos en memoria que recorren colecciones para
@@ -217,33 +219,34 @@ del dominio ni de los casos de uso.
 pnpm --filter identity-bench run postgres -- --users=1000 --companies=10 --iterations=1200 --concurrency=5
 ```
 
-Corrida medida (la segunda de dos; ver «Observación de deadlock»):
+Corrida medida el 2026-12-15 (re-medición tras T26; ver «Observación de deadlock»):
 
 ```
              operacion   peso    llamadas       ops/s      err%        p50        p95        p99       p999      q/op
 ----------------------  -----  ----------  ----------  --------  ---------  ---------  ---------  ---------  --------
-              register      1         100        29.3      0.00      7.893     10.412     12.645     37.041      6.00
-                 login      1         100        29.3      0.00     13.051     17.580     26.190     44.492     14.00
-      validate-session      1         100        29.3      0.00      3.932      5.307      7.636     37.962      4.00
-               refresh      1         100        29.3      0.00      8.407     11.796     29.880     32.906      3.00
- effective-permissions      1         100        29.3      0.00      2.220      2.851      4.634     15.311      1.00
-        create-company      1         100        29.3      0.00     14.278     20.571     25.747     40.241     15.00
-            add-member      1         100        29.3      0.00     13.145     30.049     38.033     52.199     13.00
-           assign-role      1         100        29.3      0.00     12.575     21.234     24.768     53.456     12.00
-         invite-member      1         100        29.3      0.00     18.023     27.624     32.511     87.399     12.00
-     accept-invitation      1         100        29.3      0.00     30.711     41.078     50.675    105.501     19.00
-      seat-calculation      1         100        29.3      0.00      1.351      1.801      2.529      2.895      2.00
-        revoke-session      1         100        29.3      0.00     34.829     43.596     49.156     94.537      3.00
-                 total     12        1200       351.7      0.00     12.099     35.963     43.349     94.537      8.67
+              register      1         100        30.1      0.00      6.411     10.172     12.500     36.882      6.00
+                 login      1         100        30.1      0.00     13.054     18.907     28.495     40.643     15.00
+      validate-session      1         100        30.1      0.00      3.965      5.313      9.565     32.941      4.00
+               refresh      1         100        30.1      0.00      9.300     12.401     17.621     31.219      3.00
+ effective-permissions      1         100        30.1      0.00      2.181      3.109      4.119     21.592      1.00
+        create-company      1         100        30.1      0.00     16.615     23.956     35.723     49.270     16.00
+            add-member      1         100        30.1      0.00     15.217     36.620     43.119     64.917     15.00
+           assign-role      1         100        30.1      0.00     14.764     30.677     33.690     55.981     14.00
+         invite-member      1         100        30.1      0.00     24.220     39.174     43.052     81.204     14.00
+     accept-invitation      1         100        30.1      0.00     35.371     47.910     54.391    104.054     21.00
+      seat-calculation      1         100        30.1      0.00      1.424      1.973      3.730      4.625      2.00
+        revoke-session      1         100        30.1      0.00     10.765     14.922     17.028     18.758      6.00
+                 total     12        1200       361.2      0.00     11.709     36.312     46.676     81.204      9.75
 
-medido: 3.41 s
-cpu: 1.97 s usuario + 0.38 s sistema = 69.1 % de un nucleo
-memoria: RSS 99.7 MB -> 131.5 MB, pico del proceso 131.5 MB
+medido: 3.32 s  latencia en ms; percentiles sobre las llamadas que terminaron; q/op es el promedio de consultas SQL por llamada (0.00 en core)
+
+cpu: 2.18 s usuario + 0.44 s sistema = 79.0 % de un nucleo
+memoria: RSS 98.6 MB -> 133.2 MB, pico del proceso 133.6 MB
 postgres: PostgreSQL 18.6  fsync=on  synchronous_commit=on  (durable por defecto)
 criptografia: hasher y tokens baratos (sin scrypt real)
 conexiones: 5 abiertas de 7 maximas (5 idle, 0 esperando al terminar)
-espera por bloqueos (muestreo cada 50 ms): 68 muestras, 67 con espera, max 2 locks y 3 sesiones esperando
-almacenamiento: 12.35 MB sembrados -> 14.29 MB (+1992.0 KB durante la carga)
+espera por bloqueos (muestreo cada 50 ms): 66 muestras, 48 con espera, max 2 locks y 3 sesiones esperando
+almacenamiento: 12.36 MB sembrados -> 14.32 MB (+2008.0 KB durante la carga)
 ```
 
 ### `postgres` — 10.000 usuarios, 10 compañías, concurrencia 5
@@ -255,28 +258,29 @@ pnpm --filter identity-bench run postgres -- --users=10000 --companies=10 --iter
 ```
              operacion   peso    llamadas       ops/s      err%        p50        p95        p99       p999      q/op
 ----------------------  -----  ----------  ----------  --------  ---------  ---------  ---------  ---------  --------
-              register      1         100        24.2      0.00      6.464      9.541     17.978     35.534      6.00
-                 login      1         100        24.2      0.00     12.591     19.396     23.727     40.373     14.00
-      validate-session      1         100        24.2      0.00      4.322      6.636      9.767     31.065      4.00
-               refresh      1         100        24.2      0.00     27.885     31.975     34.827     62.887      3.00
- effective-permissions      1         100        24.2      0.00      2.538      3.216      3.551     16.533      1.00
-        create-company      1         100        24.2      0.00     14.751     18.821     23.783     38.242     15.00
-            add-member      1         100        24.2      0.00     14.228     25.384     36.059     43.052     13.00
-           assign-role      1         100        24.2      0.00     12.245     20.373     30.876     55.359     12.00
-         invite-member      1         100        24.2      0.00     22.645     30.513     33.241     69.617     12.00
-     accept-invitation      1         100        24.2      0.00     38.473     46.869     52.204     77.957     19.00
-      seat-calculation      1         100        24.2      0.00      1.699      2.318      2.917      5.995      2.00
-        revoke-session      1         100        24.2      0.00     38.448     50.494     54.472     68.569      3.00
-                 total     12        1200       290.1      0.00     13.839     41.125     50.490     69.617      8.67
+              register      1         100        24.7      0.00      6.201      9.362     10.971     33.265      6.00
+                 login      1         100        24.7      0.00     13.093     17.602     22.527     41.347     15.00
+      validate-session      1         100        24.7      0.00      4.443      5.979      8.742     33.402      4.00
+               refresh      1         100        24.7      0.00     27.840     35.123     48.188     48.536      3.00
+ effective-permissions      1         100        24.7      0.00      2.410      3.095      3.491     18.416      1.00
+        create-company      1         100        24.7      0.00     15.988     22.757     43.569     46.225     16.00
+            add-member      1         100        24.7      0.00     15.782     33.923     59.057     60.868     15.00
+           assign-role      1         100        24.7      0.00     13.761     22.879     31.433     34.835     14.00
+         invite-member      1         100        24.7      0.00     22.922     32.050     42.217     76.644     14.00
+     accept-invitation      1         100        24.7      0.00     37.359     50.980     56.405     98.271     21.00
+      seat-calculation      1         100        24.7      0.00      1.926      2.433      4.334      9.990      2.00
+        revoke-session      1         100        24.7      0.00     28.747     34.424     42.505     57.320      6.00
+                 total     12        1200       296.3      0.00     14.727     38.443     48.188     76.644      9.75
 
-medido: 4.14 s
-cpu: 2.21 s usuario + 0.40 s sistema = 62.9 % de un nucleo
-memoria: RSS 178.8 MB -> 183.1 MB, pico del proceso 183.1 MB
+medido: 4.05 s  latencia en ms; percentiles sobre las llamadas que terminaron; q/op es el promedio de consultas SQL por llamada (0.00 en core)
+
+cpu: 2.38 s usuario + 0.45 s sistema = 70.0 % de un nucleo
+memoria: RSS 182.5 MB -> 190.6 MB, pico del proceso 190.6 MB
 postgres: PostgreSQL 18.6  fsync=on  synchronous_commit=on  (durable por defecto)
 criptografia: hasher y tokens baratos (sin scrypt real)
 conexiones: 5 abiertas de 7 maximas (5 idle, 0 esperando al terminar)
-espera por bloqueos (muestreo cada 50 ms): 83 muestras, 60 con espera, max 1 locks y 2 sesiones esperando
-almacenamiento: 28.62 MB sembrados -> 30.69 MB (+2112.0 KB durante la carga)
+espera por bloqueos (muestreo cada 50 ms): 81 muestras, 53 con espera, max 1 locks y 2 sesiones esperando
+almacenamiento: 28.63 MB sembrados -> 30.65 MB (+2072.0 KB durante la carga)
 ```
 
 ### `full` — 1.000 usuarios, 10 compañías, concurrencia 2, criptografía real
@@ -290,28 +294,29 @@ Cada operación tiene 10 llamadas; `register` y `login` pagan scrypt real (~230-
 ```
              operacion   peso    llamadas       ops/s      err%        p50        p95        p99       p999      q/op
 ----------------------  -----  ----------  ----------  --------  ---------  ---------  ---------  ---------  --------
-              register      1          10         3.1      0.00    247.364    263.616    263.616    263.616      6.00
-                 login      1          10         3.1      0.00    256.581    292.646    292.646    292.646     14.00
-      validate-session      1          10         3.1      0.00      4.236      9.004      9.004      9.004      4.00
-               refresh      1          10         3.1      0.00      5.972     12.162     12.162     12.162      3.00
- effective-permissions      1          10         3.1      0.00      2.115      3.171      3.171      3.171      1.00
-        create-company      1          10         3.1      0.00     14.844     24.519     24.519     24.519     15.00
-            add-member      1          10         3.1      0.00     12.995     22.193     22.193     22.193     13.00
-           assign-role      1          10         3.1      0.00     11.407     22.056     22.056     22.056     12.00
-         invite-member      1          10         3.1      0.00     21.092     36.009     36.009     36.009     12.00
-     accept-invitation      1          10         3.1      0.00     26.616     39.233     39.233     39.233     19.00
-      seat-calculation      1          10         3.1      0.00      1.638      3.725      3.725      3.725      2.00
-        revoke-session      1          10         3.1      0.00     15.678     24.361     24.361     24.361      3.00
-                 total     12         120        37.7      0.00     14.560    256.581    263.616    292.646      8.67
+              register      1          10         3.2      0.00    252.726    277.562    277.562    277.562      6.00
+                 login      1          10         3.2      0.00    254.263    273.960    273.960    273.960     15.00
+      validate-session      1          10         3.2      0.00      4.264      6.384      6.384      6.384      4.00
+               refresh      1          10         3.2      0.00      5.736      8.941      8.941      8.941      3.00
+ effective-permissions      1          10         3.2      0.00      2.411      3.279      3.279      3.279      1.00
+        create-company      1          10         3.2      0.00     16.768     25.246     25.246     25.246     16.00
+            add-member      1          10         3.2      0.00     12.937     25.621     25.621     25.621     15.00
+           assign-role      1          10         3.2      0.00     11.272     19.965     19.965     19.965     14.00
+         invite-member      1          10         3.2      0.00     20.722     34.395     34.395     34.395     14.00
+     accept-invitation      1          10         3.2      0.00     26.667     40.662     40.662     40.662     21.00
+      seat-calculation      1          10         3.2      0.00      1.579      2.645      2.645      2.645      2.00
+        revoke-session      1          10         3.2      0.00      6.815     10.698     10.698     10.698      6.00
+                 total     12         120        38.1      0.00     12.026    255.340    273.960    277.562      9.75
 
-medido: 3.18 s
-cpu: 4.79 s usuario + 0.50 s sistema = 166.4 % de un nucleo
-memoria: RSS 97.6 MB -> 102.7 MB, pico del proceso 166.4 MB
+medido: 3.15 s  latencia en ms; percentiles sobre las llamadas que terminaron; q/op es el promedio de consultas SQL por llamada (0.00 en core)
+
+cpu: 4.76 s usuario + 0.51 s sistema = 167.4 % de un nucleo
+memoria: RSS 101.3 MB -> 110.1 MB, pico del proceso 173.9 MB
 postgres: PostgreSQL 18.6  fsync=on  synchronous_commit=on  (durable por defecto)
 criptografia: ScryptPasswordHasher (default N=32768,r=8,p=1, maxConcurrency=4) + CryptoTokenGenerator reales
 conexiones: 2 abiertas de 4 maximas (2 idle, 0 esperando al terminar)
-espera por bloqueos (muestreo cada 50 ms): 64 muestras, 9 con espera, max 0 locks y 1 sesiones esperando
-almacenamiento: 12.08 MB sembrados -> 12.36 MB (+296.0 KB durante la carga)
+espera por bloqueos (muestreo cada 50 ms): 63 muestras, 5 con espera, max 0 locks y 1 sesiones esperando
+almacenamiento: 12.08 MB sembrados -> 12.38 MB (+304.0 KB durante la carga)
 ```
 
 ### `crypto` — costo de las operaciones criptográficas
@@ -321,19 +326,19 @@ pnpm --filter identity-bench run crypto
 ```
 
 ```
-scrypt parametros: N=32768 r=8 p=1 keyLength=64 maxConcurrency=4  scrypt-iteraciones=5  token-iteraciones=20000
+scrypt parametros: N=32768 r=8 p=1 keyLength=64 maxConcurrency=4  scrypt-iteraciones=5  token-iteraciones=20000  fecha=2026-12-15T10:05:15.612Z
 
                                  tarea   llamadas         ops/s         p50         p95         p99
 --------------------------------------  ---------  ------------  ----------  ----------  ----------
-                           scrypt hash          5           4.1     241.264     248.765     248.765
-                         scrypt verify          5           4.2     234.402     241.166     241.166
-            scrypt verify contra decoy          5           4.3     236.484     237.095     237.095
-token issue (CSPRNG 256 bits + sha256)     20.000       93237.4       0.008       0.013       0.024
-                   token hash (sha256)     20.000      283055.1       0.002       0.004       0.006
+                           scrypt hash          5           4.1     246.956     254.678     254.678
+                         scrypt verify          5           4.2     237.564     239.576     239.576
+            scrypt verify contra decoy          5           4.6     218.704     245.126     245.126
+token issue (CSPRNG 256 bits + sha256)     20.000       95123.4       0.008       0.013       0.025
+                   token hash (sha256)     20.000      311634.3       0.002       0.003       0.005
 
-medido: 4.60 s
-cpu: 4.27 s usuario + 0.41 s sistema = 101.7 % de un nucleo
-memoria: RSS 69.5 MB -> 76.6 MB, pico del proceso 101.6 MB
+medido: 4.53 s  latencia en ms
+cpu: 4.23 s usuario + 0.37 s sistema = 101.4 % de un nucleo
+memoria: RSS 68.6 MB -> 78.9 MB, pico del proceso 100.8 MB
 ```
 
 ### Observación de deadlock en la primera corrida mixta de PostgreSQL 1k
@@ -389,9 +394,9 @@ SQLSTATE 40P01.
   pendientes) y las mutaciones con bloqueo de compañía incluyen la transacción, el
   `FOR NO KEY UPDATE`, las lecturas de cupo y las escrituras de auditoría.
 - La diferencia entre `core` y `postgres` con el mismo seed y la misma carga mixta es el costo del
-  adaptador y de PostgreSQL: en 1k, ~3.846 ops/s agregadas en memoria contra ~352 ops/s por
+  adaptador y de PostgreSQL: en 1k, ~3.115 ops/s agregadas en memoria contra ~361 ops/s por
   PostgreSQL con 5 conexiones y durabilidad real.
-- `refresh` en el seed de 10k midió p50 27,9 ms contra 8,4 ms en 1k en esta máquina; la corrida no
+- `refresh` en el seed de 10k midió p50 27,84 ms contra 9,3 ms en 1k en esta máquina; la corrida no
   tuvo errores y no se investigó como regresión en T17 (el bench reporta el número crudo).
 - La criptografía domina `register` y `login`: ~235-260 ms de p50 por scrypt con `N=32768, r=8, p=1`
   en esta máquina, contra ~0,1 ms de `register`/login en los modos con hasher barato. El resto de las

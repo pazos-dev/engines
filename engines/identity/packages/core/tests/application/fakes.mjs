@@ -282,6 +282,11 @@ export function createUnitOfWork() {
       locked.push(typeof userId === "string" ? userId : userId.value);
       return enter(work);
     },
+    async runLockedWithCompanies(userId, _companyIds, work) {
+      calls.runLocked += 1;
+      locked.push(typeof userId === "string" ? userId : userId.value);
+      return enter(work);
+    },
   };
 }
 
@@ -756,7 +761,7 @@ export function buildSession({
  * dos usuarios distintos no se esperan.
  */
 export function createUserUnitOfWork({ journal, resources = [] } = {}) {
-  const calls = { runLocked: 0 };
+  const calls = { run: 0, runLocked: 0 };
   const locks = [];
   const waiting = new Map();
   const held = new Set();
@@ -820,6 +825,20 @@ export function createUserUnitOfWork({ journal, resources = [] } = {}) {
     calls,
     locks,
     companyLocks,
+    async run(work) {
+      calls.run += 1;
+      const snapshots = resources.map((resource) => resource.snapshot());
+
+      try {
+        return await work();
+      } catch (error) {
+        for (let index = resources.length - 1; index >= 0; index -= 1) {
+          resources[index].restore(snapshots[index]);
+        }
+
+        throw error;
+      }
+    },
     async runLocked(userId, work) {
       const ownsUser = owns(userId.value);
 

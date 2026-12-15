@@ -146,6 +146,7 @@ export class AssignRole {
     } catch (error) {
       if (
         error instanceof ActorContextError ||
+        error instanceof OwnershipError ||
         error instanceof RoleManagementError ||
         error instanceof CompanyManagementError
       ) {

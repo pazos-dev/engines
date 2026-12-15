@@ -85,6 +85,16 @@ function trackingUnitOfWork() {
         depth -= 1;
       }
     },
+    async runLockedWithCompanies(userId, _companyIds, work) {
+      locked.push(userId.value);
+      depth += 1;
+
+      try {
+        return await work();
+      } finally {
+        depth -= 1;
+      }
+    },
   };
 }
 

@@ -12,9 +12,5 @@ export function runLockedForUser<T>(
     (left, right) => left.value.localeCompare(right.value),
   );
 
-  if (unitOfWork.runLockedWithCompanies !== undefined) {
-    return unitOfWork.runLockedWithCompanies(userId, sorted, work);
-  }
-
-  return unitOfWork.runLocked(userId, work);
+  return unitOfWork.runLockedWithCompanies(userId, sorted, work);
 }

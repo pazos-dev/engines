@@ -180,6 +180,7 @@ integrationTest(
       const untransacted = {
         run: (work) => work(),
         runLocked: (_userId, work) => work(),
+        runLockedWithCompanies: (_userId, _companyIds, work) => work(),
       };
 
       await assert.rejects(() =>
@@ -280,7 +281,11 @@ integrationTest(
 
       // El control: la misma unidad de trabajo, sin la transaccion ni el bloqueo. Si el login no abre su
       // propia transaccion, la revocacion queda escrita y el alta no, y el usuario se queda sin nada.
-      const untransacted = { run: (work) => work(), runLocked: (_userId, work) => work() };
+      const untransacted = {
+        run: (work) => work(),
+        runLocked: (_userId, work) => work(),
+        runLockedWithCompanies: (_userId, _companyIds, work) => work(),
+      };
       const collidingTokens = {
         issue: async () => ({ token: "collision-token", tokenHash: live.tokenHash }),
         hash: adapter.tokens.hash,

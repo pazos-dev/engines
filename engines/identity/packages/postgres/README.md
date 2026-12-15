@@ -135,8 +135,10 @@ Una sesión vencida y sin revocar sigue siendo una fila no terminada hasta que e
 lo llama antes del alta. Con la política configurable, el adaptador expone `countLiveByUser` como lectura
 estrecha y respalda la convivencia con el índice parcial no único `session_live_idx`
 (`revoked_at is null and closed_at is null`); el core serializa por usuario y aplica el tope. Todas las
-lecturas y escrituras de sesión viva usan el mismo predicado que `Session.isActiveAt`, incluido
-`issued_at <= now`, así que una fila emitida en el futuro no cuenta, no se lista y no se revoca.
+lecturas de sesión viva (conteo, listado, validación) usan el mismo predicado que `Session.isActiveAt`,
+incluido `issued_at <= now`, así que una fila emitida en el futuro no cuenta ni se lista; las revocaciones
+usan el predicado revocable `REVOCABLE_SESSION` (sin `issued_at <= now`, con token esperado y liveness), así
+que una fila emitida en el futuro sí se puede revocar (T25).
 
 `PgAuditWriter` escribe `security_audit` con la entrada cerrada del core: `action`, `resource`, actor
 y compañía opcionales (claves foráneas), `changes` como arreglo jsonb, `result` (`accepted`/`rejected`),
