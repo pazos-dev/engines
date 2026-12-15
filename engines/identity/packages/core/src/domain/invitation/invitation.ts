@@ -3,6 +3,7 @@ import type { CompanyId } from "../shared/value-objects/company-id.js";
 import type { Email } from "../shared/value-objects/email.js";
 import type { InvitationId } from "../shared/value-objects/invitation-id.js";
 import { RoleId } from "../shared/value-objects/role-id.js";
+import { UserId } from "../shared/value-objects/user-id.js";
 import type { InvitationProps, InvitationStatus } from "./dto.js";
 import { InvitationError } from "./errors.js";
 import { InvitationRules } from "./rules.js";
@@ -22,7 +23,10 @@ export class Invitation {
   readonly roleIds: readonly RoleId[];
   readonly status: InvitationStatus;
   readonly tokenHash: string;
+  readonly invitedByUserId: UserId | undefined;
   readonly #expiresAt: number;
+  readonly #acceptedAt: number | undefined;
+  readonly #revokedAt: number | undefined;
 
   constructor(props: InvitationProps) {
     // Un estado ausente se completa con `pending`. Uno presente pero invalido, `null` incluido, no.
@@ -40,12 +44,30 @@ export class Invitation {
       throw InvitationError.invalidTokenHash();
     }
 
+    if (props.invitedByUserId !== undefined && !(props.invitedByUserId instanceof UserId)) {
+      throw InvitationError.invalidInvitedBy(props.invitedByUserId);
+    }
+
+    this.#acceptedAt = Invitation.terminalInstant(
+      "acceptedAt",
+      props.acceptedAt,
+      status,
+      status === "accepted",
+    );
+    this.#revokedAt = Invitation.terminalInstant(
+      "revokedAt",
+      props.revokedAt,
+      status,
+      status === "revoked",
+    );
+
     this.id = props.id;
     this.companyId = props.companyId;
     this.email = props.email;
     this.status = status;
     this.tokenHash = TextRules.normalizeText(props.tokenHash);
     this.roleIds = Invitation.normalizeRoleIds(props.roleIds);
+    this.invitedByUserId = props.invitedByUserId;
     // Se guarda el instante, no el `Date` recibido: un `Date` es mutable y `Object.freeze` no lo
     // congela, asi que quien lo paso no puede mover el vencimiento por detras.
     this.#expiresAt = props.expiresAt.getTime();
@@ -55,6 +77,14 @@ export class Invitation {
   /** El instante de vencimiento guardado, como copia. */
   get expiresAt(): Date {
     return new Date(this.#expiresAt);
+  }
+
+  get acceptedAt(): Date | undefined {
+    return this.#acceptedAt === undefined ? undefined : new Date(this.#acceptedAt);
+  }
+
+  get revokedAt(): Date | undefined {
+    return this.#revokedAt === undefined ? undefined : new Date(this.#revokedAt);
   }
 
   /**
@@ -78,7 +108,7 @@ export class Invitation {
   accept(now: Date): Invitation {
     this.assertAcceptable(now);
 
-    return this.transitionTo("accepted");
+    return this.transitionTo("accepted", { acceptedAt: new Date(now.getTime()) });
   }
 
   /**
@@ -93,7 +123,7 @@ export class Invitation {
       throw InvitationError.expired(this.expiresAt);
     }
 
-    return this.transitionTo("revoked");
+    return this.transitionTo("revoked", { revokedAt: new Date(now.getTime()) });
   }
 
   /** Vencer es terminal y libera el lugar; solo tiene sentido cuando ya vencio. */
@@ -129,7 +159,10 @@ export class Invitation {
     }
   }
 
-  private transitionTo(status: InvitationStatus): Invitation {
+  private transitionTo(
+    status: InvitationStatus,
+    terminal: { readonly acceptedAt?: Date; readonly revokedAt?: Date } = {},
+  ): Invitation {
     if (!InvitationRules.canTransition(this.status, status)) {
       throw InvitationError.cannotTransition(this.status, status);
     }
@@ -142,6 +175,9 @@ export class Invitation {
       status,
       expiresAt: this.expiresAt,
       tokenHash: this.tokenHash,
+      ...(this.invitedByUserId === undefined ? {} : { invitedByUserId: this.invitedByUserId }),
+      ...(terminal.acceptedAt === undefined ? {} : { acceptedAt: terminal.acceptedAt }),
+      ...(terminal.revokedAt === undefined ? {} : { revokedAt: terminal.revokedAt }),
     });
   }
 
@@ -171,5 +207,26 @@ export class Invitation {
     }
 
     return Object.freeze(unique);
+  }
+
+  private static terminalInstant(
+    field: string,
+    value: Date | undefined,
+    status: InvitationStatus,
+    matchesStatus: boolean,
+  ): number | undefined {
+    if (value === undefined) {
+      return undefined;
+    }
+
+    if (!InvitationRules.isInstant(value)) {
+      throw InvitationError.invalidInstant(field, value);
+    }
+
+    if (!matchesStatus) {
+      throw InvitationError.timestampMismatch(field, status);
+    }
+
+    return value.getTime();
   }
 }

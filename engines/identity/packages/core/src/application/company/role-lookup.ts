@@ -86,11 +86,19 @@ export function requireInvitableRoles(
   actor: ActorContext,
   ownerRoleId: RoleId,
 ): void {
+  requireNotOwnershipRoles(roles, ownerRoleId);
+  requireGrantableRoles(roles, actor, ownerRoleId);
+}
+
+/**
+ * A3/S9: el rol `owner` no se promete nunca, ni siquiera por una invitacion vieja sin emisor
+ * persistido. La regla se comparte con `requireInvitableRoles` para que emitir, reenviar y aceptar
+ * no tengan tres definiciones distintas de lo mismo.
+ */
+export function requireNotOwnershipRoles(roles: readonly Role[], ownerRoleId: RoleId): void {
   for (const role of roles) {
     if (RoleGrantRules.isOwnershipRole(role.id, ownerRoleId)) {
       throw RoleManagementError.ownershipRoleNotInvitable(role.name);
     }
   }
-
-  requireGrantableRoles(roles, actor, ownerRoleId);
 }

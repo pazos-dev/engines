@@ -1,6 +1,15 @@
 import { Invitation } from "../../domain/invitation/index.js";
-import { CompanyId, INVITATION_TTL_MS, InvitationId } from "../../domain/shared/index.js";
-import type { CompanyUnitOfWork } from "../company/index.js";
+import type { PermissionCatalog } from "../../domain/permission/index.js";
+import { CompanyId, INVITATION_TTL_MS, InvitationId, RoleId } from "../../domain/shared/index.js";
+import type { ActorContextPorts, ActorContextProps } from "../authorization/actor-context.js";
+import { resolveActorContext } from "../authorization/actor-context.js";
+import type { CompanyPermissionRepository } from "../authorization/ports.js";
+import type {
+  CompanyRoleReader,
+  CompanyUnitOfWork,
+  MembershipRepository,
+} from "../company/index.js";
+import { requireCompanyRoles, requireInvitableRoles } from "../company/role-lookup.js";
 import { AuditEntry, IdentityEvents } from "../shared/index.js";
 import type {
   AuditWriter,
@@ -12,10 +21,14 @@ import type {
 import { InvitationManagementError } from "./errors.js";
 import type { InvitationRepository } from "./ports.js";
 
-/** A que invitacion de que compania se le emite un token nuevo. */
+/** A que invitacion de que compania se le emite un token nuevo (A2, A3). */
 export interface ResendInvitationInput {
   readonly companyId: string;
   readonly invitationId: string;
+  /** El rol `owner` de la compania, por id: una invitacion no entrega el gobierno (A3). */
+  readonly ownerRoleId: string;
+  /** Quien reenvia: se resuelve adentro del bloqueo y decide si los roles siguen siendo otorgables. */
+  readonly actor: ActorContextProps;
   readonly correlationId?: string | undefined;
 }
 
@@ -31,7 +44,7 @@ export interface ResendInvitationResult {
 }
 
 /**
- * Reenviar una invitacion: revocar la pendiente y emitir un token nuevo (S5, D19).
+ * Reenviar una invitacion: revocar la pendiente y emitir un token nuevo (S5, S9, S19, A2, A3).
  *
  * **El asiento no se mueve, y por eso no se consulta el cupo.** Reenviar es para el invitado que
  * perdio el correo, no para sumar a alguien: una reserva se libera y la reposicion toma el mismo
@@ -41,6 +54,11 @@ export interface ResendInvitationResult {
  *
  * El bloqueo si es obligatorio (D16, L25): sin el, el revocar-y-emitir podria cruzarse con un alta
  * concurrente que ve el asiento libre en el medio.
+ *
+ * S9/T11: antes de revocar se revalidan los roles invitados contra la compania y contra el actor que
+ * reenvia. Un rol borrado, uno de otra compania, el rol `owner` o uno cuyos permisos hoy exceden al
+ * emisor se rechazan sin tocar la invitacion vieja: reenviar no puede convertirse en el camino para
+ * prometer un privilegio que `InviteMember` ya no permitiria.
  *
  * El token viejo muere con la revocacion: solo la fila nueva, pendiente, tiene el hash que se puede
  * presentar. Se emite una invitacion nueva en vez de reescribir la vieja para conservar cuantas veces
@@ -54,7 +72,11 @@ export class ResendInvitation {
   private constructor() {}
 
   static async execute(
+    memberships: MembershipRepository,
+    roles: CompanyRoleReader,
     invitations: InvitationRepository,
+    companyPermissions: CompanyPermissionRepository,
+    catalog: PermissionCatalog,
     unitOfWork: CompanyUnitOfWork,
     tokens: TokenGenerator,
     ids: IdGenerator,
@@ -64,8 +86,11 @@ export class ResendInvitation {
   ): Promise<ResendInvitationResult> {
     const companyId = new CompanyId(input.companyId);
     const invitationId = new InvitationId(input.invitationId);
+    const ownerRoleId = new RoleId(input.ownerRoleId);
+    const ports: ActorContextPorts = { memberships, roles, companyPermissions, catalog };
 
     return unitOfWork.runLocked(companyId, async () => {
+      const actor = await resolveActorContext(ports, input.actor, companyId);
       const current = await invitations.findById(companyId, invitationId);
 
       if (current === null) {
@@ -73,6 +98,10 @@ export class ResendInvitation {
       }
 
       const now = clock.now();
+      const granted = await requireCompanyRoles(roles, companyId, current.roleIds);
+
+      requireInvitableRoles(granted, actor, ownerRoleId);
+
       const revoked = current.revoke(now);
       const issued = await tokens.issue();
       const replacement = new Invitation({
@@ -82,6 +111,7 @@ export class ResendInvitation {
         roleIds: current.roleIds,
         expiresAt: new Date(now.getTime() + INVITATION_TTL_MS),
         tokenHash: issued.tokenHash,
+        invitedByUserId: actor.userId,
       });
 
       await invitations.update(revoked);
@@ -93,6 +123,7 @@ export class ResendInvitation {
           resourceType: "invitation",
           resourceId: replacement.id.value,
           occurredAt: now.getTime(),
+          actorUserId: actor.userId.value,
           companyId: companyId.value,
           changes: [
             {

@@ -19,6 +19,7 @@ import {
   countWhere,
   fixedClock,
   membershipOf,
+  roleIdOf,
   seedCompany,
   seedRole,
   seedUser,
@@ -163,10 +164,20 @@ integrationTest(
 
       // Control positivo: el mismo llamado entra en cuanto el asiento se libera, asi que el rechazo de
       // arriba fue por el cupo y no porque invitar este roto en esta compania.
-      await RevokeInvitation.execute(adapter.invitations, adapter.companyWork, fixedClock(T0), {
-        companyId: company.id,
-        invitationId: entered(results)[0].value.invitation.id.value,
-      });
+      await RevokeInvitation.execute(
+        adapter.memberships,
+        adapter.roles,
+        adapter.invitations,
+        adapter.companyPermissions,
+        adapter.catalog,
+        adapter.companyWork,
+        fixedClock(T0),
+        {
+          companyId: company.id,
+          invitationId: entered(results)[0].value.invitation.id.value,
+          actor: actorOf(company, ownerMembership),
+        },
+      );
 
       const invited = await inviting(
         adapter,
@@ -318,8 +329,11 @@ integrationTest(
         adapter.users,
         adapter.memberships,
         adapter.roles,
+        { ownerRoleId: async () => roleIdOf(ownerRole.id) },
         adapter.invitations,
         adapter.challenges,
+        adapter.companyPermissions,
+        adapter.catalog,
         adapter.companyWork,
         adapter.tokens,
         adapter.ids,

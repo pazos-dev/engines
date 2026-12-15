@@ -9,6 +9,7 @@ import {
   InvitationId,
   InvitationIdError,
   RoleId,
+  UserId,
 } from "../../dist/index.js";
 
 const EXPIRES_AT = new Date("2027-03-01T12:00:00.000Z");
@@ -301,4 +302,56 @@ test("the expiry instant is required and must be a real date, and so must be eve
       );
     }
   }
+});
+
+test("accepting and revoking record their instants and preserve the inviter", () => {
+  const inviter = new UserId("user-inviter");
+  const pending = anInvitation({ invitedByUserId: inviter });
+
+  assert.ok(pending.invitedByUserId.equals(inviter));
+  assert.equal(pending.acceptedAt, undefined);
+  assert.equal(pending.revokedAt, undefined);
+
+  const accepted = pending.accept(BEFORE);
+  assert.equal(accepted.acceptedAt.getTime(), BEFORE.getTime());
+  assert.equal(accepted.revokedAt, undefined);
+  assert.ok(accepted.invitedByUserId.equals(inviter));
+
+  const revoked = pending.revoke(BEFORE);
+  assert.equal(revoked.revokedAt.getTime(), BEFORE.getTime());
+  assert.equal(revoked.acceptedAt, undefined);
+  assert.ok(revoked.invitedByUserId.equals(inviter));
+
+  // Las fechas devueltas son copias: mutarlas no cambia el agregado.
+  accepted.acceptedAt.setTime(0);
+  revoked.revokedAt.setTime(0);
+  assert.equal(accepted.acceptedAt.getTime(), BEFORE.getTime());
+  assert.equal(revoked.revokedAt.getTime(), BEFORE.getTime());
+});
+
+test("the inviter and terminal instants are validated and consistent with the status", () => {
+  for (const invitedByUserId of [null, "user-1", 7]) {
+    assert.throws(
+      () => anInvitation({ invitedByUserId }),
+      (error) => assertInvitationError(error, "InvalidInvitationInviterError", /inviter/),
+    );
+  }
+
+  for (const field of ["acceptedAt", "revokedAt"]) {
+    for (const value of [null, "2027-03-01T12:00:00.000Z", 0, new Date(Number.NaN)]) {
+      assert.throws(
+        () => anInvitation({ [field]: value }),
+        (error) => assertInvitationError(error, "InvalidInvitationInstantError", new RegExp(field)),
+      );
+    }
+  }
+
+  assert.throws(
+    () => anInvitation({ status: "pending", acceptedAt: BEFORE }),
+    (error) => assertInvitationError(error, "InvitationTimestampMismatchError", /acceptedAt/),
+  );
+  assert.throws(
+    () => anInvitation({ status: "accepted", revokedAt: BEFORE }),
+    (error) => assertInvitationError(error, "InvitationTimestampMismatchError", /revokedAt/),
+  );
 });

@@ -2,6 +2,7 @@ import type { CompanyId } from "../shared/value-objects/company-id.js";
 import type { Email } from "../shared/value-objects/email.js";
 import type { InvitationId } from "../shared/value-objects/invitation-id.js";
 import type { RoleId } from "../shared/value-objects/role-id.js";
+import type { UserId } from "../shared/value-objects/user-id.js";
 
 /**
  * Estados de la invitacion (D30). `pending` es el unico estado no terminal: la invitacion emitida
@@ -30,4 +31,10 @@ export interface InvitationProps {
    * secreto bearer que se manda una vez y se guarda como hash.
    */
   readonly tokenHash: string;
+  /** Quien emitio la invitacion, cuando el caso de uso lo conoce (S9, T11). */
+  readonly invitedByUserId?: UserId;
+  /** Cuando se acepto. Ausente mientras no sea aceptada; presente pero invalido es un error. */
+  readonly acceptedAt?: Date;
+  /** Cuando se revoco. Ausente mientras no sea revocada; presente pero invalido es un error. */
+  readonly revokedAt?: Date;
 }

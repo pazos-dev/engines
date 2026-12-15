@@ -9,9 +9,11 @@ import type { Queryable, SchemaTarget } from "../schema.js";
  * El SQL de las versiones 1 y 2 sigue viviendo en `src/schema/`: el baseline es todo lo anterior a
  * `135-session-ending.sql` y la version 2 es ese delta. La version 3 agrega a `security_audit` las
  * columnas de resultado y correlacion (S6/A6), la version 4 reemplaza el indice unico parcial de
- * sesion por uno no unico y agrega la etiqueta opcional de dispositivo (S22/A16), y la version 5 crea
- * la tabla de claves de idempotencia (S7/A7/D43). Una base vacia aplica las cinco y una base legada
- * se adopta sin perder filas. El lock y cada transaccion son del motor, no del host.
+ * sesion por uno no unico y agrega la etiqueta opcional de dispositivo (S22/A16), la version 5 crea
+ * la tabla de claves de idempotencia (S7/A7/D43), y la version 6 cierra las invitaciones pendientes
+ * vencidas o duplicadas y crea el indice unico parcial por compania y correo (S9/T11). Una base vacia
+ * aplica las seis y una base legada se adopta sin perder filas. El lock y cada transaccion son del
+ * motor, no del host.
  */
 export interface SchemaMigration {
   readonly version: number;
@@ -37,6 +39,7 @@ export class SchemaMigrationError extends Error {
 
 const SESSION_ENDING_FILE = "135-session-ending.sql";
 const IDEMPOTENCY_TABLE = "idempotency_key";
+const INVITATION_PENDING_EMAIL_INDEX = "invitation_pending_email_uk";
 const LOCK_KEY = "identity:schema_migration";
 
 /** El delta de S6/A6: resultado y correlacion de cada entrada de auditoria. */
@@ -95,6 +98,38 @@ const IDEMPOTENCY_KEY_SQL = `create table idempotency_key (
 
 create index idempotency_key_expires_idx on idempotency_key (expires_at);`;
 
+/**
+ * El delta de S9/T11: una sola invitacion pendiente por compania y correo.
+ *
+ * Las pendientes ya vencidas se marcan `expired` y, si habia duplicados vigentes del mismo correo, se
+ * conserva el mas reciente y los anteriores pasan a `revoked`. Asi el indice unico parcial se puede
+ * crear sobre datos existentes sin borrar historia. El caso de uso ademas cierra vencidas antes de
+ * insertar, porque el predicado del indice no puede usar `now()`.
+ */
+const INVITATION_PENDING_EMAIL_SQL = `update invitation
+  set status = 'expired'
+  where status = 'pending' and expires_at <= now();
+
+with pending_duplicates as (
+  select id,
+         row_number() over (
+           partition by company_id, email_normalized
+           order by created_at desc, id desc
+         ) as position
+    from invitation
+   where status = 'pending'
+)
+update invitation
+  set status = 'revoked',
+      revoked_at = coalesce(revoked_at, now())
+  from pending_duplicates
+  where invitation.id = pending_duplicates.id
+    and pending_duplicates.position > 1;
+
+create unique index invitation_pending_email_uk
+  on invitation (company_id, email_normalized)
+  where status = 'pending';`;
+
 function checksumOf(sql: string): string {
   return createHash("sha256").update(sql).digest("hex");
 }
@@ -145,6 +180,12 @@ function buildMigrations(): readonly SchemaMigration[] {
       name: "idempotency-key",
       sql: IDEMPOTENCY_KEY_SQL,
       checksum: checksumOf(IDEMPOTENCY_KEY_SQL),
+    }),
+    Object.freeze({
+      version: 6,
+      name: "invitation-pending-email",
+      sql: INVITATION_PENDING_EMAIL_SQL,
+      checksum: checksumOf(INVITATION_PENDING_EMAIL_SQL),
     }),
   ]);
 }
@@ -254,6 +295,19 @@ async function migrateLocked(client: Queryable): Promise<readonly number[]> {
       );
     }
 
+    const expectsPendingEmailIndex = recorded.includes(6);
+    const hasPendingEmailIndex = await indexExists(client, INVITATION_PENDING_EMAIL_INDEX);
+
+    if (expectsPendingEmailIndex !== hasPendingEmailIndex) {
+      throw new SchemaMigrationError(
+        "SCHEMA_MIGRATION_STATE_UNKNOWN",
+        `schema_migration records versions up to ${recorded.at(-1)}, which expect the ` +
+          `${INVITATION_PENDING_EMAIL_INDEX} index to be ` +
+          `${expectsPendingEmailIndex ? "present" : "absent"}, but it is ` +
+          `${hasPendingEmailIndex ? "present" : "absent"}`,
+      );
+    }
+
     await applyPending(client, migrations, recorded);
     return pendingVersions(migrations, recorded);
   }
@@ -301,6 +355,19 @@ async function migrateLocked(client: Queryable): Promise<readonly number[]> {
     adopted = migrations.slice(0, 5);
   }
 
+  const hasPendingEmailIndex = await indexExists(client, INVITATION_PENDING_EMAIL_INDEX);
+
+  if (hasPendingEmailIndex) {
+    if (adopted.length !== 5) {
+      throw new SchemaMigrationError(
+        "SCHEMA_MIGRATION_STATE_UNKNOWN",
+        "the legacy schema has the invitation pending email index without the deltas that precede it",
+      );
+    }
+
+    adopted = migrations.slice(0, 6);
+  }
+
   const adoptedVersions = adopted.map((migration) => migration.version);
 
   await adoptLedger(client, adopted);
@@ -345,6 +412,16 @@ async function relationExists(client: Queryable, name: string): Promise<boolean>
   );
 
   return result.rows[0]?.name !== null && result.rows[0]?.name !== undefined;
+}
+
+async function indexExists(client: Queryable, name: string): Promise<boolean> {
+  const result = await client.query<{ name: string }>(
+    `select indexname as name from pg_indexes
+      where schemaname = current_schema() and indexname = $1`,
+    [name],
+  );
+
+  return result.rows.length === 1;
 }
 
 async function readLedger(client: Queryable): Promise<readonly LedgerRow[]> {

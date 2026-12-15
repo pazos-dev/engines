@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { Membership, User } from "../../dist/index.js";
 import { buildMembership } from "./company-fakes.mjs";
-import { buildUser, createInvitationWorld } from "./invitation-world.mjs";
+import { buildUser, createInvitationWorld, OWNER_ROLE, OWNER_USER } from "./invitation-world.mjs";
 
 const COMPANY = "company-1";
 const INVITED = "invited@example.com";
@@ -160,4 +160,108 @@ test("acceptInvitation refuses a user who already has a membership in the compan
 
   assert.equal(world.memberships.size(), 2);
   assert.equal(world.invitations.byId("invitation-1").status, "pending");
+});
+
+test("acceptInvitation records the acceptance instant and preserves the inviter", async () => {
+  const world = createInvitationWorld();
+  await world.seedInvitation({ invitedByUserId: OWNER_USER });
+
+  const { invitation } = await world.accept();
+
+  assert.equal(invitation.acceptedAt.getTime(), world.clock.now().getTime());
+  assert.equal(invitation.invitedByUserId.value, OWNER_USER);
+  assert.equal(
+    world.invitations.byId("invitation-1").acceptedAt.getTime(),
+    invitation.acceptedAt.getTime(),
+  );
+});
+
+test("acceptInvitation rejects roles whose permissions now exceed the persisted inviter", async () => {
+  const world = createInvitationWorld({
+    roles: [
+      { id: OWNER_ROLE, permissionKeys: ["inventory.stock.read"] },
+      { id: "r-member", permissionKeys: ["inventory.stock.read"] },
+    ],
+  });
+  await world.seedInvitation({ invitedByUserId: OWNER_USER, roleIds: ["r-member"] });
+
+  // El rol cambio entre la emision y la aceptacion: ahora concede mas de lo que el emisor alcanza.
+  world.roles.set({
+    id: "r-member",
+    permissionKeys: ["inventory.stock.read", "contability.entry.write"],
+  });
+
+  await rejectsWith(world.accept(), "RoleEscalationDeniedError");
+
+  assert.equal(world.memberships.calls.insert, 0);
+  assert.equal(world.users.calls.insert, 0);
+  assert.equal(world.invitations.byId("invitation-1").status, "pending");
+});
+
+test("acceptInvitation refuses an invitation whose inviter is no longer eligible", async () => {
+  const suspended = createInvitationWorld({
+    memberships: [
+      buildMembership({
+        id: "membership-inviter",
+        userId: "user-inviter",
+        roleIds: [OWNER_ROLE],
+        status: "suspended",
+      }),
+    ],
+  });
+  await suspended.seedInvitation({ invitedByUserId: "user-inviter" });
+
+  await rejectsWith(suspended.accept(), "InvitationInviterNotEligibleError");
+  assert.equal(suspended.memberships.calls.insert, 0);
+  assert.equal(suspended.invitations.byId("invitation-1").status, "pending");
+
+  const missing = createInvitationWorld();
+  await missing.seedInvitation({ invitedByUserId: "user-ghost" });
+
+  await rejectsWith(missing.accept(), "InvitationInviterNotEligibleError");
+  assert.equal(missing.memberships.calls.insert, 0);
+});
+
+test("acceptInvitation refuses an invitation that promises the ownership role", async () => {
+  const world = createInvitationWorld();
+  await world.seedInvitation({ roleIds: [OWNER_ROLE] });
+
+  await rejectsWith(world.accept(), "OwnershipRoleNotInvitableError");
+
+  assert.equal(world.memberships.calls.insert, 0);
+  assert.equal(world.invitations.byId("invitation-1").status, "pending");
+});
+
+test("acceptInvitation rejects a suspended or deleted existing account without touching it", async () => {
+  for (const status of ["suspended", "deleted"]) {
+    const world = createInvitationWorld({ users: [buildUser({ id: "user-known", status })] });
+    await world.seedInvitation();
+
+    await rejectsWith(world.accept(), "InvitationRecipientNotActiveError");
+
+    assert.equal(world.users.calls.insert, 0, `${status}: no crea otro usuario`);
+    assert.equal(world.users.calls.update, 0, `${status}: no reescribe la cuenta`);
+    assert.equal(world.memberships.calls.insert, 0, `${status}: no crea membresia`);
+    assert.equal(world.challenges.size(), 0, `${status}: no emite desafio`);
+    assert.equal(world.invitations.byId("invitation-1").status, "pending");
+  }
+});
+
+test("acceptInvitation never touches credentials, verification or sessions of an existing account", async () => {
+  for (const emailVerifiedAt of [undefined, new Date("2024-01-01T00:00:00.000Z")]) {
+    const known = buildUser({ id: "user-known", emailVerifiedAt });
+    const world = createInvitationWorld({ users: [known] });
+    await world.seedInvitation();
+
+    const { user, membership, emailVerificationToken } = await world.accept();
+
+    assert.equal(user.id.value, "user-known");
+    assert.equal(user.status, "active");
+    assert.equal(user.emailVerifiedAt?.getTime(), emailVerifiedAt?.getTime());
+    assert.equal(emailVerificationToken, null);
+    assert.equal(world.users.calls.insert, 0);
+    assert.equal(world.users.calls.update, 0);
+    assert.equal(world.challenges.size(), 0);
+    assert.equal(membership.userId.value, "user-known");
+  }
 });

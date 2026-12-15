@@ -62,4 +62,18 @@ export class InvitationError extends DomainError {
   static invalidRoleId(value: unknown): InvitationError {
     return new InvitationError(`not a role id: ${String(value)}`, "InvalidInvitationRoleIdError");
   }
+
+  static invalidInvitedBy(value: unknown): InvitationError {
+    return new InvitationError(
+      `invitation inviter must be a user id, got ${String(value)}`,
+      "InvalidInvitationInviterError",
+    );
+  }
+
+  static timestampMismatch(field: string, status: InvitationStatus): InvitationError {
+    return new InvitationError(
+      `invitation ${field} only belongs to a terminal state consistent with it, got ${status}`,
+      "InvitationTimestampMismatchError",
+    );
+  }
 }

@@ -32,6 +32,7 @@ import type {
   IdGenerator,
   TokenGenerator,
 } from "../shared/index.js";
+import { InvitationManagementError } from "./errors.js";
 import type { InvitationRepository } from "./ports.js";
 
 /** Lo que pide el host: a que correo se invita y con que roles entra al aceptar (A2). */
@@ -159,6 +160,12 @@ export class InviteMember {
 
             requireInvitableRoles(granted, actor, ownerRoleId);
 
+            const pending = await invitations.findPendingByEmail(companyId, email);
+
+            if (pending.some((known) => !known.isExpiredAt(now))) {
+              throw InvitationManagementError.duplicatePending(companyId);
+            }
+
             const usage = await readCompanySeats(
               seats,
               memberships,
@@ -169,6 +176,10 @@ export class InviteMember {
 
             requireAvailableSeat(usage);
 
+            for (const expired of pending) {
+              await invitations.update(expired.expire(now));
+            }
+
             const issued = await tokens.issue();
             const invitation = new Invitation({
               id: new InvitationId(ids.newId()),
@@ -177,6 +188,7 @@ export class InviteMember {
               roleIds,
               expiresAt: new Date(now.getTime() + INVITATION_TTL_MS),
               tokenHash: issued.tokenHash,
+              invitedByUserId: actor.userId,
             });
 
             await invitations.insert(invitation);
