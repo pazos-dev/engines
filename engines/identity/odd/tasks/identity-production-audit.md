@@ -511,7 +511,7 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
 | T1  | S1 | P0 | — | por asignar | CreateCompany crea compañía + roles iniciales (plantilla host) + rol owner + membership owner + membership_role en una tx; valida usuario activo; rollback total; test PostgreSQL real desde un solo usuario; el consumidor no pre-crea roles; README/tests actualizados | 171eb28 |
 | T2  | S2 | P0 | T1 | por asignar | Contexto de actor obligatorio fail-closed; anti-escalada en AddMember, InviteMember, AcceptInvitation, CreateRole, DeleteRole, Enable/DisablePermission, UpdateRolePermissions, SuspendMember, AssignRole, RevokeRole; owner/system protegidos sin depender de claves; chequeos dentro de tx/lock; tests de escalada por camino | 25261a0 |
 | T3  | S2, S3, S8 | P0 | T2 | por asignar | Login rechaza compañía no activa; ValidateCompanyContext (sesión + usuario + membresía activa + compañía activa + permisos); revocación de sesiones en SuspendMember/RemoveMember y Suspend/ArchiveCompany; use cases de suspender/eliminar usuario con anonimización D41 y revocación D33; tests core+PG concurrencia | 5021fb3 |
-| T4  | S3, S10 | P0 | T2 | por asignar | ChangePassword en UoW+lock (hash+revocación); VerifyEmail claim+update en una tx; ChangeActiveCompany revalida membership/company dentro del lock; retirado PgSessionRepository.update sin guard; tests concurrencia PG | — |
+| T4  | S3, S10 | P0 | T2 | por asignar | ChangePassword en UoW+lock (hash+revocación); VerifyEmail claim+update en una tx; ChangeActiveCompany revalida membership/company dentro del lock; retirado PgSessionRepository.update sin guard; tests concurrencia PG | 42a0abf |
 | T5  | S4 | P0 | — | por asignar | D34 completo con política configurable y backoff progresivo; chequeo antes del KDF; contador atómico bajo lock; reset en éxito; error opaco; contrato rate-limit host documentado; tests unit+PG concurrencia | ccc826d |
 | T6  | S5 | P0 | — | por asignar | Paquete de referencia ScryptPasswordHasher+CryptoTokenGenerator conformes a los contratos (params, salt, formato, tiempo constante, rehash, decoy, límites, concurrencia, CSPRNG y digest); README/ejemplos; tests | 5ce3fd4 |
 | T7  | S6 | P0 | T2 | por asignar | PgAuditWriter + wiring de los eventos sensibles listados; aceptadas en tx y rechazos durables; sin secretos; correlación; retención/índices revisados; tests PG | — |
@@ -635,3 +635,11 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
   Pendientes: índice de `session(company_id)` inexistente para `revokeByCompany` (T13); eventos
   `UserSuspended/Reactivated/Deleted` no agregados (`events.ts` fuera de superficie; devuelve
   `SessionRevoked`); `CompanyOwnerRoleReader` debe cablearlo el host (documentar en T16).
+- **L13** — T4 cerrado (commit `42a0abf`). `ChangePassword` corre completo en
+  `UserUnitOfWork.runLocked` (re-lee user/credential bajo lock, verifica actual, re-chequea identidad de
+  credencial, guarda hash y revoca todas las sesiones en la misma tx); `VerifyEmail` hace `consumeOnce` +
+  `verifyEmail` + save dentro de `runLocked` con reloj leído adentro; `ResetPassword` lee el reloj dentro del
+  lock para la expiración del claim; `ChangeActiveCompany` ya revalidaba dentro del lock (sin cambios);
+  eliminado `PgSessionRepository.update` sin guard y migrados tests a operaciones estrechas. RED: core
+  714/720 (6 fallas), postgres 147/152 (5); GREEN core 720/720, postgres 152/152, lint/format exit 0.
+  Cambio de firma: ChangePassword suma unitOfWork+users, VerifyEmail suma unitOfWork (documentar en T16).
