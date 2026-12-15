@@ -352,13 +352,42 @@ con las escrituras de auditoría tocando ambas filas); no se corrigió acá porq
 bench y el código del core/adaptador está fuera de las superficies de edición. No está escondido: el
 driver reporta la tasa de errores y la primera excepción de cada operación.
 
+### Corrección del deadlock (T22)
+
+Corregido en T22 (S11, S13, S18). La causa era la fuerza del lock, no el orden: login toma la fila
+de `user` y las mutaciones de compañía toman la de `company`, y la auditoría aceptada dentro de la
+transacción inserta en `security_audit` con FKs a ambas filas. Esa inserción pide `FOR KEY SHARE`
+sobre la fila referenciada cuando no cambia claves; con `FOR UPDATE` en las dos unidades de trabajo,
+el login (usuario → pide compañía) y la mutación (compañía → pide usuario) formaban el ciclo
+usuario → compañía vs compañía → usuario y PostgreSQL abortaba uno con SQLSTATE 40P01.
+
+Las dos sentencias de serialización pasaron de `FOR UPDATE` a `FOR NO KEY UPDATE`
+(`COMPANY_LOCK_SQL` y `USER_LOCK_SQL` en `packages/postgres/src/pg/`). Según la matriz de locks de
+PostgreSQL, `FOR NO KEY UPDATE` sigue en conflicto con `FOR NO KEY UPDATE` y `FOR UPDATE` —dos
+escritores de la misma compañía o del mismo usuario se siguen serializando— pero es compatible con
+`FOR KEY SHARE`, así que la FK de auditoría deja de cerrar el ciclo. Ninguno de esos flujos modifica
+la columna clave (`id`); el orden documentado compañía → usuario → sesión/credencial/challenge no
+cambió.
+
+Reproducción y verificación (`packages/postgres/tests/lock-strength.test.mjs`): antes del arreglo,
+el test determinístico que toma el lock de usuario y el de compañía antes de insertar la auditoría
+de cada lado fallaba con 40P01 (y la prueba mixta de login + `RenameCompany` con auditoría dentro de
+la transacción falló con 3 deadlocks en la primera ronda); con el arreglo pasan los dos, junto con
+las pruebas de serialización escritor-escritor de compañía y usuario.
+
+Corridas posteriores al arreglo con el mismo comando
+(`node engines/identity/bench/scripts/postgres.mjs --users=1000 --companies=10 --iterations=1200 --concurrency=5`):
+cuatro corridas secuenciales terminaron con **1.200/1.200 llamadas OK** (`err%` 0,00 en total y en
+`login`, 100/100 por operación), con total 372,7, 375,3, 385,3 y 386,2 ops/s y 0 errores de
+SQLSTATE 40P01.
+
 ### Cómo leer estos números
 
 - `q/op` muestra las consultas del adaptador medidas con la carga real: por ejemplo `effective-permissions`
   hace 1 consulta (la proyección agregada de S12), `validate-session` 4 (sesión, usuario, compañía y
   lectura agregada de permisos), `seat-calculation` 2 (conteo de membresías y de invitaciones
-  pendientes) y las mutaciones con bloqueo de compañía incluyen la transacción, el `FOR UPDATE`, las
-  lecturas de cupo y las escrituras de auditoría.
+  pendientes) y las mutaciones con bloqueo de compañía incluyen la transacción, el
+  `FOR NO KEY UPDATE`, las lecturas de cupo y las escrituras de auditoría.
 - La diferencia entre `core` y `postgres` con el mismo seed y la misma carga mixta es el costo del
   adaptador y de PostgreSQL: en 1k, ~3.846 ops/s agregadas en memoria contra ~352 ops/s por
   PostgreSQL con 5 conexiones y durabilidad real.
