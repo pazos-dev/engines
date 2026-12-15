@@ -503,3 +503,20 @@ Tablas (12 + auditoría): `user`, `credential`, `session`, `company`, `membershi
     revocar, y así no queda un registro que diga "revocada" cuando en realidad venció.
   - API pública: `Invitation`, `InvitationError`, `InvitationId`, `InvitationIdError`. Gate verificado:
     `pnpm check` (identity-core **116 pruebas**), `pnpm lint` exit 0, `pnpm format:check` exit 0.
+
+- **L18** (2026-12-13, T6 ejecutada en la rama `feat/identity-settings`, worker + verificación del padre):
+  `CompanySettings` y `UserSettings` como objetos de valor **cerrados** (D14), no como blob jsonb.
+  - Claves desconocidas rechazadas por lista blanca, al construir y al rehidratar. El `name` de la
+    compañía **no** está acá y hay prueba de que se rechaza si alguien lo intenta: es columna propia con
+    su regla (D15).
+  - `schemaVersion` obligatorio y `>= 1` (D42): un jsonb sin versión no se puede migrar después.
+  - Tope de **4096 bytes UTF-8**, contados con un contador de puntos de código propio —no `Buffer`, que
+    metería una API de Node en el dominio— porque lo que ocupa el jsonb son bytes y un acento no mide lo
+    mismo que una `a`.
+  - Formas normalizadas y probadas: hex en minúsculas (`#FFAA00` → `#ffaa00`), locale a idioma minúsculo
+    y región mayúscula (`ES-ar` → `es-AR`), `logoUrl` sólo `https://` y sin credenciales en la URL (para
+    que no termine un secreto adentro del jsonb).
+  - `Company` y `User` **no se tocaron**: cablear los settings a las entidades no es esta tarea y habría
+    cambiado sus constructores. Queda un comentario diciéndolo.
+  - API pública: `CompanySettings`, `CompanySettingsError`, `UserSettings`, `UserSettingsError`. Gate
+    verificado: `pnpm check` (identity-core **143 pruebas**), `pnpm lint` exit 0, `pnpm format:check` exit 0.

@@ -11,6 +11,8 @@ test("the package exposes exactly the intended public surface", () => {
     "CompanyId",
     "CompanyIdError",
     "CompanyMemberships",
+    "CompanySettings",
+    "CompanySettingsError",
     "DomainError",
     "Email",
     "EmailError",
@@ -37,6 +39,8 @@ test("the package exposes exactly the intended public surface", () => {
     "UserError",
     "UserId",
     "UserIdError",
+    "UserSettings",
+    "UserSettingsError",
     "resolveEffectivePermissions",
   ]);
 });
