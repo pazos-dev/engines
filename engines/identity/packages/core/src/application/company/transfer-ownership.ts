@@ -4,6 +4,10 @@ import { CompanyId, MembershipId, RoleId } from "../../domain/shared/index.js";
 import type { ActorContextProps } from "../authorization/actor-context.js";
 import { actorReferenceOf } from "../authorization/actor-context.js";
 import { ActorContextError } from "../authorization/errors.js";
+import { IDEMPOTENCY_TTL_MS, IdempotencyError } from "../idempotency/index.js";
+import type { IdempotencyStore } from "../idempotency/index.js";
+import { runIdempotent } from "../idempotency/run-idempotent.js";
+import { safeText, safeTextList } from "../idempotency/safe-result.js";
 import { AuditEntry, IdentityEvents } from "../shared/index.js";
 import type { AuditWriter, Clock, IdentityEvent } from "../shared/index.js";
 import {
@@ -29,6 +33,8 @@ export interface TransferOwnershipInput {
   /** La membresia activa que pasa a ser owner. */
   readonly toMembershipId: string;
   readonly correlationId?: string | undefined;
+  /** Clave opcional del host para que un reintento no repita el traspaso (D43). */
+  readonly idempotencyKey?: string | undefined;
 }
 
 /**
@@ -41,6 +47,8 @@ export interface TransferOwnershipResult {
   readonly memberships: readonly Membership[];
   /** `OwnershipTransferred`, con los dos extremos del traspaso (D36). */
   readonly events: readonly IdentityEvent[];
+  /** Presente solo cuando la respuesta vino de una clave de idempotencia ya guardada. */
+  readonly replayed?: true | undefined;
 }
 
 /**
@@ -69,6 +77,7 @@ export class TransferOwnership {
     clock: Clock,
     input: TransferOwnershipInput,
     audit?: AuditWriter,
+    idempotencyStore?: IdempotencyStore,
   ): Promise<TransferOwnershipResult> {
     const companyId = new CompanyId(input.companyId);
     const ownerRoleId = new RoleId(input.ownerRoleId);
@@ -78,38 +87,85 @@ export class TransferOwnership {
     try {
       return await unitOfWork.runLocked(companyId, async () => {
         const actor = actorReferenceOf(input.actor, companyId);
-        const collection = await loadCompanyMemberships(memberships, companyId, ownerRoleId);
-
-        requireActorMembership(collection, actor);
-        actorUserId = actor.userId.value;
-
-        const next = collection.transferOwnership(toMembershipId, actor.membershipId);
-        const changed = await persistChangedMemberships(memberships, collection, next);
         const now = clock.now();
 
-        await audit?.record(
-          AuditEntry.accepted({
-            action: "ownership.transferred",
-            resourceType: "company",
-            resourceId: companyId.value,
-            occurredAt: now.getTime(),
-            actorUserId,
+        return runIdempotent<TransferOwnershipResult>(
+          {
+            key: input.idempotencyKey,
+            operation: "transferOwnership",
+            actorId: actor.userId.value,
             companyId: companyId.value,
-            correlationId: input.correlationId,
-          }),
-        );
-
-        return {
-          memberships: changed,
-          events: IdentityEvents.of(
-            IdentityEvents.ownershipTransferred({
+            request: {
               companyId: companyId.value,
-              fromMembershipId: actor.membershipId.value,
+              ownerRoleId: ownerRoleId.value,
+              actorUserId: actor.userId.value,
+              actorMembershipId: actor.membershipId.value,
               toMembershipId: toMembershipId.value,
-              occurredAt: now.getTime(),
-            }),
-          ),
-        };
+            },
+            now,
+            expiresAt: new Date(now.getTime() + IDEMPOTENCY_TTL_MS),
+            store: idempotencyStore,
+          },
+          async () => {
+            const collection = await loadCompanyMemberships(memberships, companyId, ownerRoleId);
+
+            requireActorMembership(collection, actor);
+            actorUserId = actor.userId.value;
+
+            const next = collection.transferOwnership(toMembershipId, actor.membershipId);
+            const changed = await persistChangedMemberships(memberships, collection, next);
+
+            await audit?.record(
+              AuditEntry.accepted({
+                action: "ownership.transferred",
+                resourceType: "company",
+                resourceId: companyId.value,
+                occurredAt: now.getTime(),
+                actorUserId,
+                companyId: companyId.value,
+                correlationId: input.correlationId,
+              }),
+            );
+
+            return {
+              safe: {
+                companyId: companyId.value,
+                membershipIds: changed.map((membership) => membership.id.value),
+              },
+              result: {
+                memberships: changed,
+                events: IdentityEvents.of(
+                  IdentityEvents.ownershipTransferred({
+                    companyId: companyId.value,
+                    fromMembershipId: actor.membershipId.value,
+                    toMembershipId: toMembershipId.value,
+                    occurredAt: now.getTime(),
+                  }),
+                ),
+              },
+            };
+          },
+          async (stored) => {
+            const storedCompanyId = new CompanyId(safeText(stored, "companyId"));
+            const membershipIds = safeTextList(stored, "membershipIds");
+            const changed: Membership[] = [];
+
+            for (const membershipId of membershipIds) {
+              const membership = await memberships.findById(
+                storedCompanyId,
+                new MembershipId(membershipId),
+              );
+
+              if (membership === null) {
+                throw IdempotencyError.replayUnavailable("transferOwnership");
+              }
+
+              changed.push(membership);
+            }
+
+            return { memberships: changed, events: [], replayed: true };
+          },
+        );
       });
     } catch (error) {
       if (error instanceof ActorContextError || error instanceof OwnershipError) {

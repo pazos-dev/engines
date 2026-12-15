@@ -7,6 +7,7 @@ import {
   PgCredentialRepository,
   PgDatabase,
   PgIdentityChallengeRepository,
+  PgIdempotencyStore,
   PgInvitationRepository,
   PgMembershipRepository,
   PgPendingInvitationReader,
@@ -48,6 +49,7 @@ export function adapterOf(pool, { catalog, seats, onMembershipList } = {}) {
     challenges: new PgIdentityChallengeRepository(database),
     invitations: new PgInvitationRepository(database),
     pendingInvitations: new PgPendingInvitationReader(database),
+    idempotency: new PgIdempotencyStore(database),
     memberships:
       onMembershipList === undefined
         ? memberships

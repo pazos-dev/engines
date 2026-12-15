@@ -65,6 +65,12 @@ export type RegistrationResult =
  *    chequeo, el usuario, la credencial y el challenge de verificacion son una sola operacion.
  * 5. El usuario, su credencial y el challenge `verify_email` se escriben juntos. Un corte en el medio
  *    revierte la transaccion entera; el token crudo solo se devuelve despues de insertar el hash.
+ *
+ * Idempotencia de S7/D43: **no se cablea aca a proposito**. El pedido trae la contrasena en texto
+ * plano, asi que una huella determinista del payload guardaria un derivado sin sal de la contrasena
+ * en la tabla de idempotencia (o exigiria un digest con clave que el motor no tiene); ademas un alta
+ * repetida ya se colapsa al unico de correo y responde `alreadyRegistered`. Queda documentado como
+ * diferido hasta que exista un puerto de huella con clave del host.
  */
 export class Register {
   private constructor() {}

@@ -17,9 +17,13 @@ import type {
 } from "../company/index.js";
 import { requireCompanyRoles, requireInvitableRoles } from "../company/role-lookup.js";
 import type { ActorContextPorts, ActorContextProps } from "../authorization/actor-context.js";
-import { resolveActorContext } from "../authorization/actor-context.js";
+import { actorReferenceOf, resolveActorContext } from "../authorization/actor-context.js";
 import { ActorContextError, RoleManagementError } from "../authorization/errors.js";
 import type { CompanyPermissionRepository } from "../authorization/ports.js";
+import { IDEMPOTENCY_TTL_MS, IdempotencyError } from "../idempotency/index.js";
+import type { IdempotencyStore } from "../idempotency/index.js";
+import { runIdempotent } from "../idempotency/run-idempotent.js";
+import { safeText } from "../idempotency/safe-result.js";
 import { AuditEntry, IdentityEvents } from "../shared/index.js";
 import type {
   AuditWriter,
@@ -41,6 +45,8 @@ export interface InviteMemberInput {
   /** Quien invita: se resuelve y se verifica adentro del bloqueo (A2). */
   readonly actor: ActorContextProps;
   readonly correlationId?: string | undefined;
+  /** Clave opcional del host para que un reintento devuelva la misma invitacion (D43, S7). */
+  readonly idempotencyKey?: string | undefined;
 }
 
 /**
@@ -52,13 +58,16 @@ export interface InviteMemberInput {
  */
 export interface InviteMemberResult {
   readonly invitation: Invitation;
-  readonly token: string;
+  /** El token crudo solo sale la primera vez; un replay de idempotencia no lo vuelve a exponer. */
+  readonly token: string | null;
   /**
    * `MemberInvited`, sin el token y **sin el correo**: el correo es un dato personal y el token es el
    * secreto que abre la membresia, y los dos viajan en la entrada y en el campo `token`, que es donde
    * el host los necesita (D32, D36).
    */
   readonly events: readonly IdentityEvent[];
+  /** Presente solo cuando la respuesta vino de una clave de idempotencia ya guardada. */
+  readonly replayed?: true | undefined;
 }
 
 /**
@@ -111,6 +120,7 @@ export class InviteMember {
     clock: Clock,
     input: InviteMemberInput,
     audit?: AuditWriter,
+    idempotencyStore?: IdempotencyStore,
   ): Promise<InviteMemberResult> {
     const companyId = new CompanyId(input.companyId);
     const ownerRoleId = new RoleId(input.ownerRoleId);
@@ -121,67 +131,106 @@ export class InviteMember {
 
     try {
       return await unitOfWork.runLocked(companyId, async () => {
-        const actor = await resolveActorContext(ports, input.actor, companyId);
-        actorUserId = actor.userId.value;
-        const granted = await requireCompanyRoles(roles, companyId, roleIds);
-
-        requireInvitableRoles(granted, actor, ownerRoleId);
-
+        const actorReference = actorReferenceOf(input.actor, companyId);
         const now = clock.now();
-        const usage = await readCompanySeats(
-          seats,
-          memberships,
-          pendingInvitations,
-          companyId,
-          now,
-        );
 
-        requireAvailableSeat(usage);
-
-        const issued = await tokens.issue();
-        const invitation = new Invitation({
-          id: new InvitationId(ids.newId()),
-          companyId,
-          email,
-          roleIds,
-          expiresAt: new Date(now.getTime() + INVITATION_TTL_MS),
-          tokenHash: issued.tokenHash,
-        });
-
-        await invitations.insert(invitation);
-
-        await audit?.record(
-          AuditEntry.accepted({
-            action: "member.invited",
-            resourceType: "invitation",
-            resourceId: invitation.id.value,
-            occurredAt: now.getTime(),
-            actorUserId,
+        return runIdempotent<InviteMemberResult>(
+          {
+            key: input.idempotencyKey,
+            operation: "inviteMember",
+            actorId: actorReference.userId.value,
             companyId: companyId.value,
-            changes: [
-              {
-                field: "roleIds",
-                from: "",
-                to: invitation.roleIds.map((roleId) => roleId.value).join(","),
-              },
-            ],
-            correlationId: input.correlationId,
-          }),
-        );
+            request: {
+              companyId: companyId.value,
+              ownerRoleId: ownerRoleId.value,
+              email: email.value,
+              roleIds: roleIds.map((roleId) => roleId.value),
+              actorUserId: actorReference.userId.value,
+              actorMembershipId: actorReference.membershipId.value,
+            },
+            now,
+            expiresAt: new Date(now.getTime() + IDEMPOTENCY_TTL_MS),
+            store: idempotencyStore,
+          },
+          async () => {
+            const actor = await resolveActorContext(ports, input.actor, companyId);
+            actorUserId = actor.userId.value;
+            const granted = await requireCompanyRoles(roles, companyId, roleIds);
 
-        return {
-          invitation,
-          token: issued.token,
-          events: IdentityEvents.of(
-            IdentityEvents.memberInvited({
-              companyId: invitation.companyId.value,
-              invitationId: invitation.id.value,
-              roleIds: invitation.roleIds.map((roleId) => roleId.value),
-              expiresAt: invitation.expiresAt.getTime(),
-              occurredAt: now.getTime(),
-            }),
-          ),
-        };
+            requireInvitableRoles(granted, actor, ownerRoleId);
+
+            const usage = await readCompanySeats(
+              seats,
+              memberships,
+              pendingInvitations,
+              companyId,
+              now,
+            );
+
+            requireAvailableSeat(usage);
+
+            const issued = await tokens.issue();
+            const invitation = new Invitation({
+              id: new InvitationId(ids.newId()),
+              companyId,
+              email,
+              roleIds,
+              expiresAt: new Date(now.getTime() + INVITATION_TTL_MS),
+              tokenHash: issued.tokenHash,
+            });
+
+            await invitations.insert(invitation);
+
+            await audit?.record(
+              AuditEntry.accepted({
+                action: "member.invited",
+                resourceType: "invitation",
+                resourceId: invitation.id.value,
+                occurredAt: now.getTime(),
+                actorUserId,
+                companyId: companyId.value,
+                changes: [
+                  {
+                    field: "roleIds",
+                    from: "",
+                    to: invitation.roleIds.map((roleId) => roleId.value).join(","),
+                  },
+                ],
+                correlationId: input.correlationId,
+              }),
+            );
+
+            return {
+              safe: { invitationId: invitation.id.value, companyId: companyId.value },
+              result: {
+                invitation,
+                token: issued.token,
+                events: IdentityEvents.of(
+                  IdentityEvents.memberInvited({
+                    companyId: invitation.companyId.value,
+                    invitationId: invitation.id.value,
+                    roleIds: invitation.roleIds.map((roleId) => roleId.value),
+                    expiresAt: invitation.expiresAt.getTime(),
+                    occurredAt: now.getTime(),
+                  }),
+                ),
+              },
+            };
+          },
+          async (stored) => {
+            const storedCompanyId = new CompanyId(safeText(stored, "companyId"));
+            const invitation = await invitations.findById(
+              storedCompanyId,
+              new InvitationId(safeText(stored, "invitationId")),
+            );
+
+            if (invitation === null) {
+              throw IdempotencyError.replayUnavailable("inviteMember");
+            }
+
+            return { invitation, token: null, events: [], replayed: true };
+          },
+        );
       });
     } catch (error) {
       if (error instanceof ActorContextError || error instanceof RoleManagementError) {

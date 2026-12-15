@@ -8,10 +8,10 @@ import type { Queryable, SchemaTarget } from "../schema.js";
  *
  * El SQL de las versiones 1 y 2 sigue viviendo en `src/schema/`: el baseline es todo lo anterior a
  * `135-session-ending.sql` y la version 2 es ese delta. La version 3 agrega a `security_audit` las
- * columnas de resultado y correlacion (S6/A6) y la version 4 reemplaza el indice unico parcial de
- * sesion por uno no unico y agrega la etiqueta opcional de dispositivo (S22/A16). Una base vacia
- * aplica las cuatro y una base legada se adopta sin perder filas. El lock y cada transaccion son del
- * motor, no del host.
+ * columnas de resultado y correlacion (S6/A6), la version 4 reemplaza el indice unico parcial de
+ * sesion por uno no unico y agrega la etiqueta opcional de dispositivo (S22/A16), y la version 5 crea
+ * la tabla de claves de idempotencia (S7/A7/D43). Una base vacia aplica las cinco y una base legada
+ * se adopta sin perder filas. El lock y cada transaccion son del motor, no del host.
  */
 export interface SchemaMigration {
   readonly version: number;
@@ -36,6 +36,7 @@ export class SchemaMigrationError extends Error {
 }
 
 const SESSION_ENDING_FILE = "135-session-ending.sql";
+const IDEMPOTENCY_TABLE = "idempotency_key";
 const LOCK_KEY = "identity:schema_migration";
 
 /** El delta de S6/A6: resultado y correlacion de cada entrada de auditoria. */
@@ -68,6 +69,31 @@ drop index session_single_live_uk;
 
 create index session_live_idx on session (user_id)
   where revoked_at is null and closed_at is null;`;
+
+/** El delta de S7/A7/D43: claves de idempotencia con alcance, pedido, resultado seguro y vencimiento. */
+const IDEMPOTENCY_KEY_SQL = `create table idempotency_key (
+  id bigint generated always as identity primary key,
+  operation text not null,
+  company_id text not null default '',
+  actor_id text not null default '',
+  key_hash text not null,
+  request_hash text not null,
+  result jsonb,
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null,
+
+  constraint idempotency_key_scope_uk unique (operation, company_id, actor_id, key_hash),
+  constraint idempotency_key_operation_ck check (char_length(operation) between 1 and 100),
+  constraint idempotency_key_company_ck check (char_length(company_id) <= 200),
+  constraint idempotency_key_actor_ck check (char_length(actor_id) <= 200),
+  constraint idempotency_key_key_hash_ck check (char_length(key_hash) between 1 and 200),
+  constraint idempotency_key_request_hash_ck check (char_length(request_hash) between 1 and 512),
+  constraint idempotency_key_result_ck check (
+    result is null or (jsonb_typeof(result) = 'object' and octet_length(result::text) <= 4096)
+  )
+);
+
+create index idempotency_key_expires_idx on idempotency_key (expires_at);`;
 
 function checksumOf(sql: string): string {
   return createHash("sha256").update(sql).digest("hex");
@@ -113,6 +139,12 @@ function buildMigrations(): readonly SchemaMigration[] {
       name: "concurrent-sessions",
       sql: SESSION_CONCURRENCY_SQL,
       checksum: checksumOf(SESSION_CONCURRENCY_SQL),
+    }),
+    Object.freeze({
+      version: 5,
+      name: "idempotency-key",
+      sql: IDEMPOTENCY_KEY_SQL,
+      checksum: checksumOf(IDEMPOTENCY_KEY_SQL),
     }),
   ]);
 }
@@ -210,6 +242,18 @@ async function migrateLocked(client: Queryable): Promise<readonly number[]> {
       );
     }
 
+    const expectsIdempotency = recorded.includes(5);
+    const hasIdempotency = await relationExists(client, IDEMPOTENCY_TABLE);
+
+    if (expectsIdempotency !== hasIdempotency) {
+      throw new SchemaMigrationError(
+        "SCHEMA_MIGRATION_STATE_UNKNOWN",
+        `schema_migration records versions up to ${recorded.at(-1)}, which expect the ` +
+          `idempotency table to be ${expectsIdempotency ? "present" : "absent"}, but it is ` +
+          `${hasIdempotency ? "present" : "absent"}`,
+      );
+    }
+
     await applyPending(client, migrations, recorded);
     return pendingVersions(migrations, recorded);
   }
@@ -243,7 +287,20 @@ async function migrateLocked(client: Queryable): Promise<readonly number[]> {
     );
   }
 
-  const adopted = legacyAdoptedMigrations(migrations, shape, auditShape);
+  const hasIdempotency = await relationExists(client, IDEMPOTENCY_TABLE);
+  let adopted = legacyAdoptedMigrations(migrations, shape, auditShape);
+
+  if (hasIdempotency) {
+    if (shape !== "concurrent" || auditShape !== "current" || adopted.length !== 4) {
+      throw new SchemaMigrationError(
+        "SCHEMA_MIGRATION_STATE_UNKNOWN",
+        "the legacy schema has the idempotency table without the deltas that precede it",
+      );
+    }
+
+    adopted = migrations.slice(0, 5);
+  }
+
   const adoptedVersions = adopted.map((migration) => migration.version);
 
   await adoptLedger(client, adopted);
