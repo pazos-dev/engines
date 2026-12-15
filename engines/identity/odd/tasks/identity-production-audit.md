@@ -512,7 +512,7 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
 | T2  | S2 | P0 | T1 | por asignar | Contexto de actor obligatorio fail-closed; anti-escalada en AddMember, InviteMember, AcceptInvitation, CreateRole, DeleteRole, Enable/DisablePermission, UpdateRolePermissions, SuspendMember, AssignRole, RevokeRole; owner/system protegidos sin depender de claves; chequeos dentro de tx/lock; tests de escalada por camino | — |
 | T3  | S2, S3, S8 | P0 | T2 | por asignar | Login rechaza compañía no activa; ValidateCompanyContext (sesión + usuario + membresía activa + compañía activa + permisos); revocación de sesiones en SuspendMember/RemoveMember y Suspend/ArchiveCompany; use cases de suspender/eliminar usuario con anonimización D41 y revocación D33; tests core+PG concurrencia | — |
 | T4  | S3, S10 | P0 | T2 | por asignar | ChangePassword en UoW+lock (hash+revocación); VerifyEmail claim+update en una tx; ChangeActiveCompany revalida membership/company dentro del lock; retirado PgSessionRepository.update sin guard; tests concurrencia PG | — |
-| T5  | S4 | P0 | — | por asignar | D34 completo con política configurable y backoff progresivo; chequeo antes del KDF; contador atómico bajo lock; reset en éxito; error opaco; contrato rate-limit host documentado; tests unit+PG concurrencia | — |
+| T5  | S4 | P0 | — | por asignar | D34 completo con política configurable y backoff progresivo; chequeo antes del KDF; contador atómico bajo lock; reset en éxito; error opaco; contrato rate-limit host documentado; tests unit+PG concurrencia | ccc826d |
 | T6  | S5 | P0 | — | por asignar | Paquete de referencia ScryptPasswordHasher+CryptoTokenGenerator conformes a los contratos (params, salt, formato, tiempo constante, rehash, decoy, límites, concurrencia, CSPRNG y digest); README/ejemplos; tests | — |
 | T7  | S6 | P0 | T2 | por asignar | PgAuditWriter + wiring de los eventos sensibles listados; aceptadas en tx y rechazos durables; sin secretos; correlación; retención/índices revisados; tests PG | — |
 | T8  | S14 | P0 | — | por asignar | migrateSchema con tabla de versiones y advisory lock; migraciones forward transaccionales/idempotentes; 135-session-ending como migración; compat una versión atrás; migración settings/permisos; tests de upgrade con datos; nada destructivo automático | — |
@@ -581,3 +581,13 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
   `unitOfWork.run`; devuelve `CompanyCreated` + `MemberJoined`. RED: core 591 pass / 13 fail, postgres 111
   pass / 4 fail; GREEN: core 604/604, postgres 115/115, lint y format exit 0. Desviaciones aceptadas: sin
   evento `RoleCreated` (`events.ts` fuera de superficies); README sin referencias a `CreateCompany`.
+- **L8** — T5 cerrado (commit `ccc826d`). D34/A5: `LockoutPolicy { maxFailedAttempts, baseDelayMs,
+  maxDelayMs }` con `DEFAULT_LOCKOUT_POLICY` (5 / 60_000 / 3_600_000), `LockoutRules`, campos
+  `failedAttempts`/`lockedUntil` en `Credential`, puerto `recordFailedAttempt`/`resetLockout` con SQL atómico
+  (no extiende mientras está bloqueado, cap por exponente), chequeo pre-KDF y re-chequeo dentro del lock de
+  usuario, reset sólo en login completo, mismo `InvalidCredentialsError` para bloqueado/desconocido/clave
+  mala. RED: core 266/300 (34 fallas) + 7 de aplicación; postgres 115/116. GREEN: core 633/633, postgres
+  123/123, lint y format exit 0. Desviaciones/pendientes: README postgres e identity-engine.md aún dicen que
+  `failed_attempts` no se escriben (docs fuera de superficie; se corrige en T16/T20); sin `lockCapMs` (tipo
+  de tres campos); un bloqueado no paga KDF (tradeoff anti-DoS documentado, el timing revela bloqueo; rate
+  limiting es del host); ChangePassword/ResetPassword no limpian el lock (expira por cap).
