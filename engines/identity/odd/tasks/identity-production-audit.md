@@ -525,8 +525,8 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
 | T15 | S12 | P1 | T2, T13 | por asignar | Resolución de permisos una vez por request; proyección/consulta agregada si hace falta; caché request-scoped opcional; guía de revocación multi-instancia; sin Redis; tests de no-stale | e93c940 |
 | T16 | S19 | P1 | T1, T3, T10 | por asignar | createIdentityEngine real; DTOs de vista sin hashes; paginación; README raíz/paquetes y ejemplo; compat de versiones; public-api tests actualizados | e310c8d |
 | T17 | S17 | P2 | T13 | por asignar | bench reproducible (core/postgres/full), escenarios 1k..1M, concurrencia/multi-instancia, métricas pedidas, configs no durables etiquetadas, antes/después | 39ec595 |
-| T18 | S16 | P2 | — | por asignar | Documento integración SaaS y faltantes de inventory/contability/catalog (company_id, restricciones, tenant context) como features independientes; sin tocar otros motores | — |
-| T19 | S20 | P2 | — | por asignar | Documento futuras features (MFA, passkeys, OAuth/OIDC, SSO, sesiones por dispositivo, ABAC, outbox, caché distribuida, particionado, sharding, servicio) sin implementar | — |
+| T18 | S16 | P2 | — | por asignar | Documento integración SaaS y faltantes de inventory/contability/catalog (company_id, restricciones, tenant context) como features independientes; sin tocar otros motores | c3cee77 |
+| T19 | S20 | P2 | — | por asignar | Documento futuras features (MFA, passkeys, OAuth/OIDC, SSO, sesiones por dispositivo, ABAC, outbox, caché distribuida, particionado, sharding, servicio) sin implementar | c3cee77 |
 | T20 | S18, S21 | cierre | T1–T19 | por asignar | Suite consolidada de concurrencia/aislamiento/regresión, revisión independiente del candidato final, informe final (problemas, cambios API, pruebas, rendimiento antes/después, riesgos, limitaciones, PRs) | — |
 | T21 | S22, S3 | P1 | T4, T8 | por asignar | SessionPolicy configurable (max 1..N, default 1, onLimit revoke-oldest/reject); Login bajo lock cuenta sesiones vivas y aplica la política; índice único parcial reemplazado por índice no único con migración; tests core+PG concurrencia (tope no superado; revoke-oldest y reject); etiqueta opcional de dispositivo en list-sessions; README | 6c83e7b |
 | T22 | S11, S13, S18 | P0 | T13, T17 | por asignar | Corregir el deadlock intermitente 40P01 del bench mixto PostgreSQL (login con FOR UPDATE de usuario + auditoría con FKs a compañía vs operaciones de compañía con FOR UPDATE + FKs a usuario): lock-strength/orden consistente sin debilitar exclusión escritor-escritor, test de concurrencia real que lo reproduzca sin deadlock, suites de cupos/ownership/auditoría verdes, bench postgres 1k sin errores | a0c1e7b |
@@ -787,3 +787,14 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
   ops/s); README del bench conserva la observación y registra el fix. Nota: un teardown del bench (DROP DATABASE
   ... WITH FORCE) devolvió 57P01 una vez tras imprimir resultados 0-error (carrera de cierre de pool en
   pg-runner, fuera de superficie; no reproducible en las 4 corridas siguientes).
+- **L27** — T18 y T19 cerrados (commit `c3cee77`). T18/S16: `engines/identity/docs/integration-saas.md`
+  (contrato host-identidad: ValidateCompanyContext → compañía activa → membresía → autorización/permisos
+  efectivos → plan/entitlements → límites → contexto por motor; regla autorización AND entitlement;
+  responsabilidades del host fuera de identity: entitlements, pagos/facturación fuera, rate limiting, maxUsers
+  bajo lock, SessionPolicy/LockoutPolicy, idempotencia, mantenimiento, CompanyOwnerRoleReader,
+  catálogo/syncPermissions, auditoría; resumen de cambios de API T1–T15; auditoría read-only de
+  inventory/contability/catalog con evidencia y 5 features independientes propuestas; sin tocar otros motores).
+  T19/S20: `engines/identity/docs/future-features.md` (MFA, passkeys/WebAuthn, OAuth2/OIDC, SSO, sesiones por
+  dispositivo, ABAC, outbox, caché distribuida, particionado, sharding, servicio: impacto, prerrequisitos,
+  riesgos y recomendación; sin infraestructura distribuida sin decisión). README de identity con enlaces. Sin
+  cambios de código; lint/format exit 0.
