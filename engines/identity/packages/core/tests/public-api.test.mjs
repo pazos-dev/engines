@@ -6,16 +6,21 @@ import * as identity from "../dist/index.js";
 // La lista crece con cada tarea: un simbolo exportado sin declarar aca rompe esta prueba.
 test("the package exposes exactly the intended public surface", () => {
   assert.deepEqual(Object.keys(identity).toSorted(), [
+    "ActiveCompanyError",
     "ApplicationError",
+    "ArchiveCompany",
     "AuthenticationError",
+    "ChangeActiveCompany",
     "ChangePassword",
     "Company",
     "CompanyError",
     "CompanyId",
     "CompanyIdError",
+    "CompanyManagementError",
     "CompanyMemberships",
     "CompanySettings",
     "CompanySettingsError",
+    "CreateCompany",
     "Credential",
     "CredentialError",
     "DomainError",
@@ -65,6 +70,7 @@ test("the package exposes exactly the intended public surface", () => {
     "SessionValidationError",
     "Slug",
     "SlugError",
+    "SuspendCompany",
     "User",
     "UserError",
     "UserId",
@@ -79,5 +85,6 @@ test("the package exposes exactly the intended public surface", () => {
     "requireLiveSession",
     "requirePlainPassword",
     "resolveEffectivePermissions",
+    "transitionCompany",
   ]);
 });

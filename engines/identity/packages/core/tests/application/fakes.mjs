@@ -309,6 +309,7 @@ export function createSessionRepository(initial = []) {
     listActiveByUser: 0,
     insert: 0,
     revoke: 0,
+    moveCompany: 0,
     rotate: 0,
   };
   const asked = [];
@@ -366,6 +367,35 @@ export function createSessionRepository(initial = []) {
 
       // Derivada de la fila guardada: lo unico distinto es `revoked_at`.
       items.set(id, stored.revoke(now));
+
+      return true;
+    },
+    async moveCompany(sessionId, previousTokenHash, companyId, now) {
+      calls.moveCompany += 1;
+      const id = typeof sessionId === "string" ? sessionId : sessionId.value;
+      const stored = items.get(id);
+
+      if (
+        stored === undefined ||
+        stored.tokenHash !== previousTokenHash ||
+        !stored.isActiveAt(now)
+      ) {
+        return false;
+      }
+
+      items.set(
+        id,
+        Session.rehydrate({
+          id: stored.id,
+          userId: stored.userId,
+          companyId,
+          tokenHash: stored.tokenHash,
+          issuedAt: stored.issuedAt,
+          expiresAt: stored.expiresAt,
+          absoluteExpiresAt: stored.absoluteExpiresAt,
+          revokedAt: stored.revokedAt,
+        }),
+      );
 
       return true;
     },

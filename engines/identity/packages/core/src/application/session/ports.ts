@@ -1,5 +1,5 @@
 import type { Session } from "../../domain/session/index.js";
-import type { SessionId, UserId } from "../../domain/shared/index.js";
+import type { CompanyId, SessionId, UserId } from "../../domain/shared/index.js";
 
 /**
  * Las sesiones abiertas, con estado en servidor (D39).
@@ -43,6 +43,10 @@ import type { SessionId, UserId } from "../../domain/shared/index.js";
  * `company_id`, el `user_id` y el tope absoluto de la cadena salen de la fila guardada, nunca de la
  * copia. Responde `false` —sin escribir— si la fila no esta, si ya no esta viva o si el token
  * esperado ya no es el suyo.
+ *
+ * `moveCompany` cambia solo la compania activa de una sesion viva. Recibe el id, el hash esperado y
+ * la compania nueva: los dos primeros guardan la carrera y el tercero es la unica columna que puede
+ * moverse. Devuelve `false` sin escribir si la fila ya no esta viva o el hash cambio.
  */
 export interface SessionRepository {
   findByTokenHash(tokenHash: string): Promise<Session | null>;
@@ -54,6 +58,13 @@ export interface SessionRepository {
   insert(session: Session): Promise<void>;
 
   revoke(sessionId: SessionId, now: Date): Promise<boolean>;
+
+  moveCompany(
+    sessionId: SessionId,
+    previousTokenHash: string,
+    companyId: CompanyId,
+    now: Date,
+  ): Promise<boolean>;
 
   rotate(previousTokenHash: string, rotated: Session): Promise<boolean>;
 }
