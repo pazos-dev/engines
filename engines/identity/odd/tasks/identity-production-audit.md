@@ -519,7 +519,7 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
 | T9  | S7 | P1 | T8 | por asignar | Tabla+puerto idempotencia con alcance operation/company/actor, hash de payload, conflicto por datos distintos, atómica con la operación, expiración/limpieza, respuesta sin secretos; integrada en inviteMember, acceptInvitation, transferOwnership, revokeSession (+evaluar register/createCompany); tests concurrencia | 0f2006b |
 | T10 | S8 | P1 | T8 | por asignar | RenameCompany, UpdateCompanySettings, UpdateUserSettings (VO cerrados, 4 KB, schemaVersion/migración, permisos, patch parcial bajo lock, persistencia jsonb); tests dominio/app/PG | 4118897 |
 | T11 | S9 | P1 | T2 | por asignar | Persistir accepted_at/revoked_at/invited_by_user_id; revalidar roles y permisos del rol al reenviar y aceptar; rechazo de rol ajeno/eliminado; anti-apropiación de cuenta existente; duplicados; tests core+PG concurrencia | 8ce5344 |
-| T12 | S10 | P1 | — | por asignar | Puerto COUNT especializado (active+suspended) + pending count; readCompanySeats sin hidratar; lock y maxUsers dentro del lock; índices; tests contrato+concurrencia PG; sin contadores materializados | — |
+| T12 | S10 | P1 | — | por asignar | Puerto COUNT especializado (active+suspended) + pending count; readCompanySeats sin hidratar; lock y maxUsers dentro del lock; índices; tests contrato+concurrencia PG; sin contadores materializados | 14228bb |
 | T13 | S11, S12, S13 | P1 | T12 | por asignar | Diffs incrementales membership_role/role_permission; batch de memberships; N+1/redundancias; paginación; statement_timeout/transacción anidada explícita/retry transitorio/orden de locks; índices; EXPLAIN ANALYZE antes/después; tests | — |
 | T14 | S15 | P1 | T8, T9 | por asignar | Barridos configurables por lotes (sesiones vencidas/revocadas, invitaciones vencidas, challenges consumidos, idempotencia expirada, auditoría por antigüedad); tests; host-driven | — |
 | T15 | S12 | P1 | T2, T13 | por asignar | Resolución de permisos una vez por request; proyección/consulta agregada si hace falta; caché request-scoped opcional; guía de revocación multi-instancia; sin Redis; tests de no-stale | — |
@@ -702,3 +702,12 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
   183/190 (7); GREEN core 798/798, postgres 191/191, lint/format exit 0. Cambios de API: Resend/Revoke suman
   actor + puertos; AcceptInvitation suma owners/companyPermissions/catalog;
   `InvitationRepository.findPendingByEmail`.
+- **L19** — T12 cerrado (commit `14228bb`). S10/A9: puertos `SeatUsageQueries.countOccupied(companyId)`
+  (SELECT count(*) ... status in ('active','suspended')) y `MembershipExistenceReader.existsByCompanyAndUser`;
+  `readCompanySeats` usa solo `SeatLimitReader` + los dos COUNT readers (sin `listByCompany` ni conteo en
+  memoria); AddMember/InviteMember/AcceptInvitation cableados; `PgSeatUsageQueries`/
+  `PgMembershipExistenceReader` en packages/postgres; sin migración v7 (membership_company_status_idx e
+  invitation_pending_idx ya cubren; test de índices existente); lock ordering y coordinación de maxUsers bajo
+  el mismo lock documentados en ports/seat-usage/pg unit-of-work. RED: core fallas (listByCompany seguía
+  llamándose), postgres import faltante; GREEN core 800/800, postgres 193/193, lint/format exit 0.
+  Pendiente: cambios de plan son responsabilidad del host (documentado, sin use case de update de plan).
