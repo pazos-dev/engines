@@ -354,6 +354,10 @@ class GatedCategoryRepository implements CategoryRepository {
   async search(filter: CategoryFilter): Promise<CategoryPage> {
     return this._inner.search(filter);
   }
+
+  async findSubtree(categoryId: string): Promise<readonly Category[]> {
+    return this._inner.findSubtree(categoryId);
+  }
 }
 
 /**
@@ -425,6 +429,10 @@ class DeferredCategoryRepository implements CategoryRepository {
 
   async search(filter: CategoryFilter): Promise<CategoryPage> {
     return this._inner.search(filter);
+  }
+
+  async findSubtree(categoryId: string): Promise<readonly Category[]> {
+    return this._inner.findSubtree(categoryId);
   }
 }
 

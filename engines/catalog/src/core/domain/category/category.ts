@@ -22,6 +22,7 @@ export default class Category {
   private readonly _name: string;
   private readonly _parentId: string | null;
   private readonly _ownAttributeIds: readonly string[];
+  private readonly _inheritedAttributeIds: readonly string[];
   private readonly _attributeIds: readonly string[];
 
   constructor(
@@ -43,6 +44,7 @@ export default class Category {
     this._parentId = parentId;
     // Copia congelada: quien construye ya no puede romper el invariante por atrás.
     this._ownAttributeIds = Object.freeze([...attributeIds]);
+    this._inheritedAttributeIds = Object.freeze([...inheritedAttributeIds]);
     this._attributeIds = Object.freeze(
       mergeAttributeIds(id, inheritedAttributeIds, attributeIds),
     );
@@ -69,6 +71,16 @@ export default class Category {
   /** Solo los atributos declarados por esta categoría: lo que se persiste. */
   get ownAttributeIds(): readonly string[] {
     return this._ownAttributeIds;
+  }
+
+  /**
+   * Atributos efectivos que hereda del padre, de la raíz al padre inmediato.
+   *
+   * Se guardan porque quien actualiza la categoría sin moverla conserva lo
+   * heredado sin volver a leer el árbol.
+   */
+  get inheritedAttributeIds(): readonly string[] {
+    return this._inheritedAttributeIds;
   }
 
   /** Indica si esta categoría declara ese atributo como propio, no heredado. */

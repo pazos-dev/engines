@@ -11,6 +11,11 @@ export interface CategorySearchPage {
 /** Pedido de lectura: qué buscar y qué ventana traer. */
 export interface CategorySearchInput {
   readonly text?: string;
+  /**
+   * Filtro por jerarquía: omitido es todas, `null` son las raíces y un id son
+   * las hijas directas de esa categoría (S11).
+   */
+  readonly parentId?: string | null;
   readonly page?: CategorySearchPage;
 }
 
@@ -44,6 +49,8 @@ export default class CategoryQueries {
     const found = await this._categoryRepository.search({
       // `text` se omite cuando no vino: ausente es "todas", no vacío.
       ...(input.text === undefined ? {} : { text: input.text }),
+      // Igual con el padre: omitido no filtra, `null` pide solo las raíces.
+      ...(input.parentId === undefined ? {} : { parentId: input.parentId }),
       offset: page.offset,
       limit: page.limit,
     });

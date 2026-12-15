@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import Category from "../../src/core/domain/category/category.js";
+import { InvalidCategoryError } from "../../src/core/domain/category/categoryErrors.js";
 import InMemoryCategoryRepository from "../../src/infrastructure/inMemoryCategoryRepository.js";
 
 /** Guarda las categorías dadas y devuelve el adaptador real ya cargado. */
@@ -28,7 +29,10 @@ describe("InMemoryCategoryRepository", () => {
 
     await repository.save(category);
 
-    expect(await repository.findById("cat-1")).toBe(category);
+    const found = await repository.findById("cat-1");
+    expect(found?.name).toBe("Carnes");
+    expect(found?.attributeIds).toEqual([]);
+    expect(found?.parentId).toBeNull();
   });
 
   it("devuelve null cuando no la tiene", async () => {
@@ -42,7 +46,9 @@ describe("InMemoryCategoryRepository", () => {
     const updated = new Category("cat-1", "Bebidas", ["a1"]);
     await repository.save(updated);
 
-    expect(await repository.findById("cat-1")).toBe(updated);
+    const found = await repository.findById("cat-1");
+    expect(found?.name).toBe("Bebidas");
+    expect(found?.attributeIds).toEqual(["a1"]);
   });
 
   it("deja de encontrar la categoría eliminada", async () => {
@@ -114,5 +120,116 @@ describe("InMemoryCategoryRepository", () => {
 
     expect(page.items).toEqual([]);
     expect(page.total).toBe(2);
+  });
+
+  it("resuelve los atributos heredados al leer", async () => {
+    const repository = await repositoryWith([
+      new Category("cat-raiz", "Dispositivos", ["a-marca", "a-modelo"]),
+      new Category("cat-hija", "Pantallas", ["a-pulgada"], { parentId: "cat-raiz" }),
+    ]);
+
+    const found = await repository.findById("cat-hija");
+
+    expect(found?.parentId).toBe("cat-raiz");
+    expect(found?.ownAttributeIds).toEqual(["a-pulgada"]);
+    expect(found?.attributeIds).toEqual(["a-marca", "a-modelo", "a-pulgada"]);
+  });
+
+  it("propaga al hijo el atributo nuevo del padre", async () => {
+    const repository = await repositoryWith([
+      new Category("cat-raiz", "Dispositivos", ["a-marca"]),
+      new Category("cat-hija", "Pantallas", ["a-pulgada"], { parentId: "cat-raiz" }),
+    ]);
+
+    await repository.save(new Category("cat-raiz", "Dispositivos", ["a-marca", "a-color"]));
+
+    const found = await repository.findById("cat-hija");
+    expect(found?.attributeIds).toEqual(["a-marca", "a-color", "a-pulgada"]);
+  });
+
+  it("rechaza guardar una categoría que repite un atributo heredado", async () => {
+    const repository = await repositoryWith([
+      new Category("cat-raiz", "Dispositivos", ["a-marca"]),
+    ]);
+
+    await expect(
+      repository.save(new Category("cat-hija", "Pantallas", ["a-marca"], { parentId: "cat-raiz" })),
+    ).rejects.toThrow(InvalidCategoryError);
+    expect(await repository.findById("cat-hija")).toBeNull();
+  });
+
+  it("rechaza guardar una categoría que forma un ciclo", async () => {
+    const repository = await repositoryWith([
+      new Category("cat-a", "A"),
+      new Category("cat-b", "B", [], { parentId: "cat-a" }),
+    ]);
+
+    await expect(
+      repository.save(new Category("cat-a", "A", [], { parentId: "cat-b" })),
+    ).rejects.toThrow(InvalidCategoryError);
+    expect((await repository.findById("cat-a"))?.parentId).toBeNull();
+  });
+
+  it("rechaza guardar una categoría con un padre inexistente", async () => {
+    const repository = new InMemoryCategoryRepository();
+
+    await expect(
+      repository.save(new Category("cat-hija", "Pantallas", [], { parentId: "cat-fantasma" })),
+    ).rejects.toThrow(expect.objectContaining({ code: "CATEGORY_INVALID" }));
+    expect(await repository.findById("cat-hija")).toBeNull();
+  });
+
+  it("valida los descendientes guardados al cambiar los atributos del padre", async () => {
+    const repository = await repositoryWith([
+      new Category("cat-raiz", "Dispositivos", ["a-marca"]),
+      new Category("cat-hija", "Pantallas", ["a-pulgada"], { parentId: "cat-raiz" }),
+    ]);
+
+    await expect(
+      repository.save(new Category("cat-raiz", "Dispositivos", ["a-marca", "a-pulgada"])),
+    ).rejects.toThrow(InvalidCategoryError);
+    expect((await repository.findById("cat-raiz"))?.attributeIds).toEqual(["a-marca"]);
+  });
+
+  it("devuelve el subárbol completo, sin tope de profundidad", async () => {
+    const repository = await repositoryWith([
+      new Category("cat-raiz", "Dispositivos"),
+      new Category("cat-hija", "Pantallas", [], { parentId: "cat-raiz" }),
+      new Category("cat-nieta", "Pantallas táctiles", [], { parentId: "cat-hija" }),
+    ]);
+
+    const ids = async (id: string) =>
+      (await repository.findSubtree(id)).map((category) => category.id);
+
+    expect(await ids("cat-raiz")).toEqual(["cat-raiz", "cat-hija", "cat-nieta"]);
+    expect(await ids("cat-hija")).toEqual(["cat-hija", "cat-nieta"]);
+    expect(await ids("cat-fantasma")).toEqual([]);
+  });
+
+  it("rechaza eliminar una categoría con hijas", async () => {
+    const repository = await repositoryWith([
+      new Category("cat-raiz", "Dispositivos"),
+      new Category("cat-hija", "Pantallas", [], { parentId: "cat-raiz" }),
+    ]);
+
+    await expect(repository.remove("cat-raiz")).rejects.toThrow(
+      expect.objectContaining({ code: "CATEGORY_HAS_CHILDREN" }),
+    );
+    expect((await repository.findById("cat-raiz"))?.name).toBe("Dispositivos");
+  });
+
+  it("filtra por parentId: hijas directas y raíces", async () => {
+    const repository = await repositoryWith([
+      new Category("cat-1", "Dispositivos"),
+      new Category("cat-2", "Pantallas", [], { parentId: "cat-1" }),
+      new Category("cat-3", "Auriculares", [], { parentId: "cat-1" }),
+      new Category("cat-4", "Pantallas táctiles", [], { parentId: "cat-2" }),
+    ]);
+
+    const children = await repository.search({ parentId: "cat-1", offset: 0, limit: 20 });
+    const roots = await repository.search({ parentId: null, offset: 0, limit: 20 });
+
+    expect(idsOf(children)).toEqual(["cat-3", "cat-2"]);
+    expect(idsOf(roots)).toEqual(["cat-1"]);
   });
 });

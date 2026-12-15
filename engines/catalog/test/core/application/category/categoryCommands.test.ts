@@ -156,6 +156,10 @@ class CountingCategoryRepository implements CategoryRepository {
   async search(filter: CategoryFilter): Promise<CategoryPage> {
     return this._inner.search(filter);
   }
+
+  async findSubtree(categoryId: string): Promise<readonly Category[]> {
+    return this._inner.findSubtree(categoryId);
+  }
 }
 
 /**
@@ -619,7 +623,7 @@ describe("CategoryCommands", () => {
 
     expect(updated).not.toBe(stored);
     expect(stored.name).toBe("Carnes");
-    expect(await categories.findById("cat-1")).toBe(updated);
+    expect((await categories.findById("cat-1"))?.name).toBe("Bebidas");
   });
 
   it("deja intacta la categoría guardada cuando el nombre nuevo está en blanco", async () => {
@@ -636,7 +640,9 @@ describe("CategoryCommands", () => {
 
     expect(rejection).toBeInstanceOf(InvalidCategoryError);
     expect(rejection).toMatchObject({ code: "CATEGORY_INVALID" });
-    expect(await categories.findById("cat-1")).toBe(stored);
+    const kept = await categories.findById("cat-1");
+    expect(kept?.name).toBe("Carnes");
+    expect(kept?.attributeIds).toEqual([await idOf(attributes, "Marca")]);
     expect(stored.name).toBe("Carnes");
     expect(stored.attributeIds).toEqual([await idOf(attributes, "Marca")]);
     expect(await namesOf(attributes)).toEqual(["Marca"]);
@@ -658,7 +664,7 @@ describe("CategoryCommands", () => {
     await expect(commands.remove("cat-9")).rejects.toThrow(
       expect.objectContaining({ code: "CATEGORY_NOT_FOUND" }),
     );
-    expect(await categories.findById("cat-1")).toBe(stored);
+    expect((await categories.findById("cat-1"))?.name).toBe(stored.name);
   });
 
   it("publica códigos de error estables", async () => {
@@ -686,5 +692,281 @@ describe("CategoryCommands", () => {
     await expect(commands.create({ id: "cat-2", name: "   " })).rejects.toThrow(
       expect.objectContaining({ code: "CATEGORY_INVALID" }),
     );
+  });
+
+  it("hereda los atributos del padre y suma los propios", async () => {
+    const { attributes, commands } = await scenario("Marca", "Modelo", "Pulgada");
+    const parent = await commands.create({
+      id: "cat-dispositivo",
+      name: "Dispositivos",
+      attributes: ["Marca", "Modelo"],
+    });
+
+    const child = await commands.create({
+      id: "cat-pantalla",
+      name: "Pantallas",
+      attributes: ["Pulgada"],
+      parentId: parent.id,
+    });
+
+    expect(child.parentId).toBe("cat-dispositivo");
+    expect(child.ownAttributeIds).toEqual([await idOf(attributes, "Pulgada")]);
+    expect(child.attributeIds).toEqual([
+      await idOf(attributes, "Marca"),
+      await idOf(attributes, "Modelo"),
+      await idOf(attributes, "Pulgada"),
+    ]);
+  });
+
+  it("hereda en cadena de varios niveles", async () => {
+    const { attributes, commands } = await scenario("Marca", "Modelo", "Pulgada");
+    await commands.create({
+      id: "cat-dispositivo",
+      name: "Dispositivos",
+      attributes: ["Marca"],
+    });
+    await commands.create({
+      id: "cat-pantalla",
+      name: "Pantallas",
+      attributes: ["Modelo"],
+      parentId: "cat-dispositivo",
+    });
+
+    const grandchild = await commands.create({
+      id: "cat-pantalla-tactil",
+      name: "Pantallas táctiles",
+      attributes: ["Pulgada"],
+      parentId: "cat-pantalla",
+    });
+
+    expect(grandchild.attributeIds).toEqual([
+      await idOf(attributes, "Marca"),
+      await idOf(attributes, "Modelo"),
+      await idOf(attributes, "Pulgada"),
+    ]);
+  });
+
+  it("rechaza un padre que no existe sin crear atributos ni categoría", async () => {
+    const { attributes, categories, commands } = await scenario("Marca");
+
+    const rejection = await rejectionOf(() =>
+      commands.create({
+        id: "cat-2",
+        name: "Pantallas",
+        attributes: ["Pulgada"],
+        parentId: "cat-fantasma",
+      }),
+    );
+
+    expect(rejection).toMatchObject({ code: "CATEGORY_NOT_FOUND" });
+    expect(await categories.findById("cat-2")).toBeNull();
+    expect(await namesOf(attributes)).toEqual(["Marca"]);
+  });
+
+  it("rechaza un hijo que redeclara un atributo heredado sin guardar nada", async () => {
+    const { attributes, categories, commands } = await scenario("Marca");
+    await commands.create({
+      id: "cat-padre",
+      name: "Dispositivos",
+      attributes: ["Marca"],
+    });
+    const marca = await idOf(attributes, "Marca");
+
+    const rejection = await rejectionOf(() =>
+      commands.create({
+        id: "cat-hija",
+        name: "Pantallas",
+        attributes: ["Marca", "Pulgada"],
+        parentId: "cat-padre",
+      }),
+    );
+
+    expect(rejection).toBeInstanceOf(InvalidCategoryError);
+    expect(rejection.message).toContain(marca);
+    expect(await categories.findById("cat-hija")).toBeNull();
+    expect(await namesOf(attributes)).toEqual(["Marca"]);
+  });
+
+  it("mueve una categoría a otro padre y hereda los atributos nuevos", async () => {
+    const { attributes, commands } = await scenario("Marca", "Pulgada");
+    await commands.create({
+      id: "cat-a",
+      name: "Dispositivos",
+      attributes: ["Marca"],
+    });
+    await commands.create({
+      id: "cat-b",
+      name: "Repuestos",
+      attributes: ["Pulgada"],
+    });
+    await commands.create({
+      id: "cat-hija",
+      name: "Pantallas",
+      parentId: "cat-a",
+    });
+
+    const moved = await commands.update("cat-hija", { parentId: "cat-b" });
+
+    expect(moved.parentId).toBe("cat-b");
+    expect(moved.ownAttributeIds).toEqual([]);
+    expect(moved.attributeIds).toEqual([await idOf(attributes, "Pulgada")]);
+  });
+
+  it("vuelve raíz con parentId null y descarta lo heredado", async () => {
+    const { attributes, commands } = await scenario("Marca", "Pulgada");
+    await commands.create({
+      id: "cat-padre",
+      name: "Dispositivos",
+      attributes: ["Marca"],
+    });
+    await commands.create({
+      id: "cat-hija",
+      name: "Pantallas",
+      attributes: ["Pulgada"],
+      parentId: "cat-padre",
+    });
+
+    const root = await commands.update("cat-hija", { parentId: null });
+
+    expect(root.parentId).toBeNull();
+    expect(root.ownAttributeIds).toEqual([await idOf(attributes, "Pulgada")]);
+    expect(root.attributeIds).toEqual([await idOf(attributes, "Pulgada")]);
+  });
+
+  it("conserva el padre y los propios cuando la actualización los omite", async () => {
+    const { attributes, categories, commands } = await scenario("Marca", "Pulgada");
+    await commands.create({
+      id: "cat-padre",
+      name: "Dispositivos",
+      attributes: ["Marca"],
+    });
+    const child = await commands.create({
+      id: "cat-hija",
+      name: "Pantallas",
+      attributes: ["Pulgada"],
+      parentId: "cat-padre",
+    });
+
+    const renamed = await commands.update("cat-hija", { name: "Pantallas grandes" });
+    const stored = await categories.findById("cat-hija");
+
+    expect(renamed.name).toBe("Pantallas grandes");
+    expect(renamed.parentId).toBe("cat-padre");
+    expect(renamed.ownAttributeIds).toEqual([await idOf(attributes, "Pulgada")]);
+    expect(stored?.ownAttributeIds).toEqual(child.ownAttributeIds);
+    expect(stored?.attributeIds).toEqual([
+      await idOf(attributes, "Marca"),
+      await idOf(attributes, "Pulgada"),
+    ]);
+  });
+
+  it("rechaza colgar una categoría de sí misma o de un descendiente", async () => {
+    const { categories, commands } = await scenario();
+    await commands.create({ id: "cat-a", name: "A" });
+    await commands.create({ id: "cat-b", name: "B", parentId: "cat-a" });
+    await commands.create({ id: "cat-c", name: "C", parentId: "cat-b" });
+
+    const self = await rejectionOf(() => commands.update("cat-a", { parentId: "cat-a" }));
+    const descendant = await rejectionOf(() => commands.update("cat-b", { parentId: "cat-c" }));
+
+    expect(self).toBeInstanceOf(InvalidCategoryError);
+    expect(self).toMatchObject({ code: "CATEGORY_INVALID" });
+    expect(descendant).toBeInstanceOf(InvalidCategoryError);
+    expect((await categories.findById("cat-b"))?.parentId).toBe("cat-a");
+  });
+
+  it("valida los descendientes al agregar un atributo al padre", async () => {
+    const { attributes, categories, commands } = await scenario("Marca", "Pulgada");
+    await commands.create({
+      id: "cat-a",
+      name: "Dispositivos",
+      attributes: ["Marca"],
+    });
+    await commands.create({
+      id: "cat-b",
+      name: "Pantallas",
+      attributes: ["Pulgada"],
+      parentId: "cat-a",
+    });
+
+    const rejection = await rejectionOf(() =>
+      commands.update("cat-a", { attributes: ["Marca", "Pulgada"] }),
+    );
+
+    expect(rejection).toBeInstanceOf(InvalidCategoryError);
+    expect(rejection.message).toContain(await idOf(attributes, "Pulgada"));
+    expect((await categories.findById("cat-a"))?.attributeIds).toEqual([
+      await idOf(attributes, "Marca"),
+    ]);
+  });
+
+  it("propaga al subárbol el atributo nuevo que no choca", async () => {
+    const { attributes, commands } = await scenario("Marca", "Color");
+    await commands.create({
+      id: "cat-a",
+      name: "Dispositivos",
+      attributes: ["Marca"],
+    });
+    await commands.create({
+      id: "cat-b",
+      name: "Pantallas",
+      parentId: "cat-a",
+    });
+
+    await commands.update("cat-a", { attributes: ["Marca", "Color"] });
+
+    const child = await commands.create({
+      id: "cat-c",
+      name: "Pantallas táctiles",
+      parentId: "cat-b",
+    });
+    expect(child.attributeIds).toEqual([
+      await idOf(attributes, "Marca"),
+      await idOf(attributes, "Color"),
+    ]);
+  });
+
+  it("valida los descendientes al mover una categoría", async () => {
+    const { attributes, categories, commands } = await scenario("Marca", "Pulgada");
+    await commands.create({
+      id: "cat-a",
+      name: "Dispositivos",
+      attributes: ["Marca"],
+    });
+    await commands.create({
+      id: "cat-b",
+      name: "Repuestos",
+      attributes: ["Pulgada"],
+    });
+    await commands.create({
+      id: "cat-hija",
+      name: "Pantallas",
+      parentId: "cat-a",
+    });
+    await commands.create({
+      id: "cat-nieta",
+      name: "Pantallas chicas",
+      attributes: ["Pulgada"],
+      parentId: "cat-hija",
+    });
+
+    const rejection = await rejectionOf(() =>
+      commands.update("cat-hija", { parentId: "cat-b" }),
+    );
+
+    expect(rejection).toBeInstanceOf(InvalidCategoryError);
+    expect(rejection.message).toContain(await idOf(attributes, "Pulgada"));
+    expect((await categories.findById("cat-hija"))?.parentId).toBe("cat-a");
+  });
+
+  it("rechaza eliminar una categoría con hijos", async () => {
+    const { categories, commands } = await scenario();
+    await commands.create({ id: "cat-padre", name: "Dispositivos" });
+    await commands.create({ id: "cat-hija", name: "Pantallas", parentId: "cat-padre" });
+
+    const rejection = await rejectionOf(() => commands.remove("cat-padre"));
+
+    expect(rejection).toMatchObject({ code: "CATEGORY_HAS_CHILDREN" });
+    expect((await categories.findById("cat-padre"))?.name).toBe("Dispositivos");
   });
 });

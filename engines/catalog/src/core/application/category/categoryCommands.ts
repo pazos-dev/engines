@@ -2,22 +2,35 @@ import Attribute from "../../domain/attribute/attribute.js";
 import AttributeGuard from "../../domain/attribute/attributeGuard.js";
 import type AttributeRepository from "../../domain/attribute/attributeRepository.js";
 import Category from "../../domain/category/category.js";
+import { CategoryHasChildrenError, InvalidCategoryError } from "../../domain/category/categoryErrors.js";
+import CategoryGuard from "../../domain/category/categoryGuard.js";
+import { mergeAttributeIds } from "../../domain/category/categoryHierarchy.js";
 import type CategoryRepository from "../../domain/category/categoryRepository.js";
 import { newId } from "../shared/newId.js";
 import { normalizeName } from "../shared/normalizeName.js";
 import { CategoryAlreadyExistsError, CategoryNotFoundError } from "./categoryErrors.js";
 
-/** Datos para dar de alta una categoría: `attributes` son nombres, no ids. */
+/**
+ * Datos para dar de alta una categoría: `attributes` son nombres, no ids.
+ *
+ * `parentId` es el padre del que hereda; ausente o `null` la deja como raíz.
+ */
 export interface CreateCategoryInput {
   id?: string;
   name: string;
   attributes?: readonly string[];
+  parentId?: string | null;
 }
 
-/** Cambios de una categoría; lo omitido conserva el valor actual. */
+/**
+ * Cambios de una categoría; lo omitido conserva el valor actual.
+ *
+ * En `parentId`, omitido conserva el padre actual y `null` la vuelve raíz.
+ */
 export interface UpdateCategoryInput {
   name?: string;
   attributes?: readonly string[];
+  parentId?: string | null;
 }
 
 /** Atributos resueltos: ids para la categoría y los nuevos, todavía sin guardar. */
@@ -34,6 +47,11 @@ interface ResolvedAttributes {
  * `Category` corre sus guards sobre el estado completo. Por eso acá no se
  * repiten esas comprobaciones y las escrituras se difieren hasta que la
  * categoría validó: si algo está mal, no se guarda nada.
+ *
+ * La jerarquía suma dos comprobaciones que el constructor solo no puede hacer
+ * porque miran otras categorías: el padre tiene que existir —sin ciclos— y los
+ * descendientes tienen que aceptar lo que ahora heredan (S5, S6). Las dos se
+ * resuelven con una sola lectura del subárbol y antes de escribir nada.
  */
 export default class CategoryCommands {
   private readonly _categoryRepository: CategoryRepository;
@@ -47,12 +65,22 @@ export default class CategoryCommands {
   async create(input: CreateCategoryInput): Promise<Category> {
     // Se copia la entrada antes de la primera espera: un llamador no puede
     // cambiarla a mitad del caso de uso y saltear la comprobación del id.
-    const { id: requestedId, name, attributes } = input;
+    const { id: requestedId, name, attributes, parentId: requestedParentId } = input;
     const id = requestedId === undefined ? newId() : requestedId;
+    // Omitido es `undefined`, nunca una cadena: lo demás lo juzga el dominio.
+    const parentId = requestedParentId === undefined ? null : requestedParentId;
+
+    // El formato del padre se juzga antes de leer el puerto: una entrada
+    // inválida no llega a preguntar si el padre existe.
+    CategoryGuard.validParentId(parentId);
+    const inheritedAttributeIds = await this.inheritedAttributeIdsOf(parentId);
     const resolved = await this.resolveAttributes(attributes === undefined ? [] : attributes);
 
     // El constructor valida una sola vez: un id nulo o en blanco no llega al puerto.
-    const category = new Category(id, name, resolved.attributeIds);
+    const category = new Category(id, name, resolved.attributeIds, {
+      parentId,
+      inheritedAttributeIds,
+    });
 
     await this.ensureIdIsFree(requestedId);
 
@@ -61,24 +89,58 @@ export default class CategoryCommands {
 
   async update(id: string, input: UpdateCategoryInput): Promise<Category> {
     // Mismo copiado que en el alta: la entrada se lee una sola vez, antes de esperar.
-    const { name: requestedName, attributes } = input;
+    const { name: requestedName, attributes, parentId: requestedParentId } = input;
     const current = await this.existing(id);
     // Omitido es `undefined`, nunca `null`: lo demás lo juzga el dominio.
     const name = requestedName === undefined ? current.name : requestedName;
-    // Lo omitido conserva ids ya resueltos: con nombres se lee el puerto.
-    const resolved =
-      attributes === undefined
-        ? { attributeIds: current.attributeIds, created: [] }
-        : await this.resolveAttributes(attributes);
+    // Omitido conserva el padre actual; `null` la vuelve raíz.
+    const parentId = requestedParentId === undefined ? current.parentId : requestedParentId;
+    CategoryGuard.validParentId(parentId);
+
+    const attributesChanged = attributes !== undefined;
+    const parentChanged = parentId !== current.parentId;
+    const subtreeMoved = attributesChanged || parentChanged;
+
+    // Lo omitido conserva ids propios ya resueltos; nunca la lista efectiva,
+    // que volvería a persistir lo heredado como si fuera propio.
+    const resolved: ResolvedAttributes = attributesChanged
+      ? await this.resolveAttributes(attributes)
+      : { attributeIds: current.ownAttributeIds, created: [] };
+
+    // Una sola lectura del subárbol: alcanza para el ciclo y para los descendientes.
+    const subtree = subtreeMoved ? await this._categoryRepository.findSubtree(current.id) : [];
+    if (parentChanged) {
+      this.ensureNoCycle(current.id, parentId, subtree);
+    }
+
+    // Sin moverla se conserva lo heredado; moverla lo relee del padre nuevo.
+    const inheritedAttributeIds = parentChanged
+      ? await this.inheritedAttributeIdsOf(parentId)
+      : current.inheritedAttributeIds;
 
     // Instancia nueva: el dominio es inmutable, no hay nada que mutar.
-    const category = new Category(current.id, name, resolved.attributeIds);
+    const category = new Category(current.id, name, resolved.attributeIds, {
+      parentId,
+      inheritedAttributeIds,
+    });
+
+    // Mover o cambiar atributos cambia lo que heredan los descendientes (S6).
+    if (subtreeMoved) {
+      this.ensureDescendantsAccept(category, subtree);
+    }
 
     return this.persist(category, resolved.created);
   }
 
   async remove(id: string): Promise<void> {
     await this.existing(id);
+
+    // Con subcategorías la baja no procede: el árbol quedaría partido (S10).
+    const subtree = await this._categoryRepository.findSubtree(id);
+    if (subtree.some((node) => node.id !== id)) {
+      throw new CategoryHasChildrenError(id);
+    }
+
     await this._categoryRepository.remove(id);
   }
 
@@ -125,6 +187,83 @@ export default class CategoryCommands {
     }
 
     return category;
+  }
+
+  /**
+   * Lista efectiva que hereda de su padre; sin padre la categoría es raíz.
+   *
+   * Un padre que no existe es del llamador, no del árbol: se nombra con el id
+   * del padre y no con el de la categoría que se quería guardar (S5).
+   */
+  private async inheritedAttributeIdsOf(parentId: string | null): Promise<readonly string[]> {
+    if (parentId === null) {
+      return [];
+    }
+
+    return (await this.existing(parentId)).attributeIds;
+  }
+
+  /**
+   * Rechaza colgar la categoría de sí misma o de un descendiente suyo (S5).
+   *
+   * El subárbol ya se leyó para validar a los descendientes, así que la
+   * comprobación es de memoria: no hay una lectura extra por mover el nodo.
+   */
+  private ensureNoCycle(
+    categoryId: string,
+    parentId: string | null,
+    subtree: readonly Category[],
+  ): void {
+    if (parentId === null) {
+      return;
+    }
+
+    if (parentId === categoryId || subtree.some((node) => node.id === parentId)) {
+      throw new InvalidCategoryError(
+        `la categoría ${categoryId} no puede colgar de ${parentId}: sería un ciclo`,
+      );
+    }
+  }
+
+  /**
+   * Rechaza el cambio si un descendiente redeclara lo que ahora hereda (S6).
+   *
+   * Recorre el subárbol en ancho: cada nivel hereda la lista efectiva que dejó
+   * el nivel anterior y la regla pura de dominio juzga el duplicado. Una
+   * categoría que se redeclara a sí misma falla en su propio constructor.
+   */
+  private ensureDescendantsAccept(root: Category, subtree: readonly Category[]): void {
+    const childrenOf = new Map<string, Category[]>();
+    for (const node of subtree) {
+      if (node.id === root.id || node.parentId === null) {
+        continue;
+      }
+
+      const siblings = childrenOf.get(node.parentId);
+      if (siblings === undefined) {
+        childrenOf.set(node.parentId, [node]);
+      } else {
+        siblings.push(node);
+      }
+    }
+
+    const pending: Array<{ readonly id: string; readonly attributeIds: readonly string[] }> = [
+      { id: root.id, attributeIds: root.attributeIds },
+    ];
+
+    for (let index = 0; index < pending.length; index += 1) {
+      const parent = pending[index];
+      if (parent === undefined) {
+        continue;
+      }
+
+      for (const child of childrenOf.get(parent.id) ?? []) {
+        pending.push({
+          id: child.id,
+          attributeIds: mergeAttributeIds(child.id, parent.attributeIds, child.ownAttributeIds),
+        });
+      }
+    }
   }
 
   /**

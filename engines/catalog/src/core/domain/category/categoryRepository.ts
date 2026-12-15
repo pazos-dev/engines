@@ -16,6 +16,17 @@ export default interface CategoryRepository {
   remove(id: string): Promise<void>;
 
   /**
+   * Devuelve la categoría y todos sus descendientes, sin tope de profundidad.
+   *
+   * El orden es la categoría pedida primero y después cada nivel del árbol; el
+   * adaptador decide el desempate entre hermanos, pero dos lecturas iguales
+   * devuelven el mismo orden. Las categorías vuelven resueltas, con su lista
+   * efectiva de atributos, igual que en `findById`. Un id que no existe no es un
+   * error: devuelve una lista vacía.
+   */
+  findSubtree(categoryId: string): Promise<readonly Category[]>;
+
+  /**
    * Devuelve la ventana pedida más el total del mismo filtro.
    *
    * El adaptador debe: filtrar por `text` sobre el nombre sin distinguir
