@@ -59,9 +59,9 @@ test("the exposed session listing defaults to a bounded page of newest sessions"
   const result = await list(world);
 
   assert.equal(result.sessions.length, DEFAULT_SESSION_PAGE_LIMIT);
-  assert.equal(result.sessions[0].id.value, `session-${DEFAULT_SESSION_PAGE_LIMIT + 5}`);
+  assert.equal(result.sessions[0].id, `session-${DEFAULT_SESSION_PAGE_LIMIT + 5}`);
   assert.equal(
-    result.sessions.at(-1).id.value,
+    result.sessions.at(-1).id,
     "session-06",
     "the default page drops the oldest sessions, not the newest",
   );
@@ -72,7 +72,7 @@ test("the listing accepts an explicit limit and offset over a deterministic orde
   const result = await list(world, { limit: 3, offset: 2 });
 
   assert.deepEqual(
-    result.sessions.map((session) => session.id.value),
+    result.sessions.map((session) => session.id),
     ["session-08", "session-07", "session-06"],
   );
 });
@@ -103,9 +103,26 @@ test("the listing orders ties deterministically by descending id", async () => {
   const result = await list(world);
 
   assert.deepEqual(
-    result.sessions.map((session) => session.id.value),
+    result.sessions.map((session) => session.id),
     ["session-b", "session-a"],
   );
+});
+
+test("the listing returns redacted session views without token hashes", async () => {
+  const world = await worldOf(1);
+  const result = await list(world);
+
+  assert.deepEqual(Object.keys(result.sessions[0]).toSorted(), [
+    "absoluteExpiresAt",
+    "companyId",
+    "expiresAt",
+    "id",
+    "issuedAt",
+    "status",
+    "userId",
+  ]);
+  assert.equal(Object.hasOwn(result.sessions[0], "tokenHash"), false);
+  assert.equal(JSON.stringify(result).includes("token-digest$"), false);
 });
 
 test("the listing rejects invalid pagination bounds before reading sessions", async () => {

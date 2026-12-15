@@ -1,4 +1,4 @@
-import type { Session } from "../../domain/session/index.js";
+import type { SessionView } from "../../domain/session/index.js";
 import { AuditEntry, IdentityEvents } from "../shared/index.js";
 import type { AuditWriter, Clock, IdentityEvent, TokenGenerator } from "../shared/index.js";
 import { requireLiveSession } from "./live-session.js";
@@ -13,7 +13,7 @@ export interface LogoutInput {
 
 /** La sesion que quedo revocada, como quedo guardada. */
 export interface LogoutResult {
-  readonly session: Session;
+  readonly session: SessionView;
   /** `SessionRevoked` para la sesion que este token identificaba (D36). */
   readonly events: readonly IdentityEvent[];
 }
@@ -70,7 +70,7 @@ export class Logout {
     );
 
     return {
-      session: revoked,
+      session: revoked.toView(),
       events: IdentityEvents.of(
         IdentityEvents.sessionRevoked({
           sessionId: revoked.id.value,

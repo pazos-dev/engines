@@ -9,7 +9,6 @@ import {
   Login,
   SESSION_MAX_LIFETIME_MS,
   SESSION_TTL_MS,
-  Session,
 } from "../../dist/index.js";
 import { buildCompany, createCompanyRepository } from "./company-fakes.mjs";
 import {
@@ -156,9 +155,11 @@ test("login answers a session, the raw token and the active company", async () =
 
   const result = await login(world);
 
-  assert.ok(result.session instanceof Session);
-  assert.equal(result.session.userId.value, "user-1");
-  assert.equal(result.session.companyId.value, "company-1");
+  assert.equal(Object.hasOwn(result.session, "tokenHash"), false);
+  assert.equal(result.session.id, "session-1");
+  assert.equal(result.session.userId, "user-1");
+  assert.equal(result.session.companyId, "company-1");
+  assert.equal(result.session.status, "active");
   assert.equal(result.session.revokedAt, undefined);
   assert.deepEqual(Object.keys(result), ["session", "token", "events"]);
 });
@@ -168,9 +169,12 @@ test("login opens a fresh window capped by the absolute lifetime of the chain", 
 
   const { session } = await login(world);
 
-  assert.equal(session.issuedAt.toISOString(), NOW.toISOString());
-  assert.equal(session.expiresAt.getTime(), NOW.getTime() + SESSION_TTL_MS);
-  assert.equal(session.absoluteExpiresAt.getTime(), NOW.getTime() + SESSION_MAX_LIFETIME_MS);
+  assert.equal(session.issuedAt, NOW.toISOString());
+  assert.equal(session.expiresAt, new Date(NOW.getTime() + SESSION_TTL_MS).toISOString());
+  assert.equal(
+    session.absoluteExpiresAt,
+    new Date(NOW.getTime() + SESSION_MAX_LIFETIME_MS).toISOString(),
+  );
 });
 
 test("login reopens the previous chain under its original cap instead of starting one (S16)", async () => {
@@ -189,9 +193,9 @@ test("login reopens the previous chain under its original cap instead of startin
 
   // La ventana nueva son 12 horas, pero el tope de la cadena no se mueve: se recorta al cap que ya
   // tenia la sesion anterior. Un login no regala siete dias nuevos mientras la cadena vive (D13).
-  assert.equal(session.issuedAt.toISOString(), NOW.toISOString());
-  assert.equal(session.expiresAt.getTime(), cap.getTime());
-  assert.equal(session.absoluteExpiresAt.getTime(), cap.getTime());
+  assert.equal(session.issuedAt, NOW.toISOString());
+  assert.equal(session.expiresAt, cap.toISOString());
+  assert.equal(session.absoluteExpiresAt, cap.toISOString());
 });
 
 test("login opens the session in the requested company and still keeps the chain cap (S2, S16)", async () => {
@@ -215,8 +219,8 @@ test("login opens the session in the requested company and still keeps the chain
   const { session } = await login(world, { companyId: "company-2" });
 
   // La sesion es de la compania con la que se entra; lo que se hereda es el tope de la cadena.
-  assert.equal(session.companyId.value, "company-2");
-  assert.equal(session.absoluteExpiresAt.getTime(), cap.getTime());
+  assert.equal(session.companyId, "company-2");
+  assert.equal(session.absoluteExpiresAt, cap.toISOString());
   assert.equal(world.sessions.byId("session-old").revokedAt.toISOString(), NOW.toISOString());
 });
 
@@ -225,9 +229,10 @@ test("login returns the raw token to the host and persists only its hash", async
 
   const { session, token } = await login(world);
 
-  assert.equal(session.tokenHash, await world.tokens.hash(token));
-  assert.notEqual(session.tokenHash, token);
-  assert.equal(world.sessions.byId(session.id.value).tokenHash, session.tokenHash);
+  assert.equal(Object.hasOwn(session, "tokenHash"), false);
+  const stored = world.sessions.byId(session.id);
+  assert.equal(stored.tokenHash, await world.tokens.hash(token));
+  assert.notEqual(stored.tokenHash, token);
   assert.equal(world.sessions.calls.insert, 1);
 });
 
@@ -343,8 +348,10 @@ test("login revokes the previous active session of the same user (S7)", async ()
   assert.equal(world.sessions.calls.closeExpiredByUser, 1);
   assert.deepEqual(world.sessions.closed, []);
   assert.deepEqual(world.sessions.journal, ["closeExpiredByUser", "revoke", "insert"]);
-  assert.notEqual(session.id.value, previous.id.value);
-  assert.equal(await world.sessions.findActiveByUser(session.userId, NOW), session);
+  assert.notEqual(session.id, previous.id.value);
+  const storedNew = world.sessions.byId(session.id);
+  assert.ok(storedNew !== null);
+  assert.equal(storedNew.isActiveAt(NOW), true);
 });
 
 test("login's revocation of the previous session moves only its revokedAt (S3)", async () => {
@@ -409,8 +416,10 @@ test("login closes the session that expired without being revoked, before insert
     "el lugar se libera antes del alta, no despues",
   );
   assert.equal(world.sessions.calls.insert, 1);
-  assert.notEqual(session.id.value, "session-expired");
-  assert.equal(await world.sessions.findActiveByUser(session.userId, NOW), session);
+  assert.notEqual(session.id, "session-expired");
+  const storedNew = world.sessions.byId(session.id);
+  assert.ok(storedNew !== null);
+  assert.equal(storedNew.isActiveAt(NOW), true);
 });
 
 test("login sweeps unconditionally, even with nothing to close", async () => {
@@ -582,7 +591,7 @@ test("login admits a member of the requested company (S14)", async () => {
 
   const { session } = await login(world);
 
-  assert.equal(session.companyId.value, "company-1");
+  assert.equal(session.companyId, "company-1");
   assert.equal(world.memberships.calls.findByUserAndCompany, 1);
   assert.deepEqual(world.memberships.asked, ["company-1/user-1"]);
 });

@@ -1,7 +1,8 @@
 import { Session } from "../../domain/session/index.js";
+import type { SessionView } from "../../domain/session/index.js";
 import { CompanyId } from "../../domain/shared/index.js";
 import type { UserRepository } from "../identity/index.js";
-import { SessionValidationError, ValidateSession } from "../session/index.js";
+import { requireActiveUser, requireLiveSession, SessionValidationError } from "../session/index.js";
 import type { SessionRepository } from "../session/index.js";
 import { AuditEntry } from "../shared/index.js";
 import type { AuditWriter, Clock, TokenGenerator } from "../shared/index.js";
@@ -22,7 +23,7 @@ export interface ChangeActiveCompanyInput {
  * portador sigue con el secreto que ya tenia.
  */
 export interface ActiveCompanyChangeResult {
-  readonly session: Session;
+  readonly session: SessionView;
 }
 
 /**
@@ -70,9 +71,8 @@ export class ChangeActiveCompany {
     input: ChangeActiveCompanyInput,
     audit?: AuditWriter,
   ): Promise<ActiveCompanyChangeResult> {
-    const { session } = await ValidateSession.execute(sessions, users, tokens, clock, {
-      token: input.token,
-    });
+    const { session } = await requireLiveSession(sessions, tokens, clock, input.token);
+    await requireActiveUser(users, session);
     const companyId = new CompanyId(input.companyId);
     let deniedCompanyId: string | undefined;
 
@@ -112,7 +112,7 @@ export class ChangeActiveCompany {
           }),
         );
 
-        return { session: moved };
+        return { session: moved.toView() };
       });
     } catch (error) {
       if (error instanceof ActiveCompanyError || error instanceof SessionValidationError) {
@@ -152,5 +152,6 @@ function sessionInCompany(session: Session, companyId: CompanyId): Session {
     issuedAt: session.issuedAt,
     expiresAt: session.expiresAt,
     absoluteExpiresAt: session.absoluteExpiresAt,
+    ...(session.deviceLabel === undefined ? {} : { deviceLabel: session.deviceLabel }),
   });
 }

@@ -7,25 +7,45 @@ fallo. Es la implementación de referencia: cualquier otro adaptador durable se 
 
 ## Qué es y qué no es
 
-Son tres cosas: el DDL de las trece tablas de
-[`odd/tasks/identity-engine.md`](../../odd/tasks/identity-engine.md) (D11), las dos funciones que lo
-aplican y lo revierten, y **un repositorio por agregado más la unidad de trabajo por compañía** que
-serializa el cupo y el ownership con `SELECT id FROM company WHERE id = $1 FOR UPDATE` (D16, D24).
+Es el dueño del esquema canónico de [`odd/tasks/identity-engine.md`](../../odd/tasks/identity-engine.md)
+(D11): los archivos base de las trece tablas originales, las migraciones versionadas hacia adelante
+(`migrateSchema`, S14/A10), y **un repositorio por puerto más las unidades de trabajo por compañía,
+usuario y catálogo** que serializan el cupo y el ownership con
+`SELECT id FROM company WHERE id = $1 FOR UPDATE` (D16, D24). También implementa auditoría
+(`PgAuditWriter`), idempotencia (`PgIdempotencyStore`), mantenimiento por lotes (`PgMaintenanceStore`)
+y la proyección agregada de permisos (`PgEffectivePermissionReader`).
 
 El motor no depende de este paquete. Una aplicación que sólo necesita las reglas de identidad instala
-sólo el core; una que necesita durabilidad instala además un adaptador.
+sólo el core; una que necesita durabilidad instala además un adaptador. `SeatLimitReader` y
+`CompanyOwnerRoleReader` no están acá a propósito: el plan y el rol owner de la plantilla los resuelve
+el host (D18, D23), y al motor sólo cruzan un número y un id.
 
 ## Estado
 
-T14 completa más `PgAuditWriter` de S6/A6, salvo el almacén de claves de idempotencia de D43 (necesita
-una decimocuarta tabla). `SeatLimitReader` no está acá a propósito: el plan vive en el host (D18) y al
-motor sólo cruza un número.
+Implementado hasta T16 (S19/A12), sobre PostgreSQL real:
 
-Huecos de puerto, anotados y **no** inventados acá:
-
-- `company.settings` y `user.settings` no tienen escritura: ningún puerto del core las pide todavía.
-- `invitation.accepted_at`/`revoked_at` e `invited_by_user_id` quedan nulas: el agregado no lleva el
-  instante ni el actor, y el adaptador no lee un reloj para inventarlos.
+- **D34/A5** — `credential.failed_attempts` y `locked_until` se escriben con SQL atómico desde
+  `PgCredentialRepository.recordFailedAttempt` / `resetLockout`; el login aplica la política configurable
+  por el host antes del KDF y la reinicia en el éxito.
+- **D43/A7** — la tabla `idempotency_key` existe por la migración v5, con alcance
+  `(operation, company_id, actor_id, key_hash)`, `request_hash`, resultado seguro, vencimiento y
+  `PgIdempotencyStore` (`insert ... on conflict do nothing` + `select ... for update`).
+- **S8/A8** — `company.settings` y `user.settings` tienen lectura y escritura (`findSettings`,
+  `updateSettings`, `updateName`) validadas por los value objects del core y persistidas como `jsonb` del
+  dominio `identity_settings`; los casos de uso `RenameCompany`, `UpdateCompanySettings` y
+  `UpdateUserSettings` ya las cablean.
+- **S9/T11** — `invitation.accepted_at`, `revoked_at` e `invited_by_user_id` se leen y escriben; el
+  índice único parcial `invitation_pending_email_uk` (migración v6) impide dos pendientes del mismo
+  correo por compañía.
+- **S22/A16** — `session.device_label` existe (migración v4) y el índice único parcial de una sola sesión
+  fue reemplazado por el índice no único parcial `session_live_idx`; la política de sesiones vivas
+  concurrentes la aplica el core bajo el lock del usuario.
+- **S12/T15** — `PgEffectivePermissionReader` resuelve membresía, claves crudas y claves efectivas en una
+  sola consulta; `RequestScope` del core memoiza por request sin caché entre requests.
+- **S15/A14** — `PgMaintenanceStore` ejecuta los barridos por lotes con `ctid` y límite parametrizado;
+  la migración v8 agrega los índices de mantenimiento.
+- **Migraciones** — `migrateSchema` aplica ocho versiones hacia adelante con libro mayor, checksums y
+  advisory lock; nunca migra al importar el paquete.
 
 ## Los repositorios y la unidad de trabajo
 
@@ -33,17 +53,24 @@ Un archivo por agregado, un barril por carpeta y ninguno conoce el vocabulario d
 
 | Repositorio | Puerto | Tablas |
 | --- | --- | --- |
-| `PgUserRepository` | `UserRepository` | `"user"` |
-| `PgCredentialRepository` | `CredentialRepository` | `credential` |
-| `PgSessionRepository` | `SessionRepository` | `session` |
-| `PgCompanyRepository` | `CompanyRepository` | `company` |
-| `PgMembershipRepository` | `MembershipRepository` | `membership`, `membership_role` |
+| `PgUserRepository` | `UserRepository` | `"user"` (incluye settings jsonb) |
+| `PgCredentialRepository` | `CredentialRepository` | `credential` (hash, algoritmo y bloqueo D34) |
+| `PgSessionRepository` | `SessionRepository` | `session` (vivas, revocadas, cerradas, `device_label`) |
+| `PgCompanyRepository` | `CompanyRepository` | `company` (nombre, slug, estado y settings jsonb) |
+| `PgMembershipRepository` | `MembershipRepository` y `MembershipReader` | `membership`, `membership_role` |
+| `PgMembershipExistenceReader` | `MembershipExistenceReader` | `membership` (existencia por compañía/usuario) |
+| `PgSeatUsageQueries` | `SeatUsageQueries` | `membership` (un `COUNT` de activas + suspendidas) |
 | `PgRoleRepository` | `RoleRepository` | `role`, `role_permission` |
+| `PgPermissionRepository` | `PermissionRepository` | `permission` (espejo del catálogo) |
+| `PgPermissionUnitOfWork` | `PermissionUnitOfWork` | transacción de `SyncPermissions` |
 | `PgInvitationRepository` | `InvitationRepository` | `invitation` |
-| `PgPendingInvitationReader` | `PendingInvitationReader` | `invitation` (un `COUNT`) |
+| `PgPendingInvitationReader` | `PendingInvitationReader` | `invitation` (un `COUNT` de pendientes vigentes) |
 | `PgIdentityChallengeRepository` | `IdentityChallengeRepository` | `identity_challenge` |
 | `PgCompanyPermissionRepository` | `CompanyPermissionRepository` | `company_disabled_permission` |
+| `PgEffectivePermissionReader` | `EffectivePermissionReader` | membresía + roles + permisos efectivos en una consulta |
 | `PgAuditWriter` | `AuditWriter` | `security_audit` |
+| `PgIdempotencyStore` | `IdempotencyStore` | `idempotency_key` |
+| `PgMaintenanceStore` | `MaintenanceStore` | barridos por lotes sobre seis tablas |
 
 `PgDatabase` es el canal: los puertos no reciben un handle de transacción, así que el cliente de la
 transacción en curso viaja por `AsyncLocalStorage`. El contexto es **del pool**, no del objeto, así que
@@ -84,16 +111,20 @@ await unitOfWork.runLocked(companyId, async () => { ... });
   lock, porque un `FOR UPDATE` que no bloqueó nada es peor que un error.
 - Las dos hacen `rollback` cuando el trabajo tira. Esa es la garantía que `Register`, `Login` y
   `AcceptInvitation` necesitan para no dejar media identidad escrita.
-- `PgSessionRepository.insert` **no** captura el `23505` del único parcial de S7. La secuencia honesta es
-  leer la viva, revocarla con `revoke` y cerrar la vencida con `closeExpiredByUser` antes de insertar; la
-  revocación y el cierre son dos finales distintos y la fila los distingue.
+- `PgSessionRepository.insert` ya no depende de un índice único parcial: la migración v4 lo reemplazó
+  por `session_live_idx` no único porque la política del host admite N sesiones vivas (S22/A16). El tope
+  lo aplica `Login` bajo el lock del usuario (`countLiveByUser` + política `revoke-oldest`/`reject`).
+- `PgSessionRepository.closeExpiredByUser` cierra las vencidas sin revocar con una sola sentencia,
+  anotando como `closed_at` el primero de sus dos plazos; cerrar y revocar siguen siendo finales distintos
+  y la fila los distingue.
 
-### S7 resuelto en la base y en el barrido
+### Sesiones vivas y cierre (S7, S22/A16)
 
-Una sesión vencida y sin revocar sigue ocupando el lugar del único mientras nadie la cierre: el único
-parcial no mira las fechas. `closeExpiredByUser` la cierra en una sola sentencia, anotando como
-`closed_at` el primero de sus dos plazos y sin inventar una revocación. El login lo llama antes del alta,
-así que el siguiente login libera el lugar y no choca contra `23505`.
+Una sesión vencida y sin revocar sigue siendo una fila no terminada hasta que el barrido la cierre;
+`closeExpiredByUser` anota `closed_at` con el primer plazo real y nunca inventa una revocación. El login
+lo llama antes del alta. Con la política configurable, el adaptador expone `countLiveByUser` como lectura
+estrecha y respalda la convivencia con el índice parcial no único `session_live_idx`
+(`revoked_at is null and closed_at is null`); el core serializa por usuario y aplica el tope.
 
 `PgAuditWriter` escribe `security_audit` con la entrada cerrada del core: `action`, `resource`, actor
 y compañía opcionales (claves foráneas), `changes` como arreglo jsonb, `result` (`accepted`/`rejected`),
@@ -133,6 +164,8 @@ la base no puede comparar la compañía de los dos extremos. Una clave foránea 
 | `membership_role (membership_id, role_id)` | `100-membership-role.sql` | el mismo rol dos veces |
 | `role_permission (role_id, permission_key)` | `070-role-permission.sql` | el mismo permiso dos veces |
 | `company_disabled_permission (company_id, permission_key)` | `080-company-disabled-permission.sql` | desactivar dos veces |
+| `invitation_pending_email_uk` | migración v6 | dos invitaciones pendientes del mismo correo en una compañía |
+| `idempotency_key_scope_uk` | migración v5 | dos claves de idempotencia en el mismo alcance |
 
 **Índices que las consultas del core usan**, para que ninguna de ellas recorra una tabla:
 
@@ -142,8 +175,14 @@ la base no puede comparar la compañía de los dos extremos. Una clave foránea 
 | `invitation (token_hash)` único | `110-invitation.sql` | `InvitationRepository.findByTokenHash` |
 | `identity_challenge (token_hash, purpose)` | `120-identity-challenge.sql` | `findByTokenHash(hash, purpose)` |
 | `invitation (company_id) where pending` | `110-invitation.sql` | `countPendingByCompany` (L25) |
+| `invitation_pending_email_uk` | migración v6 | duplicado pendiente por correo |
 | `membership (company_id, status)` | `090-membership.sql` | el cupo efectivo, en un `COUNT` |
 | `membership_role (company_id, role_id)` | `100-membership-role.sql` | `countMembers` de `DeleteRole` (L28) |
+| `session_live_idx (user_id) where live` | migración v4 | sesiones vivas del usuario y política concurrente |
+| `session_company_live_idx (company_id, user_id)` | migración v7 | `revokeByCompany` y `revokeByCompanyAndUser` |
+| `role_permission_permission_idx (permission_key, company_id, role_id)` | migración v7 | reasignación y retiro del catálogo |
+| `session_maintenance_idx`, `invitation_maintenance_idx`, `identity_challenge_maintenance_idx`, `security_audit_occurred_at_idx`, `user_deleted_idx` | migración v8 | barridos por lotes de mantenimiento |
+| `idempotency_key_expires_idx` | migración v5 | limpieza de claves vencidas |
 
 Y una ausencia deliberada: **ninguna clave foránea lleva `ON DELETE CASCADE`** (D41). Dar de baja a un
 usuario es anonimizar su correo y conservar su historial; borrar a quien operó tiene que fallar, y falla
@@ -154,7 +193,9 @@ con `23503`.
 Una creación por concepto y en orden de dependencia. Los números de archivo son **orden de aplicación
 del SQL**: `010` va antes que `020` porque el segundo usa lo que crea el primero. Las versiones de
 migración son otra cosa y viven en `src/migrations/`: `1` es el baseline anterior a
-`135-session-ending.sql`, `2` es ese delta y `3` agrega `result` y `correlation_id` a `security_audit`.
+`135-session-ending.sql`, `2` es ese delta y `3` a `8` son los deltas posteriores (auditoría, sesiones
+concurrentes, idempotencia, invitación pendiente única, índices de consulta e índices de
+mantenimiento).
 
 | Archivo | Qué crea |
 | --- | --- |
@@ -170,9 +211,12 @@ migración son otra cosa y viven en `src/migrations/`: `1` es el baseline anteri
 | `100-membership-role.sql` | `membership_role`: **las dos claves compuestas de D35**. |
 | `110-invitation.sql` | `invitation`, su único de token y el índice parcial de pendientes. |
 | `120-identity-challenge.sql` | `identity_challenge`, con el par `(token_hash, purpose)` como clave. |
-| `130-session.sql` | `session`, el único de token y el único parcial de S7 (una sesión viva por usuario). |
-| `135-session-ending.sql` | `closed_at`, la restricción de final y el único parcial que mira las dos columnas; es el delta de la versión 2. |
-| `140-security-audit.sql` | `security_audit` (D37), con las dos claves foráneas que sostienen D41. |
+| `130-session.sql` | `session`, el único de token y el índice parcial inicial de S7 (la migración v4 lo reemplaza por `session_live_idx` no único). |
+| `135-session-ending.sql` | `closed_at`, la restricción de final y el índice parcial que mira las dos columnas; es el delta de la versión 2. |
+| `140-security-audit.sql` | `security_audit` (D37), con las dos claves foráneas que sostienen D41; la versión 3 agrega `result` y `correlation_id`. |
+
+La migración v5 crea además `idempotency_key`, y `migrateSchema` crea el libro mayor `schema_migration`:
+una base migrada queda con quince tablas (las trece base + `idempotency_key` + `schema_migration`).
 
 ## Creación y teardown
 
@@ -186,20 +230,21 @@ import {
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 await migrateSchema(pool); // aplica o adopta las versiones pendientes, en orden
-await createSchema(pool); // creación limpia para tests/fresh: devuelve los quince archivos
-await dropSchema(pool); // devuelve las trece tablas tiradas, en orden inverso
+await createSchema(pool); // creación limpia para tests/fresh: devuelve los quince archivos base
+await dropSchema(pool); // devuelve las tablas tiradas, en orden inverso
 ```
 
 - `createSchema` aplica los archivos dentro de una transacción. Si algo falla, revierte todo: no queda
   medio esquema.
-- Se niega a correr si alguna de las trece tablas ya existe (`SCHEMA_ALREADY_PRESENT`, nombrando la
-  primera que encuentra). Crear un esquema sobre otro tiene que fallar en voz alta, porque un no-op en
+- Se niega a correr si alguna de las trece tablas base ya existe (`SCHEMA_ALREADY_PRESENT`, nombrando
+  la primera que encuentra). Crear un esquema sobre otro tiene que fallar en voz alta, porque un no-op en
   silencio no se puede distinguir de una base a medio crear. Después de `createSchema`, `migrateSchema`
-  adopta las versiones 1 y 2 y aplica la versión 3 pendiente (columnas nuevas de auditoría).
-- `dropSchema` tira las tablas en orden inverso al de creación, después la función, el dominio y el libro
-  mayor de migraciones, también en una transacción. Es idempotente: sobre una base limpia no hace nada y
-  no falla. Sin el orden inverso el primer `drop` chocaría con una clave foránea, así que el orden es la
-  prueba de que las dependencias están bien declaradas.
+  adopta las versiones 1 y 2 y aplica las versiones 3 a 8 pendientes (auditoría, sesiones concurrentes,
+  idempotencia, invitación, índices y mantenimiento).
+- `dropSchema` tira las tablas base en orden inverso al de creación, después la función, el dominio,
+  `idempotency_key` y el libro mayor de migraciones, también en una transacción. Es idempotente: sobre
+  una base limpia no hace nada y no falla. Sin el orden inverso el primer `drop` chocaría con una clave
+  foránea, así que el orden es la prueba de que las dependencias están bien declaradas.
 - Con un `Pool` las tres toman una conexión y la devuelven, también cuando fallan. `begin` y `commit`
   enviados a un pool pueden caer en dos conexiones distintas.
 - Un archivo cuyo nombre no respeta `NNN-topic.sql` se rechaza antes de tocar la base, y un
@@ -211,10 +256,12 @@ await dropSchema(pool); // devuelve las trece tablas tiradas, en orden inverso
 
 ### Migraciones versionadas
 
-`migrateSchema` implementa S14/A10 con tres versiones hacia adelante: la `1` es el baseline (todo lo
-anterior a `135-session-ending.sql`), la `2` es ese delta y la `3` agrega `result` y `correlation_id` a
-`security_audit` (S6/A6). `SCHEMA_MIGRATIONS` expone la lista ordenada con `version`, `name`, `sql` y
-`checksum` sha-256; las dos primeras salen de `src/schema/` y la tercera vive en `src/migrations/`.
+`migrateSchema` implementa S14/A10 con ocho versiones hacia adelante: `1` baseline, `2`
+`session-ending`, `3` `audit-context` (`result` y `correlation_id`), `4` `concurrent-sessions`
+(`device_label`, índice vivo no único), `5` `idempotency-key`, `6` `invitation-pending-email`,
+`7` `query-indexes` y `8` `maintenance-indexes`. `SCHEMA_MIGRATIONS` expone la lista ordenada con
+`version`, `name`, `sql` y `checksum` sha-256; las dos primeras salen de `src/schema/` y las demás
+deltas viven en `src/migrations/`.
 
 - Toma un **advisory lock** de sesión durante toda la corrida, así dos procesos que migran a la vez se
   serializan y cada versión se aplica una sola vez.
@@ -223,11 +270,12 @@ anterior a `135-session-ending.sql`), la `2` es ese delta y la `3` agrega `resul
 - Una segunda corrida no aplica nada y devuelve `[]`.
 - Si un checksum registrado no coincide con el del binario, rechaza con `SchemaMigrationError` y código
   `SCHEMA_MIGRATION_CHECKSUM_MISMATCH`: una migración ya aplicada no se reescribe en silencio.
-- Una base creada por el `createSchema` anterior (las trece tablas, sin `schema_migration`) se **adopta**
-  registrando las versiones cuyo estado ya tiene; si tenía el baseline sin `135`, se le aplican las
-  versiones 2 y 3 conservando las filas; si ya tenía `135` pero no las columnas de auditoría, se le
-  aplica solo la versión 3. Un esquema a medias, una versión desconocida o una forma de `session` o
-  `security_audit` que no se reconoce fallan cerrado con `SchemaMigrationError` y código
+- Una base creada por un `createSchema` legado (las trece tablas base, sin `schema_migration`) se
+  **adopta** registrando las versiones cuyo estado ya tiene y aplicando los deltas que faltan: si tenía
+  el baseline sin `135`, se le aplican 2..8 conservando las filas; si ya tenía `135` pero no las columnas
+  de auditoría, se le aplican 3..8; si ya tenía las columnas de auditoría, se le aplican 4..8. Un esquema
+  a medias, una versión desconocida o una forma de `session`, `security_audit`, idempotencia o índices
+  que no se reconoce fallan cerrado con `SchemaMigrationError` y código
   `SCHEMA_MIGRATION_STATE_UNKNOWN`.
 - No hay migraciones destructivas automáticas al importar ni al inicializar el paquete: el host decide
   cuándo llamar a `migrateSchema`.
@@ -247,16 +295,18 @@ anterior a `135-session-ending.sql`), la `2` es ese delta y la `3` agrega `resul
 - **Configuraciones como dominio `jsonb` validado** (D14), no como blob: objeto, `schemaVersion` entero
   positivo y 4 KB de tope. Las claves conocidas las valida el value object del core; la base se niega a
   guardar lo que no se podría migrar después (D42).
-- **`invitation.role_ids` es `uuid[]`**, no una tabla de paso: D11 fija trece tablas y la asignación que
-  necesita garantía de inquilino es la que queda en `membership_role` al aceptar. La contra, dicha: esos
-  ids no tienen clave foránea compuesta mientras la invitación está pendiente.
-- **`session` tiene un único parcial `(user_id) where revoked_at is null and closed_at is null`** porque
-  S7 no se puede sostener con dos logins simultáneos. `closeExpiredByUser` cierra por vencimiento sin
-  revocar, y el barrido libera el lugar antes del alta.
+- **`invitation.role_ids` es `uuid[]`**, no una tabla de paso: D11 fija trece tablas base (la única
+  adicional es `idempotency_key` por migración) y la asignación que necesita garantía de inquilino es la
+  que queda en `membership_role` al aceptar. La contra, dicha: esos ids no tienen clave foránea compuesta
+  mientras la invitación está pendiente.
+- **`session` tiene un índice parcial no único `(user_id) where revoked_at is null and closed_at is
+  null`**: la migración v4 reemplazó el único de S7 porque S22/A16 permite configurar N sesiones vivas
+  por usuario. El tope lo garantiza el lock del usuario en `Login`, no un índice que impediría la
+  política de dos o tres sesiones; `closeExpiredByUser` sigue cerrando por vencimiento sin revocar.
 - **`security_audit.id` es `bigint identity`**, no `uuid`: el core no le da identidad a `AuditEntry` y un
   registro de sólo agregado no necesita que el host invente un id.
-- **El correo anonimizado de D41 tiene que tener forma válida** (`anon-<id>@deleted.invalid`): el `CHECK`
-  del correo se aplica también a la baja, y así el único sigue siendo confiable.
+- **El correo anonimizado de D41 tiene que tener forma válida** (`deleted-<marker>@users.invalid`): el
+  `CHECK` del correo se aplica también a la baja, y así el único sigue siendo confiable.
 
 ## Requisitos
 
@@ -264,12 +314,12 @@ PostgreSQL 14 o superior, sin extensiones. El disparador está en `plpgsql`, que
 
 ## Pruebas
 
-Cuatro clases de prueba y ninguna se saltea en silencio:
+Cinco clases de prueba y ninguna se saltea en silencio:
 
 - **Contrato estático** (`tests/schema-files.test.mjs`, `tests/public-api.test.mjs`): que los quince
-  archivos se lean en orden, que cada tabla se cree después de las que referencia, que el teardown tire
-  todo en orden inverso, que no haya meta-comandos y que las claves de D35 estén declaradas en el código
-  —no en un comentario—.
+  archivos base se lean en orden, que cada tabla se cree después de las que referencia, que el teardown
+  tire todo en orden inverso, que no haya meta-comandos y que las claves de D35 estén declaradas en el
+  código —no en un comentario—; la lista exacta de exportaciones está fijada por `public-api.test.mjs`.
 - **Migraciones** (`tests/migrations.test.mjs`): libro mayor y checksums, re-ejecución sin cambios,
   concurrencia con advisory lock, upgrade con filas sembradas, adopción de una base legada, deriva de
   checksum y rechazo de estados parciales o desconocidos.

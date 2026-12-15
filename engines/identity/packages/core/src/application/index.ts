@@ -1,5 +1,6 @@
 export * from "./authorization/index.js";
 export * from "./company/index.js";
+export * from "./engine/index.js";
 export * from "./idempotency/index.js";
 export * from "./identity/index.js";
 export * from "./invitation/index.js";

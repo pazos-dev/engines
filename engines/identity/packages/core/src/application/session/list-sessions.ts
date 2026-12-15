@@ -1,4 +1,4 @@
-import type { Session } from "../../domain/session/index.js";
+import type { SessionView } from "../../domain/session/index.js";
 import { UserId } from "../../domain/shared/index.js";
 import type { Clock } from "../shared/index.js";
 import { resolveSessionPage } from "./listing.js";
@@ -11,9 +11,9 @@ export interface ListSessionsInput {
   readonly offset?: number | undefined;
 }
 
-/** Las sesiones vivas del usuario, de la mas nueva a la mas vieja. */
+/** Las sesiones vivas del usuario, de la mas nueva a la mas vieja, como vistas redactadas. */
 export interface ListSessionsResult {
-  readonly sessions: readonly Session[];
+  readonly sessions: readonly SessionView[];
 }
 
 /**
@@ -41,11 +41,13 @@ export class ListSessions {
     const live = await sessions.listActiveByUser(userId, clock.now(), page);
 
     return {
-      sessions: live.toSorted((left, right) => {
-        const issued = right.issuedAt.getTime() - left.issuedAt.getTime();
+      sessions: live
+        .toSorted((left, right) => {
+          const issued = right.issuedAt.getTime() - left.issuedAt.getTime();
 
-        return issued !== 0 ? issued : right.id.value.localeCompare(left.id.value);
-      }),
+          return issued !== 0 ? issued : right.id.value.localeCompare(left.id.value);
+        })
+        .map((session) => session.toView()),
     };
   }
 }

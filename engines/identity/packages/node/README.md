@@ -49,6 +49,13 @@ const issued = await tokens.issue(); // token solo va al portador; tokenHash se 
 const tokenHash = await tokens.hash(presentedToken);
 ```
 
+## Compatibilidad
+
+El paquete está en versión `0.0.0` hasta su primera publicación y depende de
+`@pazos-dev/identity-core` por `workspace:*`. Su superficie exacta está fijada por
+`tests/public-api.test.mjs`; el uso completo junto al adaptador PostgreSQL está en el
+[README del motor](../../README.md).
+
 ## Pruebas
 
 ```bash

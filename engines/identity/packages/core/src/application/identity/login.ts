@@ -10,6 +10,7 @@ import {
   Session,
   SessionPolicyRules,
   type SessionPolicy,
+  type SessionView,
 } from "../../domain/session/index.js";
 import { CompanyId, Email, SessionId, type UserId } from "../../domain/shared/index.js";
 import type { User } from "../../domain/user/index.js";
@@ -65,7 +66,7 @@ export interface LoginInput {
  * unico instante en que el crudo existe fuera del portador.
  */
 export interface LoginResult {
-  readonly session: Session;
+  readonly session: SessionView;
   readonly token: string;
   /** `SessionRevoked` por cada sesion que el login tumbo; vacio si no tumbo ninguna. */
   readonly events: readonly IdentityEvent[];
@@ -357,7 +358,7 @@ export class Login {
         );
 
         return {
-          session,
+          session: session.toView(),
           token: issued.token,
           events: IdentityEvents.of(
             ...revokedSessions.map((revoked) =>

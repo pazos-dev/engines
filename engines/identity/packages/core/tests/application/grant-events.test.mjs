@@ -34,9 +34,9 @@ test("inviteMember returns a MemberInvited event that names the invitation and i
 
   assert.equal(event.type, "MemberInvited");
   assert.equal(event.companyId, INVITATION_COMPANY);
-  assert.equal(event.invitationId, invitation.id.value);
+  assert.equal(event.invitationId, invitation.id);
   assert.deepEqual(event.roleIds, ["r-accountant", "r-member"]);
-  assert.equal(event.expiresAt, invitation.expiresAt.getTime());
+  assert.equal(event.expiresAt, new Date(invitation.expiresAt).getTime());
   assert.deepEqual(Object.keys(event).toSorted(), [
     "companyId",
     "expiresAt",
@@ -64,8 +64,8 @@ test("resendInvitation returns a fresh MemberInvited for the invitation that rep
   const event = onlyEvent(events);
 
   assert.equal(event.type, "MemberInvited");
-  assert.equal(event.invitationId, invitation.id.value);
-  assert.notEqual(invitation.id.value, previous.id.value);
+  assert.equal(event.invitationId, invitation.id);
+  assert.notEqual(invitation.id, previous.id.value);
   assertCarriesNoSecret(events, [token, await world.tokens.hash(token), INVITED]);
 });
 

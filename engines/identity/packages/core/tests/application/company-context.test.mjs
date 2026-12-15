@@ -109,7 +109,8 @@ test("validateCompanyContext returns the session, company, membership and effect
     "permissions",
     "session",
   ]);
-  assert.equal(result.session.companyId.value, COMPANY);
+  assert.equal(result.session.companyId, COMPANY);
+  assert.equal(Object.hasOwn(result.session, "tokenHash"), false);
   assert.equal(result.company.id.value, COMPANY);
   assert.equal(result.membership.id.value, "membership-1");
   assert.equal(result.permissions.has("ledger.entry.read"), true);

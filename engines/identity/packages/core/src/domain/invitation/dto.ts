@@ -10,6 +10,23 @@ import type { UserId } from "../shared/value-objects/user-id.js";
  */
 export type InvitationStatus = "pending" | "accepted" | "revoked" | "expired";
 
+/**
+ * Vista segura de una invitacion para resultados publicos (S19/A12).
+ *
+ * No lleva `tokenHash` ni metodos del agregado: solo ids, correo, roles, estado e instantes ISO.
+ */
+export interface InvitationView {
+  readonly id: string;
+  readonly companyId: string;
+  readonly email: string;
+  readonly roleIds: readonly string[];
+  readonly status: InvitationStatus;
+  readonly invitedByUserId?: string;
+  readonly expiresAt: string;
+  readonly acceptedAt?: string;
+  readonly revokedAt?: string;
+}
+
 export interface InvitationProps {
   readonly id: InvitationId;
   readonly companyId: CompanyId;

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { ChangeActiveCompany, Session } from "../../dist/index.js";
+import { ChangeActiveCompany } from "../../dist/index.js";
 import {
   buildCompany,
   buildMembership,
@@ -86,8 +86,9 @@ test("changeActiveCompany moves the session to the target company", async () => 
 
   const result = await world.change();
 
-  assert.ok(result.session instanceof Session);
-  assert.equal(result.session.companyId.value, "company-2");
+  assert.equal(result.session.id, "session-1");
+  assert.equal(result.session.companyId, "company-2");
+  assert.equal(Object.hasOwn(result.session, "tokenHash"), false);
   assert.deepEqual(Object.keys(result), ["session"]);
 });
 
@@ -99,13 +100,29 @@ test("changeActiveCompany keeps the id, the token and the deadlines of the same 
   const { session: moved } = await world.change();
 
   // S2 mueve la compania activa, no abre otra sesion: mismo id, mismo secreto y los mismos plazos.
-  assert.equal(moved.id.value, before.id.value);
-  assert.equal(moved.tokenHash, before.tokenHash);
-  assert.equal(moved.userId.value, before.userId.value);
-  assert.equal(moved.issuedAt.toISOString(), before.issuedAt.toISOString());
-  assert.equal(moved.expiresAt.toISOString(), before.expiresAt.toISOString());
-  assert.equal(moved.absoluteExpiresAt.toISOString(), before.absoluteExpiresAt.toISOString());
-  assert.equal(moved.companyId.value, "company-2");
+  assert.equal(moved.id, before.id.value);
+  assert.equal(Object.hasOwn(moved, "tokenHash"), false);
+  assert.equal(world.sessions.byId("session-1").tokenHash, before.tokenHash);
+  assert.equal(moved.userId, before.userId.value);
+  assert.equal(moved.issuedAt, before.issuedAt.toISOString());
+  assert.equal(moved.expiresAt, before.expiresAt.toISOString());
+  assert.equal(moved.absoluteExpiresAt, before.absoluteExpiresAt.toISOString());
+  assert.equal(moved.companyId, "company-2");
+});
+
+test("changeActiveCompany preserves deviceLabel on the returned session and the stored row", async () => {
+  const world = await setup(target());
+  const tokens = world.tokens;
+  const labelled = buildSession({
+    tokenHash: await tokens.hash(RAW_TOKEN),
+    deviceLabel: "mobile",
+  });
+  world.sessions = createSessionRepository([labelled]);
+
+  const { session: moved } = await world.change();
+
+  assert.equal(moved.deviceLabel, "mobile");
+  assert.equal(world.sessions.byId("session-1").deviceLabel, "mobile");
 });
 
 test("changeActiveCompany persists the moved session and does not issue a new token", async () => {

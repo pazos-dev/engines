@@ -53,7 +53,7 @@ test("inviteMember replays the safe result without returning the raw invitation 
   const replay = await world.invite(input);
 
   assert.equal(replay.replayed, true);
-  assert.equal(replay.invitation.id.value, first.invitation.id.value);
+  assert.equal(replay.invitation.id, first.invitation.id);
   assert.equal(replay.token, null);
   assert.deepEqual(replay.events, []);
   assert.equal(world.invitations.size(), 1, "el reintento no crea otra invitacion");
@@ -61,10 +61,13 @@ test("inviteMember replays the safe result without returning the raw invitation 
 
   const [stored] = store.entries();
 
-  assert.equal(stored.result.invitationId, first.invitation.id.value);
+  assert.equal(stored.result.invitationId, first.invitation.id);
   assert.equal(stored.result.companyId, COMPANY);
   assert.equal(JSON.stringify(stored.result).includes(first.token), false);
-  assert.equal(JSON.stringify(stored.result).includes(first.invitation.tokenHash), false);
+  assert.equal(
+    JSON.stringify(stored.result).includes(world.invitations.byId(first.invitation.id).tokenHash),
+    false,
+  );
   assert.equal(stored.keyHash, createHash("sha256").update("invite-key-1").digest("hex"));
   assert.match(stored.requestHash, /^[0-9a-f]{64}$/);
 });
@@ -238,7 +241,7 @@ test("acceptInvitation replays references and never reissues the verification to
   const replay = await world.accept({ idempotencyKey: "accept-key" });
 
   assert.equal(replay.replayed, true);
-  assert.equal(replay.invitation.id.value, first.invitation.id.value);
+  assert.equal(replay.invitation.id, first.invitation.id);
   assert.equal(replay.user.id.value, first.user.id.value);
   assert.equal(replay.membership.id.value, first.membership.id.value);
   assert.equal(replay.emailVerificationToken, null);
@@ -339,13 +342,17 @@ test("revokeSession replays a safe reference, commits once and never stores the 
   const first = await run();
   const replay = await run();
 
-  assert.equal(first.session.id.value, "session-old");
+  assert.equal(first.session.id, "session-old");
+  assert.equal(Object.hasOwn(first.session, "tokenHash"), false);
   assert.equal(replay.replayed, true);
   assert.equal(replay.sessionId, "session-old");
   assert.equal(replay.companyId, "company-1");
   assert.equal(replay.revokedAt, clock.iso());
   assert.equal(sessions.calls.revoke, 1, "la revocacion se escribe una sola vez");
-  assert.equal(JSON.stringify(store.entries()[0].result).includes(first.session.tokenHash), false);
+  assert.equal(
+    JSON.stringify(store.entries()[0].result).includes(sessions.byId("session-old").tokenHash),
+    false,
+  );
 });
 
 test("createCompany replays the created references without creating a second company", async () => {

@@ -405,7 +405,7 @@ integrationTest(
       );
 
       assert.deepEqual(
-        listed.sessions.map((session) => session.id.value),
+        listed.sessions.map((session) => session.id),
         [created[23].id.value, created[22].id.value],
       );
 

@@ -48,8 +48,9 @@ test("validateSession answers the session behind the token", async () => {
   world.clock.advance(HOUR);
   const result = await world.validate(raw);
 
-  assert.equal(result.session.id.value, "session-1");
-  assert.equal(result.session.tokenHash, tokenHash);
+  assert.equal(result.session.id, "session-1");
+  assert.equal(result.session.status, "active");
+  assert.equal(Object.hasOwn(result.session, "tokenHash"), false);
   assert.deepEqual(Object.keys(result), ["session"]);
 });
 
@@ -73,7 +74,7 @@ test("validateSession reads the time from the port and not from the system clock
 
   const result = await world.validate("raw");
 
-  assert.equal(result.session.issuedAt.toISOString(), ISSUED_AT.toISOString());
+  assert.equal(result.session.issuedAt, ISSUED_AT.toISOString());
 });
 
 test("validateSession reads the user by id through the port", async () => {
@@ -91,7 +92,7 @@ test("validateSession accepts the session one millisecond before its window ends
 
   world.clock.set(new Date(EXPIRES_AT.getTime() - 1));
 
-  assert.equal((await world.validate("raw")).session.id.value, "session-1");
+  assert.equal((await world.validate("raw")).session.id, "session-1");
 });
 
 test("validateSession rejects the session at the exact instant its window ends", async () => {

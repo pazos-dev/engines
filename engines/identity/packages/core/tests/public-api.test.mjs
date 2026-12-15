@@ -144,6 +144,7 @@ test("the package exposes exactly the intended public surface", () => {
     "ValidateSession",
     "VerifyEmail",
     "actorReferenceOf",
+    "createIdentityEngine",
     "readCompanySeats",
     "requireActiveUser",
     "requireAvailableSeat",

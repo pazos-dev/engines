@@ -1,4 +1,5 @@
 import { Invitation } from "../../domain/invitation/index.js";
+import type { InvitationView } from "../../domain/invitation/index.js";
 import type { PermissionCatalog } from "../../domain/permission/index.js";
 import { CompanyId, INVITATION_TTL_MS, InvitationId, RoleId } from "../../domain/shared/index.js";
 import type { ActorContextPorts, ActorContextProps } from "../authorization/actor-context.js";
@@ -34,7 +35,7 @@ export interface ResendInvitationInput {
 
 /** La invitacion que quedo pendiente y el secreto nuevo para que el host lo mande (D32). */
 export interface ResendInvitationResult {
-  readonly invitation: Invitation;
+  readonly invitation: InvitationView;
   readonly token: string;
   /**
    * `MemberInvited` por la invitacion **nueva**: reenviar emite otro token, asi que el hecho que
@@ -137,7 +138,7 @@ export class ResendInvitation {
       );
 
       return {
-        invitation: replacement,
+        invitation: replacement.toView(),
         token: issued.token,
         events: IdentityEvents.of(
           IdentityEvents.memberInvited({

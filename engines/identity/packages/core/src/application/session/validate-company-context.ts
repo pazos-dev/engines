@@ -14,7 +14,7 @@ import type { Clock, TokenGenerator } from "../shared/index.js";
 import type { UserRepository } from "../identity/index.js";
 import { CompanyContextError } from "./errors.js";
 import { requireActiveUser, requireLiveSession } from "./live-session.js";
-import type { Session } from "../../domain/session/index.js";
+import type { SessionView } from "../../domain/session/index.js";
 import type { SessionRepository } from "./ports.js";
 
 /** Lo que trae el request: el token de la sesion y la compania en la que quiere operar. */
@@ -25,7 +25,7 @@ export interface ValidateCompanyContextInput {
 
 /** El contexto autorizado de una request: sesion, usuario activo, compania, membresia y permisos. */
 export interface CompanyContextResult {
-  readonly session: Session;
+  readonly session: SessionView;
   readonly company: Company;
   readonly membership: Membership;
   readonly permissions: PermissionContext;
@@ -135,5 +135,5 @@ async function validateContext(
     throw CompanyContextError.membershipNotActive();
   }
 
-  return { session, company, membership, permissions };
+  return { session: session.toView(), company, membership, permissions };
 }

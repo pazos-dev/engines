@@ -90,11 +90,13 @@ integrationTest("two concurrent refreshes of the same token let only one win", a
     assert.equal(rejected[0].reason.name, "StaleSessionError");
 
     const winner = fulfilled[0].value;
-    const stored = await adapter.sessions.findByTokenHash(winner.session.tokenHash);
+    const winnerHash = await adapter.tokens.hash(winner.token);
+    const stored = await adapter.sessions.findByTokenHash(winnerHash);
 
     assert.equal(stored?.id.value, session.id.value);
-    assert.equal(stored?.tokenHash, winner.session.tokenHash);
+    assert.equal(stored?.tokenHash, winnerHash);
     assert.equal(await adapter.sessions.findByTokenHash(tokenHash), null);
+    assert.equal(Object.hasOwn(winner.session, "tokenHash"), false);
     assert.equal(stored?.revokedAt, undefined);
   });
 });
@@ -123,7 +125,7 @@ integrationTest("a refresh racing a logout leaves the session revoked", async ()
     assert.equal(rows[0].closed_at, null);
 
     if (refreshResult.status === "fulfilled") {
-      assert.equal(rows[0].token_hash, refreshResult.value.session.tokenHash);
+      assert.equal(rows[0].token_hash, await adapter.tokens.hash(refreshResult.value.token));
     } else {
       assert.equal(refreshResult.reason.name, "StaleSessionError");
       assert.equal(rows[0].token_hash, tokenHash, "si perdio, no escribio un token nuevo");

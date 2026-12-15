@@ -75,7 +75,7 @@ integrationTest("a second login revokes the first one: one live session per user
     // Control positivo: el primer token sirve antes de que exista el segundo.
     const alive = await validating(adapter, first.token, fixedClock(at(1000)));
 
-    assert.equal(alive.session.id.value, first.session.id.value);
+    assert.equal(alive.session.id, first.session.id);
 
     const second = await loginAt(adapter, company.id, user.email, fixedClock(at(2000)));
 
@@ -96,11 +96,11 @@ integrationTest("a second login revokes the first one: one live session per user
     // Control positivo del otro lado: el token nuevo si sirve, y queda una sola sesion viva.
     const current = await validating(adapter, second.token, fixedClock(at(3000)));
 
-    assert.equal(current.session.id.value, second.session.id.value);
+    assert.equal(current.session.id, second.session.id);
     assert.equal(await countRows(pool, "session"), 2, "las dos filas quedan: historia, no borrado");
     assert.deepEqual(
       await liveSessions(adapter, user.id),
-      [second.session.id.value],
+      [second.session.id],
       "una sola viva por usuario (S7)",
     );
   });
@@ -119,7 +119,7 @@ integrationTest("a session stops working at its deadline", async () => {
     // Control positivo: un milisegundo antes del plazo la sesion todavia sirve.
     const before = await validating(adapter, token, fixedClock(at(SESSION_TTL_MS - 1)));
 
-    assert.equal(before.session.id.value !== "", true);
+    assert.equal(before.session.id !== "", true);
 
     await assert.rejects(
       () => validating(adapter, token, fixedClock(at(SESSION_TTL_MS))),
@@ -147,10 +147,11 @@ integrationTest("a revoked session stops working", async () => {
 
     const revoked = await RevokeSession.execute(adapter.sessions, fixedClock(at(2000)), {
       actorUserId: user.id,
-      sessionId: session.id.value,
+      sessionId: session.id,
     });
 
-    assert.equal(revoked.session.revokedAt?.getTime(), at(2000).getTime());
+    assert.equal(revoked.session.revokedAt, at(2000).toISOString());
+    assert.equal(Object.hasOwn(revoked.session, "tokenHash"), false);
 
     await assert.rejects(
       () => validating(adapter, token, fixedClock(at(3000))),
