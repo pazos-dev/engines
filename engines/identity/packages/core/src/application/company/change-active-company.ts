@@ -3,14 +3,16 @@ import { CompanyId } from "../../domain/shared/index.js";
 import type { UserRepository } from "../identity/index.js";
 import { SessionValidationError, ValidateSession } from "../session/index.js";
 import type { SessionRepository } from "../session/index.js";
-import type { Clock, TokenGenerator } from "../shared/index.js";
+import { AuditEntry } from "../shared/index.js";
+import type { AuditWriter, Clock, TokenGenerator } from "../shared/index.js";
 import { ActiveCompanyError } from "./errors.js";
-import type { CompanyRepository, MembershipRepository } from "./ports.js";
+import type { CompanyRepository, CompanyUnitOfWork, MembershipRepository } from "./ports.js";
 
 /** Lo que trae el request: el token de la sesion y la compania a la que quiere pasar. */
 export interface ChangeActiveCompanyInput {
   readonly token: string;
   readonly companyId: string;
+  readonly correlationId?: string | undefined;
 }
 
 /**
@@ -48,9 +50,11 @@ export interface ActiveCompanyChangeResult {
  *    de ella hasta que venciera su sesion (L15: quien opera tiene que estar activo).
  * 4. Recien entonces se escribe la sesion movida.
  *
- * No toma el bloqueo de la compania (D16, D24): mover la compania activa de una sesion no cambia el
- * cupo ni el ownership, y bloquear la fila de la compania para escribir la de la sesion seria
- * serializar lo que no compite.
+ * La revalidacion de compania y membresia y la escritura de la sesion corren dentro de la unidad de
+ * trabajo bloqueada de la compania destino (A4, S3). Sin ese lock, una suspension de membresia o de
+ * compania simultanea podria leer un estado activo, suspender y revocar sesiones, y despues esta
+ * request mover la sesion ya revocada como si nada: el lock serializa los dos hechos y el segundo
+ * decide contra lo que dejo el primero.
  */
 export class ChangeActiveCompany {
   private constructor() {}
@@ -60,34 +64,73 @@ export class ChangeActiveCompany {
     memberships: MembershipRepository,
     sessions: SessionRepository,
     users: UserRepository,
+    unitOfWork: CompanyUnitOfWork,
     tokens: TokenGenerator,
     clock: Clock,
     input: ChangeActiveCompanyInput,
+    audit?: AuditWriter,
   ): Promise<ActiveCompanyChangeResult> {
     const { session } = await ValidateSession.execute(sessions, users, tokens, clock, {
       token: input.token,
     });
     const companyId = new CompanyId(input.companyId);
+    let deniedCompanyId: string | undefined;
 
-    const company = await companies.findById(companyId);
-    const membership = await memberships.findByCompanyAndUser(companyId, session.userId);
+    try {
+      return await unitOfWork.runLocked(companyId, async () => {
+        const company = await companies.findById(companyId);
+        deniedCompanyId = company?.id.value;
+        const membership = await memberships.findByCompanyAndUser(companyId, session.userId);
 
-    if (company === null || !company.isActive || membership === null || !membership.isActive) {
-      throw ActiveCompanyError.notAvailable();
+        if (company === null || !company.isActive || membership === null || !membership.isActive) {
+          throw ActiveCompanyError.notAvailable();
+        }
+
+        const moved = sessionInCompany(session, companyId);
+        const now = clock.now();
+        const applied = await sessions.moveCompany(session.id, session.tokenHash, companyId, now);
+        if (!applied) {
+          throw SessionValidationError.staleSession();
+        }
+
+        await audit?.record(
+          AuditEntry.accepted({
+            action: "company.changed",
+            resourceType: "session",
+            resourceId: session.id.value,
+            occurredAt: now.getTime(),
+            actorUserId: session.userId.value,
+            companyId: companyId.value,
+            changes: [
+              {
+                field: "companyId",
+                from: session.companyId.value,
+                to: companyId.value,
+              },
+            ],
+            correlationId: input.correlationId,
+          }),
+        );
+
+        return { session: moved };
+      });
+    } catch (error) {
+      if (error instanceof ActiveCompanyError || error instanceof SessionValidationError) {
+        await audit?.record(
+          AuditEntry.rejected({
+            action: "company.changed",
+            resourceType: "session",
+            resourceId: session.id.value,
+            occurredAt: clock.now().getTime(),
+            actorUserId: session.userId.value,
+            companyId: deniedCompanyId,
+            correlationId: input.correlationId,
+          }),
+        );
+      }
+
+      throw error;
     }
-
-    const moved = sessionInCompany(session, companyId);
-    const applied = await sessions.moveCompany(
-      session.id,
-      session.tokenHash,
-      companyId,
-      clock.now(),
-    );
-    if (!applied) {
-      throw SessionValidationError.staleSession();
-    }
-
-    return { session: moved };
   }
 }
 

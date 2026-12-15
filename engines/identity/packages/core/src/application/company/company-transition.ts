@@ -41,12 +41,14 @@ export async function transitionCompany(
   unitOfWork: CompanyUnitOfWork,
   companyId: CompanyId,
   transition: (company: Company) => Company,
+  onChanged?: (company: Company) => Promise<void>,
 ): Promise<CompanyTransitionResult> {
   const company = await unitOfWork.runLocked(companyId, async () => {
     const loaded = await requireCompany(companies, companyId);
     const changed = transition(loaded);
 
     await companies.update(changed);
+    await onChanged?.(changed);
 
     return changed;
   });

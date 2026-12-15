@@ -95,103 +95,216 @@ export function standardMemberships() {
 }
 
 /**
+ * La entrada de actor que arma el host: los tres ids, **resueltos del mundo** (A2).
+ *
+ * El `userId` no se inventa: sale de la membresia que el mundo tiene. Es lo que el host hace con la
+ * sesion, y por eso una prueba no puede "declarar" un actor que no existe sin que el caso de uso lo
+ * rechace al resolverlo.
+ */
+export function actorOf(memberships, userId, companyId = COMPANY) {
+  const membership = memberships.find(
+    (known) => known.companyId.value === companyId && known.userId.value === userId,
+  );
+
+  return {
+    companyId,
+    userId,
+    membershipId: membership?.id.value ?? `m-${userId}`,
+  };
+}
+
+/**
  * El mundo con los puertos ya cableados y una llamada por caso de uso, con entradas por defecto que
  * cada prueba ajusta.
  *
- * El owner (`user-1`) es el actor por defecto: editar, asignar y quitar piden un actor, y la guarda
- * de D23 necesita uno con permisos resueltos de verdad.
+ * El owner (`user-1`) es el actor por defecto: editar, asignar y quitar piden un actor resuelto, y la
+ * guarda de D23 necesita uno con permisos de verdad leidos de sus roles.
+ *
+ * Los ayudantes siguen aceptando `actorUserId` —el azucar de las pruebas que solo cambian de actor— y
+ * ademas un `actor` completo para las que necesitan un contexto roto a proposito (A2).
  */
 export function aWorld({
   roles = standardRoles(),
   memberships = standardMemberships(),
   disabled = [],
-  barrier,
+  audit,
 } = {}) {
   const journal = [];
   const membershipRepository = createMembershipRepository(memberships, { journal });
   const roleRepository = createRoleRepository(roles, { memberships: membershipRepository });
   const companyPermissions = createCompanyPermissionRepository(disabled);
-  const unitOfWork = createCompanyUnitOfWork({ journal, barrier });
+  const unitOfWork = createCompanyUnitOfWork({ journal });
   const ids = createIdGenerator("role");
   const clock = createClock();
 
-  return {
+  const world = {
     ids,
     clock,
     journal,
+    audit,
     roles: roleRepository,
     memberships: membershipRepository,
     companyPermissions,
     unitOfWork,
-    create: (input = {}) =>
-      CreateRole.execute(roleRepository, CATALOG, ids, {
-        companyId: COMPANY,
+    actor: (userId = OWNER_USER, companyId = COMPANY) => actorOf(memberships, userId, companyId),
+  };
+
+  // `actor` presente se respeta tal cual —incluso `null`, que es la ausencia que A2 rechaza—; recien
+  // ausente se resuelve del mundo, que es lo que el host haria con la sesion.
+  const actorFor = (input, actorUserId, companyId) =>
+    Object.hasOwn(input, "actor") ? input.actor : actorOf(memberships, actorUserId, companyId);
+
+  world.create = async ({ actorUserId = OWNER_USER, companyId = COMPANY, ...input } = {}) =>
+    CreateRole.execute(
+      roleRepository,
+      membershipRepository,
+      companyPermissions,
+      CATALOG,
+      unitOfWork,
+      ids,
+      clock,
+      {
+        companyId,
         name: "Contador",
         permissionKeys: ["inventory.stock.read"],
         ...input,
-      }),
-    update: (input = {}) =>
-      UpdateRolePermissions.execute(
-        roleRepository,
-        membershipRepository,
-        companyPermissions,
-        CATALOG,
-        clock,
-        {
-          companyId: COMPANY,
-          roleId: ADMIN_ROLE,
-          actorUserId: OWNER_USER,
-          permissionKeys: ["inventory.stock.read"],
-          ...input,
-        },
-      ),
-    remove: (input = {}) =>
-      DeleteRole.execute(roleRepository, { companyId: COMPANY, roleId: READER_ROLE, ...input }),
-    assign: (input = {}) =>
-      AssignRole.execute(
-        roleRepository,
-        membershipRepository,
-        companyPermissions,
-        CATALOG,
-        unitOfWork,
-        clock,
-        {
-          companyId: COMPANY,
-          membershipId: "m-2",
-          roleId: READER_ROLE,
-          actorUserId: OWNER_USER,
-          ...input,
-        },
-      ),
-    revoke: (input = {}) =>
-      RevokeRole.execute(
-        roleRepository,
-        membershipRepository,
-        companyPermissions,
-        CATALOG,
-        unitOfWork,
-        {
-          companyId: COMPANY,
-          membershipId: "m-2",
-          roleId: ADMIN_ROLE,
-          ownerRoleId: OWNER_ROLE,
-          actorUserId: OWNER_USER,
-          ...input,
-        },
-      ),
-    disable: (input = {}) =>
-      DisablePermission.execute(companyPermissions, CATALOG, {
-        companyId: COMPANY,
+        actor: actorFor(input, actorUserId, companyId),
+      },
+      world.audit,
+    );
+
+  world.update = async ({
+    actorUserId = OWNER_USER,
+    companyId = COMPANY,
+    roleId = ADMIN_ROLE,
+    ...input
+  } = {}) =>
+    UpdateRolePermissions.execute(
+      roleRepository,
+      membershipRepository,
+      companyPermissions,
+      CATALOG,
+      unitOfWork,
+      clock,
+      {
+        companyId,
+        roleId,
+        ownerRoleId: OWNER_ROLE,
+        permissionKeys: ["inventory.stock.read"],
+        ...input,
+        actor: actorFor(input, actorUserId, companyId),
+      },
+      world.audit,
+    );
+
+  world.remove = async ({
+    actorUserId = OWNER_USER,
+    companyId = COMPANY,
+    roleId = READER_ROLE,
+    ...input
+  } = {}) =>
+    DeleteRole.execute(
+      roleRepository,
+      membershipRepository,
+      companyPermissions,
+      CATALOG,
+      unitOfWork,
+      clock,
+      {
+        companyId,
+        roleId,
+        ownerRoleId: OWNER_ROLE,
+        ...input,
+        actor: actorFor(input, actorUserId, companyId),
+      },
+      world.audit,
+    );
+
+  world.assign = async ({
+    actorUserId = OWNER_USER,
+    companyId = COMPANY,
+    membershipId = "m-2",
+    roleId = READER_ROLE,
+    ...input
+  } = {}) =>
+    AssignRole.execute(
+      roleRepository,
+      membershipRepository,
+      companyPermissions,
+      CATALOG,
+      unitOfWork,
+      clock,
+      {
+        companyId,
+        membershipId,
+        roleId,
+        ownerRoleId: OWNER_ROLE,
+        ...input,
+        actor: actorFor(input, actorUserId, companyId),
+      },
+      world.audit,
+    );
+
+  world.revoke = async ({
+    actorUserId = OWNER_USER,
+    companyId = COMPANY,
+    membershipId = "m-2",
+    roleId = ADMIN_ROLE,
+    ...input
+  } = {}) =>
+    RevokeRole.execute(
+      roleRepository,
+      membershipRepository,
+      companyPermissions,
+      CATALOG,
+      unitOfWork,
+      clock,
+      {
+        companyId,
+        membershipId,
+        roleId,
+        ownerRoleId: OWNER_ROLE,
+        ...input,
+        actor: actorFor(input, actorUserId, companyId),
+      },
+      world.audit,
+    );
+
+  world.disable = async ({ actorUserId = OWNER_USER, companyId = COMPANY, ...input } = {}) =>
+    DisablePermission.execute(
+      companyPermissions,
+      membershipRepository,
+      roleRepository,
+      CATALOG,
+      unitOfWork,
+      clock,
+      {
+        companyId,
         permissionKey: "inventory.stock.transfer",
         ...input,
-      }),
-    enable: (input = {}) =>
-      EnablePermission.execute(companyPermissions, CATALOG, {
-        companyId: COMPANY,
+        actor: actorFor(input, actorUserId, companyId),
+      },
+      world.audit,
+    );
+
+  world.enable = async ({ actorUserId = OWNER_USER, companyId = COMPANY, ...input } = {}) =>
+    EnablePermission.execute(
+      companyPermissions,
+      membershipRepository,
+      roleRepository,
+      CATALOG,
+      unitOfWork,
+      clock,
+      {
+        companyId,
         permissionKey: "inventory.stock.transfer",
         ...input,
-      }),
-  };
+        actor: actorFor(input, actorUserId, companyId),
+      },
+      world.audit,
+    );
+
+  return world;
 }
 
 /** Un rol que los dos actores tienen, para pruebas de nombres y de compania. */

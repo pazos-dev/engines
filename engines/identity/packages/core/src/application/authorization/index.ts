@@ -1,4 +1,11 @@
-export { AuthorizationError, PermissionManagementError, RoleManagementError } from "./errors.js";
+export { ActorContext, actorReferenceOf, resolveActorContext } from "./actor-context.js";
+export type { ActorContextPorts, ActorContextProps, ActorReference } from "./actor-context.js";
+export {
+  ActorContextError,
+  AuthorizationError,
+  PermissionManagementError,
+  RoleManagementError,
+} from "./errors.js";
 export { Authorization } from "./authorization.js";
 export { AssignRole } from "./assign-role.js";
 export type { AssignRoleInput, AssignRoleResult } from "./assign-role.js";
@@ -22,6 +29,7 @@ export type {
   CompanyPermissionRepository,
   PermissionRepository,
   PermissionUnitOfWork,
+  RolePermissionReader,
   RoleRepository,
 } from "./ports.js";
 export { RevokeRole } from "./revoke-role.js";

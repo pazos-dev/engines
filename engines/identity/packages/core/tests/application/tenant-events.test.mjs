@@ -5,11 +5,12 @@ import {
   AddMember,
   CreateCompany,
   LeaveCompany,
+  PermissionCatalog,
   RemoveMember,
   SuspendCompany,
   TransferOwnership,
 } from "../../dist/index.js";
-import { createRoleRepository } from "./authorization-fakes.mjs";
+import { createCompanyPermissionRepository, createRoleRepository } from "./authorization-fakes.mjs";
 import {
   buildCompany,
   buildMembership,
@@ -18,7 +19,13 @@ import {
   createMembershipRepository,
 } from "./company-fakes.mjs";
 import { assertFrozenEvents, eventTypes, onlyEvent } from "./event-assertions.mjs";
-import { buildUser, createClock, createIdGenerator, createUserRepository } from "./fakes.mjs";
+import {
+  buildUser,
+  createClock,
+  createIdGenerator,
+  createSessionRepository,
+  createUserRepository,
+} from "./fakes.mjs";
 import { createRoleReader } from "./role-reader-fakes.mjs";
 import { createPendingInvitationReader, createSeatLimitReader } from "./seat-fakes.mjs";
 
@@ -32,6 +39,10 @@ import { createPendingInvitationReader, createSeatLimitReader } from "./seat-fak
 const COMPANY = "company-1";
 const OWNER_ROLE = "r-owner";
 const NOW = new Date("2024-05-01T00:00:00.000Z");
+const CATALOG = new PermissionCatalog([{ key: "inventory.stock.read" }]);
+
+/** El actor de estas pruebas: el owner de la compania, con su membresia y su usuario (A2). */
+const OWNER_ACTOR = { companyId: COMPANY, userId: "user-1", membershipId: "membership-1" };
 
 function setup({ companies = [], memberships = [], maxUsers = 10 } = {}) {
   const journal = [];
@@ -42,9 +53,12 @@ function setup({ companies = [], memberships = [], maxUsers = 10 } = {}) {
     ids: createIdGenerator("id"),
     companies: createCompanyRepository(companies, { journal }),
     memberships: createMembershipRepository(memberships, { journal }),
+    sessions: createSessionRepository(),
     roles: createRoleRepository(),
     users: createUserRepository([buildUser()]),
     roleReader: createRoleReader(),
+    companyPermissions: createCompanyPermissionRepository(),
+    catalog: CATALOG,
     unitOfWork: createCompanyUnitOfWork({ journal }),
     seats: createSeatLimitReader(maxUsers, { journal }),
     invitations: createPendingInvitationReader(0, { journal }),
@@ -86,6 +100,7 @@ test("suspendCompany returns a CompanySuspended event for the company it suspend
 
   const { company, events } = await SuspendCompany.execute(
     world.companies,
+    world.sessions,
     world.unitOfWork,
     world.clock,
     { companyId: COMPANY },
@@ -101,7 +116,9 @@ test("a company transition the aggregate refuses returns no events and writes no
   const world = setup({ companies: [buildCompany({ id: COMPANY, status: "archived" })] });
 
   await assert.rejects(
-    SuspendCompany.execute(world.companies, world.unitOfWork, world.clock, { companyId: COMPANY }),
+    SuspendCompany.execute(world.companies, world.sessions, world.unitOfWork, world.clock, {
+      companyId: COMPANY,
+    }),
     (error) => {
       assert.equal(error.name, "CompanyTransitionError");
       assert.ok(!("events" in error), "a rejection must not carry events");
@@ -121,10 +138,18 @@ test("addMember returns a MemberJoined event for the membership it wrote", async
     world.roleReader,
     world.seats,
     world.invitations,
+    world.companyPermissions,
+    world.catalog,
     world.unitOfWork,
     world.ids,
     world.clock,
-    { companyId: COMPANY, userId: "user-new", roleIds: ["r-member"] },
+    {
+      companyId: COMPANY,
+      ownerRoleId: OWNER_ROLE,
+      userId: "user-new",
+      roleIds: ["r-member"],
+      actor: OWNER_ACTOR,
+    },
   );
   const event = onlyEvent(events);
 
@@ -141,13 +166,14 @@ test("removeMember returns a MemberRemoved event for the membership it removed",
 
   const { membership, events } = await RemoveMember.execute(
     world.memberships,
+    world.sessions,
     world.unitOfWork,
     world.clock,
     {
       companyId: COMPANY,
       ownerRoleId: OWNER_ROLE,
       membershipId: "membership-2",
-      actorMembershipId: "membership-1",
+      actor: OWNER_ACTOR,
     },
   );
   const event = onlyEvent(events);
@@ -189,8 +215,8 @@ test("transferOwnership returns OwnershipTransferred with both ends of the hando
     {
       companyId: COMPANY,
       ownerRoleId: OWNER_ROLE,
-      fromMembershipId: "membership-1",
       toMembershipId: "membership-2",
+      actor: OWNER_ACTOR,
     },
   );
   const event = onlyEvent(events);

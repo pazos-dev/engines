@@ -4,8 +4,8 @@ import { Role } from "../../domain/role/index.js";
 import { CompanyId, MembershipId, RoleId, Slug, UserId } from "../../domain/shared/index.js";
 import type { RoleRepository } from "../authorization/ports.js";
 import type { UserRepository } from "../identity/ports.js";
-import { IdentityEvents } from "../shared/index.js";
-import type { Clock, IdGenerator, IdentityEvent } from "../shared/index.js";
+import { AuditEntry, IdentityEvents } from "../shared/index.js";
+import type { AuditWriter, Clock, IdGenerator, IdentityEvent } from "../shared/index.js";
 import { CompanyManagementError, MembershipManagementError } from "./errors.js";
 import type {
   CompanyRepository,
@@ -43,6 +43,7 @@ export interface CreateCompanyInput {
   readonly ownerUserId: string;
   /** La plantilla de roles iniciales: base + owner, con exactamente uno marcado con `isOwner`. */
   readonly roles: readonly RoleSeed[];
+  readonly correlationId?: string | undefined;
 }
 
 /**
@@ -98,6 +99,7 @@ export class CreateCompany {
     clock: Clock,
     input: CreateCompanyInput,
     seats?: SeatLimitReader,
+    audit?: AuditWriter,
   ): Promise<CreateCompanyResult> {
     const slug = input.slug === undefined ? Slug.fromName(input.name) : new Slug(input.slug);
     const ownerUserId = new UserId(input.ownerUserId);
@@ -186,6 +188,29 @@ export class CreateCompany {
       }
 
       const now = clock.now();
+
+      await audit?.record(
+        AuditEntry.accepted({
+          action: "company.created",
+          resourceType: "company",
+          resourceId: company.id.value,
+          occurredAt: now.getTime(),
+          actorUserId: ownerUserId.value,
+          companyId: company.id.value,
+          correlationId: input.correlationId,
+        }),
+      );
+      await audit?.record(
+        AuditEntry.accepted({
+          action: "member.joined",
+          resourceType: "membership",
+          resourceId: membership.id.value,
+          occurredAt: now.getTime(),
+          actorUserId: ownerUserId.value,
+          companyId: company.id.value,
+          correlationId: input.correlationId,
+        }),
+      );
 
       return {
         company,

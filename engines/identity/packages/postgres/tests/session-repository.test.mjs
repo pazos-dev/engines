@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 
-import { Login, Session } from "@pazos-dev/identity-core";
+import { Login, Session, SessionId } from "@pazos-dev/identity-core";
 
 import {
+  PgCompanyRepository,
   PgCredentialRepository,
   PgDatabase,
   PgMembershipRepository,
@@ -98,7 +99,7 @@ integrationTest(
       assert.ok(live !== null);
       assert.equal(live.id.value, first.id.value);
 
-      await sessions.update(live.revoke(at(60_000)));
+      assert.equal(await sessions.revoke(live.id, at(60_000)), true);
       await sessions.insert(second);
 
       const alive = await sessions.listActiveByUser(userId, at(120_000));
@@ -307,7 +308,7 @@ integrationTest(
       });
 
       await sessions.insert(byHand);
-      await sessions.update(byHand.revoke(at(1000)));
+      assert.equal(await sessions.revoke(byHand.id, at(1000)), true);
 
       await sessions.insert(
         sessionOf({
@@ -379,6 +380,7 @@ integrationTest(
         new PgUserRepository(database),
         new PgCredentialRepository(database),
         new PgMembershipRepository(database),
+        new PgCompanyRepository(database),
         sessions,
         fakeHasher(),
         fakeTokens(),
@@ -437,7 +439,7 @@ integrationTest("the live reads compare against the instant the core passes", as
     const revoked = sessionOf({ userId: other.id, companyId: company.id, tokenHash: SESSION_B });
 
     await sessions.insert(revoked);
-    await sessions.update(revoked.revoke(at(1000)));
+    assert.equal(await sessions.revoke(revoked.id, at(1000)), true);
 
     assert.deepEqual(await sessions.listActiveByUser(userIdOf(other.id), at(2000)), []);
     assert.equal(await sessions.findActiveByUser(userIdOf(other.id), at(2000)), null);
@@ -522,25 +524,12 @@ integrationTest("rotate and moveCompany guard the expected hash and liveness", a
   });
 });
 
-integrationTest("update refuses a session that is not stored", async () => {
+integrationTest("the repository no longer exposes a blanket update (S3)", async () => {
   await withAdapterDatabase(async ({ pool }) => {
     const sessions = new PgSessionRepository(new PgDatabase(pool));
-    const company = await seedCompany(pool);
-    const user = await seedUser(pool, { companyId: company.id });
-    const missing = sessionOf({
-      id: uuid(),
-      userId: user.id,
-      companyId: company.id,
-      tokenHash: SESSION_A,
-    });
 
-    await assert.rejects(
-      () => sessions.update(missing.revoke(at(1000))),
-      (error) => {
-        assert.equal(error.code, "RECORD_VANISHED");
-        return true;
-      },
-      "rotar o revocar una sesion que no existe no es un no-op",
-    );
+    assert.equal("update" in sessions, false, "la reescritura completa no existe en el adaptador");
+    assert.equal(typeof sessions.update, "undefined");
+    assert.equal(await sessions.revoke(new SessionId(uuid()), at(1000)), false);
   });
 });

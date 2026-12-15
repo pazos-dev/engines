@@ -81,7 +81,9 @@ test("acceptInvitation checks no seat limit even when the company is above it", 
   const { membership } = await world.accept();
 
   assert.equal(membership.status, "active");
-  assert.equal(world.seatsInUse(), 4);
+  // El owner de la compania y las tres membresias: la aceptacion no suma un asiento, convierte la
+  // reserva que ya estaba contada.
+  assert.equal(world.seatsInUse(), 5);
   // Ni el limite ni el conteo: sin lecturas de cupo no hay chequeo posible.
   assert.equal(world.seats.calls.maxUsers, 0);
   assert.equal(world.pendingInvitations.calls.countPendingByCompany, 0);
@@ -97,6 +99,8 @@ test("acceptInvitation runs inside the company lock of the invitation", async ()
   // D16 y D24: aceptar es una mutacion con asiento de por medio, asi que serializa por compania; una
   // segunda aceptacion del mismo token espera a la primera y muere en el unico uso.
   assert.deepEqual(world.unitOfWork.locks, [COMPANY]);
+  // A2/S2: los roles invitados se revalidan contra la compania adentro del bloqueo, antes de escribir
+  // nada; el owner de la compania ya estaba en la base y no se toca.
   assert.deepEqual(world.journal, [
     "invitation.findByTokenHash",
     `lock:${COMPANY}`,
@@ -128,7 +132,8 @@ test("acceptInvitation is single use: the same token cannot accept twice", async
   await rejectsWith(world.accept(), "InvitationTransitionError");
 
   assert.equal(world.invitations.byId("invitation-1").status, "accepted");
-  assert.equal(world.memberships.size(), 1);
+  // El owner de la compania y la membresia que creo la primera aceptacion: la segunda no agrega otra.
+  assert.equal(world.memberships.size(), 2);
   assert.equal(world.users.calls.insert, 1);
 });
 
@@ -153,6 +158,6 @@ test("acceptInvitation refuses a user who already has a membership in the compan
 
   await rejectsWith(world.accept(), "MembershipAlreadyExistsError");
 
-  assert.equal(world.memberships.size(), 1);
+  assert.equal(world.memberships.size(), 2);
   assert.equal(world.invitations.byId("invitation-1").status, "pending");
 });

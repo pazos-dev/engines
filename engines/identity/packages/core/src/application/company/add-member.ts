@@ -1,7 +1,12 @@
 import { Membership } from "../../domain/membership/index.js";
+import type { PermissionCatalog } from "../../domain/permission/index.js";
 import { CompanyId, MembershipId, RoleId, UserId } from "../../domain/shared/index.js";
-import { IdentityEvents } from "../shared/index.js";
-import type { Clock, IdentityEvent, IdGenerator } from "../shared/index.js";
+import type { ActorContextPorts, ActorContextProps } from "../authorization/actor-context.js";
+import { resolveActorContext } from "../authorization/actor-context.js";
+import { ActorContextError, RoleManagementError } from "../authorization/errors.js";
+import type { CompanyPermissionRepository } from "../authorization/ports.js";
+import { AuditEntry, IdentityEvents } from "../shared/index.js";
+import type { AuditWriter, Clock, IdentityEvent, IdGenerator } from "../shared/index.js";
 import { MembershipManagementError } from "./errors.js";
 import type {
   CompanyRoleReader,
@@ -10,16 +15,21 @@ import type {
   PendingInvitationReader,
   SeatLimitReader,
 } from "./ports.js";
-import { requireCompanyRoles } from "./role-lookup.js";
+import { requireCompanyRoles, requireGrantableRoles } from "./role-lookup.js";
 import { readCompanySeats, requireAvailableSeat } from "./seat-usage.js";
 
-/** Lo que pide el host para sumar a alguien a una compania que ya existe. */
+/** Lo que pide el host para sumar a alguien a una compania que ya existe (A2). */
 export interface AddMemberInput {
   readonly companyId: string;
+  /** El rol `owner` de la compania, por id: entregarlo no se decide con claves (A3). */
+  readonly ownerRoleId: string;
   /** El usuario, ya resuelto y guardado por el host: el motor no crea usuarios desde aca. */
   readonly userId: string;
   /** Los roles con los que entra. El motor no agrega ninguno por su cuenta (D17, D23). */
   readonly roleIds: readonly string[];
+  /** Quien da el alta: se resuelve y se verifica adentro del bloqueo (A2). */
+  readonly actor: ActorContextProps;
+  readonly correlationId?: string | undefined;
 }
 
 /**
@@ -35,7 +45,7 @@ export interface AddMemberResult {
 }
 
 /**
- * Sumar un miembro a una compania (S2, S15, S10).
+ * Sumar un miembro a una compania (S2, S15, S10, A2, A3).
  *
  * El `Clock` del host entra por parametro desde T13: el evento que este caso de uso devuelve lleva el
  * instante del hecho, y el core no lee el reloj (L20).
@@ -46,18 +56,21 @@ export interface AddMemberResult {
  *    tiene `SELECT ... FOR UPDATE` sobre la fila de `company` y dos altas simultaneas se serializan.
  *    Contar antes del bloqueo —aunque sea adentro de una transaccion— deja que las dos lean el mismo
  *    numero y entren las dos: ese es exactamente el bug que D16 existe para evitar.
- * 2. Adentro se valida que cada rol pedido exista en la compania (S17, D35): una referencia ajena o
- *    de otro inquilino no se guarda ni se convierte en membresia.
- * 3. Se lee `maxUsers` y recien despues se cuentan los asientos: activas + suspendidas +
+ * 2. Adentro se resuelve el actor (A2): sin contexto, con una membresia inactiva o con un contexto de
+ *    otra compania, el alta no empieza. El host conserva su guard HTTP, pero esto ya no depende de el.
+ * 3. Se valida que cada rol pedido exista en la compania (S17, D35) y que el actor pueda entregarlo:
+ *    las claves de cada rol tienen que estar dentro de las suyas (D23) y el rol `owner` exige ser owner
+ *    activo (A3). Dar de alta con un rol que el actor no alcanza es la escalada por la puerta del alta.
+ * 4. Se lee `maxUsers` y recien despues se cuentan los asientos: activas + suspendidas +
  *    invitaciones pendientes (D19, D26).
- * 4. Se rechaza al usuario que ya tiene membresia en la compania, sin distinguir estado: el unico de
+ * 5. Se rechaza al usuario que ya tiene membresia en la compania, sin distinguir estado: el unico de
  *    D35 tampoco distingue. La pregunta se contesta con la misma lectura que ya se hizo para contar,
  *    sin una segunda consulta.
- * 5. Se rechaza el alta si no queda asiento, con un error con nombre que dice el limite.
- * 6. Recien entonces se escribe, y se escribe una membresia `active` con los roles que el host mando.
+ * 6. Se rechaza el alta si no queda asiento, con un error con nombre que dice el limite.
+ * 7. Recien entonces se escribe, y se escribe una membresia `active` con los roles que el host mando.
  *
- * Lo que **no** hace: no decide si quien pide el alta tiene permiso —eso es `require` de T11— ni crea
- * el usuario ni resuelve el plan. El correo, el usuario y el rol son del host.
+ * Lo que **no** hace: no crea el usuario ni resuelve el plan. El correo, el usuario y el rol son del
+ * host.
  */
 export class AddMember {
   private constructor() {}
@@ -67,12 +80,16 @@ export class AddMember {
     roles: CompanyRoleReader,
     seats: SeatLimitReader,
     invitations: PendingInvitationReader,
+    companyPermissions: CompanyPermissionRepository,
+    catalog: PermissionCatalog,
     unitOfWork: CompanyUnitOfWork,
     ids: IdGenerator,
     clock: Clock,
     input: AddMemberInput,
+    audit?: AuditWriter,
   ): Promise<AddMemberResult> {
     const companyId = new CompanyId(input.companyId);
+    const ownerRoleId = new RoleId(input.ownerRoleId);
     const userId = new UserId(input.userId);
 
     // La forma de la entrada se valida antes de tomar el bloqueo: no tiene sentido serializar contra
@@ -84,33 +101,70 @@ export class AddMember {
       status: "active",
       roleIds: input.roleIds.map((roleId) => new RoleId(roleId)),
     });
+    const ports: ActorContextPorts = { memberships, roles, companyPermissions, catalog };
+    let actorUserId: string | undefined;
 
-    return unitOfWork.runLocked(companyId, async () => {
-      await requireCompanyRoles(roles, companyId, membership.roleIds);
-      const now = clock.now();
-      const usage = await readCompanySeats(seats, memberships, invitations, companyId, now);
+    try {
+      return await unitOfWork.runLocked(companyId, async () => {
+        const actor = await resolveActorContext(ports, input.actor, companyId);
+        actorUserId = actor.userId.value;
+        const granted = await requireCompanyRoles(roles, companyId, membership.roleIds);
 
-      if (usage.memberships.some((known) => known.userId.equals(userId))) {
-        throw MembershipManagementError.alreadyMember(companyId, userId);
-      }
+        requireGrantableRoles(granted, actor, ownerRoleId);
 
-      requireAvailableSeat(usage);
-      const insertion = await memberships.insert(membership);
-      if (insertion.status === "alreadyExists") {
-        throw MembershipManagementError.alreadyMember(companyId, userId);
-      }
+        const now = clock.now();
+        const usage = await readCompanySeats(seats, memberships, invitations, companyId, now);
 
-      return {
-        membership,
-        events: IdentityEvents.of(
-          IdentityEvents.memberJoined({
-            companyId: membership.companyId.value,
-            membershipId: membership.id.value,
-            userId: membership.userId.value,
+        if (usage.memberships.some((known) => known.userId.equals(userId))) {
+          throw MembershipManagementError.alreadyMember(companyId, userId);
+        }
+
+        requireAvailableSeat(usage);
+        const insertion = await memberships.insert(membership);
+        if (insertion.status === "alreadyExists") {
+          throw MembershipManagementError.alreadyMember(companyId, userId);
+        }
+
+        await audit?.record(
+          AuditEntry.accepted({
+            action: "member.joined",
+            resourceType: "membership",
+            resourceId: membership.id.value,
             occurredAt: now.getTime(),
+            actorUserId,
+            companyId: companyId.value,
+            correlationId: input.correlationId,
           }),
-        ),
-      };
-    });
+        );
+
+        return {
+          membership,
+          events: IdentityEvents.of(
+            IdentityEvents.memberJoined({
+              companyId: membership.companyId.value,
+              membershipId: membership.id.value,
+              userId: membership.userId.value,
+              occurredAt: now.getTime(),
+            }),
+          ),
+        };
+      });
+    } catch (error) {
+      if (error instanceof ActorContextError || error instanceof RoleManagementError) {
+        await audit?.record(
+          AuditEntry.rejected({
+            action: "member.joined",
+            resourceType: "membership",
+            resourceId: membership.id.value,
+            occurredAt: clock.now().getTime(),
+            actorUserId,
+            companyId: companyId.value,
+            correlationId: input.correlationId,
+          }),
+        );
+      }
+
+      throw error;
+    }
   }
 }

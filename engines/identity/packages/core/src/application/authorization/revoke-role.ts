@@ -2,13 +2,16 @@ import type { Membership } from "../../domain/membership/index.js";
 import type { PermissionCatalog } from "../../domain/permission/index.js";
 import { CompanyId, MembershipId, RoleId } from "../../domain/shared/index.js";
 import type { CompanyUnitOfWork, MembershipRepository } from "../company/index.js";
-import { RoleManagementError } from "./errors.js";
-import { GetEffectivePermissions } from "./get-effective-permissions.js";
+import { AuditEntry } from "../shared/index.js";
+import type { AuditWriter, Clock } from "../shared/index.js";
+import type { ActorContextPorts, ActorContextProps } from "./actor-context.js";
+import { resolveActorContext } from "./actor-context.js";
+import { ActorContextError, RoleManagementError } from "./errors.js";
 import type { CompanyPermissionRepository, RoleRepository } from "./ports.js";
 import { RoleGrantRules } from "./role-grant-rules.js";
 import { requireCompanyRole } from "./role-reads.js";
 
-/** La revocacion: a que membresia, que rol, y quien la pide (D22, D23). */
+/** La revocacion: a que membresia, que rol, y quien la pide (A2, A3, D22, D23). */
 export interface RevokeRoleInput {
   readonly companyId: string;
   readonly membershipId: string;
@@ -20,8 +23,9 @@ export interface RevokeRoleInput {
    * rechaza para que la operacion que si sabe contar owners activos sea la unica que lo haga.
    */
   readonly ownerRoleId: string;
-  /** Quien revoca: sus permisos efectivos deciden si el rol excede los propios (D23). */
-  readonly actorUserId: string;
+  /** Quien revoca: se resuelve y se verifica adentro del bloqueo (A2). */
+  readonly actor: ActorContextProps;
+  readonly correlationId?: string | undefined;
 }
 
 /** La membresia como quedo guardada, sin el rol. */
@@ -30,7 +34,7 @@ export interface RevokeRoleResult {
 }
 
 /**
- * Quitar un rol de una membresia (S19, D22, D23).
+ * Quitar un rol de una membresia (S19, A2, D22, D23).
  *
  * Dos negativas antes de escribir, y despues la escritura:
  *
@@ -47,8 +51,9 @@ export interface RevokeRoleResult {
  * cambia. Es la misma operacion pedida dos veces, y negarla obligaria al host a leer primero para
  * saber si puede pedirla.
  *
- * Comparte `runLocked(companyId)` con `AssignRole` (S6): las dos leen y reescriben los roles de la
- * membresia, y sin el mismo bloqueo una asignacion concurrente perderia el cambio de la otra.
+ * El actor se resuelve adentro del bloqueo (A2) y comparte `runLocked(companyId)` con `AssignRole`
+ * (S6): las dos leen y reescriben los roles de una membresia, y sin el mismo bloqueo una asignacion
+ * concurrente perderia el cambio de la otra.
  */
 export class RevokeRole {
   private constructor() {}
@@ -59,43 +64,71 @@ export class RevokeRole {
     companyPermissions: CompanyPermissionRepository,
     catalog: PermissionCatalog,
     unitOfWork: CompanyUnitOfWork,
+    clock: Clock,
     input: RevokeRoleInput,
+    audit?: AuditWriter,
   ): Promise<RevokeRoleResult> {
     const companyId = new CompanyId(input.companyId);
     const membershipId = new MembershipId(input.membershipId);
     const roleId = new RoleId(input.roleId);
     const ownerRoleId = new RoleId(input.ownerRoleId);
+    const ports: ActorContextPorts = { memberships, roles, companyPermissions, catalog };
+    let actorUserId: string | undefined;
 
-    return unitOfWork.runLocked(companyId, async () => {
-      const { permissions } = await GetEffectivePermissions.execute(
-        memberships,
-        roles,
-        companyPermissions,
-        catalog,
-        { companyId: input.companyId, userId: input.actorUserId },
-      );
+    try {
+      return await unitOfWork.runLocked(companyId, async () => {
+        const actor = await resolveActorContext(ports, input.actor, companyId);
+        actorUserId = actor.userId.value;
+        const role = await requireCompanyRole(roles, companyId, roleId);
 
-      const role = await requireCompanyRole(roles, companyId, roleId);
+        if (!RoleGrantRules.isWithinActorPermissions(role.permissionKeys, actor.permissions)) {
+          throw RoleManagementError.escalationDenied(role.name);
+        }
 
-      if (!RoleGrantRules.isWithinActorPermissions(role.permissionKeys, permissions)) {
-        throw RoleManagementError.escalationDenied(role.name);
+        if (RoleGrantRules.isOwnershipRole(roleId, ownerRoleId)) {
+          throw RoleManagementError.ownershipRoleNotRevocable(role.name);
+        }
+
+        const membership = await memberships.findById(companyId, membershipId);
+
+        if (membership === null) {
+          throw RoleManagementError.unknownMembership(companyId, membershipId);
+        }
+
+        const next = membership.revokeRole(roleId);
+
+        await memberships.update(next);
+        await audit?.record(
+          AuditEntry.accepted({
+            action: "role.revoked",
+            resourceType: "membership",
+            resourceId: next.id.value,
+            occurredAt: clock.now().getTime(),
+            actorUserId,
+            companyId: next.companyId.value,
+            changes: [{ field: "roleId", from: roleId.value }],
+            correlationId: input.correlationId,
+          }),
+        );
+
+        return { membership: next };
+      });
+    } catch (error) {
+      if (error instanceof ActorContextError || error instanceof RoleManagementError) {
+        await audit?.record(
+          AuditEntry.rejected({
+            action: "role.revoked",
+            resourceType: "membership",
+            resourceId: membershipId.value,
+            occurredAt: clock.now().getTime(),
+            actorUserId,
+            companyId: companyId.value,
+            correlationId: input.correlationId,
+          }),
+        );
       }
 
-      if (RoleGrantRules.isOwnershipRole(roleId, ownerRoleId)) {
-        throw RoleManagementError.ownershipRoleNotRevocable(role.name);
-      }
-
-      const membership = await memberships.findById(companyId, membershipId);
-
-      if (membership === null) {
-        throw RoleManagementError.unknownMembership(companyId, membershipId);
-      }
-
-      const next = membership.revokeRole(roleId);
-
-      await memberships.update(next);
-
-      return { membership: next };
-    });
+      throw error;
+    }
   }
 }

@@ -1,7 +1,7 @@
 import type { Session } from "../../domain/session/index.js";
 import { SessionId, UserId } from "../../domain/shared/index.js";
-import { IdentityEvents } from "../shared/index.js";
-import type { Clock, IdentityEvent } from "../shared/index.js";
+import { AuditEntry, IdentityEvents } from "../shared/index.js";
+import type { AuditWriter, Clock, IdentityEvent } from "../shared/index.js";
 import { SessionRevocationError } from "./errors.js";
 import type { SessionRepository } from "./ports.js";
 
@@ -15,6 +15,7 @@ import type { SessionRepository } from "./ports.js";
 export interface RevokeSessionInput {
   readonly actorUserId: string;
   readonly sessionId: string;
+  readonly correlationId?: string | undefined;
 }
 
 /** La sesion que quedo revocada, como quedo guardada. */
@@ -51,6 +52,7 @@ export class RevokeSession {
     sessions: SessionRepository,
     clock: Clock,
     input: RevokeSessionInput,
+    audit?: AuditWriter,
   ): Promise<RevokeSessionResult> {
     const actorUserId = new UserId(input.actorUserId);
     const sessionId = new SessionId(input.sessionId);
@@ -60,6 +62,16 @@ export class RevokeSession {
     const session = own.find((candidate) => candidate.id.equals(sessionId));
 
     if (session === undefined) {
+      await audit?.record(
+        AuditEntry.rejected({
+          action: "session.revoked",
+          resourceType: "session",
+          resourceId: sessionId.value,
+          occurredAt: now.getTime(),
+          actorUserId: actorUserId.value,
+          correlationId: input.correlationId,
+        }),
+      );
       throw SessionRevocationError.notRevocable();
     }
 
@@ -68,6 +80,18 @@ export class RevokeSession {
     if (!(await sessions.revoke(session.id, now))) {
       throw SessionRevocationError.notRevocable();
     }
+
+    await audit?.record(
+      AuditEntry.accepted({
+        action: "session.revoked",
+        resourceType: "session",
+        resourceId: revoked.id.value,
+        occurredAt: now.getTime(),
+        actorUserId: actorUserId.value,
+        companyId: revoked.companyId.value,
+        correlationId: input.correlationId,
+      }),
+    );
 
     return {
       session: revoked,

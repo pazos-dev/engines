@@ -5,14 +5,25 @@ import { MembershipId, UserId, VERIFY_EMAIL_TTL_MS } from "../../domain/shared/i
 import type { Email } from "../../domain/shared/index.js";
 import { User } from "../../domain/user/index.js";
 import { MembershipManagementError } from "../company/index.js";
-import type { CompanyUnitOfWork, MembershipRepository } from "../company/index.js";
+import type {
+  CompanyRoleReader,
+  CompanyUnitOfWork,
+  MembershipRepository,
+} from "../company/index.js";
+import { requireCompanyRoles } from "../company/role-lookup.js";
 import type {
   IdentityChallengeRepository,
   UserInsertion,
   UserRepository,
 } from "../identity/index.js";
-import { IdentityEvents } from "../shared/index.js";
-import type { Clock, IdGenerator, IdentityEvent, TokenGenerator } from "../shared/index.js";
+import { AuditEntry, IdentityEvents } from "../shared/index.js";
+import type {
+  AuditWriter,
+  Clock,
+  IdGenerator,
+  IdentityEvent,
+  TokenGenerator,
+} from "../shared/index.js";
 import { InvitationManagementError } from "./errors.js";
 import { InvitationAcceptanceRules } from "./invitation-acceptance-rules.js";
 import type { InvitationRepository } from "./ports.js";
@@ -20,6 +31,7 @@ import type { InvitationRepository } from "./ports.js";
 /** Lo que manda el host: el token crudo del enlace que recibio el invitado (D32). */
 export interface AcceptInvitationInput {
   readonly token: string;
+  readonly correlationId?: string | undefined;
 }
 
 /**
@@ -65,11 +77,18 @@ export interface AcceptInvitationResult {
  * 2. Adentro del bloqueo se **vuelve a leer** la invitacion por id: entre el hash y el bloqueo pudo
  *    reenviarse o revocarse, y el estado que decide es el que se lee con el bloqueo tomado.
  * 3. `Invitation.accept(now)` decide el vencimiento y el unico uso (D30).
- * 4. El correo se resuelve **ahora** (D40): sin usuario se crea uno sin verificar y se emite su
+ * 4. **S2/A2**: los roles invitados se **vuelven a validar** contra la compania: los ids tienen que
+ *    seguir existiendo en ella. Entre la emision y la aceptacion pudieron borrarse o cambiar de dueno de
+ *    inquilino, y la fila de la invitacion no se actualiza sola: sin esta lectura, aceptar guardaria una
+ *    referencia que la clave foranea compuesta de D35 rechazaria al final, o que concederia un rol que ya
+ *    no es de esta compania. El rol `owner` no se valida aca porque `InviteMember` ya no lo promete —una
+ *    invitacion no entrega el gobierno (A3)—; una invitacion emitida antes de esa guarda se cierra con
+ *    T11, que persiste quien invito y puede revalidar contra el.
+ * 5. El correo se resuelve **ahora** (D40): sin usuario se crea uno sin verificar y se emite su
  *    desafio de verificacion; con usuario se reusa, y no se crea otro.
- * 5. Una membresia que ya existe en la compania cierra el camino con `MembershipAlreadyExistsError`:
+ * 6. Una membresia que ya existe en la compania cierra el camino con `MembershipAlreadyExistsError`:
  *    el unico de D35 no distingue estados y reactivar no es aceptar.
- * 6. Se escribe la membresia activa con los roles invitados y **despues** se consume la invitacion:
+ * 7. Se escribe la membresia activa con los roles invitados y **despues** se consume la invitacion:
  *    si la escritura falla, el enlace sigue sirviendo y el invitado puede reintentar; al reves
  *    quedaria quemado sin membresia. El adaptador envuelve las dos escrituras en una transaccion
  *    (T14), y por eso el orden importa solo para el corte.
@@ -80,6 +99,7 @@ export class AcceptInvitation {
   static async execute(
     users: UserRepository,
     memberships: MembershipRepository,
+    roles: CompanyRoleReader,
     invitations: InvitationRepository,
     challenges: IdentityChallengeRepository,
     unitOfWork: CompanyUnitOfWork,
@@ -87,6 +107,7 @@ export class AcceptInvitation {
     ids: IdGenerator,
     clock: Clock,
     input: AcceptInvitationInput,
+    audit?: AuditWriter,
   ): Promise<AcceptInvitationResult> {
     const tokenHash = await tokens.hash(input.token);
     const found = await invitations.findByTokenHash(tokenHash);
@@ -102,7 +123,11 @@ export class AcceptInvitation {
         throw InvitationManagementError.unknownToken();
       }
 
-      const accepted = current.accept(clock.now());
+      const now = clock.now();
+      const accepted = current.accept(now);
+
+      await requireCompanyRoles(roles, current.companyId, current.roleIds);
+
       const { user, created } = await resolveUser(users, ids, current.email);
       const known = await memberships.findByCompanyAndUser(current.companyId, user.id);
 
@@ -126,6 +151,18 @@ export class AcceptInvitation {
 
       await invitations.update(accepted);
 
+      await audit?.record(
+        AuditEntry.accepted({
+          action: "invitation.accepted",
+          resourceType: "invitation",
+          resourceId: accepted.id.value,
+          occurredAt: now.getTime(),
+          actorUserId: user.id.value,
+          companyId: current.companyId.value,
+          correlationId: input.correlationId,
+        }),
+      );
+
       return {
         invitation: accepted,
         user,
@@ -136,7 +173,7 @@ export class AcceptInvitation {
             companyId: membership.companyId.value,
             membershipId: membership.id.value,
             userId: membership.userId.value,
-            occurredAt: clock.now().getTime(),
+            occurredAt: now.getTime(),
           }),
         ),
       };

@@ -75,6 +75,67 @@ function namedKey(permissionKey: unknown): string {
 }
 
 /**
+ * Raiz de los errores del contexto de actor (A2, S18).
+ *
+ * Son los cuatro desenlaces de una escritura de privilegios que no puede decir quien la pide: falta el
+ * contexto, la membresia declarada no es la del actor en esa compania, la membresia no esta activa, o el
+ * contexto es de otra compania. Cada uno tiene nombre propio porque el host responde distinto: un
+ * contexto ausente es un error de integracion suyo; una membresia inactiva es un acceso que ya se
+ * perdio; una compania distinta es un intento de operar en otro inquilino (D35).
+ *
+ * Ningun mensaje enumera los permisos del actor (D37): el error dice que falta el actor, no que puede
+ * hacer.
+ */
+export class ActorContextError extends ApplicationError {
+  /** No hay contexto, o le falta un id: sin actor no se concede ni se modifica nada (A2). */
+  static missing(field?: string): ActorContextError {
+    return new ActorContextError(
+      field === undefined
+        ? "an operation that grants or modifies privileges needs the actor context"
+        : `the actor context needs a ${field}`,
+      "ActorContextRequiredError",
+    );
+  }
+
+  /**
+   * La membresia declarada no es la del actor en esa compania.
+   *
+   * Un unico error para "no existe" y para "es de otro usuario": los dos son el mismo hecho —el id no
+   * identifica al actor ahi— y separarlos le contaria a quien prueba membresias cuales existen (L15).
+   */
+  static unknownMembership(companyId: CompanyId, membershipId: MembershipId): ActorContextError {
+    return new ActorContextError(
+      `the actor has no membership ${membershipId.value} in company ${companyId.value}`,
+      "ActorMembershipNotFoundError",
+    );
+  }
+
+  /** El contexto de permisos y la membresia no son de la misma persona o de la misma membresia (L13). */
+  static membershipMismatch(): ActorContextError {
+    return new ActorContextError(
+      "the actor context and its membership do not belong to the same user",
+      "ActorMembershipMismatchError",
+    );
+  }
+
+  /** L15: una membresia suspendida o dada de baja no actua, ni para administrar privilegios. */
+  static inactive(): ActorContextError {
+    return new ActorContextError(
+      "the membership of the actor is not active",
+      "ActorMembershipInactiveError",
+    );
+  }
+
+  /** D35: el contexto es de otra compania, asi que el objetivo no es alcanzable desde ahi (L15). */
+  static companyMismatch(): ActorContextError {
+    return new ActorContextError(
+      "the actor context belongs to another company",
+      "ActorCompanyMismatchError",
+    );
+  }
+}
+
+/**
  * Raiz de los errores de administrar roles (S6, S13, D17, D20, D23).
  *
  * Cada desenlace tiene nombre propio porque el host responde distinto: un rol que no esta en la
@@ -138,6 +199,55 @@ export class RoleManagementError extends ApplicationError {
     );
   }
 
+  /**
+   * A3: solo un owner activo entrega el rol `owner`. El conjunto de claves no alcanza para decidirlo —un
+   * admin con todas las claves sigue sin poder cambiar de dueno la compania—, asi que la negativa tiene
+   * nombre propio y no se confunde con la escalada de claves de D23.
+   */
+  static ownershipGrantRequiresOwner(name: string): RoleManagementError {
+    return new RoleManagementError(
+      `${name} is the ownership role: only an active owner can grant or revoke it`,
+      "OwnershipGrantRequiresOwnerError",
+    );
+  }
+
+  /**
+   * A3: el rol `owner` no se reescribe por la api de roles, ni siquiera por un owner.
+   *
+   * Su conjunto de claves es la plantilla que el host sembro al crear la compania (T1): cambiarlo desde
+   * el inquilino es cambiar el alcance del gobierno sin pasar por ninguna regla del ownership. La
+   * proteccion no depende de `isSystem`, que es una marca del sembrado y no la razon de la negativa.
+   */
+  static ownershipRoleNotEditable(name: string): RoleManagementError {
+    return new RoleManagementError(
+      `${name} is the ownership role: its permissions come from the company template`,
+      "OwnershipRoleNotEditableError",
+    );
+  }
+
+  /** A3: el rol `owner` no se borra, ni siquiera cuando la marca de sistema no esta puesta. */
+  static ownershipRoleNotDeletable(name: string): RoleManagementError {
+    return new RoleManagementError(
+      `${name} is the ownership role and cannot be deleted`,
+      "OwnershipRoleNotDeletableError",
+    );
+  }
+
+  /**
+   * A3/S9: una invitacion no entrega el rol `owner`.
+   *
+   * El invitado todavia no es nadie en la compania y su aceptacion no pasa por ninguna regla del
+   * ownership —ni por la transferencia, ni por el ultimo owner activo—, asi que el gobierno se entrega
+   * sobre una membresia que existe, por `AssignRole` o por `TransferOwnership` (T11 persiste quien
+   * invito, y hasta entonces la unica respuesta segura es que no).
+   */
+  static ownershipRoleNotInvitable(name: string): RoleManagementError {
+    return new RoleManagementError(
+      `${name} is the ownership role: an invitation cannot grant the ownership`,
+      "OwnershipRoleNotInvitableError",
+    );
+  }
+
   /** La membresia no esta en la compania: el rol se asigna dentro de un inquilino (D35, D23). */
   static unknownMembership(companyId: CompanyId, membershipId: MembershipId): RoleManagementError {
     return new RoleManagementError(
@@ -162,6 +272,20 @@ export class PermissionManagementError extends ApplicationError {
     return new PermissionManagementError(
       `permission ${permissionKey.value} cannot be disabled by the company`,
       "PermissionNotDisableableError",
+    );
+  }
+
+  /**
+   * A2/S2: el actor no tiene la clave, asi que no decide si la compania la concede.
+   *
+   * Vale para desactivar y para habilitar. Desactivar una clave que no se tiene es disponer del acceso
+   * de otro, y habilitarla es conceder un privilegio que el actor no alcanza: los dos son la misma
+   * escalada por la puerta del catalogo de la compania (D21, D23).
+   */
+  static escalationDenied(permissionKey: PermissionKey): PermissionManagementError {
+    return new PermissionManagementError(
+      `the actor does not hold ${permissionKey.value}, so it cannot change whether the company grants it`,
+      "PermissionEscalationDeniedError",
     );
   }
 }

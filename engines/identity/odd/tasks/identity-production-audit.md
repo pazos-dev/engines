@@ -509,12 +509,12 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
 | ID  | S# | Prio | Depende de | Ruta | Criterio de aceptación | Commit |
 | --- | --- | --- | --- | --- | --- | --- |
 | T1  | S1 | P0 | — | por asignar | CreateCompany crea compañía + roles iniciales (plantilla host) + rol owner + membership owner + membership_role en una tx; valida usuario activo; rollback total; test PostgreSQL real desde un solo usuario; el consumidor no pre-crea roles; README/tests actualizados | 171eb28 |
-| T2  | S2 | P0 | T1 | por asignar | Contexto de actor obligatorio fail-closed; anti-escalada en AddMember, InviteMember, AcceptInvitation, CreateRole, DeleteRole, Enable/DisablePermission, UpdateRolePermissions, SuspendMember, AssignRole, RevokeRole; owner/system protegidos sin depender de claves; chequeos dentro de tx/lock; tests de escalada por camino | — |
-| T3  | S2, S3, S8 | P0 | T2 | por asignar | Login rechaza compañía no activa; ValidateCompanyContext (sesión + usuario + membresía activa + compañía activa + permisos); revocación de sesiones en SuspendMember/RemoveMember y Suspend/ArchiveCompany; use cases de suspender/eliminar usuario con anonimización D41 y revocación D33; tests core+PG concurrencia | — |
-| T4  | S3, S10 | P0 | T2 | por asignar | ChangePassword en UoW+lock (hash+revocación); VerifyEmail claim+update en una tx; ChangeActiveCompany revalida membership/company dentro del lock; retirado PgSessionRepository.update sin guard; tests concurrencia PG | — |
+| T2  | S2 | P0 | T1 | por asignar | Contexto de actor obligatorio fail-closed; anti-escalada en AddMember, InviteMember, AcceptInvitation, CreateRole, DeleteRole, Enable/DisablePermission, UpdateRolePermissions, SuspendMember, AssignRole, RevokeRole; owner/system protegidos sin depender de claves; chequeos dentro de tx/lock; tests de escalada por camino | 25261a0 |
+| T3  | S2, S3, S8 | P0 | T2 | por asignar | Login rechaza compañía no activa; ValidateCompanyContext (sesión + usuario + membresía activa + compañía activa + permisos); revocación de sesiones en SuspendMember/RemoveMember y Suspend/ArchiveCompany; use cases de suspender/eliminar usuario con anonimización D41 y revocación D33; tests core+PG concurrencia | 5021fb3 |
+| T4  | S3, S10 | P0 | T2 | por asignar | ChangePassword en UoW+lock (hash+revocación); VerifyEmail claim+update en una tx; ChangeActiveCompany revalida membership/company dentro del lock; retirado PgSessionRepository.update sin guard; tests concurrencia PG | 42a0abf |
 | T5  | S4 | P0 | — | por asignar | D34 completo con política configurable y backoff progresivo; chequeo antes del KDF; contador atómico bajo lock; reset en éxito; error opaco; contrato rate-limit host documentado; tests unit+PG concurrencia | ccc826d |
 | T6  | S5 | P0 | — | por asignar | Paquete de referencia ScryptPasswordHasher+CryptoTokenGenerator conformes a los contratos (params, salt, formato, tiempo constante, rehash, decoy, límites, concurrencia, CSPRNG y digest); README/ejemplos; tests | 5ce3fd4 |
-| T7  | S6 | P0 | T2 | por asignar | PgAuditWriter + wiring de los eventos sensibles listados; aceptadas en tx y rechazos durables; sin secretos; correlación; retención/índices revisados; tests PG | — |
+| T7  | S6 | P0 | T2 | por asignar | PgAuditWriter + wiring de los eventos sensibles listados; aceptadas en tx y rechazos durables; sin secretos; correlación; retención/índices revisados; tests PG | 8a0e369 |
 | T8  | S14 | P0 | — | por asignar | migrateSchema con tabla de versiones y advisory lock; migraciones forward transaccionales/idempotentes; 135-session-ending como migración; compat una versión atrás; migración settings/permisos; tests de upgrade con datos; nada destructivo automático | 4805399 |
 | T9  | S7 | P1 | T8 | por asignar | Tabla+puerto idempotencia con alcance operation/company/actor, hash de payload, conflicto por datos distintos, atómica con la operación, expiración/limpieza, respuesta sin secretos; integrada en inviteMember, acceptInvitation, transferOwnership, revokeSession (+evaluar register/createCompany); tests concurrencia | — |
 | T10 | S8 | P1 | T8 | por asignar | RenameCompany, UpdateCompanySettings, UpdateUserSettings (VO cerrados, 4 KB, schemaVersion/migración, permisos, patch parcial bajo lock, persistencia jsonb); tests dominio/app/PG | — |
@@ -606,3 +606,50 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
   GREEN postgres 133/133 (10 de migraciones nuevas), typecheck/lint/format exit 0. Desviación del plan: v1
   incluye 140 porque `140-security-audit` predata a 135; `createSchema` queda como creador legacy y
   `migrateSchema` adopta su resultado (`createSchema` + `migrateSchema` no-op).
+- **L11** — T2 cerrado (commit `25261a0`). A2/A3: `ActorContext` fail-closed resuelto dentro de
+  `CompanyUnitOfWork.runLocked` (permisos + membership + `rolePermissionKeys` crudos); errores nombrados
+  `ActorContextRequiredError`, `ActorMembershipNotFoundError`, `ActorMembershipMismatchError`,
+  `ActorMembershipInactiveError`, `ActorCompanyMismatchError`; anti-escalada en AddMember, InviteMember,
+  CreateRole, UpdateRolePermissions, DeleteRole, Enable/DisablePermission y AssignRole/RevokeRole;
+  AcceptInvitation revalida roleIds contra la compañía al aceptar; solo owner activo asigna/revoca rol owner
+  o suspende/quita/degrada owners (`CompanyMemberships.suspend` nuevo, `AdminCannotChangeOwnerError`);
+  invitaciones nunca prometen rol owner (`OwnershipRoleNotInvitableError`; "unless owner-issued" queda
+  fail-closed hasta T11); rol owner no editable/borrable (`OwnershipRoleNotEditableError`/
+  `OwnershipRoleNotDeletableError`); CreateRole/UpdateRolePermissions/DeleteRole/Enable/Disable/AssignRole/
+  RevokeRole dentro de `runLocked`; `GetEffectivePermissions` acepta `RolePermissionReader` y devuelve
+  membership + rolePermissionKeys. RED diferencial contra la base: 141 tests, 19 pass / 122 fail; GREEN core
+  672/672, postgres 134/134, lint/format exit 0. Cambio de contrato público de los casos de uso (actor
+  context) queda documentado para T16. Desviaciones: AcceptInvitation prohíbe rol owner al emitir (emisor no
+  persistido hasta T11); EnablePermission compara claves crudas de roles (el set efectivo no contiene claves
+  deshabilitadas, D21); Suspend/Remove/Transfer validan actor con la colección cargada e `InactiveActorError`.
+- **L12** — T3 cerrado (commit `5021fb3`). A4: `ValidateCompanyContext` (sesión viva + usuario activo +
+  `companyId` igual al de la sesión + compañía activa + membresía activa + permisos efectivos con
+  `GetEffectivePermissions`); `ValidateSession` queda sesión+usuario; `Login` rechaza compañía inactiva y
+  re-chequea usuario dentro del lock; `SuspendMember`/`RemoveMember` revocan sesiones del usuario en esa
+  compañía (`SessionRepository.revokeByCompanyAndUser`) y `SuspendCompany`/`ArchiveCompany` todas las de la
+  compañía (`revokeByCompany`) dentro del UoW; `ChangeActiveCompany` revalida compañía y membresía dentro del
+  lock destino; nuevos use cases `SuspendUser`/`ReactivateUser`/`DeleteUser` bajo
+  `UserUnitOfWork.runLocked` con anonimización D41, revocación D33 y protección de último owner vía
+  `CompanyOwnerRoleReader` (host); `MembershipRepository.listByUser` nuevo; errores nombrados de contexto y
+  ownership. RED core 579/689 (110 fallas); GREEN core 714/714, postgres 145/145, lint/format exit 0.
+  Pendientes: índice de `session(company_id)` inexistente para `revokeByCompany` (T13); eventos
+  `UserSuspended/Reactivated/Deleted` no agregados (`events.ts` fuera de superficie; devuelve
+  `SessionRevoked`); `CompanyOwnerRoleReader` debe cablearlo el host (documentar en T16).
+- **L13** — T4 cerrado (commit `42a0abf`). `ChangePassword` corre completo en
+  `UserUnitOfWork.runLocked` (re-lee user/credential bajo lock, verifica actual, re-chequea identidad de
+  credencial, guarda hash y revoca todas las sesiones en la misma tx); `VerifyEmail` hace `consumeOnce` +
+  `verifyEmail` + save dentro de `runLocked` con reloj leído adentro; `ResetPassword` lee el reloj dentro del
+  lock para la expiración del claim; `ChangeActiveCompany` ya revalidaba dentro del lock (sin cambios);
+  eliminado `PgSessionRepository.update` sin guard y migrados tests a operaciones estrechas. RED: core
+  714/720 (6 fallas), postgres 147/152 (5); GREEN core 720/720, postgres 152/152, lint/format exit 0.
+  Cambio de firma: ChangePassword suma unitOfWork+users, VerifyEmail suma unitOfWork (documentar en T16).
+- **L14** — T7 cerrado (commit `8a0e369`). A6/S6: `AuditEntry` gana `result`/`correlationId` opcionales y
+  factories `accepted`/`rejected`; migración v3 `audit-context` (`result`, `correlation_id` + índice);
+  `PgAuditWriter` inserta en `security_audit` (changes jsonb array); auditoría cableada en Login (éxito en tx;
+  fallo y lockout durables fuera), Reset/ChangePassword, revocaciones y lifecycle, ChangeActiveCompany,
+  CreateCompany, miembros, usuarios, compañía, roles/permisos, transferencia, invitaciones y denegaciones de
+  actor/escalada/ownership (fuera de la tx rechazada); sin secretos. RED core 720/743 (23 fallas); GREEN core
+  743/743, postgres 158/158, lint/format exit 0. Cambios de API: `audit`/`correlationId` opcionales en casos de
+  uso + `clock` requerido en ReactivateUser/CreateRole/DeleteRole/RevokeRole/EnablePermission/
+  DisablePermission (documentar en T16). Nota: `createSchema` solo crea v2 de `security_audit`; `migrateSchema`
+  aplica v3 (los helpers de test corren `createSchema` + `migrateSchema`).

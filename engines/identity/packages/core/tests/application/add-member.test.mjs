@@ -1,34 +1,62 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { AddMember, Membership, RemoveMember } from "../../dist/index.js";
+import { AddMember, Membership, PermissionCatalog, RemoveMember } from "../../dist/index.js";
+import { createCompanyPermissionRepository } from "./authorization-fakes.mjs";
 import {
   buildMembership,
   createBarrier,
   createCompanyUnitOfWork,
   createMembershipRepository,
 } from "./company-fakes.mjs";
-import { createClock, createIdGenerator } from "./fakes.mjs";
+import { createClock, createIdGenerator, createSessionRepository } from "./fakes.mjs";
 import { createRoleReader } from "./role-reader-fakes.mjs";
 import { createPendingInvitationReader, createSeatLimitReader } from "./seat-fakes.mjs";
 
 const COMPANY = "company-1";
+const OWNER_ROLE = "r-owner";
+const OWNER_USER = "user-owner";
+const OWNER_MEMBERSHIP = "membership-owner";
 
 /**
- * Una compania con su cupo. `maxUsers` es lo que el host resuelve por el plan (D18) y `pending` son
- * las invitaciones pendientes ya emitidas, que reservan lugar desde que se emiten (S15, D19).
+ * El catalogo que el host registra (D28). Las claves que el actor debe tener tienen que estar aca o su
+ * contexto efectivo queda vacio y cualquier entrega se rechaza por escalada (A2).
  */
-function setup({ maxUsers = 10, memberships = [], pending = 0, barrier, roles } = {}) {
+const CATALOG = new PermissionCatalog([
+  { key: "inventory.stock.read" },
+  { key: "contability.entry.write" },
+]);
+
+/**
+ * Una compania con su cupo y **su owner activo**: el alta pide un actor resuelto (A2), y el actor de
+ * estas pruebas es el owner de la compania. Ocupa su asiento como cualquier otro, asi que los numeros
+ * de cupo lo cuentan.
+ *
+ * `maxUsers` es lo que el host resuelve por el plan (D18) y `pending` son las invitaciones pendientes ya
+ * emitidas, que reservan lugar desde que se emiten (S15, D19).
+ */
+function setup({ maxUsers = 10, memberships = [], pending = 0, barrier, roles, actor } = {}) {
   const journal = [];
+  const owner = buildMembership({
+    id: OWNER_MEMBERSHIP,
+    userId: OWNER_USER,
+    roleIds: [OWNER_ROLE],
+  });
   const world = {
     journal,
     ids: createIdGenerator("id"),
     clock: createClock(),
-    memberships: createMembershipRepository(memberships, { journal }),
-    roles: createRoleReader(roles),
+    memberships: createMembershipRepository([owner, ...memberships], { journal }),
+    sessions: createSessionRepository(),
+    roles: createRoleReader(
+      roles ?? [{ id: OWNER_ROLE }, { id: "r-member" }, { id: "r-accountant" }],
+    ),
+    companyPermissions: createCompanyPermissionRepository(),
+    catalog: CATALOG,
     unitOfWork: createCompanyUnitOfWork({ journal, barrier }),
     seats: createSeatLimitReader(maxUsers, { journal }),
     invitations: createPendingInvitationReader(pending, { journal }),
+    actor: actor ?? { companyId: COMPANY, userId: OWNER_USER, membershipId: OWNER_MEMBERSHIP },
   };
 
   world.add = (input = {}) =>
@@ -37,11 +65,31 @@ function setup({ maxUsers = 10, memberships = [], pending = 0, barrier, roles } 
       world.roles,
       world.seats,
       world.invitations,
+      world.companyPermissions,
+      world.catalog,
       world.unitOfWork,
       world.ids,
       world.clock,
-      { companyId: COMPANY, userId: "user-new", roleIds: ["r-member"], ...input },
+      {
+        companyId: COMPANY,
+        ownerRoleId: OWNER_ROLE,
+        userId: "user-new",
+        roleIds: ["r-member"],
+        ...input,
+        actor: Object.hasOwn(input, "actor") ? input.actor : world.actor,
+      },
     );
+
+  world.remove = (input = {}) =>
+    RemoveMember.execute(world.memberships, world.sessions, world.unitOfWork, world.clock, {
+      companyId: COMPANY,
+      ownerRoleId: OWNER_ROLE,
+      membershipId: "membership-2",
+      ...input,
+      actor: Object.hasOwn(input, "actor")
+        ? input.actor
+        : { companyId: COMPANY, userId: "user-1", membershipId: "membership-1" },
+    });
 
   /** Los asientos ocupados hoy, contados como manda D19/D26. */
   world.seatsInUse = () =>
@@ -77,18 +125,20 @@ test("addMember inserts an active membership with the roles the caller passes", 
     ["r-member", "r-accountant"],
   );
   assert.equal(world.memberships.calls.insert, 1);
-  assert.equal(world.memberships.size(), 1);
+  assert.equal(world.memberships.size(), 2);
 });
 
-test("addMember reads the seat limit and counts seats inside the company lock", async () => {
+test("addMember resolves the actor and reads the seat limit inside the company lock", async () => {
   const world = setup();
 
   await world.add();
 
-  // D16: primero el bloqueo, despues `maxUsers`, despues el conteo. Contar antes de bloquear —o leer
-  // el plan antes— deja que dos altas simultaneas lean el mismo numero y entren las dos.
+  // A2/D16: primero el bloqueo, despues el actor, despues `maxUsers` y el conteo. Contar antes de
+  // bloquear —o resolver el actor antes— deja que dos altas simultaneas lean el mismo numero y entren
+  // las dos, o que actue una membresia que ya no esta activa.
   assert.deepEqual(world.journal, [
     `lock:${COMPANY}`,
+    "membership.findByCompanyAndUser",
     "seat-limit.maxUsers",
     "membership.listByCompany",
     "invitation.countPendingByCompany",
@@ -103,9 +153,9 @@ test("addMember reads the seat limit and counts seats inside the company lock", 
 
 test("addMember counts active and suspended memberships and pending invitations as seats", async () => {
   // D19/D26: una suspendida sigue ocupando lugar y una invitacion pendiente reserva el suyo desde que
-  // se emite. Con 1 activa + 1 suspendida + 2 pendientes, la compania tiene 4 asientos tomados.
+  // se emite. El owner ocupa el primero; con 1 activa + 1 suspendida + 2 pendientes son 5 asientos.
   const world = setup({
-    maxUsers: 5,
+    maxUsers: 6,
     memberships: [
       anActive("membership-1", "user-1", ["r-owner"]),
       anActive("membership-2", "user-2", ["r-member"], "suspended"),
@@ -115,14 +165,15 @@ test("addMember counts active and suspended memberships and pending invitations 
 
   await world.add();
 
-  assert.equal(world.seatsInUse(), 3);
-  assert.equal(world.memberships.size(), 3);
+  assert.equal(world.seatsInUse(), 4);
+  assert.equal(world.memberships.size(), 4);
 });
 
 test("addMember refuses a company that already occupies all its seats", async () => {
-  // Exactamente en el limite: 2 membresias que ocupan cupo + 1 invitacion pendiente con limite 3.
+  // Exactamente en el limite: el owner + 1 activa + 1 suspendida que ocupan cupo + 1 invitacion
+  // pendiente con limite 4.
   const world = setup({
-    maxUsers: 3,
+    maxUsers: 4,
     memberships: [
       anActive("membership-1", "user-1", ["r-owner"]),
       anActive("membership-2", "user-2", ["r-member"], "suspended"),
@@ -133,19 +184,19 @@ test("addMember refuses a company that already occupies all its seats", async ()
   await rejectsWith(world.add(), "SeatLimitReachedError");
 
   assert.equal(world.memberships.calls.insert, 0);
-  assert.equal(world.memberships.size(), 2);
+  assert.equal(world.memberships.size(), 3);
 });
 
 test("addMember accepts the seat just below the limit and refuses the one over it", async () => {
-  const below = setup({ maxUsers: 4, pending: 3 });
+  const below = setup({ maxUsers: 5, pending: 3 });
 
   await below.add();
-  assert.equal(below.memberships.size(), 1);
+  assert.equal(below.memberships.size(), 2);
 
   const atTheLimit = setup({ maxUsers: 3, pending: 3 });
 
   await rejectsWith(atTheLimit.add(), "SeatLimitReachedError");
-  assert.equal(atTheLimit.memberships.size(), 0);
+  assert.equal(atTheLimit.memberships.size(), 1);
 });
 
 test("addMember names the seat limit and never the plan", async () => {
@@ -175,7 +226,7 @@ test("addMember refuses a role that is not in the company and writes nothing", a
   await rejectsWith(world.add({ roleIds: ["r-member", "r-unknown"] }), "RoleNotFoundError");
 
   assert.equal(world.memberships.calls.insert, 0);
-  assert.equal(world.memberships.size(), 0);
+  assert.equal(world.memberships.size(), 1);
 });
 
 test("addMember refuses a role with the same id from another company", async () => {
@@ -204,7 +255,7 @@ test("addMember refuses a user who already has a membership in the company", asy
   await rejectsWith(world.add(), "MembershipAlreadyExistsError");
 
   assert.equal(world.memberships.calls.insert, 0);
-  assert.equal(world.memberships.size(), 1);
+  assert.equal(world.memberships.size(), 2);
 });
 
 test("addMember refuses a user whose membership in the company was removed", async () => {
@@ -223,7 +274,7 @@ test("addMember holds the seat limit when two adds run at the same time", async 
   // operaciones en vuelo antes de que ninguna tome el bloqueo y la cola del bloqueo decide el orden:
   // determinista, sin `sleep` (L11).
   const world = setup({
-    maxUsers: 2,
+    maxUsers: 3,
     memberships: [anActive("membership-1", "user-1", ["r-owner"])],
     barrier: createBarrier(2),
   });
@@ -238,8 +289,8 @@ test("addMember holds the seat limit when two adds run at the same time", async 
   assert.equal(fulfilled.length, 1);
   assert.equal(rejected.length, 1);
   assert.equal(rejected[0].reason.name, "SeatLimitReachedError");
-  assert.equal(world.memberships.size(), 2);
-  assert.equal(world.seatsInUse(), 2);
+  assert.equal(world.memberships.size(), 3);
+  assert.equal(world.seatsInUse(), 3);
   assert.equal(world.unitOfWork.calls.runLocked, 2);
 });
 
@@ -247,7 +298,7 @@ test("addMember takes the seat that a definitive removal freed", async () => {
   // El par de D26: suspender no libera el asiento que la baja definitiva si libera. Con el cupo lleno
   // el alta se rechaza hasta que la baja ocurre, y entonces entra.
   const world = setup({
-    maxUsers: 2,
+    maxUsers: 3,
     memberships: [
       anActive("membership-1", "user-1", ["r-owner"]),
       anActive("membership-2", "user-2"),
@@ -256,15 +307,89 @@ test("addMember takes the seat that a definitive removal freed", async () => {
 
   await rejectsWith(world.add({ userId: "user-new" }), "SeatLimitReachedError");
 
-  await RemoveMember.execute(world.memberships, world.unitOfWork, world.clock, {
-    companyId: COMPANY,
-    ownerRoleId: "r-owner",
-    membershipId: "membership-2",
-    actorMembershipId: "membership-1",
-  });
+  await world.remove();
 
   await world.add({ userId: "user-new" });
 
-  assert.equal(world.seatsInUse(), 2);
+  assert.equal(world.seatsInUse(), 3);
   assert.equal(world.memberships.byId("membership-2").status, "removed");
+});
+
+test("addMember refuses a role that grants a key the actor does not have", async () => {
+  const world = setup({
+    roles: [
+      { id: OWNER_ROLE, permissionKeys: ["inventory.stock.read"] },
+      { id: "r-member" },
+      { id: "r-wide", permissionKeys: ["inventory.stock.read", "contability.entry.write"] },
+    ],
+  });
+
+  // A2/D23: el alta es uno de los caminos que concede privilegios, no solo `AssignRole`.
+  await rejectsWith(world.add({ roleIds: ["r-wide"] }), "RoleEscalationDeniedError");
+  assert.equal(world.memberships.calls.insert, 0);
+});
+
+test("addMember refuses to hand out the ownership role from a membership that is not an owner", async () => {
+  const world = setup({
+    memberships: [anActive("membership-1", "user-1", ["r-member"])],
+    actor: { companyId: COMPANY, userId: "user-1", membershipId: "membership-1" },
+    roles: [{ id: OWNER_ROLE, permissionKeys: [] }, { id: "r-member" }],
+  });
+
+  // A3: el conjunto de claves no decide el ownership. Este actor alcanza al rol `owner` —los dos estan
+  // vacios— y sin embargo no lo entrega.
+  await rejectsWith(world.add({ roleIds: [OWNER_ROLE] }), "OwnershipGrantRequiresOwnerError");
+  assert.equal(world.memberships.calls.insert, 0);
+});
+
+test("addMember lets an active owner hand out the ownership role", async () => {
+  const world = setup();
+
+  // Control positivo de A3: el mismo rol, el mismo destino y la misma llamada entran cuando quien da el
+  // alta es un owner activo.
+  const { membership } = await world.add({ roleIds: [OWNER_ROLE, "r-member"] });
+
+  assert.deepEqual(
+    membership.roleIds.map((roleId) => roleId.value),
+    [OWNER_ROLE, "r-member"],
+  );
+});
+
+test("addMember refuses a missing actor context", async () => {
+  const world = setup();
+
+  // A2: sin actor no hay alta. El host conserva su guard HTTP, pero el core no depende de el.
+  await rejectsWith(world.add({ actor: undefined }), "ActorContextRequiredError");
+  await rejectsWith(world.add({ actor: null }), "ActorContextRequiredError");
+  assert.equal(world.memberships.calls.insert, 0);
+});
+
+test("addMember refuses an actor whose membership is not active", async () => {
+  const world = setup({
+    memberships: [anActive("membership-1", "user-1", ["r-owner"], "suspended")],
+    actor: { companyId: COMPANY, userId: "user-1", membershipId: "membership-1" },
+  });
+
+  // L15: una membresia suspendida no actua, ni siquiera con el rol `owner` asignado.
+  await rejectsWith(world.add(), "ActorMembershipInactiveError");
+  assert.equal(world.memberships.calls.insert, 0);
+});
+
+test("addMember refuses an actor context of another company", async () => {
+  const world = setup({
+    actor: { companyId: "company-2", userId: OWNER_USER, membershipId: OWNER_MEMBERSHIP },
+  });
+
+  await rejectsWith(world.add(), "ActorCompanyMismatchError");
+  assert.equal(world.memberships.calls.insert, 0);
+});
+
+test("addMember refuses an actor membership id that is not the one of the actor", async () => {
+  const world = setup({
+    memberships: [anActive("membership-1", "user-1", ["r-member"])],
+    actor: { companyId: COMPANY, userId: OWNER_USER, membershipId: "membership-1" },
+  });
+
+  await rejectsWith(world.add(), "ActorMembershipNotFoundError");
+  assert.equal(world.memberships.calls.insert, 0);
 });

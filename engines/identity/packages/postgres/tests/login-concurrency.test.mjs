@@ -4,6 +4,7 @@ import test from "node:test";
 import { CompanyId, Login, Session, SessionId, UserId } from "@pazos-dev/identity-core";
 
 import {
+  PgCompanyRepository,
   PgCredentialRepository,
   PgDatabase,
   PgMembershipRepository,
@@ -48,6 +49,7 @@ function adapterOf(pool) {
     users: new PgUserRepository(database),
     credentials: new PgCredentialRepository(database),
     memberships: new PgMembershipRepository(database),
+    companies: new PgCompanyRepository(database),
     sessions: new PgSessionRepository(database),
   };
 }
@@ -58,6 +60,7 @@ function loginIn(adapter, companyId, email) {
     adapter.users,
     adapter.credentials,
     adapter.memberships,
+    adapter.companies,
     adapter.sessions,
     fakeHasher(),
     fakeTokens(),

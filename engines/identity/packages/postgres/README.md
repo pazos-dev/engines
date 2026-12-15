@@ -17,17 +17,15 @@ sólo el core; una que necesita durabilidad instala además un adaptador.
 
 ## Estado
 
-T14 completa, salvo el almacén de claves de idempotencia de D43 (necesita una decimocuarta tabla).
-`SeatLimitReader` no está acá a propósito: el plan vive en el host (D18) y al motor sólo cruza un número.
+T14 completa más `PgAuditWriter` de S6/A6, salvo el almacén de claves de idempotencia de D43 (necesita
+una decimocuarta tabla). `SeatLimitReader` no está acá a propósito: el plan vive en el host (D18) y al
+motor sólo cruza un número.
 
-Tres huecos de puerto, anotados y **no** inventados acá:
+Huecos de puerto, anotados y **no** inventados acá:
 
 - `company.settings` y `user.settings` no tienen escritura: ningún puerto del core las pide todavía.
-- `security_audit` tampoco: `AuditWriter` existe en el core pero esta mitad de T14 no lo implementa.
 - `invitation.accepted_at`/`revoked_at` e `invited_by_user_id` quedan nulas: el agregado no lleva el
   instante ni el actor, y el adaptador no lee un reloj para inventarlos.
-- `credential.failed_attempts`/`locked_until` (D34) no se escriben: ningún puerto los pide, y reiniciar
-  un contador de fuerza bruta desde el adaptador sería una decisión de seguridad que nadie tomó.
 
 ## Los repositorios y la unidad de trabajo
 
@@ -45,6 +43,7 @@ Un archivo por agregado, un barril por carpeta y ninguno conoce el vocabulario d
 | `PgPendingInvitationReader` | `PendingInvitationReader` | `invitation` (un `COUNT`) |
 | `PgIdentityChallengeRepository` | `IdentityChallengeRepository` | `identity_challenge` |
 | `PgCompanyPermissionRepository` | `CompanyPermissionRepository` | `company_disabled_permission` |
+| `PgAuditWriter` | `AuditWriter` | `security_audit` |
 
 `PgDatabase` es el canal: los puertos no reciben un handle de transacción, así que el cliente de la
 transacción en curso viaja por `AsyncLocalStorage`. El contexto es **del pool**, no del objeto, así que
@@ -95,6 +94,12 @@ Una sesión vencida y sin revocar sigue ocupando el lugar del único mientras na
 parcial no mira las fechas. `closeExpiredByUser` la cierra en una sola sentencia, anotando como
 `closed_at` el primero de sus dos plazos y sin inventar una revocación. El login lo llama antes del alta,
 así que el siguiente login libera el lugar y no choca contra `23505`.
+
+`PgAuditWriter` escribe `security_audit` con la entrada cerrada del core: `action`, `resource`, actor
+y compañía opcionales (claves foráneas), `changes` como arreglo jsonb, `result` (`accepted`/`rejected`),
+`correlation_id` e instantes. Comparte la transacción de `PgDatabase` cuando el caso de uso lo llama
+adentro de la unidad de trabajo, y corre en autocommit cuando registra un rechazo fuera de la
+transacción fallida; nunca recibe contraseñas, tokens ni hashes.
 
 ## Lo que la base garantiza y el código no puede garantizar solo
 
@@ -149,7 +154,7 @@ con `23503`.
 Una creación por concepto y en orden de dependencia. Los números de archivo son **orden de aplicación
 del SQL**: `010` va antes que `020` porque el segundo usa lo que crea el primero. Las versiones de
 migración son otra cosa y viven en `src/migrations/`: `1` es el baseline anterior a
-`135-session-ending.sql` y `2` es ese delta.
+`135-session-ending.sql`, `2` es ese delta y `3` agrega `result` y `correlation_id` a `security_audit`.
 
 | Archivo | Qué crea |
 | --- | --- |
@@ -190,7 +195,7 @@ await dropSchema(pool); // devuelve las trece tablas tiradas, en orden inverso
 - Se niega a correr si alguna de las trece tablas ya existe (`SCHEMA_ALREADY_PRESENT`, nombrando la
   primera que encuentra). Crear un esquema sobre otro tiene que fallar en voz alta, porque un no-op en
   silencio no se puede distinguir de una base a medio crear. Después de `createSchema`, `migrateSchema`
-  adopta el esquema como legado y no vuelve a aplicar nada.
+  adopta las versiones 1 y 2 y aplica la versión 3 pendiente (columnas nuevas de auditoría).
 - `dropSchema` tira las tablas en orden inverso al de creación, después la función, el dominio y el libro
   mayor de migraciones, también en una transacción. Es idempotente: sobre una base limpia no hace nada y
   no falla. Sin el orden inverso el primer `drop` chocaría con una clave foránea, así que el orden es la
@@ -206,9 +211,10 @@ await dropSchema(pool); // devuelve las trece tablas tiradas, en orden inverso
 
 ### Migraciones versionadas
 
-`migrateSchema` implementa S14/A10 con dos versiones hacia adelante: la `1` es el baseline (todo lo
-anterior a `135-session-ending.sql`) y la `2` es ese delta. `SCHEMA_MIGRATIONS` expone la lista ordenada
-con `version`, `name`, `sql` y `checksum` sha-256; el SQL sigue saliendo de `src/schema/`.
+`migrateSchema` implementa S14/A10 con tres versiones hacia adelante: la `1` es el baseline (todo lo
+anterior a `135-session-ending.sql`), la `2` es ese delta y la `3` agrega `result` y `correlation_id` a
+`security_audit` (S6/A6). `SCHEMA_MIGRATIONS` expone la lista ordenada con `version`, `name`, `sql` y
+`checksum` sha-256; las dos primeras salen de `src/schema/` y la tercera vive en `src/migrations/`.
 
 - Toma un **advisory lock** de sesión durante toda la corrida, así dos procesos que migran a la vez se
   serializan y cada versión se aplica una sola vez.
@@ -218,9 +224,10 @@ con `version`, `name`, `sql` y `checksum` sha-256; el SQL sigue saliendo de `src
 - Si un checksum registrado no coincide con el del binario, rechaza con `SchemaMigrationError` y código
   `SCHEMA_MIGRATION_CHECKSUM_MISMATCH`: una migración ya aplicada no se reescribe en silencio.
 - Una base creada por el `createSchema` anterior (las trece tablas, sin `schema_migration`) se **adopta**
-  registrando las versiones cuyo estado ya tiene; si tenía el baseline sin `135`, solo se le aplica la
-  versión 2 conservando las filas. Un esquema a medias, una versión desconocida o una forma de `session`
-  que no se reconoce fallan cerrado con `SchemaMigrationError` y código
+  registrando las versiones cuyo estado ya tiene; si tenía el baseline sin `135`, se le aplican las
+  versiones 2 y 3 conservando las filas; si ya tenía `135` pero no las columnas de auditoría, se le
+  aplica solo la versión 3. Un esquema a medias, una versión desconocida o una forma de `session` o
+  `security_audit` que no se reconoce fallan cerrado con `SchemaMigrationError` y código
   `SCHEMA_MIGRATION_STATE_UNKNOWN`.
 - No hay migraciones destructivas automáticas al importar ni al inicializar el paquete: el host decide
   cuándo llamar a `migrateSchema`.

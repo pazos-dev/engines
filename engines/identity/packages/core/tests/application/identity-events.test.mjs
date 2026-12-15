@@ -11,6 +11,7 @@ import {
   RevokeSession,
 } from "../../dist/index.js";
 import { buildChallenge, createIdentityChallengeRepository } from "./challenge-fakes.mjs";
+import { buildCompany, createCompanyRepository } from "./company-fakes.mjs";
 import {
   assertCarriesNoSecret,
   assertFrozenEvents,
@@ -65,6 +66,7 @@ function setup({ sessions = [], users } = {}) {
     ]),
     sessions: createSessionRepository(sessions),
     memberships: createMembershipReader([buildMembership()]),
+    companies: createCompanyRepository([buildCompany({ id: "company-1" })]),
     unitOfWork: createUnitOfWork(),
     challenges: createIdentityChallengeRepository(),
   };
@@ -95,6 +97,7 @@ function login(world, password = PASSWORD) {
     world.users,
     world.credentials,
     world.memberships,
+    world.companies,
     world.sessions,
     world.hasher,
     world.tokens,
@@ -105,11 +108,19 @@ function login(world, password = PASSWORD) {
 }
 
 function changePassword(world, currentPassword = PASSWORD) {
-  return ChangePassword.execute(world.credentials, world.sessions, world.hasher, world.clock, {
-    userId: "user-1",
-    currentPassword,
-    newPassword: NEXT_PASSWORD,
-  });
+  return ChangePassword.execute(
+    world.unitOfWork,
+    world.users,
+    world.credentials,
+    world.sessions,
+    world.hasher,
+    world.clock,
+    {
+      userId: "user-1",
+      currentPassword,
+      newPassword: NEXT_PASSWORD,
+    },
+  );
 }
 
 test("register returns a UserRegistered event with the user id and the clock instant", async () => {

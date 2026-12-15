@@ -6,6 +6,7 @@ import {
   buildCompany,
   buildMembership,
   createCompanyRepository,
+  createCompanyUnitOfWork,
   createMembershipRepository,
 } from "./company-fakes.mjs";
 import {
@@ -22,15 +23,21 @@ const RAW_TOKEN = "raw-token-of-the-session";
 
 async function setup({ memberships = [], session, users = [buildUser()], companies } = {}) {
   const tokens = createTokenGenerator();
+  const journal = [];
   const world = {
+    journal,
     clock: createClock(ISSUED_AT),
     tokens,
-    sessions: createSessionRepository([
-      session ?? buildSession({ tokenHash: await tokens.hash(RAW_TOKEN) }),
-    ]),
+    sessions: createSessionRepository(
+      [session ?? buildSession({ tokenHash: await tokens.hash(RAW_TOKEN) })],
+      journal,
+    ),
     users: createUserRepository(users),
-    companies: createCompanyRepository(companies ?? [buildCompany({ id: "company-1" })]),
-    memberships: createMembershipRepository(memberships),
+    companies: createCompanyRepository(companies ?? [buildCompany({ id: "company-1" })], {
+      journal,
+    }),
+    memberships: createMembershipRepository(memberships, { journal }),
+    unitOfWork: createCompanyUnitOfWork({ journal }),
   };
 
   world.change = (input = {}) =>
@@ -39,6 +46,7 @@ async function setup({ memberships = [], session, users = [buildUser()], compani
       world.memberships,
       world.sessions,
       world.users,
+      world.unitOfWork,
       world.tokens,
       world.clock,
       { token: RAW_TOKEN, companyId: "company-2", ...input },
@@ -184,5 +192,54 @@ test("changeActiveCompany refuses a company id that is present but invalid", asy
   const world = await setup(target());
 
   await rejectsWith(world.change({ companyId: "" }), "InvalidCompanyIdError");
+  assert.equal(world.sessions.calls.moveCompany, 0);
+});
+
+test("changeActiveCompany revalidates membership and company inside the destination lock", async () => {
+  const world = await setup(target());
+
+  await world.change();
+
+  assert.equal(world.unitOfWork.calls.runLocked, 1);
+  assert.deepEqual(world.unitOfWork.locks, ["company-2"]);
+  assert.deepEqual(world.journal, [
+    "lock:company-2",
+    "company.findById",
+    "membership.findByCompanyAndUser",
+    "moveCompany",
+    "unlock:company-2",
+  ]);
+});
+
+test("changeActiveCompany refuses a destination suspended while waiting for the lock", async () => {
+  const world = await setup(target());
+  const original = world.companies.findById;
+
+  world.companies = {
+    ...world.companies,
+    async findById(companyId) {
+      const found = await original(companyId);
+      return found === null ? null : found.suspend();
+    },
+  };
+
+  await rejectsWith(world.change(), "ActiveCompanyNotAvailableError");
+  assert.equal(world.sessions.calls.moveCompany, 0);
+  assert.equal(world.sessions.byId("session-1").companyId.value, "company-1");
+});
+
+test("changeActiveCompany refuses a membership suspended while waiting for the lock", async () => {
+  const world = await setup(target());
+  const original = world.memberships.findByCompanyAndUser;
+
+  world.memberships = {
+    ...world.memberships,
+    async findByCompanyAndUser(companyId, userId) {
+      const found = await original(companyId, userId);
+      return found === null ? null : found.suspend();
+    },
+  };
+
+  await rejectsWith(world.change(), "ActiveCompanyNotAvailableError");
   assert.equal(world.sessions.calls.moveCompany, 0);
 });

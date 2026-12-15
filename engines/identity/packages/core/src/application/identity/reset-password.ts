@@ -1,5 +1,12 @@
 import { Credential } from "../../domain/credential/index.js";
-import type { Clock, IdentityEvent, PasswordHasher, TokenGenerator } from "../shared/index.js";
+import { AuditEntry } from "../shared/index.js";
+import type {
+  AuditWriter,
+  Clock,
+  IdentityEvent,
+  PasswordHasher,
+  TokenGenerator,
+} from "../shared/index.js";
 import { RevokeAllSessions, type SessionRepository } from "../session/index.js";
 import { requireChallengeToken } from "./challenge-token.js";
 import { PasswordResetError } from "./errors.js";
@@ -15,6 +22,7 @@ import type {
 export interface ResetPasswordInput {
   readonly token: string;
   readonly newPassword: string;
+  readonly correlationId?: string | undefined;
 }
 
 /** Lo que devuelve el canje: cuantas sesiones quedaron sin vida (D33). */
@@ -36,7 +44,9 @@ export interface ResetPasswordResult {
  *    desde afuera —"este enlace no sirve"— y el usuario pide uno nuevo.
  * 3. Se reclama el desafio con `consumeOnce` dentro del lock del usuario. La lectura previa solo
  *    obtiene el `userId` para poder tomar ese lock; la escritura condicionada decide la carrera y
- *    devuelve `null` si otro proceso gano, el enlace vencio o ya estaba consumido.
+ *    devuelve `null` si otro proceso gano, el enlace vencio o ya estaba consumido. El instante se
+ *    lee adentro del lock, asi que la expiracion se valida con el reloj del punto de serializacion
+ *    y no con una copia vieja de antes de esperar el bloqueo.
  * 4. La contrasena se hashea fuera del lock (L11) y se guarda con el algoritmo del hasher. Si la
  *    cuenta no tenia credencial —un invitado que nunca entro, D40— se crea.
  * 5. La reclamacion, la credencial y la revocacion corren en la misma unidad de trabajo bloqueada:
@@ -59,6 +69,7 @@ export class ResetPassword {
     tokens: TokenGenerator,
     clock: Clock,
     input: ResetPasswordInput,
+    audit?: AuditWriter,
   ): Promise<ResetPasswordResult> {
     const token = requireChallengeToken(input.token, {
       missing: () => PasswordResetError.missingToken(),
@@ -76,10 +87,10 @@ export class ResetPassword {
       throw PasswordResetError.unknownChallenge();
     }
 
-    const now = clock.now();
     const passwordHash = await hasher.hash(newPassword);
 
     return unitOfWork.runLocked(record.userId, async () => {
+      const now = clock.now();
       const user = await users.findById(record.userId);
       if (user === null) {
         throw PasswordResetError.unknownUser();
@@ -102,9 +113,25 @@ export class ResetPassword {
           : stored.withHash(hasher.algorithm, passwordHash, now),
       );
 
-      return RevokeAllSessions.execute(sessions, clock, {
-        userId: user.id.value,
-      });
+      const result = await RevokeAllSessions.execute(
+        sessions,
+        clock,
+        { userId: user.id.value, correlationId: input.correlationId },
+        audit,
+      );
+
+      await audit?.record(
+        AuditEntry.accepted({
+          action: "password.reset",
+          resourceType: "user",
+          resourceId: user.id.value,
+          occurredAt: now.getTime(),
+          actorUserId: user.id.value,
+          correlationId: input.correlationId,
+        }),
+      );
+
+      return result;
     });
   }
 }

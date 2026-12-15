@@ -1,9 +1,10 @@
 import { UserId } from "../../domain/shared/index.js";
-import type { Clock, IdentityEvent, PasswordHasher } from "../shared/index.js";
+import { AuditEntry } from "../shared/index.js";
+import type { AuditWriter, Clock, IdentityEvent, PasswordHasher } from "../shared/index.js";
 import { RevokeAllSessions, type SessionRepository } from "../session/index.js";
 import { AuthenticationError } from "./errors.js";
 import { requirePlainPassword } from "./plain-password.js";
-import type { CredentialRepository } from "./ports.js";
+import type { CredentialRepository, UserRepository, UserUnitOfWork } from "./ports.js";
 
 /**
  * Lo que manda el host para cambiar la contrasena.
@@ -15,6 +16,7 @@ export interface ChangePasswordInput {
   readonly userId: string;
   readonly currentPassword: string;
   readonly newPassword: string;
+  readonly correlationId?: string | undefined;
 }
 
 /** Lo que devuelve el cambio: cuantas sesiones quedo sin vida (D33). */
@@ -36,7 +38,11 @@ export interface PasswordChangeResult {
  *    para quedarse con la cuenta cambiandole la contrasena.
  * 2. El hash nuevo se calcula **antes** de escribir (L11): el costo de scrypt no corre adentro de
  *    una escritura ni de una transaccion.
- * 3. Se revocan **todas** las sesiones del usuario (D33). Es la razon de ser de esta decision: si
+ * 3. Todo lo que decide y escribe corre adentro de `UserUnitOfWork.runLocked(userId)`: adentro se
+ *    releen el usuario y la credencial, se exige que la credencial siga siendo la que se verifico
+ *    afuera (S4, igual que `Login`) y se guarda el hash nuevo junto con la revocacion de todas las
+ *    sesiones. Un fallo en cualquiera de las dos escrituras revierte las dos.
+ * 4. Se revocan **todas** las sesiones del usuario (D33). Es la razon de ser de esta decision: si
  *    la contrasena cambia porque la cuenta estaba comprometida y las sesiones viejas siguen vivas,
  *    quien entro sigue adentro y el cambio no arreglo nada. El host tiene que pedir un login nuevo.
  *
@@ -48,11 +54,14 @@ export class ChangePassword {
   private constructor() {}
 
   static async execute(
+    unitOfWork: UserUnitOfWork,
+    users: UserRepository,
     credentials: CredentialRepository,
     sessions: SessionRepository,
     hasher: PasswordHasher,
     clock: Clock,
     input: ChangePasswordInput,
+    audit?: AuditWriter,
   ): Promise<PasswordChangeResult> {
     const userId = new UserId(input.userId);
     const currentPassword = requirePlainPassword(input.currentPassword, {
@@ -75,14 +84,48 @@ export class ChangePassword {
       throw AuthenticationError.wrongPassword();
     }
 
-    const now = clock.now();
+    // scrypt corre afuera del bloqueo (L11); lo que se verifica es la copia leida, y el bloqueo
+    // exige abajo que la fila siga siendo esa antes de escribir.
     const passwordHash = await hasher.hash(newPassword);
-    await credentials.save(credential.withHash(hasher.algorithm, passwordHash, now));
 
-    const { revokedSessions, events } = await RevokeAllSessions.execute(sessions, clock, {
-      userId: userId.value,
+    return unitOfWork.runLocked(userId, async () => {
+      const currentCredential = await credentials.findByUserId(userId);
+      if (
+        currentCredential === null ||
+        currentCredential.passwordHash !== credential.passwordHash
+      ) {
+        throw AuthenticationError.wrongPassword();
+      }
+
+      // S3: el usuario se relee adentro del lock; una baja o suspension concurrente no puede dejar
+      // que la contrasena cambie sobre la copia vieja.
+      const currentUser = await users.findById(userId);
+      if (currentUser === null || !currentUser.isActive) {
+        throw AuthenticationError.wrongPassword();
+      }
+
+      const now = clock.now();
+      await credentials.save(currentCredential.withHash(hasher.algorithm, passwordHash, now));
+
+      const result = await RevokeAllSessions.execute(
+        sessions,
+        clock,
+        { userId: userId.value, correlationId: input.correlationId },
+        audit,
+      );
+
+      await audit?.record(
+        AuditEntry.accepted({
+          action: "password.changed",
+          resourceType: "user",
+          resourceId: userId.value,
+          occurredAt: now.getTime(),
+          actorUserId: userId.value,
+          correlationId: input.correlationId,
+        }),
+      );
+
+      return result;
     });
-
-    return { revokedSessions, events };
   }
 }

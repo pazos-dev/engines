@@ -1,7 +1,8 @@
 import type { Invitation } from "../../domain/invitation/index.js";
 import { CompanyId, InvitationId } from "../../domain/shared/index.js";
 import type { CompanyUnitOfWork } from "../company/index.js";
-import type { Clock } from "../shared/index.js";
+import { AuditEntry } from "../shared/index.js";
+import type { AuditWriter, Clock } from "../shared/index.js";
 import { InvitationManagementError } from "./errors.js";
 import type { InvitationRepository } from "./ports.js";
 
@@ -9,6 +10,7 @@ import type { InvitationRepository } from "./ports.js";
 export interface RevokeInvitationInput {
   readonly companyId: string;
   readonly invitationId: string;
+  readonly correlationId?: string | undefined;
 }
 
 /** La invitacion como quedo guardada: revocada. */
@@ -37,6 +39,7 @@ export class RevokeInvitation {
     unitOfWork: CompanyUnitOfWork,
     clock: Clock,
     input: RevokeInvitationInput,
+    audit?: AuditWriter,
   ): Promise<RevokeInvitationResult> {
     const companyId = new CompanyId(input.companyId);
     const invitationId = new InvitationId(input.invitationId);
@@ -48,9 +51,21 @@ export class RevokeInvitation {
         throw InvitationManagementError.unknownInvitation(companyId, invitationId);
       }
 
-      const revoked = current.revoke(clock.now());
+      const now = clock.now();
+      const revoked = current.revoke(now);
 
       await invitations.update(revoked);
+
+      await audit?.record(
+        AuditEntry.accepted({
+          action: "invitation.revoked",
+          resourceType: "invitation",
+          resourceId: revoked.id.value,
+          occurredAt: now.getTime(),
+          companyId: companyId.value,
+          correlationId: input.correlationId,
+        }),
+      );
 
       return { invitation: revoked };
     });

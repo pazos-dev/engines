@@ -89,6 +89,45 @@ export class CompanyMemberships {
     return this.replacing(target.remove());
   }
 
+  /**
+   * Suspension ejecutada por otro miembro (S20, A3, D22, D30).
+   *
+   * Suspender no libera cupo (D26), pero cambia quien gobierna (L15): la membresia conserva el rol
+   * `owner` y deja de contar como owner activo. Por eso la operacion vive aca y no en el caso de uso:
+   * necesita la coleccion entera, la transicion del agregado y las dos reglas del ownership.
+   *
+   * Las tres condiciones, en este orden:
+   *
+   * 1. el actor esta activo —quien no esta activo no cambia membresias, ni las de los miembros que no
+   *    son owners—;
+   * 2. la transicion la decide `Membership.suspend()` (D30), asi que suspender algo ya suspendido o ya
+   *    dado de baja es un error del agregado;
+   * 3. **A3**: tocar a un owner exige ser un owner activo, y eso se decide por el rol asignado, nunca
+   *    por el conjunto de permisos. Un admin con todas las claves sigue sin poder suspender a un owner
+   *    aunque otro owner activo siga en la compania.
+   *
+   * Al final la coleccion resultante se pregunta por el invariante de siempre: la compania no se queda
+   * sin gobierno (S18).
+   */
+  suspend(membershipId: MembershipId, actorMembershipId: MembershipId): CompanyMemberships {
+    const target = this.require(membershipId);
+    const actor = this.require(actorMembershipId);
+
+    if (!actor.isActive) {
+      throw OwnershipError.inactiveActor();
+    }
+
+    const next = this.replacing(target.suspend());
+
+    if (OwnershipRules.isOwner(target, this.ownerRoleId)) {
+      this.assertActorGovernsOwners(actor);
+    }
+
+    next.assertHasActiveOwner();
+
+    return next;
+  }
+
   /** Quita el rol `owner` de una membresia, que sigue en la compania con sus otros roles. */
   demote(membershipId: MembershipId, actorMembershipId: MembershipId): CompanyMemberships {
     const target = this.require(membershipId);

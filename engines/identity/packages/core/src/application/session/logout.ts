@@ -1,6 +1,6 @@
 import type { Session } from "../../domain/session/index.js";
-import { IdentityEvents } from "../shared/index.js";
-import type { Clock, IdentityEvent, TokenGenerator } from "../shared/index.js";
+import { AuditEntry, IdentityEvents } from "../shared/index.js";
+import type { AuditWriter, Clock, IdentityEvent, TokenGenerator } from "../shared/index.js";
 import { requireLiveSession } from "./live-session.js";
 import { SessionValidationError } from "./errors.js";
 import type { SessionRepository } from "./ports.js";
@@ -8,6 +8,7 @@ import type { SessionRepository } from "./ports.js";
 /** Lo que trae el request para cerrar la sesion: el token crudo que la identifica. */
 export interface LogoutInput {
   readonly token: string;
+  readonly correlationId?: string | undefined;
 }
 
 /** La sesion que quedo revocada, como quedo guardada. */
@@ -47,6 +48,7 @@ export class Logout {
     tokens: TokenGenerator,
     clock: Clock,
     input: LogoutInput,
+    audit?: AuditWriter,
   ): Promise<LogoutResult> {
     const { session, now } = await requireLiveSession(sessions, tokens, clock, input.token);
     const revoked = session.revoke(now);
@@ -54,6 +56,18 @@ export class Logout {
     if (!(await sessions.revoke(session.id, now))) {
       throw SessionValidationError.staleSession();
     }
+
+    await audit?.record(
+      AuditEntry.accepted({
+        action: "session.revoked",
+        resourceType: "session",
+        resourceId: revoked.id.value,
+        occurredAt: now.getTime(),
+        actorUserId: revoked.userId.value,
+        companyId: revoked.companyId.value,
+        correlationId: input.correlationId,
+      }),
+    );
 
     return {
       session: revoked,

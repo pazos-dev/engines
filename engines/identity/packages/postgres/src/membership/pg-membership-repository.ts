@@ -73,6 +73,21 @@ export class PgMembershipRepository implements MembershipRepository {
     return rows.map(toMembership);
   }
 
+  async listByUser(userId: UserId): Promise<readonly Membership[]> {
+    const { rows } = await this.#database.query<MembershipRow>(
+      `select ${MEMBERSHIP_COLUMNS}
+       from membership m
+       left join membership_role mr
+         on mr.company_id = m.company_id and mr.membership_id = m.id
+       where m.user_id = $1
+       ${MEMBERSHIP_GROUP_BY}
+       order by m.created_at, m.id`,
+      [userId.value],
+    );
+
+    return rows.map(toMembership);
+  }
+
   /** Alias del puerto `MembershipReader` del login: mismo hecho, nombre de la otra lectura. */
   async findByUserAndCompany(companyId: CompanyId, userId: UserId): Promise<Membership | null> {
     return this.findByCompanyAndUser(companyId, userId);

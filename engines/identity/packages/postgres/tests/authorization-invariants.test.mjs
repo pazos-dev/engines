@@ -12,6 +12,7 @@ import {
 import { adapterOf } from "./helpers/adapter.mjs";
 import { PG_ERROR, expectCode, integrationTest, withAdapterDatabase } from "./helpers/database.mjs";
 import {
+  T0,
   companyIdOf,
   countWhere,
   fixedClock,
@@ -143,7 +144,13 @@ integrationTest(
       await adapter.memberships.insert(actorMembership);
       await adapter.memberships.insert(targetMembership);
 
-      const assigning = (roleId) =>
+      // A2: el actor entra como contexto y la guarda lo resuelve adentro del bloqueo de la compania.
+      const actorOf = (membership) => ({
+        companyId: company.id,
+        userId: membership.userId.value,
+        membershipId: membership.id.value,
+      });
+      const assigning = (roleId, asMembership = actorMembership) =>
         AssignRole.execute(
           adapter.roles,
           adapter.memberships,
@@ -155,7 +162,8 @@ integrationTest(
             companyId: company.id,
             membershipId: targetMembership.id.value,
             roleId,
-            actorUserId: actor.id,
+            ownerRoleId: ownerRole.id,
+            actor: actorOf(asMembership),
           },
         );
 
@@ -183,8 +191,9 @@ integrationTest(
 
       assert.ok(allowed.membership.hasRole(roleIdOf(adminRole.id)));
 
-      // Control positivo 2: la unica diferencia era la clave que faltaba. Se le da al actor el rol que la
-      // tiene (por el repositorio, como haria el host al sembrar) y la asignacion de `owner` pasa.
+      // Control 2 (A3): se le da al actor el rol que le faltaba —por el repositorio, como haria el host al
+      // sembrar— y su conjunto de claves pasa a alcanzar el del rol `owner`. La asignacion sigue negada:
+      // el gobierno no se decide con claves, y este actor no es un owner.
       const withStock = await adapter.memberships.findById(
         companyIdOf(company.id),
         actorMembership.id,
@@ -200,7 +209,27 @@ integrationTest(
         "el actor ahora si alcanza el conjunto del rol `owner`",
       );
 
-      const granted = await assigning(ownerRole.id);
+      await assert.rejects(
+        () => assigning(ownerRole.id),
+        (error) => {
+          assert.equal(error.name, "OwnershipGrantRequiresOwnerError");
+          return true;
+        },
+        "un actor que no es owner no entrega el rol `owner` aunque tenga todas las claves (A3)",
+      );
+
+      // Control positivo 3: la misma llamada, el mismo destino y el mismo rol entran cuando quien asigna
+      // es un owner activo. Lo unico que cambio es la membresia del actor.
+      const ownerUser = await seedUser(pool, { email: "owner@example.com" });
+      const ownerMembership = membershipOf({
+        companyId: company.id,
+        userId: ownerUser.id,
+        roleIds: [ownerRole.id],
+      });
+
+      await adapter.memberships.insert(ownerMembership);
+
+      const granted = await assigning(ownerRole.id, ownerMembership);
 
       assert.ok(granted.membership.hasRole(roleIdOf(ownerRole.id)));
     });
@@ -242,10 +271,23 @@ integrationTest(
       );
       assert.deepEqual(enabled.permissions.keys(), [key]);
 
-      await DisablePermission.execute(adapter.companyPermissions, catalog, {
-        companyId: company.id,
-        permissionKey: key,
-      });
+      await DisablePermission.execute(
+        adapter.companyPermissions,
+        adapter.memberships,
+        adapter.roles,
+        catalog,
+        adapter.companyWork,
+        fixedClock(T0),
+        {
+          companyId: company.id,
+          permissionKey: key,
+          actor: {
+            companyId: company.id,
+            userId: user.id,
+            membershipId: membership.id.value,
+          },
+        },
+      );
 
       // S17/D21: desactivar no borra la asignacion, pero la clave deja de conceder.
       const disabled = await permissionsOf(adapter, company.id, user.id, catalog);
@@ -280,10 +322,23 @@ integrationTest(
       );
 
       // Control positivo: habilitar restaura sin perder nada.
-      await EnablePermission.execute(adapter.companyPermissions, catalog, {
-        companyId: company.id,
-        permissionKey: key,
-      });
+      await EnablePermission.execute(
+        adapter.companyPermissions,
+        adapter.memberships,
+        adapter.roles,
+        catalog,
+        adapter.companyWork,
+        fixedClock(T0),
+        {
+          companyId: company.id,
+          permissionKey: key,
+          actor: {
+            companyId: company.id,
+            userId: user.id,
+            membershipId: membership.id.value,
+          },
+        },
+      );
 
       const restored = await permissionsOf(adapter, company.id, user.id, catalog);
 

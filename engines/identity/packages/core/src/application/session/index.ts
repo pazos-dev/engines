@@ -1,4 +1,4 @@
-export { SessionRevocationError, SessionValidationError } from "./errors.js";
+export { CompanyContextError, SessionRevocationError, SessionValidationError } from "./errors.js";
 export type { SessionRepository } from "./ports.js";
 export { requireActiveUser, requireLiveSession } from "./live-session.js";
 export type { LiveSession } from "./live-session.js";
@@ -14,3 +14,8 @@ export { RevokeSession } from "./revoke-session.js";
 export type { RevokeSessionInput, RevokeSessionResult } from "./revoke-session.js";
 export { ValidateSession } from "./validate-session.js";
 export type { SessionValidationResult, ValidateSessionInput } from "./validate-session.js";
+export { ValidateCompanyContext } from "./validate-company-context.js";
+export type {
+  CompanyContextResult,
+  ValidateCompanyContextInput,
+} from "./validate-company-context.js";

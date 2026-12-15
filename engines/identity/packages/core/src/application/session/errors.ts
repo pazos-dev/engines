@@ -96,3 +96,33 @@ export class SessionRevocationError extends ApplicationError {
     );
   }
 }
+
+/**
+ * Raiz de los errores de validar el contexto de compania de una sesion (A4, S2, S3).
+ *
+ * `ValidateSession` valida la sesion y el usuario; este contexto agrega la compania activa, la
+ * membresia activa y los permisos efectivos. Cada desenlace tiene nombre propio: la sesion ya
+ * identifica al usuario, asi que distinguir por que compania no sirve es util para el host.
+ */
+export class CompanyContextError extends ApplicationError {
+  /** El request pidio una compania distinta de la compania activa de la sesion. */
+  static companyMismatch(): CompanyContextError {
+    return new CompanyContextError(
+      "the requested company is not the active company of the session",
+      "SessionCompanyMismatchError",
+    );
+  }
+
+  /** La compania no existe o no esta activa: suspendida, archivada o ausente. */
+  static companyNotActive(status: string): CompanyContextError {
+    return new CompanyContextError(`the company is not active: ${status}`, "InactiveCompanyError");
+  }
+
+  /** El usuario no tiene membresia activa en la compania: ausente, suspendida o dada de baja. */
+  static membershipNotActive(): CompanyContextError {
+    return new CompanyContextError(
+      "the user has no active membership in the company",
+      "InactiveMembershipError",
+    );
+  }
+}

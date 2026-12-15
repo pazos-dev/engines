@@ -51,6 +51,10 @@ export interface CompanyRepository {
  * responde `null`, que no es un error. El adaptador la resuelve con el unico
  * `membership(company_id, user_id)` de D35.
  *
+ * `listByUser` lee todas las membresias de una persona en todas sus companias, con sus roles. Es lo
+ * que necesita el ciclo de vida de usuario (T3): suspenderlo o eliminarlo no puede dejar ninguna
+ * compania sin owner activo, y para saberlo hay que mirar cada vinculo, no solo una compania.
+ *
  * `listByCompany` es la lectura completa de una compania, que es lo que necesitan `CompanyMemberships`
  * (los invariantes del owner, S18/D22) y el conteo de cupo: las dos cosas se resuelven **adentro** de
  * la unidad de trabajo bloqueada por compania (D16, D24), nunca antes.
@@ -71,6 +75,8 @@ export type MembershipInsertion =
 
 export interface MembershipRepository {
   listByCompany(companyId: CompanyId): Promise<readonly Membership[]>;
+
+  listByUser(userId: UserId): Promise<readonly Membership[]>;
 
   findByCompanyAndUser(companyId: CompanyId, userId: UserId): Promise<Membership | null>;
 
@@ -157,4 +163,16 @@ export interface PendingInvitationReader {
  */
 export interface CompanyRoleReader {
   findByIds(companyId: CompanyId, roleIds: readonly RoleId[]): Promise<readonly Role[]>;
+}
+
+/**
+ * El rol `owner` de cada compania, resuelto por el host (D23, A4).
+ *
+ * El motor no reconoce roles por nombre: el id del rol owner lo elige la plantilla al crear la
+ * compania y el host lo conserva. Los casos de uso que no tienen una compania en la entrada —el
+ * ciclo de vida de usuario a nivel plataforma— lo piden por este puerto para aplicar el invariante
+ * del ultimo owner activo en cada una de las companias del usuario.
+ */
+export interface CompanyOwnerRoleReader {
+  ownerRoleId(companyId: CompanyId): Promise<RoleId>;
 }

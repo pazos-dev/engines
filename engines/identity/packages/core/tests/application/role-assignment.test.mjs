@@ -15,7 +15,6 @@ import {
   READER_ROLE,
   standardMemberships,
   standardRoles,
-  WIDE_ROLE,
 } from "./role-world.mjs";
 
 async function rejectsWith(promise, name) {
@@ -108,13 +107,21 @@ test("assignRole compares the set of keys, never the name of the role", async ()
 });
 
 test("assignRole refuses a role that does not belong to the company", async () => {
-  const world = aWorld();
+  const world = aWorld({
+    roles: [
+      ...standardRoles(),
+      buildRole({
+        id: "r-other",
+        companyId: OTHER_COMPANY,
+        name: "owner",
+        permissionKeys: ["inventory.stock.read"],
+      }),
+    ],
+  });
 
   await rejectsWith(world.assign({ roleId: "r-unknown" }), "RoleNotFoundError");
-  await rejectsWith(
-    world.assign({ companyId: OTHER_COMPANY, roleId: WIDE_ROLE }),
-    "RoleNotFoundError",
-  );
+  // El id existe, pero en otro inquilino: no es alcanzable desde esta compania (D35, L15).
+  await rejectsWith(world.assign({ roleId: "r-other" }), "RoleNotFoundError");
   assert.equal(world.memberships.calls.update, 0);
 });
 
@@ -199,13 +206,15 @@ test("the escalation guard refuses an actor without membership even for an empty
   const emptyRole = buildRole({ id: "r-empty", companyId: COMPANY, permissionKeys: [] });
   const world = aWorld({ roles: [...standardRoles(), emptyRole] });
 
+  // A2: el contexto del actor se resuelve antes de tocar los roles, asi que sin membresia no hay
+  // guarda que consultar y la negativa tiene nombre propio.
   await rejectsWith(
     world.assign({ membershipId: "m-2", roleId: "r-empty", actorUserId: "user-9" }),
-    "RoleEscalationDeniedError",
+    "ActorMembershipNotFoundError",
   );
   await rejectsWith(
     world.revoke({ membershipId: "m-2", roleId: "r-empty", actorUserId: "user-9" }),
-    "RoleEscalationDeniedError",
+    "ActorMembershipNotFoundError",
   );
   assert.equal(world.memberships.calls.update, 0);
 });
@@ -224,9 +233,11 @@ test("the escalation guard refuses an inactive actor even for an empty role", as
     memberships: [...standardMemberships(), suspended],
   });
 
+  // A2/L15: una membresia suspendida no actua, ni con el rol `owner` asignado y aunque el rol no
+  // conceda nada. La negativa es del contexto del actor y no de la comparacion de claves.
   await rejectsWith(
     world.assign({ membershipId: "m-2", roleId: "r-empty", actorUserId: "user-9" }),
-    "RoleEscalationDeniedError",
+    "ActorMembershipInactiveError",
   );
   assert.equal(world.memberships.calls.update, 0);
 });

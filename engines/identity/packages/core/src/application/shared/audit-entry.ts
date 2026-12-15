@@ -26,6 +26,9 @@ export interface AuditChange {
   readonly to?: string;
 }
 
+/** El desenlace del acto auditado: aceptado o rechazado (A6). */
+export type AuditResult = "accepted" | "rejected";
+
 /** Los datos con los que se arma una entrada de auditoria. */
 export interface AuditEntryProps {
   /** Que se hizo, con el vocabulario del host (`member.invited`, `session.revoked`, ...). */
@@ -37,12 +40,19 @@ export interface AuditEntryProps {
   /** Epoch en milisegundos, tomado del `Clock` del host: el core no lee el reloj. */
   readonly occurredAt: number;
   /** Quien lo hizo, si el acto tiene un actor probado. */
-  readonly actorUserId?: string;
+  readonly actorUserId?: string | undefined;
   /** En que compania, si el acto ocurre dentro de una. */
-  readonly companyId?: string;
+  readonly companyId?: string | undefined;
   /** Los campos que cambiaron. Ausente es "no cambio ningun campo", no "no se sabe". */
-  readonly changes?: readonly AuditChange[];
+  readonly changes?: readonly AuditChange[] | undefined;
+  /** Si la operacion se acepto o se rechazo (A6). */
+  readonly result?: AuditResult | undefined;
+  /** Identificador de correlacion de la request, cuando el host lo aporta. */
+  readonly correlationId?: string | undefined;
 }
+
+/** Los datos de una entrada sin el resultado, que lo fija la fabrica nombrada. */
+export type AuditAcceptedProps = Omit<AuditEntryProps, "result">;
 
 /**
  * La entrada, congelada al construirla.
@@ -61,6 +71,8 @@ export class AuditEntry {
   readonly actorUserId?: string;
   readonly companyId?: string;
   readonly changes: readonly AuditChange[];
+  readonly result?: AuditResult;
+  readonly correlationId?: string | undefined;
 
   constructor(props: AuditEntryProps) {
     this.action = props.action;
@@ -76,9 +88,25 @@ export class AuditEntry {
       this.companyId = props.companyId;
     }
 
+    if (props.result !== undefined) {
+      this.result = props.result;
+    }
+
+    if (props.correlationId !== undefined) {
+      this.correlationId = props.correlationId;
+    }
+
     this.changes = Object.freeze(
       (props.changes ?? []).map((change) => Object.freeze({ ...change })),
     );
     Object.freeze(this);
+  }
+
+  static accepted(props: AuditAcceptedProps): AuditEntry {
+    return new AuditEntry({ ...props, result: "accepted" });
+  }
+
+  static rejected(props: AuditAcceptedProps): AuditEntry {
+    return new AuditEntry({ ...props, result: "rejected" });
   }
 }

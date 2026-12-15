@@ -30,6 +30,11 @@ export interface SessionValidationResult {
  *
  * El estado del usuario se lee por `UserRepository` y no se deduce de la sesion: la sesion no
  * guarda el estado de nadie, y una copia seria una segunda verdad que se desactualiza sola.
+ *
+ * **No** valida membresia, compania ni permisos (A4). Eso es `ValidateCompanyContext`, que usa el
+ * host en cada request que opera dentro de una compania: una sesion puede seguir viva mientras su
+ * membresia se suspendio o la compania se archivo, y distinguir las dos preguntas es lo que permite
+ * cerrar sesion o cambiar de compania con el vocabulario de siempre.
  */
 export class ValidateSession {
   private constructor() {}

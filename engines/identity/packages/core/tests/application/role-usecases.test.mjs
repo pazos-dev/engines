@@ -70,10 +70,34 @@ test("createRole refuses a key that the host retired from the catalog", async ()
 });
 
 test("the same role name in two companies is two roles, each one scoped to its company", async () => {
-  const world = aWorld();
+  // Cada compania tiene su propio actor: el contexto de actor es de una compania (A2, D35).
+  const world = aWorld({
+    roles: [
+      ...standardRoles(),
+      buildRole({
+        id: "r-other",
+        companyId: OTHER_COMPANY,
+        name: "owner",
+        permissionKeys: ["inventory.stock.read"],
+      }),
+    ],
+    memberships: [
+      ...standardMemberships(),
+      buildMembership({
+        id: "m-9",
+        companyId: OTHER_COMPANY,
+        userId: "user-9",
+        roleIds: ["r-other"],
+      }),
+    ],
+  });
 
   const first = await world.create({ companyId: COMPANY, name: "Contador" });
-  const second = await world.create({ companyId: OTHER_COMPANY, name: "Contador" });
+  const second = await world.create({
+    companyId: OTHER_COMPANY,
+    actorUserId: "user-9",
+    name: "Contador",
+  });
 
   // D35: el unico es `(company_id, nombre_normalizado)`, no el nombre.
   assert.notEqual(first.role.id.value, second.role.id.value);
@@ -190,12 +214,31 @@ test("updateRolePermissions refuses a role that already exceeds the actor, even 
 });
 
 test("updateRolePermissions refuses a role that is not reachable from the company of the actor", async () => {
-  const world = aWorld();
+  // El rol existe, pero en la compania del actor no: el id solo no lo hace alcanzable (D35, L15).
+  const world = aWorld({
+    roles: [
+      ...standardRoles(),
+      buildRole({
+        id: "r-other",
+        companyId: OTHER_COMPANY,
+        name: "owner",
+        permissionKeys: ["inventory.stock.read"],
+      }),
+    ],
+    memberships: [
+      ...standardMemberships(),
+      buildMembership({
+        id: "m-9",
+        companyId: OTHER_COMPANY,
+        userId: "user-9",
+        roleIds: ["r-other"],
+      }),
+    ],
+  });
 
   await rejectsWith(world.update({ roleId: "r-unknown" }), "RoleNotFoundError");
-  // El rol existe, pero en otra compania: el id solo no lo hace alcanzable (D35, L15).
   await rejectsWith(
-    world.update({ companyId: OTHER_COMPANY, roleId: ADMIN_ROLE }),
+    world.update({ companyId: OTHER_COMPANY, actorUserId: "user-9", roleId: ADMIN_ROLE }),
     "RoleNotFoundError",
   );
   assert.equal(world.roles.calls.update, 0);
@@ -239,9 +282,10 @@ test("updateRolePermissions refuses an actor without membership even for an empt
   const emptyRole = buildRole({ id: "r-empty", companyId: COMPANY, permissionKeys: [] });
   const world = aWorld({ roles: [...standardRoles(), emptyRole] });
 
+  // A2: sin actor resuelto no hay escritura, ni siquiera para un rol sin claves.
   await rejectsWith(
     world.update({ roleId: "r-empty", actorUserId: "user-9", permissionKeys: [] }),
-    "RoleEscalationDeniedError",
+    "ActorMembershipNotFoundError",
   );
   assert.equal(world.roles.calls.update, 0);
 });
@@ -284,11 +328,30 @@ test("deleteRole refuses a system role without deleting it", async () => {
 });
 
 test("deleteRole refuses a role that is not in the company of the actor", async () => {
-  const world = aWorld();
+  const world = aWorld({
+    roles: [
+      ...standardRoles(),
+      buildRole({
+        id: "r-other",
+        companyId: OTHER_COMPANY,
+        name: "owner",
+        permissionKeys: ["inventory.stock.read"],
+      }),
+    ],
+    memberships: [
+      ...standardMemberships(),
+      buildMembership({
+        id: "m-9",
+        companyId: OTHER_COMPANY,
+        userId: "user-9",
+        roleIds: ["r-other"],
+      }),
+    ],
+  });
 
   await rejectsWith(world.remove({ roleId: "r-unknown" }), "RoleNotFoundError");
   await rejectsWith(
-    world.remove({ companyId: OTHER_COMPANY, roleId: READER_ROLE }),
+    world.remove({ companyId: OTHER_COMPANY, actorUserId: "user-9", roleId: READER_ROLE }),
     "RoleNotFoundError",
   );
   assert.equal(world.roles.calls.delete, 0);

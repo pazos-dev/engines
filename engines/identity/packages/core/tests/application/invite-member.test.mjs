@@ -52,14 +52,16 @@ test("inviteMember gives the invitation the TTL constant measured for it", async
   assert.equal(invitation.isExpiredAt(invitation.expiresAt), true);
 });
 
-test("inviteMember reads the seat limit and counts inside the company lock", async () => {
+test("inviteMember resolves the actor and reads the seat limit inside the company lock", async () => {
   const world = createInvitationWorld({ maxUsers: 5 });
 
   await world.invite();
 
-  // D16: primero el bloqueo, despues `maxUsers`, despues el conteo, y recien ahi la escritura.
+  // A2/D16: primero el bloqueo, despues el actor, despues `maxUsers`, despues el conteo, y recien ahi
+  // la escritura. Resolver el actor antes del bloqueo dejaria actuar a una membresia que ya no esta.
   assert.deepEqual(world.journal, [
     `lock:${COMPANY}`,
+    "membership.findByCompanyAndUser",
     "seat-limit.maxUsers",
     "membership.listByCompany",
     "invitation.countPendingByCompany",
@@ -72,7 +74,7 @@ test("inviteMember reads the seat limit and counts inside the company lock", asy
 
 test("inviteMember refuses a company whose seats are taken by memberships", async () => {
   const world = createInvitationWorld({
-    maxUsers: 2,
+    maxUsers: 3,
     memberships: [
       buildMembership({ id: "membership-1", userId: "user-1" }),
       buildMembership({ id: "membership-2", userId: "user-2", status: "suspended" }),
@@ -86,10 +88,10 @@ test("inviteMember refuses a company whose seats are taken by memberships", asyn
 });
 
 test("inviteMember refuses a company whose last seat is reserved by a pending invitation", async () => {
-  // S15/D19: una invitacion emitida reserva lugar desde que se emite, asi que 1 membresia + 1
-  // pendiente con limite 2 no deja entrar a nadie mas.
+  // S15/D19: una invitacion emitida reserva lugar desde que se emite, asi que el owner + 1 membresia
+  // + 1 pendiente con limite 3 no deja entrar a nadie mas.
   const world = createInvitationWorld({
-    maxUsers: 2,
+    maxUsers: 3,
     memberships: [buildMembership({ id: "membership-1", userId: "user-1" })],
   });
   await world.seedInvitation({ id: "invitation-1", email: "someone@example.com" });
@@ -101,30 +103,31 @@ test("inviteMember refuses a company whose last seat is reserved by a pending in
 });
 
 test("inviteMember accepts the seat just below the limit and refuses the one over it", async () => {
+  // El owner ocupa el primer asiento, asi que con limite 3 y una membresia mas queda uno libre.
   const below = createInvitationWorld({ maxUsers: 3, memberships: [buildMembership()] });
 
   await below.invite();
   assert.equal(below.invitations.pendingCount(COMPANY), 1);
 
-  const atTheLimit = createInvitationWorld({ maxUsers: 1, memberships: [buildMembership()] });
+  const atTheLimit = createInvitationWorld({ maxUsers: 2, memberships: [buildMembership()] });
 
   await rejectsWith(atTheLimit.invite(), "SeatLimitReachedError");
   assert.equal(atTheLimit.invitations.pendingCount(COMPANY), 0);
 });
 
 test("inviteMember counts a suspended membership as one seat, not zero and not two", async () => {
-  // D26/S20: suspender no libera cupo, pero tampoco lo multiplica. Una activa + una suspendida son
-  // dos asientos; con limite 2 no entra una invitacion, con limite 3 si.
+  // D26/S20: suspender no libera cupo, pero tampoco lo multiplica. El owner + una activa + una
+  // suspendida son tres asientos; con limite 3 no entra una invitacion, con limite 4 si.
   const suspended = [buildMembership({ id: "membership-1", userId: "user-1" })];
   const withSuspension = [
     ...suspended,
     buildMembership({ id: "membership-2", userId: "user-2", status: "suspended" }),
   ];
 
-  const full = createInvitationWorld({ maxUsers: 2, memberships: withSuspension });
+  const full = createInvitationWorld({ maxUsers: 3, memberships: withSuspension });
   await rejectsWith(full.invite(), "SeatLimitReachedError");
 
-  const roomForOne = createInvitationWorld({ maxUsers: 3, memberships: withSuspension });
+  const roomForOne = createInvitationWorld({ maxUsers: 4, memberships: withSuspension });
   await roomForOne.invite();
   assert.equal(roomForOne.invitations.pendingCount(COMPANY), 1);
 });
@@ -159,7 +162,7 @@ test("inviteMember refuses a role with the same id from another company", async 
 });
 
 test("inviteMember does not count an expired pending invitation as a reserved seat", async () => {
-  const world = createInvitationWorld({ maxUsers: 1 });
+  const world = createInvitationWorld({ maxUsers: 2 });
   await world.seedInvitation({ expiresAt: new Date("2024-04-30T00:00:00.000Z") });
 
   const { invitation } = await world.invite({ email: "new@example.com" });

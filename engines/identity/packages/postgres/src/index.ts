@@ -33,6 +33,7 @@ export { migrateSchema, SCHEMA_MIGRATIONS, SchemaMigrationError } from "./migrat
 export type { SchemaMigration, SchemaMigrationErrorCode } from "./migrations/index.js";
 
 export * from "./pg/index.js";
+export * from "./audit/index.js";
 export * from "./user/index.js";
 export * from "./credential/index.js";
 export * from "./session/index.js";

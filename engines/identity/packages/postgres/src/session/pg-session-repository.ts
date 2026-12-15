@@ -7,7 +7,6 @@ import {
 } from "@pazos-dev/identity-core";
 
 import type { PgDatabase } from "../pg/index.js";
-import { RecordVanishedError } from "../pg/index.js";
 
 interface SessionRow {
   readonly id: string;
@@ -39,20 +38,20 @@ const LIVE_SESSION = `revoked_at is null and closed_at is null and expires_at > 
  * **S7 vive aca y en la base.** `session_single_live_uk` —un unico parcial sobre `(user_id) where
  * revoked_at is null and closed_at is null`— hace que un usuario no pueda tener dos sesiones vivas. Este
  * repositorio no lo esconde: `insert` no captura el `23505`. La secuencia honesta es la del login y esta
- * escrita abajo: leer la viva, revocarla con `update` y recien despues insertar la nueva. Atrapar el error
+ * escrita abajo: leer la viva, revocarla con `revoke` y recien despues insertar la nueva. Atrapar el error
  * del unico para "seguir" convertiria el invariante en una sugerencia, que es justo lo que la restriccion
  * existe para impedir; una sesion vencida y sin revocar tambien hay que cerrarla antes del alta, porque el
  * unico parcial no mira las fechas, y la que la cierra es `closeExpiredByUser`.
  *
  * Los dos finales de una sesion estan separados en la fila (L33): `revoked_at` es que alguien la revoco
- * —lo escribe `update` con el `revokedAt` que decidio el agregado— y `closed_at` es que vencio y el barrido
+ * —lo escribe `revoke` con el `revokedAt` que decidio el agregado— y `closed_at` es que vencio y el barrido
  * la cerro. La restriccion `session_ending_ck` impide las dos a la vez, y el unico parcial mira las dos:
  * una sesion no ocupa el lugar de S7 por ninguna de las dos razones.
  *
  * `findByTokenHash` resuelve la igualdad con `session(token_hash)`; el token crudo nunca llega aca, llega
- * su hash (D39). `update` reemplaza una fila ya guardada —rotar cambia el hash y la ventana, revocar
- * escribe `revoked_at`— y falla si no toco ninguna, porque rotar o revocar una sesion que no existe es un
- * hecho que nunca ocurrio.
+ * su hash (D39). Las escrituras de una fila guardada son las estrechas del puerto (`revoke`, `rotate`,
+ * `moveCompany`), cada una con su guarda de vida y de token esperado; este repositorio no expone una
+ * reescritura completa que pudiera restaurar una sesion revocada (S3).
  *
  * `closeExpiredByUser` es el barrido de L32, en **una** sentencia: cierra las filas del usuario que
  * vencieron sin ser revocadas y escribe como `closed_at` el instante en que de verdad terminaron —el
@@ -138,6 +137,43 @@ export class PgSessionRepository implements SessionRepository {
     return (rowCount ?? 0) === 1;
   }
 
+  async revokeByCompanyAndUser(
+    companyId: CompanyId,
+    userId: UserId,
+    now: Date,
+  ): Promise<readonly Session[]> {
+    const { rows } = await this.#database.query<SessionRow>(
+      `update session
+          set revoked_at = $3
+        where company_id = $1
+          and user_id = $2
+          and revoked_at is null
+          and closed_at is null
+          and expires_at > $3
+          and absolute_expires_at > $3
+        returning ${SESSION_COLUMNS}`,
+      [companyId.value, userId.value, now],
+    );
+
+    return rows.map(toSession);
+  }
+
+  async revokeByCompany(companyId: CompanyId, now: Date): Promise<readonly Session[]> {
+    const { rows } = await this.#database.query<SessionRow>(
+      `update session
+          set revoked_at = $2
+        where company_id = $1
+          and revoked_at is null
+          and closed_at is null
+          and expires_at > $2
+          and absolute_expires_at > $2
+        returning ${SESSION_COLUMNS}`,
+      [companyId.value, now],
+    );
+
+    return rows.map(toSession);
+  }
+
   async moveCompany(
     sessionId: SessionId,
     previousTokenHash: string,
@@ -200,32 +236,6 @@ export class PgSessionRepository implements SessionRepository {
         session.revokedAt ?? null,
       ],
     );
-  }
-
-  async update(session: Session): Promise<void> {
-    const { rowCount } = await this.#database.query(
-      `update session
-         set company_id = $2,
-             token_hash = $3,
-             issued_at = $4,
-             expires_at = $5,
-             absolute_expires_at = $6,
-             revoked_at = $7
-       where id = $1`,
-      [
-        session.id.value,
-        session.companyId.value,
-        session.tokenHash,
-        session.issuedAt,
-        session.expiresAt,
-        session.absoluteExpiresAt,
-        session.revokedAt ?? null,
-      ],
-    );
-
-    if ((rowCount ?? 0) !== 1) {
-      throw new RecordVanishedError("session", session.id.value);
-    }
   }
 }
 

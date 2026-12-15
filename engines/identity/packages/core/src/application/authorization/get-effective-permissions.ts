@@ -1,10 +1,11 @@
 import { resolveEffectivePermissions } from "../../domain/membership/index.js";
+import type { Membership } from "../../domain/membership/index.js";
 import type { PermissionCatalog } from "../../domain/permission/index.js";
 import { CompanyId, UserId } from "../../domain/shared/index.js";
 import type { MembershipRepository } from "../company/index.js";
 import { PermissionContext } from "./permission-context.js";
 import { PermissionRules } from "./permission-rules.js";
-import type { CompanyPermissionRepository, RoleRepository } from "./ports.js";
+import type { CompanyPermissionRepository, RolePermissionReader } from "./ports.js";
 
 /** De quien, en que compania. El actor se pasa como argumento y nunca se lee de un token. */
 export interface GetEffectivePermissionsInput {
@@ -20,6 +21,23 @@ export interface GetEffectivePermissionsInput {
  */
 export interface EffectivePermissionsResult {
   readonly permissions: PermissionContext;
+  /**
+   * La membresia que se leyo, o `null` cuando el usuario no esta en la compania.
+   *
+   * Viaja porque quien resuelve los permisos de un **actor** (A2) necesita ademas sus roles asignados
+   * para las protecciones que no se contestan con claves, y volver a leer la misma fila para eso seria
+   * una segunda lectura del mismo hecho (L11).
+   */
+  readonly membership: Membership | null;
+  /**
+   * La union de las claves de los roles de la membresia, **cruda**: sin interseccion con el catalogo y
+   * sin restar lo que la compania desactivo.
+   *
+   * No es lo que concede —eso es `permissions`—, y por eso viaja aparte: es lo que los roles de la
+   * membresia definen, y es la unica comparacion posible para devolver una clave desactivada, porque
+   * una clave desactivada no la tiene nadie (A2, D21).
+   */
+  readonly rolePermissionKeys: ReadonlySet<string>;
 }
 
 /**
@@ -50,7 +68,7 @@ export class GetEffectivePermissions {
 
   static async execute(
     memberships: MembershipRepository,
-    roles: RoleRepository,
+    roles: RolePermissionReader,
     companyPermissions: CompanyPermissionRepository,
     catalog: PermissionCatalog,
     input: GetEffectivePermissionsInput,
@@ -64,6 +82,8 @@ export class GetEffectivePermissions {
     if (membership === null) {
       return {
         permissions: new PermissionContext({ companyId, userId, catalog, membershipActive: false }),
+        membership: null,
+        rolePermissionKeys: NO_KEYS,
       };
     }
 
@@ -76,18 +96,28 @@ export class GetEffectivePermissions {
     };
 
     if (PermissionRules.resolvesNoPermissions(membership)) {
-      return { permissions: new PermissionContext(member) };
+      return {
+        permissions: new PermissionContext(member),
+        membership,
+        rolePermissionKeys: NO_KEYS,
+      };
     }
 
     const assigned = await roles.findByIds(companyId, membership.roleIds);
+    const rolePermissionKeys = resolveEffectivePermissions(membership, assigned);
     const disabledPermissionKeys = await companyPermissions.listDisabled(companyId);
 
     return {
       permissions: new PermissionContext({
         ...member,
-        permissionKeys: [...resolveEffectivePermissions(membership, assigned)],
+        permissionKeys: [...rolePermissionKeys],
         disabledPermissionKeys,
       }),
+      membership,
+      rolePermissionKeys,
     };
   }
 }
+
+/** Una membresia sin roles no define claves; el conjunto vacio es el default seguro (D27). */
+const NO_KEYS: ReadonlySet<string> = new Set<string>();

@@ -75,7 +75,14 @@ export function createCompanyRepository(initial = [], { journal } = {}) {
  */
 export function createMembershipRepository(initial = [], { journal } = {}) {
   const items = new Map(initial.map((membership) => [membership.id.value, membership]));
-  const calls = { listByCompany: 0, findByCompanyAndUser: 0, findById: 0, insert: 0, update: 0 };
+  const calls = {
+    listByCompany: 0,
+    listByUser: 0,
+    findByCompanyAndUser: 0,
+    findById: 0,
+    insert: 0,
+    update: 0,
+  };
   const note = (entry) => journal?.push(entry);
 
   return {
@@ -89,6 +96,11 @@ export function createMembershipRepository(initial = [], { journal } = {}) {
       return [...items.values()].filter(
         (membership) => membership.companyId.value === companyId.value,
       );
+    },
+    async listByUser(userId) {
+      calls.listByUser += 1;
+      note("membership.listByUser");
+      return [...items.values()].filter((membership) => membership.userId.value === userId.value);
     },
     async findByCompanyAndUser(companyId, userId) {
       calls.findByCompanyAndUser += 1;
