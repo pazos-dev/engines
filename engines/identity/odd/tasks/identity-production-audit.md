@@ -533,7 +533,7 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
 | T23 | S1, S3, S4, S9, S14, S18 | P0 | T22 | por asignar | Fixes críticos de la revisión independiente (jueces ciegos): contraseña >512 con error opaco/nombrado y sin excepción del hasher; último owner cuenta usuarios activos y se serializa con locks de compañía; Login toma lock de compañía antes del usuario y revalida membresía/compañía; RequestPasswordReset atómico (delete+insert bajo lock; índice único parcial si aplica); teardown borra idempotency_key; CreateCompany valida owner bajo lock de usuario; tests de concurrencia PG | 1ded58c |
 | T24 | S2, S3, S6, S8, S12, S18, S19 | P1 | T23 | por asignar | Resto de la revisión: LeaveCompany revoca sesiones; ActorContext valida user activo (incluye emisor de invitación); guard de compañía activa en mutaciones + ReactivateCompany/ReactivateMember; DisablePermission idempotente; ChangePassword con lockout/auditoría; atomicidad update+audit en revocaciones de sesión y auditorías de rechazo faltantes; validación de correlationId <=200; tamaño settings alineado al check jsonb; LIVE_SESSION con issued_at <= now; docs/ports FOR NO KEY UPDATE y README | 9f93a85 |
 | T25 | S1, S2, S3, S4, S6, S8, S18 | P0 | T24 | por asignar | Regresiones de la re-verificación del juez B: N1 revocación de sesión con clock stale (separar predicates live vs revocable); N2 carrera promoción owner vs SuspendUser (lock de todas las compañías del usuario + TransferOwnership valida target activo); N3 actor User activo en remove/suspend/transfer; N4 auditoría de rechazo de Accept sin FK de usuario no persistido; N5 errores de dominio en CreateCompany/Login con fila ausente; N6 ReactivateCompany con actor/permisos; JD-B-014 sin ramas autocommit (UoW requerido); overload legacy de RequestPasswordReset eliminado | 556ea10 |
-| T26 | S3, S6, S17, S18, S19 | P0 | T25 | por asignar | Cierre de la re-verificación final: N7 bench memory adapter con listRevocableByUser/revocable semantics + README re-medido; N8 audit de rechazo por OwnershipError en AssignRole/AddMember; N9 README con cambios de API T1-T25; N10 runLockedWithCompanies requerido en el puerto UserUnitOfWork (sin fallback silencioso) | — |
+| T26 | S3, S6, S17, S18, S19 | P0 | T25 | por asignar | Cierre de la re-verificación final: N7 bench memory adapter con listRevocableByUser/revocable semantics + README re-medido; N8 audit de rechazo por OwnershipError en AssignRole/AddMember; N9 README con cambios de API T1-T25; N10 runLockedWithCompanies requerido en el puerto UserUnitOfWork (sin fallback silencioso) | ad20c70 |
 
 ## Log
 
@@ -874,3 +874,14 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
   runLockedForUser cae a runLocked solo-usuario si un adaptador custom no implementa runLockedWithCompanies
   (método opcional del puerto) → la garantía de ownership race no puede depender de un método opcional. Se abre
   T26 (P0) para cerrarlos.
+- **L34** — T26 cerrado (commit `ad20c70`). N7: bench memory adapter con `listRevocableByUser`, semántica live
+  vs revocable (cierre de vencidas) y `runLockedWithCompanies`; README del bench re-medido (core 1k 3114.8
+  ops/s, postgres 1k 361.2, core 10k 730.7, postgres 10k 296.3, full 1k 38.1; 100k/1M siguen sin medir);
+  `revoke-session` 12/12 sin errores. N8: AssignRole/AddMember auditan rechazos por `OwnershipError` como
+  entradas rechazadas durables. N9: README de identity actualizado (cambios de API T1–T25: UoW obligatorio en
+  Logout/RevokeSession/RevokeAllSessions, sin overload legacy de RequestPasswordReset, ReactivateCompany con
+  actor, `listRevocableByUser`, `runLockedWithCompanies` requerido; estado al día). N10:
+  `runLockedWithCompanies` REQUERIDO en `UserUnitOfWork` (sin fallback a `runLocked`; fakes/adapters/tests
+  actualizados; tests de camino con company lock y fail-closed). Fix menor del padre: README postgres línea de
+  predicates live vs revocable. RED core 874/877 (3) + bench revoke-session 12/12 errores; GREEN core 877/877,
+  postgres 256/256, node 17/17, bench 0 errores, lint/format exit 0.
