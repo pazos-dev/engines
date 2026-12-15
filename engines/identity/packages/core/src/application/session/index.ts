@@ -32,6 +32,8 @@ export type {
 } from "./revoke-session.js";
 export { ValidateSession } from "./validate-session.js";
 export type { SessionValidationResult, ValidateSessionInput } from "./validate-session.js";
+export { RequestScope } from "./request-scope.js";
+export type { RequestScopePorts } from "./request-scope.js";
 export { ValidateCompanyContext } from "./validate-company-context.js";
 export type {
   CompanyContextResult,

@@ -27,6 +27,8 @@ export type { PermissionContextProps } from "./permission-context.js";
 export { PlanPermissionSync } from "./plan-permission-sync.js";
 export type {
   CompanyPermissionRepository,
+  EffectivePermissionReader,
+  EffectivePermissionsProjection,
   PermissionRepository,
   PermissionUnitOfWork,
   RolePermissionReader,

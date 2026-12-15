@@ -17,6 +17,7 @@ test("the package exposes exactly the intended public surface", () => {
     "PgCompanyUnitOfWork",
     "PgCredentialRepository",
     "PgDatabase",
+    "PgEffectivePermissionReader",
     "PgIdempotencyStore",
     "PgIdentityChallengeRepository",
     "PgInvitationRepository",

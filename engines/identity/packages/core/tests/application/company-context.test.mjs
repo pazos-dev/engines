@@ -13,6 +13,7 @@ import {
   createCompanyRepository,
   createMembershipRepository,
 } from "./company-fakes.mjs";
+import { createEffectivePermissionReader } from "./effective-permission-fakes.mjs";
 import {
   buildSession,
   buildUser,
@@ -296,4 +297,39 @@ test("validateCompanyContext validates the input shapes through the domain", asy
   await rejectsWith(world.validate({ companyId: "" }), "InvalidCompanyIdError");
   await rejectsWith(world.validate({ token: "" }), "InvalidSessionTokenError");
   await rejectsWith(world.validate({ token: undefined }), "MissingSessionTokenError");
+});
+
+test("validateCompanyContext resolves permissions through the aggregate reader", async () => {
+  const world = await setup();
+  const reader = createEffectivePermissionReader();
+  const membership = buildMembership({
+    id: "membership-1",
+    companyId: COMPANY,
+    userId: "user-1",
+    roleIds: ["r-member"],
+  });
+
+  reader.put({
+    membership,
+    rolePermissionKeys: ["ledger.entry.read"],
+    effectivePermissionKeys: ["ledger.entry.read"],
+  });
+
+  const result = await ValidateCompanyContext.executeWithReader(
+    world.sessions,
+    world.users,
+    world.companies,
+    reader,
+    world.catalog,
+    world.tokens,
+    world.clock,
+    { token: RAW_TOKEN, companyId: COMPANY },
+  );
+
+  assert.equal(result.permissions.has("ledger.entry.read"), true);
+  assert.equal(result.membership.id.value, "membership-1");
+  assert.equal(reader.calls.findByCompanyAndUser, 1);
+  assert.equal(world.memberships.calls.findByCompanyAndUser, 0);
+  assert.equal(world.roles.calls.findByIds, 0);
+  assert.equal(world.companyPermissions.calls.listDisabled, 0);
 });

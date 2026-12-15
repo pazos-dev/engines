@@ -97,6 +97,7 @@ test("the package exposes exactly the intended public surface", () => {
     "RemoveMember",
     "RenameCompany",
     "RequestPasswordReset",
+    "RequestScope",
     "ResendInvitation",
     "ResetPassword",
     "RevokeAllSessions",

@@ -6,6 +6,7 @@ import type { CompanyRepository, MembershipRepository } from "../company/index.j
 import { GetEffectivePermissions } from "../authorization/index.js";
 import type {
   CompanyPermissionRepository,
+  EffectivePermissionReader,
   PermissionContext,
   RolePermissionReader,
 } from "../authorization/index.js";
@@ -30,6 +31,19 @@ export interface CompanyContextResult {
   readonly permissions: PermissionContext;
 }
 
+interface CompanyContextPorts {
+  readonly sessions: SessionRepository;
+  readonly users: UserRepository;
+  readonly companies: CompanyRepository;
+  readonly tokens: TokenGenerator;
+  readonly clock: Clock;
+}
+
+interface EffectivePermissionsView {
+  readonly permissions: PermissionContext;
+  readonly membership: Membership | null;
+}
+
 /**
  * Validacion del contexto de compania de una sesion (A4, S2, S3).
  *
@@ -41,6 +55,10 @@ export interface CompanyContextResult {
  * Despues se exige compania activa y membresia activa, y recien entonces se resuelven los permisos
  * efectivos dentro de esa compania con `GetEffectivePermissions`, una sola vez por request (D27, L11).
  * La membresia que devuelve la resolucion es la que se valido: no se lee dos veces.
+ *
+ * `execute` conserva los tres puertos de permisos (seis lecturas en total por request activo) y
+ * `executeWithReader` usa la proyeccion agregada (cuatro lecturas: sesion, usuario, compania y la
+ * membresia con sus permisos en una sola consulta) (S12, T15).
  */
 export class ValidateCompanyContext {
   private constructor() {}
@@ -57,32 +75,65 @@ export class ValidateCompanyContext {
     clock: Clock,
     input: ValidateCompanyContextInput,
   ): Promise<CompanyContextResult> {
-    const { session } = await requireLiveSession(sessions, tokens, clock, input.token);
-    await requireActiveUser(users, session);
-
-    const companyId = new CompanyId(input.companyId);
-
-    if (!session.companyId.equals(companyId)) {
-      throw CompanyContextError.companyMismatch();
-    }
-
-    const company = await companies.findById(companyId);
-    if (company === null || !company.isActive) {
-      throw CompanyContextError.companyNotActive(company === null ? "missing" : company.status);
-    }
-
-    const { permissions, membership } = await GetEffectivePermissions.execute(
-      memberships,
-      roles,
-      companyPermissions,
-      catalog,
-      { companyId: companyId.value, userId: session.userId.value },
+    return validateContext(
+      { sessions, users, companies, tokens, clock },
+      input,
+      (companyId, userId) =>
+        GetEffectivePermissions.execute(memberships, roles, companyPermissions, catalog, {
+          companyId,
+          userId,
+        }),
     );
-
-    if (membership === null || !membership.isActive) {
-      throw CompanyContextError.membershipNotActive();
-    }
-
-    return { session, company, membership, permissions };
   }
+
+  static async executeWithReader(
+    sessions: SessionRepository,
+    users: UserRepository,
+    companies: CompanyRepository,
+    reader: EffectivePermissionReader,
+    catalog: PermissionCatalog,
+    tokens: TokenGenerator,
+    clock: Clock,
+    input: ValidateCompanyContextInput,
+  ): Promise<CompanyContextResult> {
+    return validateContext(
+      { sessions, users, companies, tokens, clock },
+      input,
+      (companyId, userId) =>
+        GetEffectivePermissions.executeWithReader(reader, catalog, { companyId, userId }),
+    );
+  }
+}
+
+async function validateContext(
+  ports: CompanyContextPorts,
+  input: ValidateCompanyContextInput,
+  resolveEffective: (companyId: string, userId: string) => Promise<EffectivePermissionsView>,
+): Promise<CompanyContextResult> {
+  const { session } = await requireLiveSession(
+    ports.sessions,
+    ports.tokens,
+    ports.clock,
+    input.token,
+  );
+  await requireActiveUser(ports.users, session);
+
+  const companyId = new CompanyId(input.companyId);
+
+  if (!session.companyId.equals(companyId)) {
+    throw CompanyContextError.companyMismatch();
+  }
+
+  const company = await ports.companies.findById(companyId);
+  if (company === null || !company.isActive) {
+    throw CompanyContextError.companyNotActive(company === null ? "missing" : company.status);
+  }
+
+  const { permissions, membership } = await resolveEffective(companyId.value, session.userId.value);
+
+  if (membership === null || !membership.isActive) {
+    throw CompanyContextError.membershipNotActive();
+  }
+
+  return { session, company, membership, permissions };
 }
