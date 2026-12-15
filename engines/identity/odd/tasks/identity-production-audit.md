@@ -528,7 +528,7 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
 | T18 | S16 | P2 | — | por asignar | Documento integración SaaS y faltantes de inventory/contability/catalog (company_id, restricciones, tenant context) como features independientes; sin tocar otros motores | — |
 | T19 | S20 | P2 | — | por asignar | Documento futuras features (MFA, passkeys, OAuth/OIDC, SSO, sesiones por dispositivo, ABAC, outbox, caché distribuida, particionado, sharding, servicio) sin implementar | — |
 | T20 | S18, S21 | cierre | T1–T19 | por asignar | Suite consolidada de concurrencia/aislamiento/regresión, revisión independiente del candidato final, informe final (problemas, cambios API, pruebas, rendimiento antes/después, riesgos, limitaciones, PRs) | — |
-| T21 | S22, S3 | P1 | T4, T8 | por asignar | SessionPolicy configurable (max 1..N, default 1, onLimit revoke-oldest/reject); Login bajo lock cuenta sesiones vivas y aplica la política; índice único parcial reemplazado por índice no único con migración; tests core+PG concurrencia (tope no superado; revoke-oldest y reject); etiqueta opcional de dispositivo en list-sessions; README | — |
+| T21 | S22, S3 | P1 | T4, T8 | por asignar | SessionPolicy configurable (max 1..N, default 1, onLimit revoke-oldest/reject); Login bajo lock cuenta sesiones vivas y aplica la política; índice único parcial reemplazado por índice no único con migración; tests core+PG concurrencia (tope no superado; revoke-oldest y reject); etiqueta opcional de dispositivo en list-sessions; README | 6c83e7b |
 
 ## Log
 
@@ -653,3 +653,15 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
   uso + `clock` requerido en ReactivateUser/CreateRole/DeleteRole/RevokeRole/EnablePermission/
   DisablePermission (documentar en T16). Nota: `createSchema` solo crea v2 de `security_audit`; `migrateSchema`
   aplica v3 (los helpers de test corren `createSchema` + `migrateSchema`).
+- **L15** — T21 cerrado (commit `6c83e7b`). S22/A16: `SessionPolicy { maxActiveSessionsPerUser >= 1
+  (default 1), onLimit: "revoke-oldest" | "reject" }` con `DEFAULT_SESSION_POLICY` (1, revoke-oldest =
+  comportamiento previo), `InvalidSessionPolicyError`/`SessionLimitReachedError`/
+  `InvalidSessionDeviceLabelError`; Login (policy como argumento final opcional) barre vencidas, cuenta vivas
+  con `SessionRepository.countLiveByUser` y aplica la política bajo el lock de usuario (revoke-oldest revoca
+  las más viejas incluyendo bajar el tope; reject lanza error sin escribir); `deviceLabel` opcional en
+  Session/Login/ListSessions (columna `device_label` con check 1..100 y trim) sin hardware binding;
+  migración v4 `concurrent-sessions` (drop `session_single_live_uk`, crea `session_live_idx` no único parcial,
+  agrega `device_label`) preservando baseline v1 y adopción legacy. RED: exports nuevos + ledger v3-only +
+  índice único; GREEN core 753/753, postgres 164/164, lint/format exit 0. Pendiente menor:
+  `ChangeActiveCompany` construye una `Session` nueva y pierde `deviceLabel` en la instancia devuelta (la fila
+  persiste bien) — anotado para T16.
