@@ -1,9 +1,12 @@
+import type { Session } from "../../domain/session/index.js";
 import { CompanyId } from "../../domain/shared/index.js";
 import { IdentityEvents } from "../shared/index.js";
 import type { Clock } from "../shared/index.js";
+import type { SessionRepository } from "../session/index.js";
 import { transitionCompany } from "./company-transition.js";
 import type { CompanyTransitionResult } from "./company-transition.js";
 import type { CompanyRepository, CompanyUnitOfWork } from "./ports.js";
+import { sessionRevokedEvents } from "./session-revocation.js";
 
 /** La compania a suspender. */
 export interface SuspendCompanyInput {
@@ -37,15 +40,23 @@ export class SuspendCompany {
 
   static async execute(
     companies: CompanyRepository,
+    sessions: SessionRepository,
     unitOfWork: CompanyUnitOfWork,
     clock: Clock,
     input: SuspendCompanyInput,
   ): Promise<CompanyTransitionResult> {
+    let revoked: readonly Session[] = [];
+    let changedAt = clock.now();
+
     const { company } = await transitionCompany(
       companies,
       unitOfWork,
       new CompanyId(input.companyId),
       (candidate) => candidate.suspend(),
+      async (changed) => {
+        changedAt = clock.now();
+        revoked = await sessions.revokeByCompany(changed.id, changedAt);
+      },
     );
 
     return {
@@ -53,8 +64,9 @@ export class SuspendCompany {
       events: IdentityEvents.of(
         IdentityEvents.companySuspended({
           companyId: company.id.value,
-          occurredAt: clock.now().getTime(),
+          occurredAt: changedAt.getTime(),
         }),
+        ...sessionRevokedEvents(revoked, changedAt.getTime()),
       ),
     };
   }

@@ -7,25 +7,35 @@ import {
   createCompanyRepository,
   createCompanyUnitOfWork,
 } from "./company-fakes.mjs";
-import { createClock } from "./fakes.mjs";
+import {
+  buildSession,
+  createClock,
+  createSessionRepository,
+  createTokenGenerator,
+} from "./fakes.mjs";
 
-function setup(companies = []) {
+function setup(companies = [], { sessions = [] } = {}) {
   const journal = [];
 
   return {
     journal,
     clock: createClock(),
     companies: createCompanyRepository(companies, { journal }),
+    sessions: createSessionRepository(sessions, journal),
     unitOfWork: createCompanyUnitOfWork({ journal }),
   };
 }
 
 function suspend(world, companyId = "company-1") {
-  return SuspendCompany.execute(world.companies, world.unitOfWork, world.clock, { companyId });
+  return SuspendCompany.execute(world.companies, world.sessions, world.unitOfWork, world.clock, {
+    companyId,
+  });
 }
 
 function archive(world, companyId = "company-1") {
-  return ArchiveCompany.execute(world.companies, world.unitOfWork, { companyId });
+  return ArchiveCompany.execute(world.companies, world.sessions, world.unitOfWork, world.clock, {
+    companyId,
+  });
 }
 
 async function rejectsWith(promise, name) {
@@ -65,6 +75,7 @@ test("suspendCompany reads the company inside the company lock", async () => {
     "lock:company-1",
     "company.findById",
     "company.update",
+    "revokeByCompany",
     "unlock:company-1",
   ]);
   assert.deepEqual(world.unitOfWork.locks, ["company-1"]);
@@ -110,4 +121,93 @@ test("suspendCompany refuses a company that does not exist", async () => {
 
   await rejectsWith(suspend(world), "CompanyNotFoundError");
   assert.equal(world.companies.calls.update, 0);
+});
+
+test("suspendCompany revokes every live session of that company inside the lock", async () => {
+  const tokens = createTokenGenerator();
+  const sessions = [
+    buildSession({
+      id: "session-a",
+      userId: "user-1",
+      companyId: "company-1",
+      tokenHash: await tokens.hash("a"),
+    }),
+    buildSession({
+      id: "session-b",
+      userId: "user-2",
+      companyId: "company-1",
+      tokenHash: await tokens.hash("b"),
+    }),
+    buildSession({
+      id: "session-other-company",
+      userId: "user-3",
+      companyId: "company-2",
+      tokenHash: await tokens.hash("c"),
+    }),
+  ];
+  const world = setup([buildCompany({ id: "company-1" })], { sessions });
+
+  const result = await suspend(world);
+
+  assert.equal(world.sessions.byId("session-a").revokedAt.toISOString(), world.clock.iso());
+  assert.equal(world.sessions.byId("session-b").revokedAt.toISOString(), world.clock.iso());
+  assert.equal(world.sessions.byId("session-other-company").revokedAt, undefined);
+  assert.deepEqual(
+    result.events.map((event) => event.type),
+    ["CompanySuspended", "SessionRevoked", "SessionRevoked"],
+  );
+  assert.deepEqual(world.journal, [
+    "lock:company-1",
+    "company.findById",
+    "company.update",
+    "revokeByCompany",
+    "unlock:company-1",
+  ]);
+});
+
+test("archiveCompany revokes every live session of that company and leaves others alive", async () => {
+  const tokens = createTokenGenerator();
+  const sessions = [
+    buildSession({
+      id: "session-a",
+      userId: "user-1",
+      companyId: "company-1",
+      tokenHash: await tokens.hash("a"),
+    }),
+    buildSession({
+      id: "session-other-company",
+      userId: "user-2",
+      companyId: "company-2",
+      tokenHash: await tokens.hash("b"),
+    }),
+  ];
+  const world = setup([buildCompany({ id: "company-1" })], { sessions });
+
+  const result = await archive(world);
+
+  assert.equal(result.company.status, "archived");
+  assert.equal(world.sessions.byId("session-a").revokedAt.toISOString(), world.clock.iso());
+  assert.equal(world.sessions.byId("session-other-company").revokedAt, undefined);
+  assert.deepEqual(
+    result.events.map((event) => event.type),
+    ["SessionRevoked"],
+  );
+});
+
+test("a refused company transition revokes no session", async () => {
+  const tokens = createTokenGenerator();
+  const world = setup([buildCompany({ id: "company-1", status: "archived" })], {
+    sessions: [
+      buildSession({
+        id: "session-a",
+        userId: "user-1",
+        companyId: "company-1",
+        tokenHash: await tokens.hash("a"),
+      }),
+    ],
+  });
+
+  await rejectsWith(suspend(world), "CompanyTransitionError");
+  assert.equal(world.sessions.byId("session-a").revokedAt, undefined);
+  assert.equal(world.sessions.calls.revokeByCompany, 0);
 });

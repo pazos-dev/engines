@@ -1,6 +1,7 @@
 export { ActiveCompanyError, CompanyManagementError, MembershipManagementError } from "./errors.js";
 export type {
   CompanyInsertion,
+  CompanyOwnerRoleReader,
   CompanyRepository,
   CompanyRoleReader,
   CompanyUnitOfWork,

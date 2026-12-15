@@ -97,6 +97,7 @@ function loginIn(adapter, clock, email, companyId) {
     adapter.users,
     adapter.credentials,
     adapter.memberships,
+    adapter.companies,
     adapter.sessions,
     adapter.hasher,
     adapter.tokens,

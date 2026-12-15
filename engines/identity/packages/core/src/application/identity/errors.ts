@@ -1,3 +1,4 @@
+import type { UserId } from "../../domain/shared/index.js";
 import { ApplicationError } from "../shared/index.js";
 
 /**
@@ -212,6 +213,22 @@ export class PasswordResetError extends ApplicationError {
     return new PasswordResetError(
       "a password must be a string of text with at least one non-space character",
       "InvalidPlainPasswordError",
+    );
+  }
+}
+
+/**
+ * Raiz de los errores del ciclo de vida de usuario a nivel plataforma (T3, S8).
+ *
+ * Estos casos de uso no tienen actor de compania: el host autoriza la administracion de la
+ * plataforma antes de llamarlos. El motor cuida los invariantes del dominio —el usuario existe, la
+ * transicion es legal y ninguna compania se queda sin owner activo— y no decide permisos de host.
+ */
+export class UserLifecycleError extends ApplicationError {
+  static notFound(userId: UserId): UserLifecycleError {
+    return new UserLifecycleError(
+      `there is no user with the id ${userId.value}`,
+      "UserNotFoundError",
     );
   }
 }

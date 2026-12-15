@@ -96,6 +96,7 @@ export function probedMemberships(repository, onList) {
 
       return repository.listByCompany(companyId);
     },
+    listByUser: (userId) => repository.listByUser(userId),
     findByCompanyAndUser: (companyId, userId) => repository.findByCompanyAndUser(companyId, userId),
     findById: (companyId, membershipId) => repository.findById(companyId, membershipId),
     insert: (membership) => repository.insert(membership),

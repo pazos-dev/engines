@@ -33,12 +33,18 @@ function actorOf(companyId, membership) {
 }
 
 function removing(adapter, companyId, ownerRoleId, target, actor) {
-  return RemoveMember.execute(adapter.memberships, adapter.companyWork, fixedClock(T0), {
-    companyId,
-    ownerRoleId,
-    membershipId: target.id.value,
-    actor: actorOf(companyId, actor),
-  });
+  return RemoveMember.execute(
+    adapter.memberships,
+    adapter.sessions,
+    adapter.companyWork,
+    fixedClock(T0),
+    {
+      companyId,
+      ownerRoleId,
+      membershipId: target.id.value,
+      actor: actorOf(companyId, actor),
+    },
+  );
 }
 
 async function outcomeOf(label, promise) {

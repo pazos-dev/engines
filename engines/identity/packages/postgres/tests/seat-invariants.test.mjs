@@ -227,12 +227,18 @@ integrationTest(
       // Control positivo: la baja definitiva libera el asiento, y la alta que se nego entra.
       const winner = entered(results)[0];
 
-      await RemoveMember.execute(adapter.memberships, adapter.companyWork, fixedClock(T0), {
-        companyId: company.id,
-        ownerRoleId: ownerRole.id,
-        membershipId: winner.value.membership.id.value,
-        actor: actorOf(company, ownerMembership),
-      });
+      await RemoveMember.execute(
+        adapter.memberships,
+        adapter.sessions,
+        adapter.companyWork,
+        fixedClock(T0),
+        {
+          companyId: company.id,
+          ownerRoleId: ownerRole.id,
+          membershipId: winner.value.membership.id.value,
+          actor: actorOf(company, ownerMembership),
+        },
+      );
 
       const joined = await adding(
         adapter,
@@ -376,12 +382,18 @@ integrationTest("suspending a member does not free a seat, removing it does", as
       "el cupo esta lleno antes de suspender",
     );
 
-    const suspended = await SuspendMember.execute(adapter.memberships, adapter.companyWork, {
-      companyId: company.id,
-      ownerRoleId: ownerRole.id,
-      membershipId: memberMembership.id.value,
-      actor: actorOf(company, ownerMembership),
-    });
+    const suspended = await SuspendMember.execute(
+      adapter.memberships,
+      adapter.sessions,
+      adapter.companyWork,
+      fixedClock(T0),
+      {
+        companyId: company.id,
+        ownerRoleId: ownerRole.id,
+        membershipId: memberMembership.id.value,
+        actor: actorOf(company, ownerMembership),
+      },
+    );
 
     assert.equal(suspended.membership.status, "suspended");
 
@@ -399,12 +411,18 @@ integrationTest("suspending a member does not free a seat, removing it does", as
     assert.equal(await countRows(pool, "membership"), 2, "la membresia suspendida sigue ocupando");
 
     // Control positivo: la baja definitiva es la unica que libera el asiento.
-    await RemoveMember.execute(adapter.memberships, adapter.companyWork, fixedClock(T0), {
-      companyId: company.id,
-      ownerRoleId: ownerRole.id,
-      membershipId: memberMembership.id.value,
-      actor: actorOf(company, ownerMembership),
-    });
+    await RemoveMember.execute(
+      adapter.memberships,
+      adapter.sessions,
+      adapter.companyWork,
+      fixedClock(T0),
+      {
+        companyId: company.id,
+        ownerRoleId: ownerRole.id,
+        membershipId: memberMembership.id.value,
+        actor: actorOf(company, ownerMembership),
+      },
+    );
 
     const invited = await inviting(
       adapter,

@@ -5,7 +5,7 @@ import { SessionValidationError, ValidateSession } from "../session/index.js";
 import type { SessionRepository } from "../session/index.js";
 import type { Clock, TokenGenerator } from "../shared/index.js";
 import { ActiveCompanyError } from "./errors.js";
-import type { CompanyRepository, MembershipRepository } from "./ports.js";
+import type { CompanyRepository, CompanyUnitOfWork, MembershipRepository } from "./ports.js";
 
 /** Lo que trae el request: el token de la sesion y la compania a la que quiere pasar. */
 export interface ChangeActiveCompanyInput {
@@ -48,9 +48,11 @@ export interface ActiveCompanyChangeResult {
  *    de ella hasta que venciera su sesion (L15: quien opera tiene que estar activo).
  * 4. Recien entonces se escribe la sesion movida.
  *
- * No toma el bloqueo de la compania (D16, D24): mover la compania activa de una sesion no cambia el
- * cupo ni el ownership, y bloquear la fila de la compania para escribir la de la sesion seria
- * serializar lo que no compite.
+ * La revalidacion de compania y membresia y la escritura de la sesion corren dentro de la unidad de
+ * trabajo bloqueada de la compania destino (A4, S3). Sin ese lock, una suspension de membresia o de
+ * compania simultanea podria leer un estado activo, suspender y revocar sesiones, y despues esta
+ * request mover la sesion ya revocada como si nada: el lock serializa los dos hechos y el segundo
+ * decide contra lo que dejo el primero.
  */
 export class ChangeActiveCompany {
   private constructor() {}
@@ -60,6 +62,7 @@ export class ChangeActiveCompany {
     memberships: MembershipRepository,
     sessions: SessionRepository,
     users: UserRepository,
+    unitOfWork: CompanyUnitOfWork,
     tokens: TokenGenerator,
     clock: Clock,
     input: ChangeActiveCompanyInput,
@@ -69,25 +72,27 @@ export class ChangeActiveCompany {
     });
     const companyId = new CompanyId(input.companyId);
 
-    const company = await companies.findById(companyId);
-    const membership = await memberships.findByCompanyAndUser(companyId, session.userId);
+    return unitOfWork.runLocked(companyId, async () => {
+      const company = await companies.findById(companyId);
+      const membership = await memberships.findByCompanyAndUser(companyId, session.userId);
 
-    if (company === null || !company.isActive || membership === null || !membership.isActive) {
-      throw ActiveCompanyError.notAvailable();
-    }
+      if (company === null || !company.isActive || membership === null || !membership.isActive) {
+        throw ActiveCompanyError.notAvailable();
+      }
 
-    const moved = sessionInCompany(session, companyId);
-    const applied = await sessions.moveCompany(
-      session.id,
-      session.tokenHash,
-      companyId,
-      clock.now(),
-    );
-    if (!applied) {
-      throw SessionValidationError.staleSession();
-    }
+      const moved = sessionInCompany(session, companyId);
+      const applied = await sessions.moveCompany(
+        session.id,
+        session.tokenHash,
+        companyId,
+        clock.now(),
+      );
+      if (!applied) {
+        throw SessionValidationError.staleSession();
+      }
 
-    return { session: moved };
+      return { session: moved };
+    });
   }
 }
 

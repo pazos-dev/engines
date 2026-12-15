@@ -1,4 +1,5 @@
 import { DomainError } from "../shared/errors/domain-error.js";
+import type { CompanyId } from "../shared/value-objects/company-id.js";
 
 /**
  * Raiz de los errores de los invariantes del owner (S18, D22).
@@ -34,6 +35,20 @@ export class OwnershipError extends DomainError {
     return new OwnershipError(
       "the last active owner cannot be demoted; transfer ownership first",
       "LastActiveOwnerCannotBeDemotedError",
+    );
+  }
+
+  static lastActiveOwnerCannotBeSuspended(companyId: CompanyId): OwnershipError {
+    return new OwnershipError(
+      `the user is the last active owner of company ${companyId.value}; transfer ownership first`,
+      "LastActiveOwnerCannotBeSuspendedError",
+    );
+  }
+
+  static lastActiveOwnerCannotBeDeleted(companyId: CompanyId): OwnershipError {
+    return new OwnershipError(
+      `the user is the last active owner of company ${companyId.value}; transfer ownership first`,
+      "LastActiveOwnerCannotBeDeletedError",
     );
   }
 

@@ -64,6 +64,7 @@ function loginIn(adapter, hasher, companyId, email, password = PASSWORD, policy 
     adapter.users,
     adapter.credentials,
     adapter.memberships,
+    adapter.companies,
     adapter.sessions,
     hasher,
     adapter.tokens,

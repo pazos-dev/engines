@@ -138,6 +138,43 @@ export class PgSessionRepository implements SessionRepository {
     return (rowCount ?? 0) === 1;
   }
 
+  async revokeByCompanyAndUser(
+    companyId: CompanyId,
+    userId: UserId,
+    now: Date,
+  ): Promise<readonly Session[]> {
+    const { rows } = await this.#database.query<SessionRow>(
+      `update session
+          set revoked_at = $3
+        where company_id = $1
+          and user_id = $2
+          and revoked_at is null
+          and closed_at is null
+          and expires_at > $3
+          and absolute_expires_at > $3
+        returning ${SESSION_COLUMNS}`,
+      [companyId.value, userId.value, now],
+    );
+
+    return rows.map(toSession);
+  }
+
+  async revokeByCompany(companyId: CompanyId, now: Date): Promise<readonly Session[]> {
+    const { rows } = await this.#database.query<SessionRow>(
+      `update session
+          set revoked_at = $2
+        where company_id = $1
+          and revoked_at is null
+          and closed_at is null
+          and expires_at > $2
+          and absolute_expires_at > $2
+        returning ${SESSION_COLUMNS}`,
+      [companyId.value, now],
+    );
+
+    return rows.map(toSession);
+  }
+
   async moveCompany(
     sessionId: SessionId,
     previousTokenHash: string,

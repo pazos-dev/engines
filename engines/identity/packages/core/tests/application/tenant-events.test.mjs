@@ -19,7 +19,13 @@ import {
   createMembershipRepository,
 } from "./company-fakes.mjs";
 import { assertFrozenEvents, eventTypes, onlyEvent } from "./event-assertions.mjs";
-import { buildUser, createClock, createIdGenerator, createUserRepository } from "./fakes.mjs";
+import {
+  buildUser,
+  createClock,
+  createIdGenerator,
+  createSessionRepository,
+  createUserRepository,
+} from "./fakes.mjs";
 import { createRoleReader } from "./role-reader-fakes.mjs";
 import { createPendingInvitationReader, createSeatLimitReader } from "./seat-fakes.mjs";
 
@@ -47,6 +53,7 @@ function setup({ companies = [], memberships = [], maxUsers = 10 } = {}) {
     ids: createIdGenerator("id"),
     companies: createCompanyRepository(companies, { journal }),
     memberships: createMembershipRepository(memberships, { journal }),
+    sessions: createSessionRepository(),
     roles: createRoleRepository(),
     users: createUserRepository([buildUser()]),
     roleReader: createRoleReader(),
@@ -93,6 +100,7 @@ test("suspendCompany returns a CompanySuspended event for the company it suspend
 
   const { company, events } = await SuspendCompany.execute(
     world.companies,
+    world.sessions,
     world.unitOfWork,
     world.clock,
     { companyId: COMPANY },
@@ -108,7 +116,9 @@ test("a company transition the aggregate refuses returns no events and writes no
   const world = setup({ companies: [buildCompany({ id: COMPANY, status: "archived" })] });
 
   await assert.rejects(
-    SuspendCompany.execute(world.companies, world.unitOfWork, world.clock, { companyId: COMPANY }),
+    SuspendCompany.execute(world.companies, world.sessions, world.unitOfWork, world.clock, {
+      companyId: COMPANY,
+    }),
     (error) => {
       assert.equal(error.name, "CompanyTransitionError");
       assert.ok(!("events" in error), "a rejection must not carry events");
@@ -156,6 +166,7 @@ test("removeMember returns a MemberRemoved event for the membership it removed",
 
   const { membership, events } = await RemoveMember.execute(
     world.memberships,
+    world.sessions,
     world.unitOfWork,
     world.clock,
     {

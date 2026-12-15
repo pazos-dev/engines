@@ -11,6 +11,7 @@ import {
   SESSION_TTL_MS,
   Session,
 } from "../../dist/index.js";
+import { buildCompany, createCompanyRepository } from "./company-fakes.mjs";
 import {
   buildCredential,
   buildMembership,
@@ -41,6 +42,10 @@ function setup({
   users,
   credentials,
   memberships = [buildMembership()],
+  companies = [
+    buildCompany({ id: "company-1" }),
+    buildCompany({ id: "company-2", name: "Otra Compania", slug: "otra" }),
+  ],
   sessions = [],
   clock = createClock(NOW),
   hasher,
@@ -58,6 +63,7 @@ function setup({
       credentials ?? [buildCredential({ passwordHash: passwordHasher.encode(PASSWORD) })],
     ),
     memberships: createMembershipReader(memberships),
+    companies: createCompanyRepository(companies),
     sessions: createSessionRepository(sessions),
   };
 }
@@ -68,6 +74,7 @@ function login(world, input = {}, policy = undefined) {
     world.users,
     world.credentials,
     world.memberships,
+    world.companies,
     world.sessions,
     world.hasher,
     world.tokens,
@@ -92,6 +99,14 @@ function recordDepths(world) {
   return {
     depths,
     ...world,
+    companies: {
+      ...world.companies,
+      findById: async (companyId) => {
+        depths.companyFindById ??= [];
+        depths.companyFindById.push(world.unitOfWork.depth());
+        return world.companies.findById(companyId);
+      },
+    },
     hasher: {
       ...world.hasher,
       verify: async (plainPassword, storedHash) => {
@@ -849,4 +864,72 @@ test("login rejects a lockout policy the host cannot mean before asking a port (
 
   assert.equal(world.users.calls.findByEmail, 0);
   assert.equal(world.hasher.calls.verify, 0);
+});
+
+test("login refuses a suspended company with its own named error and opens no session", async () => {
+  const world = setup({
+    companies: [buildCompany({ id: "company-1", status: "suspended" })],
+  });
+
+  await rejectsWith(login(world), "InactiveCompanyError");
+
+  assert.equal(world.companies.calls.findById, 1);
+  assert.equal(world.sessions.calls.insert, 0);
+  assert.equal(world.sessions.size(), 0);
+});
+
+test("login refuses an archived company with the same named error", async () => {
+  const world = setup({
+    companies: [buildCompany({ id: "company-1", status: "archived" })],
+  });
+
+  await rejectsWith(login(world), "InactiveCompanyError");
+  assert.equal(world.sessions.calls.insert, 0);
+});
+
+test("login refuses a company row that is not there after the membership check", async () => {
+  const world = setup({ companies: [] });
+
+  await rejectsWith(login(world), "InactiveCompanyError");
+
+  assert.equal(world.memberships.calls.findByUserAndCompany, 1);
+  assert.equal(world.companies.calls.findById, 1);
+  assert.equal(world.sessions.calls.insert, 0);
+});
+
+test("login checks membership before company state and company state inside the user lock", async () => {
+  const world = setup({
+    memberships: [buildMembership({ status: "suspended" })],
+    companies: [buildCompany({ id: "company-1", status: "suspended" })],
+  });
+
+  await rejectsWith(login(world), "NotAMemberOfCompanyError");
+  assert.equal(world.companies.calls.findById, 0);
+
+  const active = setup({
+    companies: [buildCompany({ id: "company-1", status: "suspended" })],
+  });
+  const observed = recordDepths(active);
+
+  await rejectsWith(login(observed), "InactiveCompanyError");
+  assert.deepEqual(observed.depths.companyFindById, [1]);
+});
+
+test("login re-checks the user state inside the lock and drops a concurrent suspension", async () => {
+  const world = setup();
+  const original = world.users.findById;
+
+  world.users = {
+    ...world.users,
+    async findById(userId) {
+      const found = await original(userId);
+      return found === null
+        ? null
+        : buildUser({ id: found.id.value, email: found.email.value, status: "suspended" });
+    },
+  };
+
+  await rejectsWith(login(world), "InvalidCredentialsError");
+  assert.equal(world.sessions.calls.insert, 0);
+  assert.equal(world.sessions.size(), 0);
 });

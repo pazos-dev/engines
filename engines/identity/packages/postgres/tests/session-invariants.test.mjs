@@ -39,6 +39,7 @@ function loginAt(adapter, companyId, email, clock) {
     adapter.users,
     adapter.credentials,
     adapter.memberships,
+    adapter.companies,
     adapter.sessions,
     fakeHasher(),
     adapter.tokens,

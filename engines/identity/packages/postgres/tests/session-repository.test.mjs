@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { Login, Session } from "@pazos-dev/identity-core";
 
 import {
+  PgCompanyRepository,
   PgCredentialRepository,
   PgDatabase,
   PgMembershipRepository,
@@ -379,6 +380,7 @@ integrationTest(
         new PgUserRepository(database),
         new PgCredentialRepository(database),
         new PgMembershipRepository(database),
+        new PgCompanyRepository(database),
         sessions,
         fakeHasher(),
         fakeTokens(),

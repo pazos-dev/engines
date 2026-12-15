@@ -60,6 +60,13 @@ import type { CompanyId, SessionId, UserId } from "../../domain/shared/index.js"
  * `moveCompany` cambia solo la compania activa de una sesion viva. Recibe el id, el hash esperado y
  * la compania nueva: los dos primeros guardan la carrera y el tercero es la unica columna que puede
  * moverse. Devuelve `false` sin escribir si la fila ya no esta viva o el hash cambio.
+ *
+ * `revokeByCompanyAndUser` y `revokeByCompany` son las revocaciones masivas que acompanan al ciclo de
+ * vida (T3, S3): suspender o dar de baja una membresia tumba las sesiones de esa persona en esa
+ * compania, y suspender o archivar una compania tumba todas las suyas. Reciben el instante del core y
+ * devuelven solo las sesiones que de verdad se revocaron —vivas en ese instante y de ese alcance—,
+ * para que el caso de uso pueda armar los eventos sin una lectura previa que abra otra carrera. Son
+ * escrituras estrechas: mueven `revoked_at` y nada mas.
  */
 export interface SessionRepository {
   findByTokenHash(tokenHash: string): Promise<Session | null>;
@@ -78,6 +85,14 @@ export interface SessionRepository {
   insert(session: Session): Promise<void>;
 
   revoke(sessionId: SessionId, now: Date): Promise<boolean>;
+
+  revokeByCompanyAndUser(
+    companyId: CompanyId,
+    userId: UserId,
+    now: Date,
+  ): Promise<readonly Session[]>;
+
+  revokeByCompany(companyId: CompanyId, now: Date): Promise<readonly Session[]>;
 
   moveCompany(
     sessionId: SessionId,

@@ -3,6 +3,7 @@ export {
   EmailVerificationError,
   PasswordResetError,
   RegistrationError,
+  UserLifecycleError,
 } from "./errors.js";
 export type { PasswordField } from "./errors.js";
 export type {
@@ -33,3 +34,9 @@ export { ResetPassword } from "./reset-password.js";
 export type { ResetPasswordResult, ResetPasswordInput } from "./reset-password.js";
 export { VerifyEmail } from "./verify-email.js";
 export type { VerifyEmailInput, VerifyEmailResult } from "./verify-email.js";
+export { DeleteUser } from "./delete-user.js";
+export type { DeleteUserInput, DeleteUserResult } from "./delete-user.js";
+export { ReactivateUser } from "./reactivate-user.js";
+export type { ReactivateUserInput, ReactivateUserResult } from "./reactivate-user.js";
+export { SuspendUser } from "./suspend-user.js";
+export type { SuspendUserInput, SuspendUserResult } from "./suspend-user.js";

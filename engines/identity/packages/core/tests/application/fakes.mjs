@@ -187,8 +187,14 @@ export function createUserRepository(initial = []) {
     async update(user) {
       calls.update += 1;
 
-      if (!byId.has(user.id.value)) {
+      const previous = byId.get(user.id.value);
+
+      if (previous === undefined) {
         return;
+      }
+
+      if (previous.email.value !== user.email.value) {
+        byEmail.delete(previous.email.value);
       }
 
       byEmail.set(user.email.value, user);
@@ -365,6 +371,8 @@ export function createSessionRepository(initial = [], sharedJournal) {
     closeExpiredByUser: 0,
     insert: 0,
     revoke: 0,
+    revokeByCompanyAndUser: 0,
+    revokeByCompany: 0,
     moveCompany: 0,
     rotate: 0,
   };
@@ -461,8 +469,38 @@ export function createSessionRepository(initial = [], sharedJournal) {
 
       return true;
     },
+    async revokeByCompanyAndUser(companyId, userId, now) {
+      calls.revokeByCompanyAndUser += 1;
+      journal.push("revokeByCompanyAndUser");
+
+      return [...items.values()]
+        .filter(
+          (session) =>
+            session.companyId.value === companyId.value &&
+            session.belongsTo(userId) &&
+            session.isActiveAt(now),
+        )
+        .map((session) => {
+          const revoked = session.revoke(now);
+          items.set(session.id.value, revoked);
+          return revoked;
+        });
+    },
+    async revokeByCompany(companyId, now) {
+      calls.revokeByCompany += 1;
+      journal.push("revokeByCompany");
+
+      return [...items.values()]
+        .filter((session) => session.companyId.value === companyId.value && session.isActiveAt(now))
+        .map((session) => {
+          const revoked = session.revoke(now);
+          items.set(session.id.value, revoked);
+          return revoked;
+        });
+    },
     async moveCompany(sessionId, previousTokenHash, companyId, now) {
       calls.moveCompany += 1;
+      journal.push("moveCompany");
       const id = typeof sessionId === "string" ? sessionId : sessionId.value;
       const stored = items.get(id);
 

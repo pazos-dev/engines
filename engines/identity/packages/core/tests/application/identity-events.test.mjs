@@ -11,6 +11,7 @@ import {
   RevokeSession,
 } from "../../dist/index.js";
 import { buildChallenge, createIdentityChallengeRepository } from "./challenge-fakes.mjs";
+import { buildCompany, createCompanyRepository } from "./company-fakes.mjs";
 import {
   assertCarriesNoSecret,
   assertFrozenEvents,
@@ -65,6 +66,7 @@ function setup({ sessions = [], users } = {}) {
     ]),
     sessions: createSessionRepository(sessions),
     memberships: createMembershipReader([buildMembership()]),
+    companies: createCompanyRepository([buildCompany({ id: "company-1" })]),
     unitOfWork: createUnitOfWork(),
     challenges: createIdentityChallengeRepository(),
   };
@@ -95,6 +97,7 @@ function login(world, password = PASSWORD) {
     world.users,
     world.credentials,
     world.memberships,
+    world.companies,
     world.sessions,
     world.hasher,
     world.tokens,

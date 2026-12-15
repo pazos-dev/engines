@@ -2,6 +2,8 @@ import type { Membership } from "../../domain/membership/index.js";
 import { CompanyId, MembershipId, RoleId } from "../../domain/shared/index.js";
 import type { ActorContextProps } from "../authorization/actor-context.js";
 import { actorReferenceOf } from "../authorization/actor-context.js";
+import type { Clock, IdentityEvent } from "../shared/index.js";
+import type { SessionRepository } from "../session/index.js";
 import {
   loadCompanyMemberships,
   persistChangedMemberships,
@@ -9,6 +11,7 @@ import {
   requireMembership,
 } from "./membership-collection.js";
 import type { CompanyUnitOfWork, MembershipRepository } from "./ports.js";
+import { sessionRevokedEvents } from "./session-revocation.js";
 
 /** La suspension: a quien se suspende y quien la pide (A2, A3, S20). */
 export interface SuspendMemberInput {
@@ -20,9 +23,10 @@ export interface SuspendMemberInput {
   readonly actor: ActorContextProps;
 }
 
-/** La membresia como quedo guardada. */
+/** La membresia como quedo guardada y las sesiones que la suspension tumbo. */
 export interface SuspendMemberResult {
   readonly membership: Membership;
+  readonly events: readonly IdentityEvent[];
 }
 
 /**
@@ -49,7 +53,9 @@ export class SuspendMember {
 
   static async execute(
     memberships: MembershipRepository,
+    sessions: SessionRepository,
     unitOfWork: CompanyUnitOfWork,
+    clock: Clock,
     input: SuspendMemberInput,
   ): Promise<SuspendMemberResult> {
     const companyId = new CompanyId(input.companyId);
@@ -63,10 +69,19 @@ export class SuspendMember {
       requireActorMembership(collection, actor);
 
       const next = collection.suspend(membershipId, actor.membershipId);
+      const suspended = requireMembership(next, membershipId);
 
       await persistChangedMemberships(memberships, collection, next);
 
-      return { membership: requireMembership(next, membershipId) };
+      // S3/A4: la suspension pierde el acceso de verdad en la misma transaccion del lock. Se tumban
+      // solo las sesiones de esta persona en esta compania; las de otras companias siguen vivas.
+      const now = clock.now();
+      const revoked = await sessions.revokeByCompanyAndUser(companyId, suspended.userId, now);
+
+      return {
+        membership: suspended,
+        events: sessionRevokedEvents(revoked, now.getTime()),
+      };
     });
   }
 }

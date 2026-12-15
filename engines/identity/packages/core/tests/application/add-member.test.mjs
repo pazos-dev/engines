@@ -9,7 +9,7 @@ import {
   createCompanyUnitOfWork,
   createMembershipRepository,
 } from "./company-fakes.mjs";
-import { createClock, createIdGenerator } from "./fakes.mjs";
+import { createClock, createIdGenerator, createSessionRepository } from "./fakes.mjs";
 import { createRoleReader } from "./role-reader-fakes.mjs";
 import { createPendingInvitationReader, createSeatLimitReader } from "./seat-fakes.mjs";
 
@@ -47,6 +47,7 @@ function setup({ maxUsers = 10, memberships = [], pending = 0, barrier, roles, a
     ids: createIdGenerator("id"),
     clock: createClock(),
     memberships: createMembershipRepository([owner, ...memberships], { journal }),
+    sessions: createSessionRepository(),
     roles: createRoleReader(
       roles ?? [{ id: OWNER_ROLE }, { id: "r-member" }, { id: "r-accountant" }],
     ),
@@ -80,7 +81,7 @@ function setup({ maxUsers = 10, memberships = [], pending = 0, barrier, roles, a
     );
 
   world.remove = (input = {}) =>
-    RemoveMember.execute(world.memberships, world.unitOfWork, world.clock, {
+    RemoveMember.execute(world.memberships, world.sessions, world.unitOfWork, world.clock, {
       companyId: COMPANY,
       ownerRoleId: OWNER_ROLE,
       membershipId: "membership-2",

@@ -7,22 +7,28 @@ import {
   createCompanyUnitOfWork,
   createMembershipRepository,
 } from "./company-fakes.mjs";
-import { createClock } from "./fakes.mjs";
+import {
+  buildSession,
+  createClock,
+  createSessionRepository,
+  createTokenGenerator,
+} from "./fakes.mjs";
 
 const COMPANY = "company-1";
 const OWNER_ROLE = "r-owner";
 
-function setup(memberships = []) {
+function setup(memberships = [], { sessions = [] } = {}) {
   const journal = [];
   const world = {
     journal,
     clock: createClock(),
     memberships: createMembershipRepository(memberships, { journal }),
+    sessions: createSessionRepository(sessions, journal),
     unitOfWork: createCompanyUnitOfWork({ journal }),
   };
 
   world.suspend = (input = {}) =>
-    SuspendMember.execute(world.memberships, world.unitOfWork, {
+    SuspendMember.execute(world.memberships, world.sessions, world.unitOfWork, world.clock, {
       companyId: COMPANY,
       ownerRoleId: OWNER_ROLE,
       membershipId: "membership-2",
@@ -70,6 +76,7 @@ test("suspendMember does not free a seat and therefore never reads the seat limi
     `lock:${COMPANY}`,
     "membership.listByCompany",
     "membership.update",
+    "revokeByCompanyAndUser",
     `unlock:${COMPANY}`,
   ]);
 });
@@ -193,4 +200,70 @@ test("suspendMember refuses a membership id that belongs to another user", async
     "ActorMembershipMismatchError",
   );
   assert.equal(world.memberships.calls.update, 0);
+});
+
+test("suspendMember revokes the target user's live sessions in that company only", async () => {
+  const tokens = createTokenGenerator();
+  const sessions = [
+    buildSession({
+      id: "session-target-here",
+      userId: "user-2",
+      companyId: COMPANY,
+      tokenHash: await tokens.hash("a"),
+    }),
+    buildSession({
+      id: "session-target-other-company",
+      userId: "user-2",
+      companyId: "company-2",
+      tokenHash: await tokens.hash("b"),
+    }),
+    buildSession({
+      id: "session-other-user",
+      userId: "user-1",
+      companyId: COMPANY,
+      tokenHash: await tokens.hash("c"),
+    }),
+  ];
+  const world = setup([anOwner("membership-1", "user-1"), aMember("membership-2", "user-2")], {
+    sessions,
+  });
+
+  const result = await world.suspend();
+
+  assert.equal(
+    world.sessions.byId("session-target-here").revokedAt.toISOString(),
+    world.clock.iso(),
+  );
+  assert.equal(world.sessions.byId("session-target-other-company").revokedAt, undefined);
+  assert.equal(world.sessions.byId("session-other-user").revokedAt, undefined);
+  assert.deepEqual(
+    result.events.map((event) => [event.type, event.sessionId]),
+    [["SessionRevoked", "session-target-here"]],
+  );
+});
+
+test("suspendMember emits no session event when the target had no live session there", async () => {
+  const world = setup([anOwner("membership-1", "user-1"), aMember("membership-2", "user-2")]);
+
+  const result = await world.suspend();
+
+  assert.deepEqual(result.events, []);
+});
+
+test("suspendMember never revokes sessions when the suspension is refused", async () => {
+  const tokens = createTokenGenerator();
+  const world = setup([anOwner("membership-1", "user-1"), aMember("membership-2", "user-2")], {
+    sessions: [
+      buildSession({
+        id: "session-target-here",
+        userId: "user-2",
+        companyId: COMPANY,
+        tokenHash: await tokens.hash("a"),
+      }),
+    ],
+  });
+
+  await rejectsWith(world.suspend({ membershipId: "membership-1" }), "NoActiveOwnerError");
+  assert.equal(world.sessions.byId("session-target-here").revokedAt, undefined);
+  assert.equal(world.sessions.calls.revokeByCompanyAndUser, 0);
 });

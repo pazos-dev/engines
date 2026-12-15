@@ -8,23 +8,29 @@ import {
   createCompanyUnitOfWork,
   createMembershipRepository,
 } from "./company-fakes.mjs";
-import { createClock } from "./fakes.mjs";
+import {
+  buildSession,
+  createClock,
+  createSessionRepository,
+  createTokenGenerator,
+} from "./fakes.mjs";
 
 const COMPANY = "company-1";
 const OWNER_ROLE = "r-owner";
 const ADMIN_ROLE = "r-admin";
 
-function setup(memberships = [], { barrier } = {}) {
+function setup(memberships = [], { barrier, sessions = [] } = {}) {
   const journal = [];
   const world = {
     journal,
     clock: createClock(),
     memberships: createMembershipRepository(memberships, { journal }),
+    sessions: createSessionRepository(sessions, journal),
     unitOfWork: createCompanyUnitOfWork({ journal, barrier }),
   };
 
   world.remove = (input = {}) =>
-    RemoveMember.execute(world.memberships, world.unitOfWork, world.clock, {
+    RemoveMember.execute(world.memberships, world.sessions, world.unitOfWork, world.clock, {
       companyId: COMPANY,
       ownerRoleId: OWNER_ROLE,
       membershipId: "membership-2",
@@ -78,6 +84,7 @@ test("removeMember loads every membership of the company under the lock", async 
     `lock:${COMPANY}`,
     "membership.listByCompany",
     "membership.update",
+    "revokeByCompanyAndUser",
     `unlock:${COMPANY}`,
   ]);
   assert.equal(world.memberships.calls.listByCompany, 1);
@@ -223,4 +230,69 @@ test("two owners removing each other at the same time leave one active owner and
   assert.equal(world.memberships.byId("membership-2").status, "removed");
   assert.equal(world.unitOfWork.calls.runLocked, 2);
   assert.equal(world.memberships.all().filter((membership) => membership.isActive).length, 1);
+});
+
+test("removeMember revokes the removed user's live sessions in that company only", async () => {
+  const tokens = createTokenGenerator();
+  const sessions = [
+    buildSession({
+      id: "session-target-here",
+      userId: "user-2",
+      companyId: COMPANY,
+      tokenHash: await tokens.hash("a"),
+    }),
+    buildSession({
+      id: "session-target-other-company",
+      userId: "user-2",
+      companyId: "company-2",
+      tokenHash: await tokens.hash("b"),
+    }),
+    buildSession({
+      id: "session-other-user",
+      userId: "user-1",
+      companyId: COMPANY,
+      tokenHash: await tokens.hash("c"),
+    }),
+  ];
+  const world = setup(
+    [anOwner("membership-1", "user-1"), aMembership("membership-2", "user-2", ["r-member"])],
+    { sessions },
+  );
+
+  const result = await world.remove();
+
+  assert.equal(
+    world.sessions.byId("session-target-here").revokedAt.toISOString(),
+    world.clock.iso(),
+  );
+  assert.equal(world.sessions.byId("session-target-other-company").revokedAt, undefined);
+  assert.equal(world.sessions.byId("session-other-user").revokedAt, undefined);
+  assert.deepEqual(
+    result.events.map((event) => event.type),
+    ["MemberRemoved", "SessionRevoked"],
+  );
+});
+
+test("removeMember never revokes sessions when the removal is refused", async () => {
+  const tokens = createTokenGenerator();
+  const world = setup(
+    [anOwner("membership-1", "user-1"), aMembership("membership-2", "user-2", ["r-member"])],
+    {
+      sessions: [
+        buildSession({
+          id: "session-target-here",
+          userId: "user-2",
+          companyId: COMPANY,
+          tokenHash: await tokens.hash("a"),
+        }),
+      ],
+    },
+  );
+
+  await rejectsWith(
+    world.remove({ membershipId: "membership-1" }),
+    "LastActiveOwnerCannotBeRemovedError",
+  );
+  assert.equal(world.sessions.byId("session-target-here").revokedAt, undefined);
+  assert.equal(world.sessions.calls.revokeByCompanyAndUser, 0);
 });

@@ -1,7 +1,11 @@
+import type { Session } from "../../domain/session/index.js";
 import { CompanyId } from "../../domain/shared/index.js";
+import type { Clock } from "../shared/index.js";
+import type { SessionRepository } from "../session/index.js";
 import { transitionCompany } from "./company-transition.js";
 import type { CompanyTransitionResult } from "./company-transition.js";
 import type { CompanyRepository, CompanyUnitOfWork } from "./ports.js";
+import { sessionRevokedEvents } from "./session-revocation.js";
 
 /** La compania a archivar. */
 export interface ArchiveCompanyInput {
@@ -23,11 +27,25 @@ export class ArchiveCompany {
 
   static async execute(
     companies: CompanyRepository,
+    sessions: SessionRepository,
     unitOfWork: CompanyUnitOfWork,
+    clock: Clock,
     input: ArchiveCompanyInput,
   ): Promise<CompanyTransitionResult> {
-    return transitionCompany(companies, unitOfWork, new CompanyId(input.companyId), (company) =>
-      company.archive(),
+    let revoked: readonly Session[] = [];
+    let changedAt = clock.now();
+
+    const { company } = await transitionCompany(
+      companies,
+      unitOfWork,
+      new CompanyId(input.companyId),
+      (candidate) => candidate.archive(),
+      async (changed) => {
+        changedAt = clock.now();
+        revoked = await sessions.revokeByCompany(changed.id, changedAt);
+      },
     );
+
+    return { company, events: sessionRevokedEvents(revoked, changedAt.getTime()) };
   }
 }

@@ -4,6 +4,7 @@ import type { ActorContextProps } from "../authorization/actor-context.js";
 import { actorReferenceOf } from "../authorization/actor-context.js";
 import { IdentityEvents } from "../shared/index.js";
 import type { Clock, IdentityEvent } from "../shared/index.js";
+import type { SessionRepository } from "../session/index.js";
 import {
   loadCompanyMemberships,
   persistChangedMemberships,
@@ -11,6 +12,7 @@ import {
   requireMembership,
 } from "./membership-collection.js";
 import type { CompanyUnitOfWork, MembershipRepository } from "./ports.js";
+import { sessionRevokedEvents } from "./session-revocation.js";
 
 /** La baja: a quien se da de baja y quien la pide (A2, A3, D22). */
 export interface RemoveMemberInput {
@@ -59,6 +61,7 @@ export class RemoveMember {
 
   static async execute(
     memberships: MembershipRepository,
+    sessions: SessionRepository,
     unitOfWork: CompanyUnitOfWork,
     clock: Clock,
     input: RemoveMemberInput,
@@ -78,6 +81,10 @@ export class RemoveMember {
 
       await persistChangedMemberships(memberships, collection, next);
 
+      // S3/A4: la baja pierde el acceso de verdad en la misma transaccion del lock.
+      const now = clock.now();
+      const revoked = await sessions.revokeByCompanyAndUser(companyId, removed.userId, now);
+
       return {
         membership: removed,
         events: IdentityEvents.of(
@@ -85,8 +92,9 @@ export class RemoveMember {
             companyId: removed.companyId.value,
             membershipId: removed.id.value,
             userId: removed.userId.value,
-            occurredAt: clock.now().getTime(),
+            occurredAt: now.getTime(),
           }),
+          ...sessionRevokedEvents(revoked, now.getTime()),
         ),
       };
     });

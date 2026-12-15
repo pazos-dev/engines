@@ -15,6 +15,8 @@ import type {
   PasswordHasher,
   TokenGenerator,
 } from "../shared/index.js";
+import type { CompanyRepository } from "../company/index.js";
+import { CompanyContextError } from "../session/index.js";
 import type { SessionRepository } from "../session/index.js";
 import { AuthenticationError } from "./errors.js";
 import { requirePlainPassword } from "./plain-password.js";
@@ -94,7 +96,9 @@ export interface LoginResult {
  *    el reinicio de un login exitoso simultaneo.
  * 8. La pertenencia se exige tambien adentro del bloqueo y **despues** de probar la contrasena: la
  *    membresia del usuario en la compania pedida tiene que existir y estar activa (S14). Antes de
- *    probarla seria un oraculo de pertenencia; despues de escribir, una escritura de mas.
+ *    probarla seria un oraculo de pertenencia; despues de escribir, una escritura de mas. La
+ *    compania se lee a continuacion con `CompanyRepository` y se exige activa (A4): una compania
+ *    suspendida o archivada no recibe sesiones nuevas.
  * 9. El contador de D34 se reinicia cuando el login ya paso todas las pruebas. El lugar no es
  *    casual: mas arriba, cualquier rechazo posterior —membresia, por ejemplo— revierte la
  *    transaccion y el reinicio se perderia igual; mas abajo, la sesion ya se emitio. Y solo se
@@ -129,6 +133,7 @@ export class Login {
     users: UserRepository,
     credentials: CredentialRepository,
     memberships: MembershipReader,
+    companies: CompanyRepository,
     sessions: SessionRepository,
     hasher: PasswordHasher,
     tokens: TokenGenerator,
@@ -198,12 +203,26 @@ export class Login {
         throw AuthenticationError.invalidCredentials();
       }
 
+      // A4/S3: el usuario se relee adentro del lock. Una suspension concurrente pudo commitear entre
+      // la lectura de afuera y este bloqueo; la copia vieja no puede emitir una sesion nueva.
+      const currentUser = await users.findById(user.id);
+      if (currentUser === null || !currentUser.isActive) {
+        throw AuthenticationError.invalidCredentials();
+      }
+
       // S14: la pertenencia se exige despues de probar la contrasena y antes de escribir nada. Antes
       // de probarla seria un oraculo de pertenencia; despues de rehashear o de emitir, habria una
       // escritura que ya no corresponde.
       const membership = await memberships.findByUserAndCompany(companyId, user.id);
       if (membership === null || !membership.isActive) {
         throw AuthenticationError.notAMemberOfCompany();
+      }
+
+      // A4: una compania suspendida o archivada no es un lugar donde operar; la lectura corre bajo
+      // el bloqueo del usuario y despues de la membresia, igual que el resto de las decisiones.
+      const company = await companies.findById(companyId);
+      if (company === null || !company.isActive) {
+        throw CompanyContextError.companyNotActive(company === null ? "missing" : company.status);
       }
 
       // D34: el exito reinicia el contador y el bloqueo. Se escribe solo si habia algo que reiniciar,
@@ -233,7 +252,14 @@ export class Login {
       await sessions.closeExpiredByUser(user.id, now);
 
       const issued = await tokens.issue();
-      const session = Login.openSession(previous, user, companyId, issued.tokenHash, ids, now);
+      const session = Login.openSession(
+        previous,
+        currentUser,
+        companyId,
+        issued.tokenHash,
+        ids,
+        now,
+      );
 
       await sessions.insert(session);
 
