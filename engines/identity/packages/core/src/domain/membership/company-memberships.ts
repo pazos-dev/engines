@@ -142,6 +142,31 @@ export class CompanyMemberships {
     return next;
   }
 
+  /**
+   * Reactivar una membresia suspendida (S8, JD-B-011).
+   *
+   * Misma guarda de actor que suspender: quien no esta activo no cambia membresias y tocar a un owner
+   * exige ser owner activo (A3). La transicion legal la decide `Membership.reactivate` (D30).
+   */
+  reactivate(membershipId: MembershipId, actorMembershipId: MembershipId): CompanyMemberships {
+    const target = this.require(membershipId);
+    const actor = this.require(actorMembershipId);
+
+    if (!actor.isActive) {
+      throw OwnershipError.inactiveActor();
+    }
+
+    const next = this.replacing(target.reactivate());
+
+    if (OwnershipRules.isOwner(target, this.ownerRoleId)) {
+      this.assertActorGovernsOwners(actor);
+    }
+
+    next.assertHasActiveOwner();
+
+    return next;
+  }
+
   /** Quita el rol `owner` de una membresia, que sigue en la compania con sus otros roles. */
   demote(membershipId: MembershipId, actorMembershipId: MembershipId): CompanyMemberships {
     const target = this.require(membershipId);

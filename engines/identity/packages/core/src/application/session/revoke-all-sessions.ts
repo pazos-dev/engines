@@ -1,5 +1,6 @@
 import { UserId } from "../../domain/shared/index.js";
 import { AuditEntry, IdentityEvents } from "../shared/index.js";
+import type { UserUnitOfWork } from "../identity/ports.js";
 import type { AuditWriter, Clock, IdentityEvent } from "../shared/index.js";
 import type { SessionRepository } from "./ports.js";
 
@@ -46,37 +47,42 @@ export class RevokeAllSessions {
     clock: Clock,
     input: RevokeAllSessionsInput,
     audit?: AuditWriter,
+    unitOfWork?: UserUnitOfWork,
   ): Promise<RevokeAllSessionsResult> {
     const userId = new UserId(input.userId);
-    const now = clock.now();
 
-    const live = await sessions.listActiveByUser(userId, now);
-    const events: IdentityEvent[] = [];
+    const work = async (): Promise<RevokeAllSessionsResult> => {
+      const now = clock.now();
+      const live = await sessions.listActiveByUser(userId, now);
+      const events: IdentityEvent[] = [];
 
-    for (const session of live) {
-      if (await sessions.revoke(session.id, now)) {
-        events.push(
-          IdentityEvents.sessionRevoked({
-            sessionId: session.id.value,
-            userId: session.userId.value,
-            companyId: session.companyId.value,
-            occurredAt: now.getTime(),
-          }),
-        );
-        await audit?.record(
-          AuditEntry.accepted({
-            action: "session.revoked",
-            resourceType: "session",
-            resourceId: session.id.value,
-            occurredAt: now.getTime(),
-            actorUserId: userId.value,
-            companyId: session.companyId.value,
-            correlationId: input.correlationId,
-          }),
-        );
+      for (const session of live) {
+        if (await sessions.revoke(session.id, now)) {
+          events.push(
+            IdentityEvents.sessionRevoked({
+              sessionId: session.id.value,
+              userId: session.userId.value,
+              companyId: session.companyId.value,
+              occurredAt: now.getTime(),
+            }),
+          );
+          await audit?.record(
+            AuditEntry.accepted({
+              action: "session.revoked",
+              resourceType: "session",
+              resourceId: session.id.value,
+              occurredAt: now.getTime(),
+              actorUserId: userId.value,
+              companyId: session.companyId.value,
+              correlationId: input.correlationId,
+            }),
+          );
+        }
       }
-    }
 
-    return { revokedSessions: events.length, events: IdentityEvents.of(...events) };
+      return { revokedSessions: events.length, events: IdentityEvents.of(...events) };
+    };
+
+    return unitOfWork === undefined ? work() : unitOfWork.runLocked(userId, work);
   }
 }

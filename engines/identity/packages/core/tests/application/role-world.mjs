@@ -14,11 +14,13 @@ import {
   createRoleRepository,
 } from "./authorization-fakes.mjs";
 import {
+  buildCompany,
   buildMembership,
+  createCompanyRepository,
   createCompanyUnitOfWork,
   createMembershipRepository,
 } from "./company-fakes.mjs";
-import { createClock, createIdGenerator } from "./fakes.mjs";
+import { buildUser, createClock, createIdGenerator, createUserRepository } from "./fakes.mjs";
 
 /**
  * El mundo de la segunda mitad de T11: dos companias, un catalogo que el host registra, un owner, un
@@ -133,6 +135,16 @@ export function aWorld({
   const membershipRepository = createMembershipRepository(memberships, { journal });
   const roleRepository = createRoleRepository(roles, { memberships: membershipRepository });
   const companyPermissions = createCompanyPermissionRepository(disabled);
+  const companies = createCompanyRepository([
+    buildCompany({ id: COMPANY }),
+    buildCompany({ id: OTHER_COMPANY, name: "Other", slug: "other" }),
+  ]);
+  const users = createUserRepository([
+    buildUser({ id: OWNER_USER, email: "owner@example.com" }),
+    buildUser({ id: ADMIN_USER, email: "admin@example.com" }),
+    buildUser({ id: "user-8", email: "user-eight@example.com" }),
+    buildUser({ id: "user-9", email: "user-nine@example.com" }),
+  ]);
   const unitOfWork = createCompanyUnitOfWork({ journal });
   const ids = createIdGenerator("role");
   const clock = createClock();
@@ -145,6 +157,8 @@ export function aWorld({
     roles: roleRepository,
     memberships: membershipRepository,
     companyPermissions,
+    companies,
+    users,
     unitOfWork,
     actor: (userId = OWNER_USER, companyId = COMPANY) => actorOf(memberships, userId, companyId),
   };
@@ -160,6 +174,8 @@ export function aWorld({
       membershipRepository,
       companyPermissions,
       CATALOG,
+      companies,
+      users,
       unitOfWork,
       ids,
       clock,
@@ -184,6 +200,8 @@ export function aWorld({
       membershipRepository,
       companyPermissions,
       CATALOG,
+      companies,
+      users,
       unitOfWork,
       clock,
       {
@@ -208,6 +226,8 @@ export function aWorld({
       membershipRepository,
       companyPermissions,
       CATALOG,
+      companies,
+      users,
       unitOfWork,
       clock,
       {
@@ -232,6 +252,8 @@ export function aWorld({
       membershipRepository,
       companyPermissions,
       CATALOG,
+      companies,
+      users,
       unitOfWork,
       clock,
       {
@@ -257,6 +279,8 @@ export function aWorld({
       membershipRepository,
       companyPermissions,
       CATALOG,
+      companies,
+      users,
       unitOfWork,
       clock,
       {
@@ -276,6 +300,8 @@ export function aWorld({
       membershipRepository,
       roleRepository,
       CATALOG,
+      companies,
+      users,
       unitOfWork,
       clock,
       {
@@ -293,6 +319,8 @@ export function aWorld({
       membershipRepository,
       roleRepository,
       CATALOG,
+      companies,
+      users,
       unitOfWork,
       clock,
       {

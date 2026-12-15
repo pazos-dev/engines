@@ -10,6 +10,7 @@ import {
 } from "../../domain/shared/index.js";
 import { requireAvailableSeat, readCompanySeats } from "../company/index.js";
 import type {
+  CompanyRepository,
   CompanyRoleReader,
   CompanyUnitOfWork,
   MembershipRepository,
@@ -17,6 +18,9 @@ import type {
   SeatLimitReader,
   SeatUsageQueries,
 } from "../company/index.js";
+import { requireActiveCompany } from "../company/company-guard.js";
+import { CompanyManagementError } from "../company/index.js";
+import type { UserRepository } from "../identity/ports.js";
 import { requireCompanyRoles, requireInvitableRoles } from "../company/role-lookup.js";
 import type { ActorContextPorts, ActorContextProps } from "../authorization/actor-context.js";
 import { actorReferenceOf, resolveActorContext } from "../authorization/actor-context.js";
@@ -119,6 +123,8 @@ export class InviteMember {
     invitations: InvitationRepository,
     companyPermissions: CompanyPermissionRepository,
     catalog: PermissionCatalog,
+    companies: CompanyRepository,
+    users: UserRepository,
     unitOfWork: CompanyUnitOfWork,
     tokens: TokenGenerator,
     ids: IdGenerator,
@@ -131,7 +137,7 @@ export class InviteMember {
     const ownerRoleId = new RoleId(input.ownerRoleId);
     const email = new Email(input.email);
     const roleIds = input.roleIds.map((roleId) => new RoleId(roleId));
-    const ports: ActorContextPorts = { memberships, roles, companyPermissions, catalog };
+    const ports: ActorContextPorts = { users, memberships, roles, companyPermissions, catalog };
     let actorUserId: string | undefined;
 
     try {
@@ -158,6 +164,7 @@ export class InviteMember {
             store: idempotencyStore,
           },
           async () => {
+            await requireActiveCompany(companies, companyId);
             const actor = await resolveActorContext(ports, input.actor, companyId);
             actorUserId = actor.userId.value;
             const granted = await requireCompanyRoles(roles, companyId, roleIds);
@@ -249,7 +256,11 @@ export class InviteMember {
         );
       });
     } catch (error) {
-      if (error instanceof ActorContextError || error instanceof RoleManagementError) {
+      if (
+        error instanceof ActorContextError ||
+        error instanceof RoleManagementError ||
+        error instanceof CompanyManagementError
+      ) {
         await audit?.record(
           AuditEntry.rejected({
             action: "member.invited",

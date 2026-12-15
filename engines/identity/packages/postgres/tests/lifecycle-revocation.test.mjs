@@ -243,6 +243,7 @@ integrationTest(
       const suspended = await SuspendMember.execute(
         adapter.memberships,
         adapter.sessions,
+        adapter.companies,
         adapter.companyWork,
         fixedClock(T0),
         {
@@ -280,6 +281,7 @@ integrationTest(
       const removed = await RemoveMember.execute(
         adapter.memberships,
         adapter.sessions,
+        adapter.companies,
         adapter.companyWork,
         fixedClock(at(1000)),
         {
@@ -794,6 +796,7 @@ integrationTest(
         SuspendMember.execute(
           adapter.memberships,
           adapter.sessions,
+          adapter.companies,
           adapter.companyWork,
           fixedClock(T0),
           {

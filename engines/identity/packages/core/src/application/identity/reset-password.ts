@@ -71,68 +71,87 @@ export class ResetPassword {
     input: ResetPasswordInput,
     audit?: AuditWriter,
   ): Promise<ResetPasswordResult> {
-    const token = requireChallengeToken(input.token, {
-      missing: () => PasswordResetError.missingToken(),
-      invalid: () => PasswordResetError.invalidToken(),
-    });
-    const newPassword = requirePlainPassword(input.newPassword, {
-      missing: () => PasswordResetError.missingPassword(),
-      invalid: () => PasswordResetError.invalidPassword(),
-      tooLong: () => PasswordResetError.passwordTooLong(),
-    });
+    let auditUserId: string | undefined;
 
-    const tokenHash = await tokens.hash(token);
-    const record = await challenges.findByTokenHash(tokenHash, "reset_password");
+    try {
+      const token = requireChallengeToken(input.token, {
+        missing: () => PasswordResetError.missingToken(),
+        invalid: () => PasswordResetError.invalidToken(),
+      });
+      const newPassword = requirePlainPassword(input.newPassword, {
+        missing: () => PasswordResetError.missingPassword(),
+        invalid: () => PasswordResetError.invalidPassword(),
+        tooLong: () => PasswordResetError.passwordTooLong(),
+      });
 
-    if (record === null) {
-      throw PasswordResetError.unknownChallenge();
-    }
+      const tokenHash = await tokens.hash(token);
+      const record = await challenges.findByTokenHash(tokenHash, "reset_password");
+      auditUserId = record?.userId.value;
 
-    const passwordHash = await hasher.hash(newPassword);
-
-    return unitOfWork.runLocked(record.userId, async () => {
-      const now = clock.now();
-      const user = await users.findById(record.userId);
-      if (user === null) {
-        throw PasswordResetError.unknownUser();
-      }
-
-      const claimed = await challenges.consumeOnce(tokenHash, "reset_password", now);
-      if (claimed === null) {
+      if (record === null) {
         throw PasswordResetError.unknownChallenge();
       }
 
-      const stored = await credentials.findByUserId(user.id);
-      await credentials.save(
-        stored === null
-          ? new Credential({
-              userId: user.id,
-              passwordHash,
-              algorithm: hasher.algorithm,
-              updatedAt: now,
-            })
-          : stored.withHash(hasher.algorithm, passwordHash, now),
-      );
+      const passwordHash = await hasher.hash(newPassword);
 
-      const result = await RevokeAllSessions.execute(
-        sessions,
-        clock,
-        { userId: user.id.value, correlationId: input.correlationId },
-        audit,
-      );
+      return await unitOfWork.runLocked(record.userId, async () => {
+        const now = clock.now();
+        const user = await users.findById(record.userId);
+        if (user === null) {
+          throw PasswordResetError.unknownUser();
+        }
 
+        auditUserId = user.id.value;
+        const claimed = await challenges.consumeOnce(tokenHash, "reset_password", now);
+        if (claimed === null) {
+          throw PasswordResetError.unknownChallenge();
+        }
+
+        const stored = await credentials.findByUserId(user.id);
+        await credentials.save(
+          stored === null
+            ? new Credential({
+                userId: user.id,
+                passwordHash,
+                algorithm: hasher.algorithm,
+                updatedAt: now,
+              })
+            : stored.withHash(hasher.algorithm, passwordHash, now),
+        );
+
+        const result = await RevokeAllSessions.execute(
+          sessions,
+          clock,
+          { userId: user.id.value, correlationId: input.correlationId },
+          audit,
+        );
+
+        await audit?.record(
+          AuditEntry.accepted({
+            action: "password.reset",
+            resourceType: "user",
+            resourceId: user.id.value,
+            occurredAt: now.getTime(),
+            actorUserId: user.id.value,
+            correlationId: input.correlationId,
+          }),
+        );
+
+        return result;
+      });
+    } catch (error) {
       await audit?.record(
-        AuditEntry.accepted({
+        AuditEntry.rejected({
           action: "password.reset",
           resourceType: "user",
-          resourceId: user.id.value,
-          occurredAt: now.getTime(),
-          actorUserId: user.id.value,
+          resourceId: auditUserId ?? "unknown",
+          occurredAt: clock.now().getTime(),
+          actorUserId: auditUserId,
           correlationId: input.correlationId,
         }),
       );
 
-      return result;
-    });
+      throw error;
+    }
   }
 }

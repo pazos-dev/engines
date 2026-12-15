@@ -11,17 +11,19 @@ import {
 } from "../../domain/shared/index.js";
 import type { Email } from "../../domain/shared/index.js";
 import { User } from "../../domain/user/index.js";
-import { ActorContext } from "../authorization/actor-context.js";
+import { ActorContext, requireActiveActorUser } from "../authorization/actor-context.js";
 import { GetEffectivePermissions } from "../authorization/get-effective-permissions.js";
 import type { CompanyPermissionRepository } from "../authorization/ports.js";
 import { MembershipManagementError } from "../company/index.js";
 import type {
   CompanyOwnerRoleReader,
+  CompanyRepository,
   CompanyRoleReader,
   CompanyUnitOfWork,
   MembershipExistenceReader,
   MembershipRepository,
 } from "../company/index.js";
+import { requireActiveCompany } from "../company/company-guard.js";
 import {
   requireCompanyRoles,
   requireInvitableRoles,
@@ -129,6 +131,7 @@ export class AcceptInvitation {
     membershipExistence: MembershipExistenceReader,
     roles: CompanyRoleReader,
     owners: CompanyOwnerRoleReader,
+    companies: CompanyRepository,
     invitations: InvitationRepository,
     challenges: IdentityChallengeRepository,
     companyPermissions: CompanyPermissionRepository,
@@ -142,131 +145,157 @@ export class AcceptInvitation {
     idempotencyStore?: IdempotencyStore,
   ): Promise<AcceptInvitationResult> {
     const tokenHash = await tokens.hash(input.token);
-    const found = await invitations.findByTokenHash(tokenHash);
+    let auditCompanyId: string | undefined;
+    let auditInvitationId: string | undefined;
+    let auditActorUserId: string | undefined;
 
-    if (found === null) {
-      throw InvitationManagementError.unknownToken();
-    }
+    try {
+      const found = await invitations.findByTokenHash(tokenHash);
+      auditCompanyId = found?.companyId.value;
+      auditInvitationId = found?.id.value;
 
-    return unitOfWork.runLocked(found.companyId, async () => {
-      const now = clock.now();
+      if (found === null) {
+        throw InvitationManagementError.unknownToken();
+      }
 
-      return runIdempotent<AcceptInvitationResult>(
-        {
-          key: input.idempotencyKey,
-          operation: "acceptInvitation",
-          companyId: found.companyId.value,
-          request: { companyId: found.companyId.value, tokenHash },
-          now,
-          expiresAt: new Date(now.getTime() + IDEMPOTENCY_TTL_MS),
-          store: idempotencyStore,
-        },
-        async () => {
-          const current = await invitations.findById(found.companyId, found.id);
+      return await unitOfWork.runLocked(found.companyId, async () => {
+        const now = clock.now();
 
-          if (current === null) {
-            throw InvitationManagementError.unknownToken();
-          }
+        return runIdempotent<AcceptInvitationResult>(
+          {
+            key: input.idempotencyKey,
+            operation: "acceptInvitation",
+            companyId: found.companyId.value,
+            request: { companyId: found.companyId.value, tokenHash },
+            now,
+            expiresAt: new Date(now.getTime() + IDEMPOTENCY_TTL_MS),
+            store: idempotencyStore,
+          },
+          async () => {
+            await requireActiveCompany(companies, found.companyId);
+            const current = await invitations.findById(found.companyId, found.id);
+            auditInvitationId = current?.id.value ?? auditInvitationId;
 
-          const accepted = current.accept(now);
+            if (current === null) {
+              throw InvitationManagementError.unknownToken();
+            }
 
-          await revalidateInvitedRoles(
-            roles,
-            memberships,
-            companyPermissions,
-            catalog,
-            owners,
-            current,
-          );
+            const accepted = current.accept(now);
 
-          const { user, created } = await resolveUser(users, ids, current.email);
-          const exists = await membershipExistence.existsByCompanyAndUser(
-            current.companyId,
-            user.id,
-          );
+            await revalidateInvitedRoles(
+              roles,
+              memberships,
+              companyPermissions,
+              catalog,
+              owners,
+              users,
+              current,
+            );
 
-          if (InvitationAcceptanceRules.refusesExistingMembership(exists)) {
-            throw MembershipManagementError.alreadyMember(current.companyId, user.id);
-          }
+            const { user, created } = await resolveUser(users, ids, current.email);
+            auditActorUserId = user.id.value;
+            const exists = await membershipExistence.existsByCompanyAndUser(
+              current.companyId,
+              user.id,
+            );
 
-          const membership = new Membership({
-            id: new MembershipId(ids.newId()),
-            companyId: current.companyId,
-            userId: user.id,
-            status: "active",
-            roleIds: current.roleIds,
-          });
+            if (InvitationAcceptanceRules.refusesExistingMembership(exists)) {
+              throw MembershipManagementError.alreadyMember(current.companyId, user.id);
+            }
 
-          await memberships.insert(membership);
+            const membership = new Membership({
+              id: new MembershipId(ids.newId()),
+              companyId: current.companyId,
+              userId: user.id,
+              status: "active",
+              roleIds: current.roleIds,
+            });
 
-          const emailVerificationToken = created
-            ? await issueVerificationChallenge(challenges, tokens, clock, user.id)
-            : null;
+            await memberships.insert(membership);
 
-          await invitations.update(accepted);
+            const emailVerificationToken = created
+              ? await issueVerificationChallenge(challenges, tokens, clock, user.id)
+              : null;
 
-          await audit?.record(
-            AuditEntry.accepted({
-              action: "invitation.accepted",
-              resourceType: "invitation",
-              resourceId: accepted.id.value,
-              occurredAt: now.getTime(),
-              actorUserId: user.id.value,
-              companyId: current.companyId.value,
-              correlationId: input.correlationId,
-            }),
-          );
+            await invitations.update(accepted);
 
-          return {
-            safe: {
-              invitationId: accepted.id.value,
-              companyId: current.companyId.value,
-              userId: user.id.value,
-              membershipId: membership.id.value,
-            },
-            result: {
-              invitation: accepted.toView(),
+            await audit?.record(
+              AuditEntry.accepted({
+                action: "invitation.accepted",
+                resourceType: "invitation",
+                resourceId: accepted.id.value,
+                occurredAt: now.getTime(),
+                actorUserId: user.id.value,
+                companyId: current.companyId.value,
+                correlationId: input.correlationId,
+              }),
+            );
+
+            return {
+              safe: {
+                invitationId: accepted.id.value,
+                companyId: current.companyId.value,
+                userId: user.id.value,
+                membershipId: membership.id.value,
+              },
+              result: {
+                invitation: accepted.toView(),
+                user,
+                membership,
+                emailVerificationToken,
+                events: IdentityEvents.of(
+                  IdentityEvents.memberJoined({
+                    companyId: membership.companyId.value,
+                    membershipId: membership.id.value,
+                    userId: membership.userId.value,
+                    occurredAt: now.getTime(),
+                  }),
+                ),
+              },
+            };
+          },
+          async (stored) => {
+            const storedCompanyId = new CompanyId(safeText(stored, "companyId"));
+            const invitation = await invitations.findById(
+              storedCompanyId,
+              new InvitationId(safeText(stored, "invitationId")),
+            );
+            const user = await users.findById(new UserId(safeText(stored, "userId")));
+            const membership = await memberships.findById(
+              storedCompanyId,
+              new MembershipId(safeText(stored, "membershipId")),
+            );
+
+            if (invitation === null || user === null || membership === null) {
+              throw IdempotencyError.replayUnavailable("acceptInvitation");
+            }
+
+            return {
+              invitation: invitation.toView(),
               user,
               membership,
-              emailVerificationToken,
-              events: IdentityEvents.of(
-                IdentityEvents.memberJoined({
-                  companyId: membership.companyId.value,
-                  membershipId: membership.id.value,
-                  userId: membership.userId.value,
-                  occurredAt: now.getTime(),
-                }),
-              ),
-            },
-          };
-        },
-        async (stored) => {
-          const storedCompanyId = new CompanyId(safeText(stored, "companyId"));
-          const invitation = await invitations.findById(
-            storedCompanyId,
-            new InvitationId(safeText(stored, "invitationId")),
-          );
-          const user = await users.findById(new UserId(safeText(stored, "userId")));
-          const membership = await memberships.findById(
-            storedCompanyId,
-            new MembershipId(safeText(stored, "membershipId")),
-          );
-
-          if (invitation === null || user === null || membership === null) {
-            throw IdempotencyError.replayUnavailable("acceptInvitation");
-          }
-
-          return {
-            invitation: invitation.toView(),
-            user,
-            membership,
-            emailVerificationToken: null,
-            events: [],
-            replayed: true,
-          };
-        },
+              emailVerificationToken: null,
+              events: [],
+              replayed: true,
+            };
+          },
+        );
+      });
+    } catch (error) {
+      await audit?.record(
+        AuditEntry.rejected({
+          action: "invitation.accepted",
+          resourceType: "invitation",
+          resourceId: auditInvitationId ?? "unknown",
+          occurredAt: clock.now().getTime(),
+          actorUserId: auditActorUserId,
+          companyId: auditCompanyId,
+          correlationId: input.correlationId,
+        }),
       );
-    });
+
+      throw error;
+    }
   }
 }
 
@@ -291,6 +320,7 @@ async function revalidateInvitedRoles(
   companyPermissions: CompanyPermissionRepository,
   catalog: PermissionCatalog,
   owners: CompanyOwnerRoleReader,
+  users: UserRepository,
   invitation: Invitation,
 ): Promise<void> {
   const granted = await requireCompanyRoles(roles, invitation.companyId, invitation.roleIds);
@@ -313,6 +343,8 @@ async function revalidateInvitedRoles(
   if (effective.membership === null || !effective.membership.isActive) {
     throw InvitationManagementError.inviterNotEligible(invitation.companyId, inviter);
   }
+
+  await requireActiveActorUser(users, inviter);
 
   const actor = new ActorContext({
     membership: effective.membership,

@@ -5,6 +5,7 @@ import type { IdempotencyStore, IdempotencyTransaction } from "../idempotency/in
 import { runIdempotent } from "../idempotency/run-idempotent.js";
 import { safeText } from "../idempotency/safe-result.js";
 import { AuditEntry, IdentityEvents } from "../shared/index.js";
+import type { UserUnitOfWork } from "../identity/ports.js";
 import type { AuditWriter, Clock, IdentityEvent } from "../shared/index.js";
 import { SessionRevocationError } from "./errors.js";
 import type { SessionRepository } from "./ports.js";
@@ -82,20 +83,26 @@ export class RevokeSession {
     input: RevokeSessionInput,
     audit?: AuditWriter,
     idempotency?: RevokeSessionIdempotency,
+    unitOfWork?: UserUnitOfWork,
   ): Promise<RevokeSessionOutcome> {
     const actorUserId = new UserId(input.actorUserId);
     const sessionId = new SessionId(input.sessionId);
     const now = clock.now();
 
-    if (input.idempotencyKey === undefined) {
-      return RevokeSession.apply(sessions, input, audit, actorUserId, sessionId, now, true);
-    }
-
-    if (idempotency === undefined) {
-      throw IdempotencyError.storeNotConfigured("revokeSession");
-    }
-
     try {
+      if (input.idempotencyKey === undefined) {
+        const apply = () =>
+          RevokeSession.apply(sessions, input, audit, actorUserId, sessionId, now);
+
+        return unitOfWork === undefined
+          ? await apply()
+          : await unitOfWork.runLocked(actorUserId, apply);
+      }
+
+      if (idempotency === undefined) {
+        throw IdempotencyError.storeNotConfigured("revokeSession");
+      }
+
       return await idempotency.unitOfWork.run(() =>
         runIdempotent<RevokeSessionOutcome>(
           {
@@ -115,7 +122,6 @@ export class RevokeSession {
               actorUserId,
               sessionId,
               now,
-              false,
             );
 
             return {
@@ -163,25 +169,11 @@ export class RevokeSession {
     actorUserId: UserId,
     sessionId: SessionId,
     now: Date,
-    recordRejected: boolean,
   ): Promise<RevokeSessionResult> {
     const own = await sessions.listActiveByUser(actorUserId, now);
     const session = own.find((candidate) => candidate.id.equals(sessionId));
 
     if (session === undefined) {
-      if (recordRejected) {
-        await audit?.record(
-          AuditEntry.rejected({
-            action: "session.revoked",
-            resourceType: "session",
-            resourceId: sessionId.value,
-            occurredAt: now.getTime(),
-            actorUserId: actorUserId.value,
-            correlationId: input.correlationId,
-          }),
-        );
-      }
-
       throw SessionRevocationError.notRevocable();
     }
 

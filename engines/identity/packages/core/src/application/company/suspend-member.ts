@@ -8,13 +8,15 @@ import { AuditEntry } from "../shared/index.js";
 import type { AuditWriter, Clock, IdentityEvent } from "../shared/index.js";
 import type { UserRepository } from "../identity/ports.js";
 import type { SessionRepository } from "../session/index.js";
+import { requireActiveCompany } from "./company-guard.js";
+import { CompanyManagementError } from "./errors.js";
 import {
   loadCompanyMemberships,
   persistChangedMemberships,
   requireActorMembership,
   requireMembership,
 } from "./membership-collection.js";
-import type { CompanyUnitOfWork, MembershipRepository } from "./ports.js";
+import type { CompanyRepository, CompanyUnitOfWork, MembershipRepository } from "./ports.js";
 import { recordSessionRevocations, sessionRevokedEvents } from "./session-revocation.js";
 
 /** La suspension: a quien se suspende y quien la pide (A2, A3, S20). */
@@ -59,6 +61,7 @@ export class SuspendMember {
   static async execute(
     memberships: MembershipRepository,
     sessions: SessionRepository,
+    companies: CompanyRepository,
     unitOfWork: CompanyUnitOfWork,
     clock: Clock,
     input: SuspendMemberInput,
@@ -72,6 +75,7 @@ export class SuspendMember {
 
     try {
       return await unitOfWork.runLocked(companyId, async () => {
+        await requireActiveCompany(companies, companyId);
         const actor = actorReferenceOf(input.actor, companyId);
         const collection = await loadCompanyMemberships(memberships, companyId, ownerRoleId, users);
 
@@ -113,7 +117,11 @@ export class SuspendMember {
         };
       });
     } catch (error) {
-      if (error instanceof ActorContextError || error instanceof OwnershipError) {
+      if (
+        error instanceof ActorContextError ||
+        error instanceof OwnershipError ||
+        error instanceof CompanyManagementError
+      ) {
         await audit?.record(
           AuditEntry.rejected({
             action: "member.suspended",

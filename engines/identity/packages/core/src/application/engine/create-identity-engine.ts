@@ -67,6 +67,13 @@ import type {
 } from "../company/change-active-company.js";
 import type { CompanyTransitionResult } from "../company/company-transition.js";
 import { CreateCompany } from "../company/create-company.js";
+import { ReactivateCompany } from "../company/reactivate-company.js";
+import type { ReactivateCompanyInput } from "../company/reactivate-company.js";
+import { ReactivateMember } from "../company/reactivate-member.js";
+import type {
+  ReactivateMemberInput,
+  ReactivateMemberResult,
+} from "../company/reactivate-member.js";
 import type { CreateCompanyInput, CreateCompanyResult } from "../company/create-company.js";
 import { LeaveCompany } from "../company/leave-company.js";
 import type { LeaveCompanyInput, LeaveCompanyResult } from "../company/leave-company.js";
@@ -235,9 +242,11 @@ export interface IdentityEngine {
   createCompany(input: CreateCompanyInput): Promise<CreateCompanyResult>;
   addMember(input: AddMemberInput): Promise<AddMemberResult>;
   suspendMember(input: SuspendMemberInput): Promise<SuspendMemberResult>;
+  reactivateMember(input: ReactivateMemberInput): Promise<ReactivateMemberResult>;
   removeMember(input: RemoveMemberInput): Promise<RemoveMemberResult>;
   leaveCompany(input: LeaveCompanyInput): Promise<LeaveCompanyResult>;
   suspendCompany(input: SuspendCompanyInput): Promise<CompanyTransitionResult>;
+  reactivateCompany(input: ReactivateCompanyInput): Promise<CompanyTransitionResult>;
   archiveCompany(input: ArchiveCompanyInput): Promise<CompanyTransitionResult>;
   transferOwnership(input: TransferOwnershipInput): Promise<TransferOwnershipResult>;
   changeActiveCompany(input: ChangeActiveCompanyInput): Promise<ActiveCompanyChangeResult>;
@@ -351,6 +360,7 @@ export function createIdentityEngine(options: CreateIdentityEngineOptions): Iden
         ports.clock,
         input,
         ports.audit,
+        lockoutPolicy,
       ),
     verifyEmail: (input) =>
       VerifyEmail.execute(
@@ -416,7 +426,14 @@ export function createIdentityEngine(options: CreateIdentityEngineOptions): Iden
     },
     listSessions: (input) => ListSessions.execute(ports.sessions, ports.clock, input),
     logout: (input) =>
-      Logout.execute(ports.sessions, ports.tokens, ports.clock, input, ports.audit),
+      Logout.execute(
+        ports.sessions,
+        ports.tokens,
+        ports.clock,
+        input,
+        ports.audit,
+        ports.userUnitOfWork,
+      ),
     refresh: (input) =>
       Refresh.execute(ports.sessions, ports.users, ports.tokens, ports.clock, input),
     revokeSession: (input) =>
@@ -428,9 +445,16 @@ export function createIdentityEngine(options: CreateIdentityEngineOptions): Iden
         ports.idempotency === undefined
           ? undefined
           : { store: ports.idempotency, unitOfWork: ports.companyUnitOfWork },
+        ports.userUnitOfWork,
       ),
     revokeAllSessions: (input) =>
-      RevokeAllSessions.execute(ports.sessions, ports.clock, input, ports.audit),
+      RevokeAllSessions.execute(
+        ports.sessions,
+        ports.clock,
+        input,
+        ports.audit,
+        ports.userUnitOfWork,
+      ),
     createCompany: (input) =>
       CreateCompany.execute(
         ports.companies,
@@ -455,6 +479,8 @@ export function createIdentityEngine(options: CreateIdentityEngineOptions): Iden
         ports.pendingInvitations,
         ports.companyPermissions,
         catalog,
+        ports.companies,
+        ports.users,
         ports.companyUnitOfWork,
         ports.ids,
         ports.clock,
@@ -465,6 +491,17 @@ export function createIdentityEngine(options: CreateIdentityEngineOptions): Iden
       SuspendMember.execute(
         ports.memberships,
         ports.sessions,
+        ports.companies,
+        ports.companyUnitOfWork,
+        ports.clock,
+        input,
+        ports.audit,
+        ports.users,
+      ),
+    reactivateMember: (input) =>
+      ReactivateMember.execute(
+        ports.memberships,
+        ports.companies,
         ports.companyUnitOfWork,
         ports.clock,
         input,
@@ -475,6 +512,7 @@ export function createIdentityEngine(options: CreateIdentityEngineOptions): Iden
       RemoveMember.execute(
         ports.memberships,
         ports.sessions,
+        ports.companies,
         ports.companyUnitOfWork,
         ports.clock,
         input,
@@ -484,6 +522,8 @@ export function createIdentityEngine(options: CreateIdentityEngineOptions): Iden
     leaveCompany: (input) =>
       LeaveCompany.execute(
         ports.memberships,
+        ports.sessions,
+        ports.companies,
         ports.companyUnitOfWork,
         ports.clock,
         input,
@@ -494,6 +534,14 @@ export function createIdentityEngine(options: CreateIdentityEngineOptions): Iden
       SuspendCompany.execute(
         ports.companies,
         ports.sessions,
+        ports.companyUnitOfWork,
+        ports.clock,
+        input,
+        ports.audit,
+      ),
+    reactivateCompany: (input) =>
+      ReactivateCompany.execute(
+        ports.companies,
         ports.companyUnitOfWork,
         ports.clock,
         input,
@@ -511,6 +559,7 @@ export function createIdentityEngine(options: CreateIdentityEngineOptions): Iden
     transferOwnership: (input) =>
       TransferOwnership.execute(
         ports.memberships,
+        ports.companies,
         ports.companyUnitOfWork,
         ports.clock,
         input,
@@ -540,6 +589,8 @@ export function createIdentityEngine(options: CreateIdentityEngineOptions): Iden
         ports.invitations,
         ports.companyPermissions,
         catalog,
+        ports.companies,
+        ports.users,
         ports.companyUnitOfWork,
         ports.tokens,
         ports.ids,
@@ -555,6 +606,7 @@ export function createIdentityEngine(options: CreateIdentityEngineOptions): Iden
         ports.membershipExistence,
         ports.roles,
         ports.owners,
+        ports.companies,
         ports.invitations,
         ports.challenges,
         ports.companyPermissions,
@@ -574,6 +626,8 @@ export function createIdentityEngine(options: CreateIdentityEngineOptions): Iden
         ports.invitations,
         ports.companyPermissions,
         catalog,
+        ports.companies,
+        ports.users,
         ports.companyUnitOfWork,
         ports.tokens,
         ports.ids,
@@ -588,6 +642,8 @@ export function createIdentityEngine(options: CreateIdentityEngineOptions): Iden
         ports.invitations,
         ports.companyPermissions,
         catalog,
+        ports.companies,
+        ports.users,
         ports.companyUnitOfWork,
         ports.clock,
         input,
@@ -616,6 +672,8 @@ export function createIdentityEngine(options: CreateIdentityEngineOptions): Iden
         ports.memberships,
         ports.companyPermissions,
         catalog,
+        ports.companies,
+        ports.users,
         ports.companyUnitOfWork,
         ports.clock,
         input,
@@ -627,6 +685,8 @@ export function createIdentityEngine(options: CreateIdentityEngineOptions): Iden
         ports.memberships,
         ports.companyPermissions,
         catalog,
+        ports.companies,
+        ports.users,
         ports.companyUnitOfWork,
         ports.clock,
         input,
@@ -638,6 +698,8 @@ export function createIdentityEngine(options: CreateIdentityEngineOptions): Iden
         ports.memberships,
         ports.companyPermissions,
         catalog,
+        ports.companies,
+        ports.users,
         ports.companyUnitOfWork,
         ports.ids,
         ports.clock,
@@ -650,6 +712,8 @@ export function createIdentityEngine(options: CreateIdentityEngineOptions): Iden
         ports.memberships,
         ports.companyPermissions,
         catalog,
+        ports.companies,
+        ports.users,
         ports.companyUnitOfWork,
         ports.clock,
         input,
@@ -661,6 +725,8 @@ export function createIdentityEngine(options: CreateIdentityEngineOptions): Iden
         ports.memberships,
         ports.companyPermissions,
         catalog,
+        ports.companies,
+        ports.users,
         ports.companyUnitOfWork,
         ports.clock,
         input,
@@ -672,6 +738,8 @@ export function createIdentityEngine(options: CreateIdentityEngineOptions): Iden
         ports.memberships,
         ports.roles,
         catalog,
+        ports.companies,
+        ports.users,
         ports.companyUnitOfWork,
         ports.clock,
         input,
@@ -683,6 +751,8 @@ export function createIdentityEngine(options: CreateIdentityEngineOptions): Iden
         ports.memberships,
         ports.roles,
         catalog,
+        ports.companies,
+        ports.users,
         ports.companyUnitOfWork,
         ports.clock,
         input,
@@ -694,6 +764,7 @@ export function createIdentityEngine(options: CreateIdentityEngineOptions): Iden
       RenameCompany.execute(
         ports.companies,
         ports.memberships,
+        ports.users,
         ports.roles,
         ports.companyPermissions,
         catalog,
@@ -706,6 +777,7 @@ export function createIdentityEngine(options: CreateIdentityEngineOptions): Iden
       UpdateCompanySettings.execute(
         ports.companies,
         ports.memberships,
+        ports.users,
         ports.roles,
         ports.companyPermissions,
         catalog,

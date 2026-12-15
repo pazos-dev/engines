@@ -28,12 +28,12 @@ const SESSION_COLUMNS =
 
 /**
  * "Viva en `$2`" es el predicado de `Session.isActiveAt`, y nada mas: no revocada, no cerrada por
- * vencimiento y antes del primero de sus dos plazos. Se compara contra el instante que aporta el core y no
+ * vencimiento, emitida (`issued_at <= $2`) y antes del primero de sus dos plazos. Se compara contra el instante que aporta el core y no
  * contra `now()` de la base, porque dos relojes distintos son dos respuestas distintas. `closed_at is
  * null` no cambia el resultado —una fila cerrada esta vencida y la fecha ya la descarta— pero deja escrito
  * que una sesion cerrada no esta viva por ninguna de las dos razones.
  */
-const LIVE_SESSION = `revoked_at is null and closed_at is null and expires_at > $2 and absolute_expires_at > $2`;
+const LIVE_SESSION = `revoked_at is null and closed_at is null and issued_at <= $2 and expires_at > $2 and absolute_expires_at > $2`;
 
 /**
  * El repositorio de sesiones contra la tabla `session` (S2, S7, D33, D39).
@@ -156,6 +156,7 @@ export class PgSessionRepository implements SessionRepository {
         where id = $1
           and revoked_at is null
           and closed_at is null
+          and issued_at <= $2
           and expires_at > $2
           and absolute_expires_at > $2`,
       [sessionId.value, now],
@@ -176,6 +177,7 @@ export class PgSessionRepository implements SessionRepository {
           and user_id = $2
           and revoked_at is null
           and closed_at is null
+          and issued_at <= $3
           and expires_at > $3
           and absolute_expires_at > $3
         returning ${SESSION_COLUMNS}`,
@@ -192,6 +194,7 @@ export class PgSessionRepository implements SessionRepository {
         where company_id = $1
           and revoked_at is null
           and closed_at is null
+          and issued_at <= $2
           and expires_at > $2
           and absolute_expires_at > $2
         returning ${SESSION_COLUMNS}`,
@@ -214,6 +217,7 @@ export class PgSessionRepository implements SessionRepository {
           and token_hash = $2
           and revoked_at is null
           and closed_at is null
+          and issued_at <= $4
           and expires_at > $4
           and absolute_expires_at > $4`,
       [sessionId.value, previousTokenHash, companyId.value, now],
@@ -232,6 +236,7 @@ export class PgSessionRepository implements SessionRepository {
           and token_hash = $2
           and revoked_at is null
           and closed_at is null
+          and issued_at <= $3
           and expires_at > $3
           and absolute_expires_at > $3`,
       [

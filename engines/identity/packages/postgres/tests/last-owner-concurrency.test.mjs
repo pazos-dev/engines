@@ -217,6 +217,7 @@ integrationTest(
           RemoveMember.execute(
             adapter.memberships,
             adapter.sessions,
+            adapter.companies,
             adapter.companyWork,
             fixedClock(T0),
             {
@@ -250,11 +251,18 @@ integrationTest(
             fixedClock(T0),
             { userId: a.user.id },
           ),
-          LeaveCompany.execute(adapter.memberships, adapter.companyWork, fixedClock(T0), {
-            companyId: seeded.company.id,
-            ownerRoleId: seeded.ownerRole.id,
-            membershipId: b.membership.id.value,
-          }),
+          LeaveCompany.execute(
+            adapter.memberships,
+            adapter.sessions,
+            adapter.companies,
+            adapter.companyWork,
+            fixedClock(T0),
+            {
+              companyId: seeded.company.id,
+              ownerRoleId: seeded.ownerRole.id,
+              membershipId: b.membership.id.value,
+            },
+          ),
         ]);
 
         assert.ok(
@@ -279,12 +287,18 @@ integrationTest(
             fixedClock(T0),
             { userId: b.user.id },
           ),
-          TransferOwnership.execute(adapter.memberships, adapter.companyWork, fixedClock(T0), {
-            companyId: seeded.company.id,
-            ownerRoleId: seeded.ownerRole.id,
-            actor: actorOf(seeded.company.id, a.membership),
-            toMembershipId: b.membership.id.value,
-          }),
+          TransferOwnership.execute(
+            adapter.memberships,
+            adapter.companies,
+            adapter.companyWork,
+            fixedClock(T0),
+            {
+              companyId: seeded.company.id,
+              ownerRoleId: seeded.ownerRole.id,
+              actor: actorOf(seeded.company.id, a.membership),
+              toMembershipId: b.membership.id.value,
+            },
+          ),
         ]);
 
         assert.ok(

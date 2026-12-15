@@ -51,12 +51,13 @@ const OWNER_ACTOR = { companyId: COMPANY, userId: "user-1", membershipId: "membe
 function setup({ companies = [], memberships = [], maxUsers = 10 } = {}) {
   const journal = [];
   const membershipRepository = createMembershipRepository(memberships, { journal });
+  const companiesRepository = createCompanyRepository(companies, { journal });
 
   return {
     journal,
     clock: createClock(NOW),
     ids: createIdGenerator("id"),
-    companies: createCompanyRepository(companies, { journal }),
+    companies: companiesRepository,
     memberships: membershipRepository,
     membershipExistence: membershipRepository,
     sessions: createSessionRepository(),
@@ -143,7 +144,10 @@ test("a company transition the aggregate refuses returns no events and writes no
 });
 
 test("addMember returns a MemberJoined event for the membership it wrote", async () => {
-  const world = setup({ memberships: [anOwner()] });
+  const world = setup({
+    companies: [buildCompany({ id: COMPANY })],
+    memberships: [anOwner()],
+  });
 
   const { membership, events } = await AddMember.execute(
     world.memberships,
@@ -154,6 +158,8 @@ test("addMember returns a MemberJoined event for the membership it wrote", async
     world.invitations,
     world.companyPermissions,
     world.catalog,
+    world.companies,
+    world.users,
     world.unitOfWork,
     world.ids,
     world.clock,
@@ -175,12 +181,14 @@ test("addMember returns a MemberJoined event for the membership it wrote", async
 
 test("removeMember returns a MemberRemoved event for the membership it removed", async () => {
   const world = setup({
+    companies: [buildCompany({ id: COMPANY })],
     memberships: [anOwner(), buildMembership({ id: "membership-2", userId: "user-2" })],
   });
 
   const { membership, events } = await RemoveMember.execute(
     world.memberships,
     world.sessions,
+    world.companies,
     world.unitOfWork,
     world.clock,
     {
@@ -199,11 +207,14 @@ test("removeMember returns a MemberRemoved event for the membership it removed",
 
 test("leaveCompany returns a MemberRemoved event for the membership that left", async () => {
   const world = setup({
+    companies: [buildCompany({ id: COMPANY })],
     memberships: [anOwner(), buildMembership({ id: "membership-2", userId: "user-2" })],
   });
 
   const { membership, events } = await LeaveCompany.execute(
     world.memberships,
+    world.sessions,
+    world.companies,
     world.unitOfWork,
     world.clock,
     { companyId: COMPANY, ownerRoleId: OWNER_ROLE, membershipId: "membership-2" },
@@ -216,6 +227,7 @@ test("leaveCompany returns a MemberRemoved event for the membership that left", 
 
 test("transferOwnership returns OwnershipTransferred with both ends of the handover", async () => {
   const world = setup({
+    companies: [buildCompany({ id: COMPANY })],
     memberships: [
       anOwner("membership-1", "user-1"),
       buildMembership({ id: "membership-2", userId: "user-2" }),
@@ -224,6 +236,7 @@ test("transferOwnership returns OwnershipTransferred with both ends of the hando
 
   const { events } = await TransferOwnership.execute(
     world.memberships,
+    world.companies,
     world.unitOfWork,
     world.clock,
     {

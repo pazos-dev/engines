@@ -4,12 +4,16 @@ import { CompanyId, MembershipId, RoleId } from "../../domain/shared/index.js";
 import { AuditEntry, IdentityEvents } from "../shared/index.js";
 import type { AuditWriter, Clock, IdentityEvent } from "../shared/index.js";
 import type { UserRepository } from "../identity/ports.js";
+import type { SessionRepository } from "../session/index.js";
+import { requireActiveCompany } from "./company-guard.js";
+import { CompanyManagementError } from "./errors.js";
 import {
   loadCompanyMemberships,
   persistChangedMemberships,
   requireMembership,
 } from "./membership-collection.js";
-import type { CompanyUnitOfWork, MembershipRepository } from "./ports.js";
+import type { CompanyRepository, CompanyUnitOfWork, MembershipRepository } from "./ports.js";
+import { recordSessionRevocations, sessionRevokedEvents } from "./session-revocation.js";
 
 /** Quien se va: su membresia en la compania que abandona. */
 export interface LeaveCompanyInput {
@@ -50,6 +54,8 @@ export class LeaveCompany {
 
   static async execute(
     memberships: MembershipRepository,
+    sessions: SessionRepository,
+    companies: CompanyRepository,
     unitOfWork: CompanyUnitOfWork,
     clock: Clock,
     input: LeaveCompanyInput,
@@ -63,6 +69,7 @@ export class LeaveCompany {
 
     try {
       return await unitOfWork.runLocked(companyId, async () => {
+        await requireActiveCompany(companies, companyId);
         const collection = await loadCompanyMemberships(memberships, companyId, ownerRoleId, users);
         leavingUserId = collection.find(membershipId)?.userId.value;
         const next = collection.leave(membershipId);
@@ -71,6 +78,15 @@ export class LeaveCompany {
         await persistChangedMemberships(memberships, collection, next);
 
         const now = clock.now();
+        const revoked = await sessions.revokeByCompanyAndUser(companyId, left.userId, now);
+
+        await recordSessionRevocations(
+          audit,
+          revoked,
+          now.getTime(),
+          input.correlationId,
+          leavingUserId,
+        );
         await audit?.record(
           AuditEntry.accepted({
             action: "member.removed",
@@ -92,11 +108,12 @@ export class LeaveCompany {
               userId: left.userId.value,
               occurredAt: now.getTime(),
             }),
+            ...sessionRevokedEvents(revoked, now.getTime()),
           ),
         };
       });
     } catch (error) {
-      if (error instanceof OwnershipError) {
+      if (error instanceof OwnershipError || error instanceof CompanyManagementError) {
         await audit?.record(
           AuditEntry.rejected({
             action: "member.removed",

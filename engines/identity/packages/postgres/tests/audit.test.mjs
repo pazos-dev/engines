@@ -264,6 +264,7 @@ integrationTest(
           SuspendMember.execute(
             adapter.memberships,
             adapter.sessions,
+            adapter.companies,
             adapter.companyWork,
             fixedClock(T0),
             {

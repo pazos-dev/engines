@@ -118,6 +118,11 @@ export class ActorContextError extends ApplicationError {
     );
   }
 
+  /** L15/S3: el usuario del actor esta suspendido o dado de baja y no puede operar. */
+  static inactiveUser(): ActorContextError {
+    return new ActorContextError("the user of the actor is not active", "ActorUserNotActiveError");
+  }
+
   /** L15: una membresia suspendida o dada de baja no actua, ni para administrar privilegios. */
   static inactive(): ActorContextError {
     return new ActorContextError(

@@ -15,7 +15,9 @@ import {
 import { createCompanyPermissionRepository } from "./authorization-fakes.mjs";
 import { createIdentityChallengeRepository } from "./challenge-fakes.mjs";
 import {
+  buildCompany,
   buildMembership,
+  createCompanyRepository,
   createCompanyUnitOfWork,
   createMembershipRepository,
 } from "./company-fakes.mjs";
@@ -182,6 +184,10 @@ export function createInvitationWorld({
   actor,
   audit,
   idempotencyStore,
+  companies = [
+    buildCompany({ id: COMPANY }),
+    buildCompany({ id: "company-2", name: "Other", slug: "other" }),
+  ],
 } = {}) {
   const journal = [];
   const clock = createClock(now);
@@ -196,6 +202,19 @@ export function createInvitationWorld({
   ]);
 
   const membershipRepository = createMembershipRepository([owner, ...memberships], { journal });
+  const defaultUsers = [
+    buildUser({ id: OWNER_USER, email: "owner@example.com" }),
+    buildUser({ id: "user-1", email: "user-one@example.com" }),
+    buildUser({ id: "user-2", email: "user-two@example.com" }),
+    buildUser({ id: "user-3", email: "user-three@example.com" }),
+  ];
+  const byId = new Map(defaultUsers.map((user) => [user.id.value, user]));
+
+  for (const user of users) {
+    byId.set(user.id.value, user);
+  }
+
+  const allUsers = [...byId.values()];
   const world = {
     journal,
     clock,
@@ -204,7 +223,8 @@ export function createInvitationWorld({
     ids: createIdGenerator("id"),
     tokens: createTokenGenerator(),
     catalog,
-    users: createUserRepository(users),
+    companies: createCompanyRepository(companies, { journal }),
+    users: createUserRepository(allUsers),
     memberships: membershipRepository,
     membershipExistence: membershipRepository,
     roles: createRoleReader(
@@ -240,6 +260,8 @@ export function createInvitationWorld({
       world.invitations,
       world.companyPermissions,
       world.catalog,
+      world.companies,
+      world.users,
       world.unitOfWork,
       world.tokens,
       world.ids,
@@ -263,6 +285,8 @@ export function createInvitationWorld({
       world.invitations,
       world.companyPermissions,
       world.catalog,
+      world.companies,
+      world.users,
       world.unitOfWork,
       world.tokens,
       world.ids,
@@ -284,6 +308,8 @@ export function createInvitationWorld({
       world.invitations,
       world.companyPermissions,
       world.catalog,
+      world.companies,
+      world.users,
       world.unitOfWork,
       world.clock,
       {
@@ -302,6 +328,7 @@ export function createInvitationWorld({
       world.membershipExistence,
       world.roles,
       world.owners,
+      world.companies,
       world.invitations,
       world.challenges,
       world.companyPermissions,

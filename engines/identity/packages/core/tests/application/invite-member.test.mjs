@@ -62,6 +62,7 @@ test("inviteMember resolves the actor and reads the seat limit inside the compan
   // la escritura. Resolver el actor antes del bloqueo dejaria actuar a una membresia que ya no esta.
   assert.deepEqual(world.journal, [
     `lock:${COMPANY}`,
+    "company.findById",
     "membership.findByCompanyAndUser",
     "invitation.findPendingByEmail",
     "seat-limit.maxUsers",

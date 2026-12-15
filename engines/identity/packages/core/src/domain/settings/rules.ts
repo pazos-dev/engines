@@ -237,4 +237,37 @@ export class SettingsRules {
 
     return bytes;
   }
+
+  /**
+   * El largo en bytes de `jsonb::text` (el check de la base mide `octet_length(value::text)`, no el
+   * JSON compacto): PostgreSQL escribe un espacio despues de `:` y despues de `,`.
+   */
+  static jsonbTextByteLength(value: unknown): number {
+    return SettingsRules.utf8ByteLength(jsonbText(value));
+  }
+}
+
+function jsonbText(value: unknown): string {
+  if (value === null || value === undefined) {
+    return "null";
+  }
+
+  if (Array.isArray(value)) {
+    return `[${value.map((entry) => jsonbText(entry)).join(", ")}]`;
+  }
+
+  if (typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    const entries = Object.keys(record)
+      .filter((key) => record[key] !== undefined)
+      .map((key) => `${JSON.stringify(key)}: ${jsonbText(record[key])}`);
+
+    return `{${entries.join(", ")}}`;
+  }
+
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+    return JSON.stringify(value);
+  }
+
+  return "null";
 }

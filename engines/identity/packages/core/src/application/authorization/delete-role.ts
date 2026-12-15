@@ -1,7 +1,14 @@
 import type { Role } from "../../domain/role/index.js";
 import type { PermissionCatalog } from "../../domain/permission/index.js";
 import { CompanyId, RoleId } from "../../domain/shared/index.js";
-import type { CompanyUnitOfWork, MembershipRepository } from "../company/index.js";
+import type {
+  CompanyRepository,
+  CompanyUnitOfWork,
+  MembershipRepository,
+} from "../company/index.js";
+import type { UserRepository } from "../identity/ports.js";
+import { requireActiveCompany } from "../company/company-guard.js";
+import { CompanyManagementError } from "../company/index.js";
 import { AuditEntry } from "../shared/index.js";
 import type { AuditWriter, Clock } from "../shared/index.js";
 import type { ActorContextPorts, ActorContextProps } from "./actor-context.js";
@@ -60,6 +67,8 @@ export class DeleteRole {
     memberships: MembershipRepository,
     companyPermissions: CompanyPermissionRepository,
     catalog: PermissionCatalog,
+    companies: CompanyRepository,
+    users: UserRepository,
     unitOfWork: CompanyUnitOfWork,
     clock: Clock,
     input: DeleteRoleInput,
@@ -68,11 +77,12 @@ export class DeleteRole {
     const companyId = new CompanyId(input.companyId);
     const roleId = new RoleId(input.roleId);
     const ownerRoleId = new RoleId(input.ownerRoleId);
-    const ports: ActorContextPorts = { memberships, roles, companyPermissions, catalog };
+    const ports: ActorContextPorts = { users, memberships, roles, companyPermissions, catalog };
     let actorUserId: string | undefined;
 
     try {
       return await unitOfWork.runLocked(companyId, async () => {
+        await requireActiveCompany(companies, companyId);
         const actor = await resolveActorContext(ports, input.actor, companyId);
         actorUserId = actor.userId.value;
         const role = await requireCompanyRole(roles, companyId, roleId);
@@ -104,7 +114,11 @@ export class DeleteRole {
         return { role };
       });
     } catch (error) {
-      if (error instanceof ActorContextError || error instanceof RoleManagementError) {
+      if (
+        error instanceof ActorContextError ||
+        error instanceof RoleManagementError ||
+        error instanceof CompanyManagementError
+      ) {
         await audit?.record(
           AuditEntry.rejected({
             action: "role.deleted",

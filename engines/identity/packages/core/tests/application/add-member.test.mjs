@@ -4,12 +4,20 @@ import test from "node:test";
 import { AddMember, Membership, PermissionCatalog, RemoveMember } from "../../dist/index.js";
 import { createCompanyPermissionRepository } from "./authorization-fakes.mjs";
 import {
+  buildCompany,
   buildMembership,
   createBarrier,
+  createCompanyRepository,
   createCompanyUnitOfWork,
   createMembershipRepository,
 } from "./company-fakes.mjs";
-import { createClock, createIdGenerator, createSessionRepository } from "./fakes.mjs";
+import {
+  buildUser,
+  createClock,
+  createIdGenerator,
+  createSessionRepository,
+  createUserRepository,
+} from "./fakes.mjs";
 import { createRoleReader } from "./role-reader-fakes.mjs";
 import {
   createPendingInvitationReader,
@@ -58,6 +66,15 @@ function setup({ maxUsers = 10, memberships = [], pending = 0, barrier, roles, a
       roles ?? [{ id: OWNER_ROLE }, { id: "r-member" }, { id: "r-accountant" }],
     ),
     companyPermissions: createCompanyPermissionRepository(),
+    companies: createCompanyRepository([buildCompany({ id: COMPANY })], { journal }),
+    users: createUserRepository([
+      buildUser({ id: OWNER_USER, email: "owner@example.com" }),
+      buildUser({ id: "user-1", email: "user-one@example.com" }),
+      buildUser({ id: "user-2", email: "user-two@example.com" }),
+      buildUser({ id: "user-a", email: "user-a@example.com" }),
+      buildUser({ id: "user-b", email: "user-b@example.com" }),
+      buildUser({ id: "user-new", email: "new@example.com" }),
+    ]),
     catalog: CATALOG,
     unitOfWork: createCompanyUnitOfWork({ journal, barrier }),
     seats: createSeatLimitReader(maxUsers, { journal }),
@@ -81,6 +98,8 @@ function setup({ maxUsers = 10, memberships = [], pending = 0, barrier, roles, a
       world.invitations,
       world.companyPermissions,
       world.catalog,
+      world.companies,
+      world.users,
       world.unitOfWork,
       world.ids,
       world.clock,
@@ -95,15 +114,22 @@ function setup({ maxUsers = 10, memberships = [], pending = 0, barrier, roles, a
     );
 
   world.remove = (input = {}) =>
-    RemoveMember.execute(world.memberships, world.sessions, world.unitOfWork, world.clock, {
-      companyId: COMPANY,
-      ownerRoleId: OWNER_ROLE,
-      membershipId: "membership-2",
-      ...input,
-      actor: Object.hasOwn(input, "actor")
-        ? input.actor
-        : { companyId: COMPANY, userId: "user-1", membershipId: "membership-1" },
-    });
+    RemoveMember.execute(
+      world.memberships,
+      world.sessions,
+      world.companies,
+      world.unitOfWork,
+      world.clock,
+      {
+        companyId: COMPANY,
+        ownerRoleId: OWNER_ROLE,
+        membershipId: "membership-2",
+        ...input,
+        actor: Object.hasOwn(input, "actor")
+          ? input.actor
+          : { companyId: COMPANY, userId: "user-1", membershipId: "membership-1" },
+      },
+    );
 
   /** Los asientos ocupados hoy, contados como manda D19/D26. */
   world.seatsInUse = () =>
@@ -152,6 +178,7 @@ test("addMember resolves the actor and reads the seat limit inside the company l
   // las dos, o que actue una membresia que ya no esta activa.
   assert.deepEqual(world.journal, [
     `lock:${COMPANY}`,
+    "company.findById",
     "membership.findByCompanyAndUser",
     "seat-limit.maxUsers",
     "seat-usage.countOccupied",

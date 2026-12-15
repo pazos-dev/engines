@@ -14,6 +14,7 @@ import {
 } from "../../dist/index.js";
 import { createRoleRepository } from "./authorization-fakes.mjs";
 import {
+  buildCompany,
   buildMembership,
   createCompanyRepository,
   createCompanyUnitOfWork,
@@ -284,6 +285,7 @@ test("transferOwnership replays the changed membership references without moving
   );
   const world = {
     memberships,
+    companies: createCompanyRepository([buildCompany({ id: COMPANY })]),
     clock: createClock(),
     unitOfWork: createCompanyUnitOfWork({ journal }),
   };
@@ -297,6 +299,7 @@ test("transferOwnership replays the changed membership references without moving
   const run = (overrides = {}) =>
     TransferOwnership.execute(
       world.memberships,
+      world.companies,
       world.unitOfWork,
       world.clock,
       { ...input, ...overrides },

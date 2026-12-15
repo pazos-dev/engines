@@ -164,9 +164,10 @@ export interface UserUnitOfWork {
   /**
    * La misma unidad de trabajo, con la fila del usuario tomada hasta que `work` termine (S4, S6).
    *
-   * El bloqueo es de la fila —`FOR UPDATE` sobre `user(id)` en el adaptador, no un mutex del
-   * proceso—, asi que serializa contra cualquier otra transaccion que pida la misma fila, venga del
-   * proceso que venga. Un login que emite la sesion unica del usuario y una baja que lo suspende no
+   * El bloqueo es de la fila —`FOR NO KEY UPDATE` sobre `user(id)` en el adaptador (T22), no un mutex
+   * del proceso—, asi que serializa contra cualquier otra transaccion que pida la misma fila, venga
+   * del proceso que venga. La fuerza compatible con el `FOR KEY SHARE` de las FK de auditoria evita el
+   * deadlock 40P01 con las mutaciones de compania. Un login que emite la sesion unica del usuario y una baja que lo suspende no
    * pueden intercalarse a la mitad.
    *
    * El bloqueo **no** vuelve fresca la lectura que se hizo afuera: lo unico que garantiza es que nada
@@ -244,14 +245,15 @@ export interface IdentityChallengeRepository {
  * servidor.
  *
  * Lo que serializa es este adaptador tomando
- * `SELECT id FROM "user" WHERE id = $1 FOR UPDATE` **antes** del trabajo, igual que D16 lo hace con la
- * fila de la compania. El que llega segundo espera a que el primero commitee, y cuando entra ya ve la
+ * `SELECT id FROM "user" WHERE id = $1 FOR NO KEY UPDATE` **antes** del trabajo, igual que D16 lo hace
+ * con la fila de la compania. Esa fuerza (T22) serializa escritores sin chocar con el `FOR KEY SHARE`
+ * de las FK de auditoria que antes cerraban el ciclo usuario -> compania -> usuario (40P01). El que llega segundo espera a que el primero commitee, y cuando entra ya ve la
  * sesion que el primero dejo: la revoca normalmente y su alta pasa. El resultado es el de S7 —una sola
  * viva, la ultima— sin un solo `catch` sobre el error del unico.
  *
  * `runLocked` es atomicidad **mas** el bloqueo del usuario, y el trabajo corre entero adentro: la lectura
  * de la viva, la revocacion, el barrido de la que vencio y el alta. Un usuario sin fila falla en vez de
- * correr sin bloqueo, porque un `FOR UPDATE` que no bloqueo nada es peor que un error.
+ * correr sin bloqueo, porque un `FOR NO KEY UPDATE` que no bloqueo nada es peor que un error.
  *
  * No hay `run` sin bloqueo a proposito: el unico uso de este puerto es el login, y ofrecer la variante sin
  * serializar es ofrecer la carrera. El bloqueo es **por usuario** y no global: dos personas distintas

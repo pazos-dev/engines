@@ -36,6 +36,7 @@ function removing(adapter, companyId, ownerRoleId, target, actor) {
   return RemoveMember.execute(
     adapter.memberships,
     adapter.sessions,
+    adapter.companies,
     adapter.companyWork,
     fixedClock(T0),
     {

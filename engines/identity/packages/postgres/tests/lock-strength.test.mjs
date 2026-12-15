@@ -172,6 +172,7 @@ integrationTest(
           RenameCompany.execute(
             adapter.companies,
             adapter.memberships,
+            adapter.users,
             adapter.roles,
             adapter.companyPermissions,
             CATALOG,

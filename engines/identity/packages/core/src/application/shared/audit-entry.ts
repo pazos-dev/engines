@@ -17,6 +17,19 @@
  * terminan las contrasenas y los tokens.
  */
 
+import { ApplicationError } from "./errors/application-error.js";
+
+/** Raiz de los errores de la entrada de auditoria. */
+export class AuditEntryError extends ApplicationError {
+  /** El `correlation_id` persistido tiene un check de 1..200 caracteres en la base (A6). */
+  static invalidCorrelationId(length: number): AuditEntryError {
+    return new AuditEntryError(
+      `the audit correlation id must be between 1 and 200 characters, got ${length}`,
+      "InvalidAuditCorrelationIdError",
+    );
+  }
+}
+
 /** Un campo que cambio, con los dos extremos en texto. */
 export interface AuditChange {
   readonly field: string;
@@ -57,9 +70,10 @@ export type AuditAcceptedProps = Omit<AuditEntryProps, "result">;
 /**
  * La entrada, congelada al construirla.
  *
- * El constructor no valida la forma: los tipos ya la exigen en tiempo de compilacion y una entrada
- * mal armada la arma el adaptador, que es quien tiene el dato. Lo que si hace es **congelar** —la
- * entrada y la lista de cambios— para que quien la reciba no pueda reescribir lo que ya se audito.
+ * El constructor valida el largo de `correlationId` (1..200) porque la base tiene ese check: una
+ * entrada con un valor invalido se rechaza con nombre antes de llegar a un `23514` crudo. Ademas
+ * **congela** la entrada y la lista de cambios para que quien la reciba no pueda reescribir lo que ya
+ * se audito.
  *
  * Las dos reglas que el adaptador tiene que honrar estan en la documentacion de `AuditWriter`.
  */
@@ -93,6 +107,12 @@ export class AuditEntry {
     }
 
     if (props.correlationId !== undefined) {
+      const length = typeof props.correlationId === "string" ? [...props.correlationId].length : 0;
+
+      if (typeof props.correlationId !== "string" || length < 1 || length > 200) {
+        throw AuditEntryError.invalidCorrelationId(length);
+      }
+
       this.correlationId = props.correlationId;
     }
 

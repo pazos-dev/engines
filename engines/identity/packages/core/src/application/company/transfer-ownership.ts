@@ -11,12 +11,14 @@ import { runIdempotent } from "../idempotency/run-idempotent.js";
 import { safeText, safeTextList } from "../idempotency/safe-result.js";
 import { AuditEntry, IdentityEvents } from "../shared/index.js";
 import type { AuditWriter, Clock, IdentityEvent } from "../shared/index.js";
+import { requireActiveCompany } from "./company-guard.js";
+import { CompanyManagementError } from "./errors.js";
 import {
   loadCompanyMemberships,
   persistChangedMemberships,
   requireActorMembership,
 } from "./membership-collection.js";
-import type { CompanyUnitOfWork, MembershipRepository } from "./ports.js";
+import type { CompanyRepository, CompanyUnitOfWork, MembershipRepository } from "./ports.js";
 
 /** La transferencia: quien la cede, y quien la recibe, por membresia (A2, A3, S18). */
 export interface TransferOwnershipInput {
@@ -74,6 +76,7 @@ export class TransferOwnership {
 
   static async execute(
     memberships: MembershipRepository,
+    companies: CompanyRepository,
     unitOfWork: CompanyUnitOfWork,
     clock: Clock,
     input: TransferOwnershipInput,
@@ -109,6 +112,7 @@ export class TransferOwnership {
             store: idempotencyStore,
           },
           async () => {
+            await requireActiveCompany(companies, companyId);
             const collection = await loadCompanyMemberships(
               memberships,
               companyId,
@@ -175,7 +179,11 @@ export class TransferOwnership {
         );
       });
     } catch (error) {
-      if (error instanceof ActorContextError || error instanceof OwnershipError) {
+      if (
+        error instanceof ActorContextError ||
+        error instanceof OwnershipError ||
+        error instanceof CompanyManagementError
+      ) {
         await audit?.record(
           AuditEntry.rejected({
             action: "ownership.transferred",

@@ -133,6 +133,7 @@ function accepting(adapter, tokens = adapter.tokens) {
     adapter.membershipExistence,
     adapter.roles,
     adapter.owners,
+    adapter.companies,
     adapter.invitations,
     adapter.challenges,
     adapter.companyPermissions,

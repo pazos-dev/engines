@@ -9,12 +9,15 @@ import {
   AuthorizationError,
   resolveActorContext,
 } from "../authorization/index.js";
+import type { UserRepository } from "../identity/ports.js";
 import type { CompanyPermissionRepository, RolePermissionReader } from "../authorization/index.js";
 import type {
   CompanyRepository,
   CompanyUnitOfWork,
   MembershipRepository,
 } from "../company/index.js";
+import { requireActiveCompany } from "../company/company-guard.js";
+import { CompanyManagementError } from "../company/index.js";
 import { AuditEntry, IdentityEvents } from "../shared/index.js";
 import type { AuditWriter, Clock, IdentityEvent } from "../shared/index.js";
 import { COMPANY_SETTINGS_WRITE_PERMISSION } from "./rename-company.js";
@@ -48,6 +51,7 @@ export class UpdateCompanySettings {
   static async execute(
     companies: CompanyRepository,
     memberships: MembershipRepository,
+    users: UserRepository,
     roles: RolePermissionReader,
     companyPermissions: CompanyPermissionRepository,
     catalog: PermissionCatalog,
@@ -57,11 +61,12 @@ export class UpdateCompanySettings {
     audit?: AuditWriter,
   ): Promise<UpdateCompanySettingsResult> {
     const companyId = new CompanyId(input.companyId);
-    const ports: ActorContextPorts = { memberships, roles, companyPermissions, catalog };
+    const ports: ActorContextPorts = { users, memberships, roles, companyPermissions, catalog };
     let actorUserId: string | undefined;
 
     try {
       return await unitOfWork.runLocked(companyId, async () => {
+        await requireActiveCompany(companies, companyId);
         const actor = await resolveActorContext(ports, input.actor, companyId);
         actorUserId = actor.userId.value;
         Authorization.require(actor.permissions, COMPANY_SETTINGS_WRITE_PERMISSION);
@@ -86,7 +91,11 @@ export class UpdateCompanySettings {
         return { settings: updated, events: IdentityEvents.of() };
       });
     } catch (error) {
-      if (error instanceof ActorContextError || error instanceof AuthorizationError) {
+      if (
+        error instanceof ActorContextError ||
+        error instanceof AuthorizationError ||
+        error instanceof CompanyManagementError
+      ) {
         await audit?.record(
           AuditEntry.rejected({
             action: "company.settings_updated",

@@ -3,7 +3,9 @@ import test from "node:test";
 
 import { OwnershipError, TransferOwnership } from "../../dist/index.js";
 import {
+  buildCompany,
   buildMembership,
+  createCompanyRepository,
   createCompanyUnitOfWork,
   createMembershipRepository,
 } from "./company-fakes.mjs";
@@ -125,11 +127,12 @@ function transferWorld(memberships) {
     journal,
     clock: createClock(),
     memberships: createMembershipRepository(memberships, { journal }),
+    companies: createCompanyRepository([buildCompany({ id: COMPANY })]),
     unitOfWork: createCompanyUnitOfWork({ journal }),
   };
 
   world.transfer = (input = {}) =>
-    TransferOwnership.execute(world.memberships, world.unitOfWork, world.clock, {
+    TransferOwnership.execute(world.memberships, world.companies, world.unitOfWork, world.clock, {
       companyId: COMPANY,
       ownerRoleId: OWNER_ROLE,
       toMembershipId: "membership-2",
