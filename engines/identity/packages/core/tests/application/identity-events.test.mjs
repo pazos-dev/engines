@@ -185,9 +185,9 @@ test("logout returns a SessionRevoked event for the session the token identified
   const event = onlyEvent(events);
 
   assert.equal(event.type, "SessionRevoked");
-  assert.equal(event.sessionId, session.id.value);
-  assert.equal(event.userId, session.userId.value);
-  assert.equal(event.companyId, session.companyId.value);
+  assert.equal(event.sessionId, session.id);
+  assert.equal(event.userId, session.userId);
+  assert.equal(event.companyId, session.companyId);
   assertCarriesNoSecret(events, [TOKEN, await world.tokens.hash(TOKEN)]);
 });
 
@@ -202,7 +202,7 @@ test("revokeSession returns a SessionRevoked event for the actor's own session",
   const event = onlyEvent(events);
 
   assert.equal(event.type, "SessionRevoked");
-  assert.equal(event.sessionId, session.id.value);
+  assert.equal(event.sessionId, session.id);
   assert.equal(event.occurredAt, NOW.getTime());
 });
 

@@ -31,9 +31,9 @@ test("inviteMember audits the accepted invitation without email or token", async
   assert.equal(invited[0].actorUserId, OWNER_USER);
   assert.equal(invited[0].companyId, "company-1");
   assert.equal(invited[0].resourceType, "invitation");
-  assert.equal(invited[0].resourceId, result.invitation.id.value);
+  assert.equal(invited[0].resourceId, result.invitation.id);
   assert.equal(invited[0].correlationId, "corr-invite");
-  assertClean(audit.entries, [INVITED, result.token, result.invitation.tokenHash]);
+  assertClean(audit.entries, [INVITED, result.token, await world.tokens.hash(result.token)]);
 });
 
 test("inviteMember audits the denied escalation", async () => {
@@ -72,14 +72,14 @@ test("resendInvitation, revokeInvitation and acceptInvitation are audited withou
   const resentEntry = audit.of("invitation.resent", "accepted");
   assert.equal(resentEntry.length, 1);
   assert.equal(resentEntry[0].companyId, "company-1");
-  assert.equal(resentEntry[0].resourceId, resent.invitation.id.value);
+  assert.equal(resentEntry[0].resourceId, resent.invitation.id);
   assert.equal(resentEntry[0].correlationId, "corr-resend");
-  assertClean(audit.entries, [INVITED, resent.token, resent.invitation.tokenHash]);
+  assertClean(audit.entries, [INVITED, resent.token, await world.tokens.hash(resent.token)]);
 
-  await world.revoke({ invitationId: resent.invitation.id.value, correlationId: "corr-revoke" });
+  await world.revoke({ invitationId: resent.invitation.id, correlationId: "corr-revoke" });
   const revoked = audit.of("invitation.revoked", "accepted");
   assert.equal(revoked.length, 1);
-  assert.equal(revoked[0].resourceId, resent.invitation.id.value);
+  assert.equal(revoked[0].resourceId, resent.invitation.id);
   assert.equal(revoked[0].correlationId, "corr-revoke");
 
   const accepting = createInvitationWorld({ audit });
@@ -88,13 +88,13 @@ test("resendInvitation, revokeInvitation and acceptInvitation are audited withou
   const acceptedEntry = audit.of("invitation.accepted", "accepted");
   assert.equal(acceptedEntry.length, 1);
   assert.equal(acceptedEntry[0].companyId, "company-1");
-  assert.equal(acceptedEntry[0].resourceId, accepted.invitation.id.value);
+  assert.equal(acceptedEntry[0].resourceId, accepted.invitation.id);
   assert.equal(acceptedEntry[0].actorUserId, accepted.user.id.value);
   assert.equal(acceptedEntry[0].correlationId, "corr-accept");
   assertClean(audit.entries, [
     INVITED,
     INVITED_TOKEN,
     accepted.emailVerificationToken ?? "",
-    accepted.invitation.tokenHash,
+    await accepting.tokens.hash(INVITED_TOKEN),
   ]);
 });

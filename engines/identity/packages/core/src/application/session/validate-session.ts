@@ -1,4 +1,4 @@
-import type { Session } from "../../domain/session/index.js";
+import type { SessionView } from "../../domain/session/index.js";
 import type { Clock, TokenGenerator } from "../shared/index.js";
 import type { UserRepository } from "../identity/index.js";
 import { requireActiveUser, requireLiveSession } from "./live-session.js";
@@ -16,7 +16,7 @@ export interface ValidateSessionInput {
  * agregar despues (la compania activa, un permiso, un evento) entra sin romper la firma.
  */
 export interface SessionValidationResult {
-  readonly session: Session;
+  readonly session: SessionView;
 }
 
 /**
@@ -49,6 +49,6 @@ export class ValidateSession {
     const { session } = await requireLiveSession(sessions, tokens, clock, input.token);
     await requireActiveUser(users, session);
 
-    return { session };
+    return { session: session.toView() };
   }
 }

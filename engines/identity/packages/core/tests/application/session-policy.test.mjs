@@ -94,17 +94,14 @@ test("the default session policy is one live session that keeps today's revoke-o
   world.clock.advance(1000);
   const second = await login(world, { deviceLabel: "laptop" });
 
-  assert.equal(
-    world.sessions.byId(first.session.id.value).revokedAt.getTime(),
-    NOW.getTime() + 1000,
-  );
+  assert.equal(world.sessions.byId(first.session.id).revokedAt.getTime(), NOW.getTime() + 1000);
   assert.deepEqual(
-    (await list(world)).sessions.map((session) => session.id.value),
-    [second.session.id.value],
+    (await list(world)).sessions.map((session) => session.id),
+    [second.session.id],
   );
   assert.deepEqual(
     second.events.map((event) => event.sessionId),
-    [first.session.id.value],
+    [first.session.id],
   );
 });
 
@@ -116,15 +113,19 @@ test("a policy of two keeps both live sessions with independent tokens", async (
   world.clock.advance(1000);
   const second = await login(world, { deviceLabel: "laptop" }, policy);
 
-  assert.notEqual(first.session.id.value, second.session.id.value);
+  assert.notEqual(first.session.id, second.session.id);
   assert.notEqual(first.token, second.token);
-  assert.notEqual(first.session.tokenHash, second.session.tokenHash);
-  assert.equal(world.sessions.byId(first.session.id.value).revokedAt, undefined);
-  assert.equal(world.sessions.byId(second.session.id.value).revokedAt, undefined);
+  assert.equal(Object.hasOwn(first.session, "tokenHash"), false);
+  assert.notEqual(
+    world.sessions.byId(first.session.id).tokenHash,
+    world.sessions.byId(second.session.id).tokenHash,
+  );
+  assert.equal(world.sessions.byId(first.session.id).revokedAt, undefined);
+  assert.equal(world.sessions.byId(second.session.id).revokedAt, undefined);
   assert.deepEqual(second.events, []);
   assert.deepEqual(
-    (await list(world)).sessions.map((session) => session.id.value),
-    [second.session.id.value, first.session.id.value],
+    (await list(world)).sessions.map((session) => session.id),
+    [second.session.id, first.session.id],
   );
 });
 
@@ -134,12 +135,12 @@ test("a policy of three keeps all three live sessions", async () => {
   const issued = [];
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    issued.push((await login(world, {}, policy)).session.id.value);
+    issued.push((await login(world, {}, policy)).session.id);
     world.clock.advance(1000);
   }
 
   assert.deepEqual(
-    (await list(world)).sessions.map((session) => session.id.value),
+    (await list(world)).sessions.map((session) => session.id),
     issued.toReversed(),
   );
 });
@@ -154,19 +155,16 @@ test("revoke-oldest evicts the oldest live session when the cap is reached", asy
   world.clock.advance(1000);
   const newest = await login(world, {}, policy);
 
-  assert.equal(
-    world.sessions.byId(oldest.session.id.value).revokedAt.getTime(),
-    NOW.getTime() + 2000,
-  );
-  assert.equal(world.sessions.byId(middle.session.id.value).revokedAt, undefined);
-  assert.equal(world.sessions.byId(newest.session.id.value).revokedAt, undefined);
+  assert.equal(world.sessions.byId(oldest.session.id).revokedAt.getTime(), NOW.getTime() + 2000);
+  assert.equal(world.sessions.byId(middle.session.id).revokedAt, undefined);
+  assert.equal(world.sessions.byId(newest.session.id).revokedAt, undefined);
   assert.deepEqual(
-    (await list(world)).sessions.map((session) => session.id.value),
-    [newest.session.id.value, middle.session.id.value],
+    (await list(world)).sessions.map((session) => session.id),
+    [newest.session.id, middle.session.id],
   );
   assert.deepEqual(
     newest.events.map((event) => event.sessionId),
-    [oldest.session.id.value],
+    [oldest.session.id],
   );
 });
 
@@ -192,7 +190,7 @@ test("the reject policy throws the named error without writing a new session", a
   assert.equal(world.credentials.calls.resetLockout, writesBefore.resetLockout);
   assert.equal(world.tokens.calls.issue, writesBefore.issue);
   assert.equal(world.sessions.size(), 1);
-  assert.equal(world.sessions.byId(first.session.id.value).revokedAt, undefined);
+  assert.equal(world.sessions.byId(first.session.id).revokedAt, undefined);
 });
 
 test("expired sessions do not count against the limit", async () => {
@@ -211,8 +209,8 @@ test("expired sessions do not count against the limit", async () => {
   assert.equal(world.sessions.calls.revoke, 0);
   assert.equal(world.sessions.size(), 2);
   assert.deepEqual(
-    (await list(world)).sessions.map((live) => live.id.value),
-    [session.id.value],
+    (await list(world)).sessions.map((live) => live.id),
+    [session.id],
   );
 });
 
@@ -229,22 +227,16 @@ test("lowering the policy evicts enough old sessions on the next login", async (
   world.clock.advance(1000);
   const newest = await login(world, {}, low);
 
-  assert.equal(
-    world.sessions.byId(oldest.session.id.value).revokedAt.getTime(),
-    NOW.getTime() + 3000,
-  );
-  assert.equal(
-    world.sessions.byId(middle.session.id.value).revokedAt.getTime(),
-    NOW.getTime() + 3000,
-  );
-  assert.equal(world.sessions.byId(kept.session.id.value).revokedAt, undefined);
+  assert.equal(world.sessions.byId(oldest.session.id).revokedAt.getTime(), NOW.getTime() + 3000);
+  assert.equal(world.sessions.byId(middle.session.id).revokedAt.getTime(), NOW.getTime() + 3000);
+  assert.equal(world.sessions.byId(kept.session.id).revokedAt, undefined);
   assert.deepEqual(
-    (await list(world)).sessions.map((session) => session.id.value),
-    [newest.session.id.value, kept.session.id.value],
+    (await list(world)).sessions.map((session) => session.id),
+    [newest.session.id, kept.session.id],
   );
   assert.deepEqual(
     newest.events.map((event) => event.sessionId),
-    [oldest.session.id.value, middle.session.id.value],
+    [oldest.session.id, middle.session.id],
   );
 });
 
@@ -280,12 +272,12 @@ test("the device label is stored on the session and returned by listSessions", a
 
   assert.equal(first.session.deviceLabel, "mobile");
   assert.equal(second.session.deviceLabel, "pc");
-  assert.equal(world.sessions.byId(first.session.id.value).deviceLabel, "mobile");
+  assert.equal(world.sessions.byId(first.session.id).deviceLabel, "mobile");
   assert.deepEqual(
-    (await list(world)).sessions.map((session) => [session.id.value, session.deviceLabel]),
+    (await list(world)).sessions.map((session) => [session.id, session.deviceLabel]),
     [
-      [second.session.id.value, "pc"],
-      [first.session.id.value, "mobile"],
+      [second.session.id, "pc"],
+      [first.session.id, "mobile"],
     ],
   );
 });

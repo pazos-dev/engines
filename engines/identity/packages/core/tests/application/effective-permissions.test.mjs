@@ -8,6 +8,7 @@ import {
   createRoleRepository,
 } from "./authorization-fakes.mjs";
 import { buildMembership, createMembershipRepository } from "./company-fakes.mjs";
+import { createEffectivePermissionReader } from "./effective-permission-fakes.mjs";
 
 const CATALOG = new PermissionCatalog([
   { key: "inventory.stock.read" },
@@ -218,4 +219,116 @@ test("getEffectivePermissions refuses an invalid company or user id instead of d
   await rejectsWith(resolve(world, { companyId: "" }), "InvalidCompanyIdError");
   await rejectsWith(resolve(world, { companyId: null }), "InvalidCompanyIdError");
   await rejectsWith(resolve(world, { userId: "  " }), "InvalidUserIdError");
+});
+
+test("getEffectivePermissions resolves through the aggregate reader in one read", async () => {
+  const reader = createEffectivePermissionReader();
+  const membership = buildMembership({
+    companyId: "c-1",
+    userId: "u-1",
+    roleIds: ["r-1", "r-2"],
+  });
+
+  reader.put({
+    membership,
+    rolePermissionKeys: [
+      "contability.entry.write",
+      "inventory.stock.read",
+      "inventory.stock.retired",
+      "inventory.stock.transfer",
+    ],
+    effectivePermissionKeys: [
+      "contability.entry.write",
+      "inventory.stock.read",
+      "inventory.stock.transfer",
+    ],
+  });
+
+  const result = await GetEffectivePermissions.executeWithReader(reader, CATALOG, {
+    companyId: "c-1",
+    userId: "u-1",
+  });
+
+  assert.deepEqual(result.permissions.keys(), [
+    "contability.entry.write",
+    "inventory.stock.read",
+    "inventory.stock.transfer",
+  ]);
+  assert.deepEqual([...result.rolePermissionKeys].toSorted(), [
+    "contability.entry.write",
+    "inventory.stock.read",
+    "inventory.stock.retired",
+    "inventory.stock.transfer",
+  ]);
+  assert.equal(result.membership.id.value, "membership-1");
+  assert.deepEqual(reader.calls, { findByCompanyAndUser: 1 });
+  assert.deepEqual(reader.lastQuery.findByCompanyAndUser, {
+    companyId: "c-1",
+    userId: "u-1",
+  });
+});
+
+test("getEffectivePermissions with the aggregate reader intersects the host catalog", async () => {
+  const reader = createEffectivePermissionReader();
+
+  reader.put({
+    membership: buildMembership({ companyId: "c-1", userId: "u-1", roleIds: ["r-1"] }),
+    rolePermissionKeys: ["inventory.stock.read", "inventory.stock.unknown"],
+    effectivePermissionKeys: ["inventory.stock.read", "inventory.stock.unknown"],
+  });
+
+  const { permissions } = await GetEffectivePermissions.executeWithReader(reader, CATALOG, {
+    companyId: "c-1",
+    userId: "u-1",
+  });
+
+  assert.deepEqual(permissions.keys(), ["inventory.stock.read"]);
+});
+
+test("getEffectivePermissions with the aggregate reader denies inactive and missing memberships", async () => {
+  const reader = createEffectivePermissionReader();
+  const membership = buildMembership({
+    companyId: "c-1",
+    userId: "u-1",
+    status: "suspended",
+    roleIds: ["r-1"],
+  });
+
+  reader.put({
+    membership,
+    rolePermissionKeys: ["inventory.stock.read"],
+    effectivePermissionKeys: ["inventory.stock.read"],
+  });
+
+  const inactive = await GetEffectivePermissions.executeWithReader(reader, CATALOG, {
+    companyId: "c-1",
+    userId: "u-1",
+  });
+
+  assert.deepEqual(inactive.permissions.keys(), []);
+  assert.equal(inactive.permissions.membershipActive, false);
+  assert.deepEqual([...inactive.rolePermissionKeys], []);
+
+  const missing = await GetEffectivePermissions.executeWithReader(reader, CATALOG, {
+    companyId: "c-1",
+    userId: "user-2",
+  });
+
+  assert.deepEqual(missing.permissions.keys(), []);
+  assert.equal(missing.membership, null);
+  assert.equal(reader.calls.findByCompanyAndUser, 2);
+});
+
+test("getEffectivePermissions with the aggregate reader validates ids before reading", async () => {
+  const reader = createEffectivePermissionReader();
+
+  await rejectsWith(
+    GetEffectivePermissions.executeWithReader(reader, CATALOG, { companyId: "", userId: "u-1" }),
+    "InvalidCompanyIdError",
+  );
+  await rejectsWith(
+    GetEffectivePermissions.executeWithReader(reader, CATALOG, { companyId: "c-1", userId: " " }),
+    "InvalidUserIdError",
+  );
+  assert.equal(reader.calls.findByCompanyAndUser, 0);
 });

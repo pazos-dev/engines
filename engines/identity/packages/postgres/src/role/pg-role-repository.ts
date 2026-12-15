@@ -25,7 +25,13 @@ const ROLE_GROUP_BY = "group by r.id, r.company_id, r.name, r.is_system";
 const INSERT_PERMISSIONS = `insert into role_permission (company_id, role_id, permission_key)
   select $1, $2, unnest($3::text[])`;
 
-const DELETE_PERMISSIONS = "delete from role_permission where company_id = $1 and role_id = $2";
+const SELECT_PERMISSIONS =
+  "select permission_key from role_permission where company_id = $1 and role_id = $2 order by permission_key";
+
+const DELETE_PERMISSIONS =
+  "delete from role_permission where company_id = $1 and role_id = $2 and permission_key = any($3::text[])";
+
+const DELETE_ALL_PERMISSIONS = "delete from role_permission where company_id = $1 and role_id = $2";
 
 /**
  * El repositorio de roles contra `role` y `role_permission` (D17, S13, D20, D35).
@@ -33,17 +39,18 @@ const DELETE_PERMISSIONS = "delete from role_permission where company_id = $1 an
  * Toda lectura pide la compania, incluso `findByIds`: los ids de rol no son globales y dos filas con el
  * mismo id en inquilinos distintos no se mezclan aunque el codigo se olvide de filtrar (D35, L15).
  *
- * `insert` y `update` escriben el rol junto con su conjunto de claves, no un cambio incremental: el
- * agregado devuelve la lista completa y reescribirla es lo que hace que cambiar permisos sea un rol nuevo
- * escrito encima (S13). Una clave que el catalogo no registro la rechaza la clave foranea de
- * `role_permission` contra `permission(key)`; el adaptador no la valida dos veces.
+ * `insert` escribe el rol junto con su conjunto completo de claves. `update` difea
+ * `role_permission` (A13): borra solo las claves que salieron e inserta solo las que entraron, con
+ * sentencias parametrizadas; una clave que el catalogo no registro la rechaza la clave foranea de
+ * `role_permission` contra `permission(key)` y el adaptador no la valida dos veces.
  *
- * `delete` borra primero `role_permission` y despues el rol, y ese orden no es libre: la clave foranea de
- * `role_permission` no tiene cascada a proposito (D41), asi que el rol no se puede borrar con sus claves
- * adentro. El par de sentencias pertenece a la transaccion que abre la unidad de trabajo de la compania
- * —`DeleteRole` corre adentro (L28)—; fuera de ella, un borrado que la clave de `membership_role`
- * rechaza dejaria al rol sin sus claves. Si el rol todavia tiene miembros, el motor lo rechaza y el error
- * se propaga tal cual: es el hecho que el caso de uso ya explico antes de intentar (S16, D20).
+ * `delete` borra primero todas las claves del rol y despues el rol, y ese orden no es libre: la
+ * clave foranea de `role_permission` no tiene cascada a proposito (D41), asi que el rol no se puede
+ * borrar con sus claves adentro. El par de sentencias pertenece a la transaccion que abre la unidad
+ * de trabajo de la compania —`DeleteRole` corre adentro (L28)—; fuera de ella, un borrado que la
+ * clave de `membership_role` rechaza dejaria al rol sin sus claves. Si el rol todavia tiene miembros,
+ * el motor lo rechaza y el error se propaga tal cual: es el hecho que el caso de uso ya explico antes
+ * de intentar (S16, D20).
  *
  * `countMembers` cuenta **asignaciones** de `membership_role` y no miembros activos, porque una membresia
  * dada de baja sigue apuntando al rol y su clave foranea compuesta sigue ahi. Es un `COUNT`, no filas
@@ -122,12 +129,11 @@ export class PgRoleRepository implements RoleRepository {
       throw new RecordVanishedError("role", `${role.companyId.value}/${role.id.value}`);
     }
 
-    await this.#database.query(DELETE_PERMISSIONS, [role.companyId.value, role.id.value]);
-    await this.#writePermissions(role);
+    await this.#diffPermissions(role);
   }
 
   async delete(companyId: CompanyId, roleId: RoleId): Promise<void> {
-    await this.#database.query(DELETE_PERMISSIONS, [companyId.value, roleId.value]);
+    await this.#database.query(DELETE_ALL_PERMISSIONS, [companyId.value, roleId.value]);
 
     const { rowCount } = await this.#database.query(
       "delete from role where company_id = $1 and id = $2",
@@ -149,6 +155,29 @@ export class PgRoleRepository implements RoleRepository {
       role.id.value,
       [...role.permissionKeys],
     ]);
+  }
+
+  async #diffPermissions(role: Role): Promise<void> {
+    const { rows } = await this.#database.query<{ permission_key: string }>(SELECT_PERMISSIONS, [
+      role.companyId.value,
+      role.id.value,
+    ]);
+    const current = new Set(rows.map((row) => row.permission_key));
+    const next = new Set(role.permissionKeys);
+    const removed = [...current].filter((key) => !next.has(key)).toSorted();
+    const added = [...next].filter((key) => !current.has(key)).toSorted();
+
+    if (removed.length > 0) {
+      await this.#database.query(DELETE_PERMISSIONS, [
+        role.companyId.value,
+        role.id.value,
+        removed,
+      ]);
+    }
+
+    if (added.length > 0) {
+      await this.#database.query(INSERT_PERMISSIONS, [role.companyId.value, role.id.value, added]);
+    }
   }
 }
 

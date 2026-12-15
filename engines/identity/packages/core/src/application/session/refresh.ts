@@ -1,4 +1,4 @@
-import type { Session } from "../../domain/session/index.js";
+import type { SessionView } from "../../domain/session/index.js";
 import type { Clock, TokenGenerator } from "../shared/index.js";
 import type { UserRepository } from "../identity/index.js";
 import { requireActiveUser, requireLiveSession } from "./live-session.js";
@@ -17,7 +17,7 @@ export interface RefreshInput {
  * guardada solo tiene su hash (D39).
  */
 export interface RefreshResult {
-  readonly session: Session;
+  readonly session: SessionView;
   readonly token: string;
 }
 
@@ -61,6 +61,6 @@ export class Refresh {
       throw SessionValidationError.staleSession();
     }
 
-    return { session: rotated, token: issued.token };
+    return { session: rotated.toView(), token: issued.token };
   }
 }

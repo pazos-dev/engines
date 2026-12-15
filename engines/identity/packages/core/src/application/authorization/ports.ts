@@ -1,5 +1,6 @@
+import type { Membership } from "../../domain/membership/index.js";
 import type { Role } from "../../domain/role/index.js";
-import type { CompanyId, PermissionKey, RoleId } from "../../domain/shared/index.js";
+import type { CompanyId, PermissionKey, RoleId, UserId } from "../../domain/shared/index.js";
 import type { PermissionSyncPlan, StoredPermissionRow } from "./sync-plan.js";
 
 /**
@@ -12,6 +13,41 @@ import type { PermissionSyncPlan, StoredPermissionRow } from "./sync-plan.js";
  */
 export interface RolePermissionReader {
   findByIds(companyId: CompanyId, roleIds: readonly RoleId[]): Promise<readonly Role[]>;
+}
+
+/**
+ * La proyeccion agregada de permisos efectivos de una membresia (S12, T15).
+ *
+ * `rolePermissionKeys` es la union cruda de lo que nombran los roles de la membresia: incluye claves
+ * desactivadas y retiradas, porque la guarda anti-escalada necesita comparar contra lo que el rol
+ * define y no contra lo que concede (D21).
+ *
+ * `effectivePermissionKeys` es lo que la base concede hoy: solo claves cuyo `permission.status` es
+ * `active` y que la compania no desactivo en `company_disabled_permission`. La interseccion con el
+ * catalogo del host la sigue aplicando `PermissionContext` al construir el contexto.
+ */
+export interface EffectivePermissionsProjection {
+  readonly membership: Membership;
+  readonly rolePermissionKeys: readonly string[];
+  readonly effectivePermissionKeys: readonly string[];
+}
+
+/**
+ * Lectura agregada de membresia y permisos efectivos (S12, T15).
+ *
+ * Resuelve en **una sola** lectura lo que `MembershipRepository.findByCompanyAndUser`,
+ * `RolePermissionReader.findByIds` y `CompanyPermissionRepository.listDisabled` resolverian en tres
+ * viajes: la membresia con sus roles, la union cruda de claves de `role_permission` y la union
+ * efectiva que pasa por `permission` activo y resta `company_disabled_permission`.
+ *
+ * No cachea nada: cada llamada lee el estado actual, asi que un cambio de permisos o la revocacion de
+ * una sesion se ven en el siguiente request aunque haya varias instancias del backend (S12).
+ */
+export interface EffectivePermissionReader {
+  findByCompanyAndUser(
+    companyId: CompanyId,
+    userId: UserId,
+  ): Promise<EffectivePermissionsProjection | null>;
 }
 
 /**

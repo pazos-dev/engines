@@ -280,7 +280,7 @@ integrationTest(
         claiming(adapter, actor, company, ownerRole, "invite-concurrent", "guest@example.com");
 
       const results = await Promise.all([call(), call()]);
-      const snapshot = results.map((result) => result.invitation.id.value);
+      const snapshot = results.map((result) => result.invitation.id);
 
       assert.equal(snapshot[0], snapshot[1], "las dos respuestas apuntan a la misma invitacion");
       assert.equal(results.filter((result) => result.replayed === true).length, 1);
@@ -455,7 +455,7 @@ integrationTest(
       const first = await call();
       const replay = await call();
 
-      assert.equal(first.session.revokedAt.getTime(), at(1000).getTime());
+      assert.equal(first.session.revokedAt, at(1000).toISOString());
       assert.equal(replay.replayed, true);
       assert.equal(replay.sessionId, session.id.value);
       assert.equal(replay.companyId, company.id);

@@ -1,4 +1,5 @@
 import { Invitation } from "../../domain/invitation/index.js";
+import type { InvitationView } from "../../domain/invitation/index.js";
 import type { PermissionCatalog } from "../../domain/permission/index.js";
 import {
   CompanyId,
@@ -59,7 +60,7 @@ export interface InviteMemberInput {
  * envuelve la entidad para que los eventos de T13 (`MemberInvited`) entren sin cambiar la firma.
  */
 export interface InviteMemberResult {
-  readonly invitation: Invitation;
+  readonly invitation: InvitationView;
   /** El token crudo solo sale la primera vez; un replay de idempotencia no lo vuelve a exponer. */
   readonly token: string | null;
   /**
@@ -218,7 +219,7 @@ export class InviteMember {
             return {
               safe: { invitationId: invitation.id.value, companyId: companyId.value },
               result: {
-                invitation,
+                invitation: invitation.toView(),
                 token: issued.token,
                 events: IdentityEvents.of(
                   IdentityEvents.memberInvited({
@@ -243,7 +244,7 @@ export class InviteMember {
               throw IdempotencyError.replayUnavailable("inviteMember");
             }
 
-            return { invitation, token: null, events: [], replayed: true };
+            return { invitation: invitation.toView(), token: null, events: [], replayed: true };
           },
         );
       });

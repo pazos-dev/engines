@@ -1,8 +1,10 @@
 import {
   CompanyId,
+  resolveSessionPage,
   Session,
   SessionId,
   UserId,
+  type SessionPageRequest,
   type SessionRepository,
 } from "@pazos-dev/identity-core";
 
@@ -90,12 +92,29 @@ export class PgSessionRepository implements SessionRepository {
     return row === undefined ? null : toSession(row);
   }
 
-  async listActiveByUser(userId: UserId, now: Date): Promise<readonly Session[]> {
+  async listActiveByUser(
+    userId: UserId,
+    now: Date,
+    page?: SessionPageRequest,
+  ): Promise<readonly Session[]> {
+    if (page === undefined) {
+      const { rows } = await this.#database.query<SessionRow>(
+        `select ${SESSION_COLUMNS} from session
+         where user_id = $1 and ${LIVE_SESSION}
+         order by issued_at desc, id desc`,
+        [userId.value, now],
+      );
+
+      return rows.map(toSession);
+    }
+
+    const resolved = resolveSessionPage(page);
     const { rows } = await this.#database.query<SessionRow>(
       `select ${SESSION_COLUMNS} from session
        where user_id = $1 and ${LIVE_SESSION}
-       order by issued_at desc`,
-      [userId.value, now],
+       order by issued_at desc, id desc
+       limit $3 offset $4`,
+      [userId.value, now, resolved.limit, resolved.offset],
     );
 
     return rows.map(toSession);

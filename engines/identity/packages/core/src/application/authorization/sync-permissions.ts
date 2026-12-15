@@ -27,6 +27,12 @@ import { SyncRules } from "./sync-rules.js";
  * Devuelve el plan aplicado —vacio incluido— que es lo unico que el host necesita para saber si hubo algo
  * que hacer. No emite eventos (D36): esto no es un hecho del dominio, es el motor poniendose de acuerdo
  * con el registro que le dieron.
+ *
+ * En despliegues con versiones mezcladas de la aplicacion la sincronizacion sigue siendo idempotente:
+ * el upsert y el retiro convergen al mismo catalogo aunque dos instancias corran al arrancar, y una
+ * clave retirada deja de conceder en el acto porque la proyeccion agregada mira `permission.status`.
+ * Si el host agrega una cache entre requests, tiene que versionarla o invalidarla al aplicar este
+ * plan; el core no mantiene cache persistente (S12).
  */
 export class SyncPermissions {
   private constructor() {}

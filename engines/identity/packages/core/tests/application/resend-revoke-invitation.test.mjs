@@ -29,14 +29,16 @@ test("resendInvitation revokes the pending one and issues a new token", async ()
   assert.equal(world.invitations.byId("invitation-1").status, "revoked");
   assert.equal(world.invitations.byId("invitation-1").occupiesSeat, false);
   assert.equal(invitation.status, "pending");
-  assert.equal(invitation.email.value, "invited@example.com");
-  assert.deepEqual(
-    invitation.roleIds.map((roleId) => roleId.value),
-    ["r-accountant"],
+  assert.equal(invitation.email, "invited@example.com");
+  assert.deepEqual(invitation.roleIds, ["r-accountant"]);
+  assert.equal(Object.hasOwn(invitation, "tokenHash"), false);
+  const stored = world.invitations.byId(invitation.id);
+  assert.notEqual(world.invitations.byId("invitation-1").tokenHash, stored.tokenHash);
+  assert.equal(stored.tokenHash, await world.tokens.hash(token));
+  assert.equal(
+    new Date(invitation.expiresAt).getTime(),
+    world.clock.now().getTime() + INVITATION_TTL_MS,
   );
-  assert.notEqual(world.invitations.byId("invitation-1").tokenHash, invitation.tokenHash);
-  assert.equal(invitation.tokenHash, await world.tokens.hash(token));
-  assert.equal(invitation.expiresAt.getTime(), world.clock.now().getTime() + INVITATION_TTL_MS);
 });
 
 test("resendInvitation does not move the seat count and never reads the limit", async () => {
@@ -122,7 +124,7 @@ test("revokeInvitation frees the seat so the company can invite again", async ()
   const { invitation } = await world.revoke();
 
   assert.equal(invitation.status, "revoked");
-  assert.equal(invitation.occupiesSeat, false);
+  assert.equal(world.invitations.byId(invitation.id).occupiesSeat, false);
   assert.equal(world.invitations.pendingCount(COMPANY), 0);
 
   const second = await world.invite({ email: "second@example.com" });
@@ -242,7 +244,7 @@ test("resendInvitation records the new inviter and the revocation instant", asyn
   const old = world.invitations.byId("invitation-1");
   assert.equal(old.status, "revoked");
   assert.equal(old.revokedAt.getTime(), world.clock.now().getTime());
-  assert.equal(invitation.invitedByUserId.value, OWNER_USER);
+  assert.equal(invitation.invitedByUserId, OWNER_USER);
 });
 
 test("revokeInvitation requires the actor context and records the revocation", async () => {
@@ -259,6 +261,6 @@ test("revokeInvitation requires the actor context and records the revocation", a
   const { invitation } = await world.revoke();
 
   assert.equal(invitation.status, "revoked");
-  assert.equal(invitation.revokedAt.getTime(), world.clock.now().getTime());
-  assert.equal(invitation.invitedByUserId.value, OWNER_USER);
+  assert.equal(invitation.revokedAt, world.clock.now().toISOString());
+  assert.equal(invitation.invitedByUserId, OWNER_USER);
 });

@@ -4,7 +4,7 @@ import type { Email } from "../shared/value-objects/email.js";
 import type { InvitationId } from "../shared/value-objects/invitation-id.js";
 import { RoleId } from "../shared/value-objects/role-id.js";
 import { UserId } from "../shared/value-objects/user-id.js";
-import type { InvitationProps, InvitationStatus } from "./dto.js";
+import type { InvitationProps, InvitationStatus, InvitationView } from "./dto.js";
 import { InvitationError } from "./errors.js";
 import { InvitationRules } from "./rules.js";
 
@@ -136,6 +136,27 @@ export class Invitation {
     }
 
     return this.transitionTo("expired");
+  }
+
+  /** Vista serializable y redactada: nunca expone `tokenHash` (S19/A12). */
+  toView(): InvitationView {
+    return Object.freeze({
+      id: this.id.value,
+      companyId: this.companyId.value,
+      email: this.email.value,
+      roleIds: Object.freeze(this.roleIds.map((roleId) => roleId.value)),
+      status: this.status,
+      ...(this.invitedByUserId === undefined
+        ? {}
+        : { invitedByUserId: this.invitedByUserId.value }),
+      expiresAt: new Date(this.#expiresAt).toISOString(),
+      ...(this.#acceptedAt === undefined
+        ? {}
+        : { acceptedAt: new Date(this.#acceptedAt).toISOString() }),
+      ...(this.#revokedAt === undefined
+        ? {}
+        : { revokedAt: new Date(this.#revokedAt).toISOString() }),
+    });
   }
 
   private assertAcceptable(now: Date): void {

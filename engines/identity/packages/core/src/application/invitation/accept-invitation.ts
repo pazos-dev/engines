@@ -1,5 +1,5 @@
 import { IdentityChallenge } from "../../domain/challenge/index.js";
-import type { Invitation } from "../../domain/invitation/index.js";
+import type { Invitation, InvitationView } from "../../domain/invitation/index.js";
 import { Membership } from "../../domain/membership/index.js";
 import type { PermissionCatalog } from "../../domain/permission/index.js";
 import {
@@ -64,7 +64,7 @@ export interface AcceptInvitationInput {
  * decide el transporte (D32).
  */
 export interface AcceptInvitationResult {
-  readonly invitation: Invitation;
+  readonly invitation: InvitationView;
   readonly user: User;
   readonly membership: Membership;
   readonly emailVerificationToken: string | null;
@@ -225,7 +225,7 @@ export class AcceptInvitation {
               membershipId: membership.id.value,
             },
             result: {
-              invitation: accepted,
+              invitation: accepted.toView(),
               user,
               membership,
               emailVerificationToken,
@@ -257,7 +257,7 @@ export class AcceptInvitation {
           }
 
           return {
-            invitation,
+            invitation: invitation.toView(),
             user,
             membership,
             emailVerificationToken: null,

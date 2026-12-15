@@ -31,11 +31,14 @@ export const COMPANY_LOCK_SQL = "select id from company where id = $1 for update
  * sin fila falla con `CompanyNotLockableError` en vez de correr sin lock, porque un `FOR UPDATE` que no
  * bloqueo nada es peor que un error.
  *
- * Orden de bloqueos (A13): esta fila se toma antes que cualquier fila de usuario o de
- * sesion/credencial; el flujo que necesite las dos toma primero la compania. Los cambios de plan del
- * host que muevan `maxUsers` tienen que leer y escribir el limite bajo este mismo lock de la fila de
- * `company` (su propia transaccion con `COMPANY_LOCK_SQL`), porque si lo hacen por fuera una mutacion
- * de cupo puede leer el limite viejo y sobreasignar asientos.
+ * Orden de bloqueos (A13): compania -> usuario -> sesion/credencial/challenge. Esta fila se toma
+ * antes que cualquier fila de usuario (`USER_LOCK_SQL`) y antes que sesiones, credenciales o desafios;
+ * un flujo que necesite la compania y el usuario toma primero la compania y despues el usuario, nunca
+ * al reves. Las escrituras de sesion/credencial/challenge no se bloquean entre si en orden invertido:
+ * siempre cuelgan de la compania o del usuario que ya se tomo. Los cambios de plan del host que muevan
+ * `maxUsers` tienen que leer y escribir el limite bajo este mismo lock de la fila de `company` (su
+ * propia transaccion con `COMPANY_LOCK_SQL`), porque si lo hacen por fuera una mutacion de cupo puede
+ * leer el limite viejo y sobreasignar asientos.
  *
  * Las dos formas hacen `rollback` cuando el trabajo tira: lo escrito antes del error no queda, que es lo
  * que hace posibles las composiciones de `Register`, `Login` y `AcceptInvitation`.

@@ -5,7 +5,11 @@ import { CompanyId, UserId } from "../../domain/shared/index.js";
 import type { MembershipRepository } from "../company/index.js";
 import { PermissionContext } from "./permission-context.js";
 import { PermissionRules } from "./permission-rules.js";
-import type { CompanyPermissionRepository, RolePermissionReader } from "./ports.js";
+import type {
+  CompanyPermissionRepository,
+  EffectivePermissionReader,
+  RolePermissionReader,
+} from "./ports.js";
 
 /** De quien, en que compania. El actor se pasa como argumento y nunca se lee de un token. */
 export interface GetEffectivePermissionsInput {
@@ -62,9 +66,61 @@ export interface EffectivePermissionsResult {
  * Las lecturas que si hace son **dos**: los roles de la membresia, por sus ids y con la compania
  * (D35), y las claves desactivadas. Una query por permiso, o una resolucion por cada `can()`, es lo
  * que D27 y L11 piden no hacer.
+ *
+ * `executeWithReader` es el camino agregado (S12, T15): una sola lectura devuelve la membresia, la
+ * union cruda y las claves efectivas ya sin retiradas ni desactivadas. `execute` conserva los tres
+ * puertos para los llamadores que ya los tienen cableados.
  */
 export class GetEffectivePermissions {
   private constructor() {}
+
+  /** Resuelve los permisos efectivos con la proyeccion agregada de un solo viaje al almacen. */
+  static async executeWithReader(
+    reader: EffectivePermissionReader,
+    catalog: PermissionCatalog,
+    input: GetEffectivePermissionsInput,
+  ): Promise<EffectivePermissionsResult> {
+    const companyId = new CompanyId(input.companyId);
+    const userId = new UserId(input.userId);
+    const projection = await reader.findByCompanyAndUser(companyId, userId);
+
+    if (projection === null) {
+      return {
+        permissions: new PermissionContext({ companyId, userId, catalog, membershipActive: false }),
+        membership: null,
+        rolePermissionKeys: NO_KEYS,
+      };
+    }
+
+    const { membership } = projection;
+
+    if (PermissionRules.resolvesNoPermissions(membership)) {
+      return {
+        permissions: new PermissionContext({
+          companyId,
+          userId,
+          membershipId: membership.id,
+          membershipActive: membership.isActive,
+          catalog,
+        }),
+        membership,
+        rolePermissionKeys: NO_KEYS,
+      };
+    }
+
+    return {
+      permissions: new PermissionContext({
+        companyId,
+        userId,
+        membershipId: membership.id,
+        membershipActive: membership.isActive,
+        catalog,
+        permissionKeys: projection.effectivePermissionKeys,
+      }),
+      membership,
+      rolePermissionKeys: new Set(projection.rolePermissionKeys),
+    };
+  }
 
   static async execute(
     memberships: MembershipRepository,

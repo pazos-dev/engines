@@ -120,11 +120,11 @@ test("login audits the accepted attempt inside the user lock and carries correla
   assert.equal(entries[0].actorUserId, "user-1");
   assert.equal(entries[0].companyId, "company-1");
   assert.equal(entries[0].resourceType, "session");
-  assert.equal(entries[0].resourceId, result.session.id.value);
+  assert.equal(entries[0].resourceId, result.session.id);
   assert.equal(entries[0].occurredAt, NOW.getTime());
   assert.equal(entries[0].correlationId, "corr-login");
   assert.deepEqual(depths, [1], "el registro aceptado comparte la transaccion del hecho");
-  assertClean(audit.entries, [PASSWORD, result.token, result.session.tokenHash]);
+  assertClean(audit.entries, [PASSWORD, result.token, await world.tokens.hash(result.token)]);
 });
 
 test("login audits a failed attempt durably outside the failed login transaction", async () => {

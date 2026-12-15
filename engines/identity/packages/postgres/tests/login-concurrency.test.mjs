@@ -206,29 +206,29 @@ integrationTest(
       const [loser, survivor] = settled;
       const live = await adapter.sessions.listActiveByUser(userIdOf(user.id), at(1000));
 
-      assert.notEqual(survivor.session.id.value, loser.session.id.value);
+      assert.notEqual(survivor.session.id, loser.session.id);
       assert.deepEqual(
         live.map((session) => session.id.value),
-        [survivor.session.id.value],
+        [survivor.session.id],
         "la unica viva es la del login que entro ultimo",
       );
 
       const { rows } = await pool.query("select id, revoked_at, closed_at from session");
       const rowOf = (sessionId) => rows.find((row) => row.id === sessionId);
 
-      assert.equal(rowOf(survivor.session.id.value).revoked_at, null);
-      assert.equal(rowOf(survivor.session.id.value).closed_at, null);
+      assert.equal(rowOf(survivor.session.id).revoked_at, null);
+      assert.equal(rowOf(survivor.session.id).closed_at, null);
       assert.ok(
-        rowOf(loser.session.id.value).revoked_at instanceof Date,
+        rowOf(loser.session.id).revoked_at instanceof Date,
         "la que perdio fue revocada por la que gano",
       );
       assert.equal(
-        rowOf(loser.session.id.value).revoked_at.getTime(),
+        rowOf(loser.session.id).revoked_at.getTime(),
         T0.getTime(),
         "y la revocacion lleva el instante que el core decidio",
       );
       assert.equal(
-        rowOf(loser.session.id.value).closed_at,
+        rowOf(loser.session.id).closed_at,
         null,
         "revocada, no cerrada por vencimiento: son dos finales distintos (L33)",
       );
@@ -239,12 +239,17 @@ integrationTest(
       );
 
       // El token del que sobrevivio sigue sirviendo, y el del que perdio ya no es la sesion viva.
+      assert.equal(Object.hasOwn(survivor.session, "tokenHash"), false);
+      const tokens = fakeTokens();
+      const survivorHash = await tokens.hash(survivor.token);
+      const loserHash = await tokens.hash(loser.token);
+
       assert.equal(
-        (await adapter.sessions.findByTokenHash(survivor.session.tokenHash))?.id.value,
-        survivor.session.id.value,
+        (await adapter.sessions.findByTokenHash(survivorHash))?.id.value,
+        survivor.session.id,
       );
       assert.equal(
-        (await adapter.sessions.findByTokenHash(loser.session.tokenHash)).revokedAt.getTime(),
+        (await adapter.sessions.findByTokenHash(loserHash)).revokedAt.getTime(),
         T0.getTime(),
         "la fila del que perdio sigue ahi y revocada: revocar no borra (D39)",
       );
@@ -272,7 +277,7 @@ integrationTest(
 
       assert.deepEqual(
         live.map((session) => session.id.value),
-        [third.session.id.value],
+        [third.session.id],
         "la tercera tambien entra y queda como la unica viva",
       );
       assert.equal(await countRows(pool, "session"), 3);
@@ -312,7 +317,7 @@ integrationTest(
       assert.equal(closed.revoked_at, null, "y no revocada: cerrar no es revocar (L33)");
       assert.equal(
         (await adapter.sessions.findActiveByUser(userIdOf(user.id), at(1000)))?.id.value,
-        result.session.id.value,
+        result.session.id,
       );
     });
   },
@@ -337,7 +342,7 @@ integrationTest(
           loginIn(second, company.id, user.email, policy),
         ]);
 
-        assert.notEqual(results[0].session.id.value, results[1].session.id.value);
+        assert.notEqual(results[0].session.id, results[1].session.id);
         assert.notEqual(results[0].token, results[1].token);
         assert.equal(await countRows(pool, "session"), 2);
         assert.equal(
@@ -349,7 +354,7 @@ integrationTest(
           (await first.sessions.listActiveByUser(userIdOf(user.id), at(1000)))
             .map((session) => session.id.value)
             .toSorted(),
-          results.map((result) => result.session.id.value).toSorted(),
+          results.map((result) => result.session.id).toSorted(),
         );
       } finally {
         await secondPool.end();

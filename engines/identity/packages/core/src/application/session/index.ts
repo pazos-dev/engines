@@ -1,9 +1,16 @@
 export {
   CompanyContextError,
+  SessionListingError,
   SessionPolicyError,
   SessionRevocationError,
   SessionValidationError,
 } from "./errors.js";
+export {
+  DEFAULT_SESSION_PAGE_LIMIT,
+  MAX_SESSION_PAGE_LIMIT,
+  resolveSessionPage,
+} from "./listing.js";
+export type { SessionPage, SessionPageRequest } from "./listing.js";
 export type { SessionRepository } from "./ports.js";
 export { requireActiveUser, requireLiveSession } from "./live-session.js";
 export type { LiveSession } from "./live-session.js";
@@ -25,6 +32,8 @@ export type {
 } from "./revoke-session.js";
 export { ValidateSession } from "./validate-session.js";
 export type { SessionValidationResult, ValidateSessionInput } from "./validate-session.js";
+export { RequestScope } from "./request-scope.js";
+export type { RequestScopePorts } from "./request-scope.js";
 export { ValidateCompanyContext } from "./validate-company-context.js";
 export type {
   CompanyContextResult,

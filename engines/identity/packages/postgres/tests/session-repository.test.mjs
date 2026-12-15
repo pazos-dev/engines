@@ -467,7 +467,7 @@ integrationTest(
 
       assert.deepEqual(
         alive.map((live) => live.id.value),
-        [session.id.value],
+        [session.id],
         "la unica sesion viva es la nueva",
       );
       assert.equal(await countRows(pool, "session"), 2, "la vieja sigue guardada, cerrada");

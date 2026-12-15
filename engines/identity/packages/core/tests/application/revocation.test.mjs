@@ -100,8 +100,10 @@ test("revokeSession revokes one of the acting user's own sessions", async () => 
   const result = await revoke(world, { sessionId: "session-old" });
 
   assert.deepEqual(Object.keys(result), ["session", "events"]);
-  assert.equal(result.session.id.value, "session-old");
-  assert.equal(result.session.revokedAt.toISOString(), ISSUED_AT.toISOString());
+  assert.equal(result.session.id, "session-old");
+  assert.equal(result.session.status, "revoked");
+  assert.equal(result.session.revokedAt, ISSUED_AT.toISOString());
+  assert.equal(Object.hasOwn(result.session, "tokenHash"), false);
   assert.equal(world.sessions.byId("session-old").revokedAt.toISOString(), ISSUED_AT.toISOString());
   assert.equal(world.sessions.byId("session-new").revokedAt, undefined);
 });
@@ -210,9 +212,10 @@ test("listSessions answers only the live sessions of the user, newest first", as
 
   assert.deepEqual(Object.keys(result), ["sessions"]);
   assert.deepEqual(
-    result.sessions.map((session) => session.id.value),
+    result.sessions.map((session) => session.id),
     ["session-new", "session-old"],
   );
+  assert.equal(Object.hasOwn(result.sessions[0], "tokenHash"), false);
 });
 
 test("listSessions orders by the issue instant even if the repository answers unsorted", async () => {
@@ -222,7 +225,7 @@ test("listSessions orders by the issue instant even if the repository answers un
   const result = await list(world);
 
   assert.deepEqual(
-    result.sessions.map((session) => session.id.value),
+    result.sessions.map((session) => session.id),
     ["session-new", "session-old"],
   );
 });
@@ -241,7 +244,7 @@ test("listSessions reads the instant from the port, not from the system clock", 
   const result = await list(world);
 
   assert.deepEqual(
-    result.sessions.map((session) => session.id.value),
+    result.sessions.map((session) => session.id),
     ["session-new"],
   );
 });

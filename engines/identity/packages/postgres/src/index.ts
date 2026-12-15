@@ -1,14 +1,14 @@
 // Adaptador PostgreSQL del motor de identidad.
 //
-// Estado: T14 de `odd/tasks/identity-engine.md`, las dos mitades y la correccion de L33. Publica el
-// esquema canonico de D11 con las claves compuestas de D35, su creacion y su teardown, los repositorios de
-// cada puerto del core y las dos unidades de trabajo con bloqueo: la de compania, que toma `SELECT id FROM
-// company WHERE id = $1 FOR UPDATE` antes del trabajo (D16, D24), y la de usuario, que hace lo mismo con
-// `"user"` para serializar dos logins de la misma persona (S7). Tambien publica la sincronizacion
-// idempotente del catalogo de permisos (D28, D42) y el almacen de claves de idempotencia (D43, S7,
-// A7). El paquete nunca crea el esquema al importarse.
+// Estado: T16 de `odd/tasks/identity-production-audit.md` (S19/A12) sobre la base implementada hasta T15.
+// Publica el esquema canonico de D11 con las claves compuestas de D35, su creacion y teardown, las
+// migraciones versionadas (`migrateSchema`), los repositorios de cada puerto del core, las unidades de
+// trabajo con bloqueo (compania D16/D24, usuario S7 y catalogo D28/D42), la sincronizacion idempotente de
+// permisos, la lectura agregada de permisos efectivos, auditoria, idempotencia y mantenimiento. El
+// paquete nunca crea ni migra el esquema al importarse.
 //
-// Lo que **no** esta aca, a proposito: `SeatLimitReader` (el plan vive en el host, D18).
+// Lo que **no** esta aca, a proposito: `SeatLimitReader` (el plan vive en el host, D18) y
+// `CompanyOwnerRoleReader` (el id del rol owner de la plantilla lo resuelve el host, D23).
 export {
   createSchema,
   dropSchema,
@@ -42,6 +42,7 @@ export * from "./company/index.js";
 export * from "./membership/index.js";
 export * from "./role/index.js";
 export * from "./invitation/index.js";
+export * from "./maintenance/index.js";
 export * from "./challenge/index.js";
 export * from "./company-permission/index.js";
 export * from "./permission/index.js";

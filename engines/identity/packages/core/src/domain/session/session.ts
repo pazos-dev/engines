@@ -4,7 +4,7 @@ import { TextRules } from "../shared/rules/text.js";
 import type { CompanyId } from "../shared/value-objects/company-id.js";
 import type { SessionId } from "../shared/value-objects/session-id.js";
 import type { UserId } from "../shared/value-objects/user-id.js";
-import type { SessionOpenProps, SessionProps } from "./dto.js";
+import type { SessionOpenProps, SessionProps, SessionView } from "./dto.js";
 import { SessionError } from "./errors.js";
 import { SessionRules } from "./rules.js";
 
@@ -254,6 +254,23 @@ export class Session {
       },
       STORED,
     );
+  }
+
+  /** Vista serializable y redactada: nunca expone `tokenHash` (S19/A12). */
+  toView(): SessionView {
+    return Object.freeze({
+      id: this.id.value,
+      userId: this.userId.value,
+      companyId: this.companyId.value,
+      status: this.isRevoked ? "revoked" : "active",
+      issuedAt: new Date(this.#issuedAt).toISOString(),
+      expiresAt: new Date(this.#expiresAt).toISOString(),
+      absoluteExpiresAt: new Date(this.#absoluteExpiresAt).toISOString(),
+      ...(this.#revokedAt === undefined
+        ? {}
+        : { revokedAt: new Date(this.#revokedAt).toISOString() }),
+      ...(this.deviceLabel === undefined ? {} : { deviceLabel: this.deviceLabel }),
+    });
   }
 
   /** El instante en que la sesion deja de servir: el primero de los dos plazos. */

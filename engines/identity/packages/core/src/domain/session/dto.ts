@@ -51,6 +51,27 @@ export interface SessionOpenProps {
   readonly deviceLabel?: string;
 }
 
+/** Estado expuesto de una sesion en su vista segura (S19/A12). */
+export type SessionViewStatus = "active" | "revoked";
+
+/**
+ * Vista segura de una sesion para resultados publicos (S19/A12).
+ *
+ * No lleva `tokenHash` ni metodos del agregado: solo ids, instantes ISO, estado y la etiqueta
+ * opaca del dispositivo. Es lo que el host puede serializar sin filtrar el hash persisted.
+ */
+export interface SessionView {
+  readonly id: string;
+  readonly userId: string;
+  readonly companyId: string;
+  readonly status: SessionViewStatus;
+  readonly issuedAt: string;
+  readonly expiresAt: string;
+  readonly absoluteExpiresAt: string;
+  readonly revokedAt?: string;
+  readonly deviceLabel?: string;
+}
+
 /** Que hace el login cuando un usuario ya tiene el maximo de sesiones vivas (S22, A16). */
 export type SessionOnLimit = "revoke-oldest" | "reject";
 

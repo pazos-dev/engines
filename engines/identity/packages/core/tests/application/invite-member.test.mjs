@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { INVITATION_TTL_MS, Invitation } from "../../dist/index.js";
+import { INVITATION_TTL_MS } from "../../dist/index.js";
 import { buildMembership } from "./company-fakes.mjs";
 import { createInvitationWorld } from "./invitation-world.mjs";
 
@@ -22,23 +22,20 @@ test("inviteMember reserves a seat with a hashed token and hands the raw token t
     roleIds: ["r-accountant", "r-member"],
   });
 
-  assert.ok(invitation instanceof Invitation);
-  assert.equal(invitation.id.value, world.ids.issued[0]);
-  assert.equal(invitation.companyId.value, COMPANY);
+  assert.equal(Object.hasOwn(invitation, "tokenHash"), false);
+  assert.equal(invitation.id, world.ids.issued[0]);
+  assert.equal(invitation.companyId, COMPANY);
   // El correo se guarda normalizado: es la clave sobre la que despues se resuelve al aceptar (D40).
-  assert.equal(invitation.email.value, "ana@example.com");
+  assert.equal(invitation.email, "ana@example.com");
   assert.equal(invitation.status, "pending");
-  assert.ok(invitation.occupiesSeat);
-  assert.deepEqual(
-    invitation.roleIds.map((roleId) => roleId.value),
-    ["r-accountant", "r-member"],
-  );
+  assert.deepEqual(invitation.roleIds, ["r-accountant", "r-member"]);
 
   // El token crudo se entrega una sola vez; lo que se persiste es su hash (D19, D32).
-  assert.equal(invitation.tokenHash, await world.tokens.hash(token));
-  assert.notEqual(invitation.tokenHash, token);
+  const stored = world.invitations.byId(invitation.id);
+  assert.ok(stored.occupiesSeat);
+  assert.equal(stored.tokenHash, await world.tokens.hash(token));
+  assert.notEqual(stored.tokenHash, token);
   assert.equal(world.invitations.size(), 1);
-  assert.equal(world.invitations.byId(invitation.id.value).tokenHash, invitation.tokenHash);
 });
 
 test("inviteMember gives the invitation the TTL constant measured for it", async () => {
@@ -46,10 +43,14 @@ test("inviteMember gives the invitation the TTL constant measured for it", async
 
   const { invitation } = await world.invite();
 
-  assert.equal(invitation.expiresAt.getTime(), world.clock.now().getTime() + INVITATION_TTL_MS);
+  assert.equal(
+    new Date(invitation.expiresAt).getTime(),
+    world.clock.now().getTime() + INVITATION_TTL_MS,
+  );
   // Vencida a los siete dias: el borde lo decide el agregado, no este caso de uso.
-  assert.equal(invitation.isExpiredAt(new Date(invitation.expiresAt.getTime() - 1)), false);
-  assert.equal(invitation.isExpiredAt(invitation.expiresAt), true);
+  const stored = world.invitations.byId(invitation.id);
+  assert.equal(stored.isExpiredAt(new Date(new Date(invitation.expiresAt).getTime() - 1)), false);
+  assert.equal(stored.isExpiredAt(new Date(invitation.expiresAt)), true);
 });
 
 test("inviteMember resolves the actor and reads the seat limit inside the company lock", async () => {
@@ -191,8 +192,8 @@ test("inviteMember records the inviter user from the actor context", async () =>
 
   const { invitation } = await world.invite();
 
-  assert.equal(invitation.invitedByUserId?.value, "user-owner");
-  assert.equal(world.invitations.byId(invitation.id.value).invitedByUserId.value, "user-owner");
+  assert.equal(invitation.invitedByUserId, "user-owner");
+  assert.equal(world.invitations.byId(invitation.id).invitedByUserId.value, "user-owner");
 });
 
 test("inviteMember rejects a duplicate pending invitation for the same normalized email", async () => {
@@ -203,7 +204,7 @@ test("inviteMember rejects a duplicate pending invitation for the same normalize
   await rejectsWith(world.invite({ email: "ana@example.com" }), "InvitationAlreadyPendingError");
 
   assert.equal(world.invitations.size(), 1);
-  assert.equal(world.invitations.byId(first.invitation.id.value).status, "pending");
+  assert.equal(world.invitations.byId(first.invitation.id).status, "pending");
   assert.equal(world.tokens.calls.issue, 1);
 });
 
@@ -215,7 +216,7 @@ test("inviteMember supersedes an expired pending invitation for the same email",
   const { invitation } = await world.invite({ email: "ana@example.com" });
 
   assert.equal(world.invitations.byId("invitation-old").status, "expired");
-  assert.notEqual(invitation.id.value, "invitation-old");
+  assert.notEqual(invitation.id, "invitation-old");
   assert.equal(invitation.status, "pending");
   assert.equal(world.invitations.pendingCount(COMPANY, world.clock.now()), 1);
 });

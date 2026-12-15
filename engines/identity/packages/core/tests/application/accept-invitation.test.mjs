@@ -168,11 +168,12 @@ test("acceptInvitation records the acceptance instant and preserves the inviter"
 
   const { invitation } = await world.accept();
 
-  assert.equal(invitation.acceptedAt.getTime(), world.clock.now().getTime());
-  assert.equal(invitation.invitedByUserId.value, OWNER_USER);
+  assert.equal(invitation.acceptedAt, world.clock.now().toISOString());
+  assert.equal(invitation.invitedByUserId, OWNER_USER);
+  assert.equal(Object.hasOwn(invitation, "tokenHash"), false);
   assert.equal(
     world.invitations.byId("invitation-1").acceptedAt.getTime(),
-    invitation.acceptedAt.getTime(),
+    new Date(invitation.acceptedAt).getTime(),
   );
 });
 

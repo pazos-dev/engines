@@ -177,7 +177,7 @@ integrationTest(
         fixedClock(T0),
         {
           companyId: company.id,
-          invitationId: entered(results)[0].value.invitation.id.value,
+          invitationId: entered(results)[0].value.invitation.id,
           actor: actorOf(company, ownerMembership),
         },
       );

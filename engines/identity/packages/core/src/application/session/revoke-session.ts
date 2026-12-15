@@ -1,4 +1,4 @@
-import type { Session } from "../../domain/session/index.js";
+import type { SessionView } from "../../domain/session/index.js";
 import { SessionId, UserId } from "../../domain/shared/index.js";
 import { IDEMPOTENCY_TTL_MS, IdempotencyError } from "../idempotency/index.js";
 import type { IdempotencyStore, IdempotencyTransaction } from "../idempotency/index.js";
@@ -26,7 +26,7 @@ export interface RevokeSessionInput {
 
 /** La sesion que quedo revocada, como quedo guardada. */
 export interface RevokeSessionResult {
-  readonly session: Session;
+  readonly session: SessionView;
   /** `SessionRevoked` para la sesion propia que se tumbo (D36). */
   readonly events: readonly IdentityEvent[];
 }
@@ -120,9 +120,9 @@ export class RevokeSession {
 
             return {
               safe: {
-                sessionId: result.session.id.value,
-                userId: result.session.userId.value,
-                companyId: result.session.companyId.value,
+                sessionId: result.session.id,
+                userId: result.session.userId,
+                companyId: result.session.companyId,
                 revokedAt: now.toISOString(),
               },
               result,
@@ -204,7 +204,7 @@ export class RevokeSession {
     );
 
     return {
-      session: revoked,
+      session: revoked.toView(),
       events: IdentityEvents.of(
         IdentityEvents.sessionRevoked({
           sessionId: revoked.id.value,

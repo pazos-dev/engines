@@ -141,3 +141,25 @@ export class SessionPolicyError extends ApplicationError {
     );
   }
 }
+
+/**
+ * Raiz de los errores de paginacion del listado de sesiones (S11/A13).
+ *
+ * El listado expuesto no acepta una pagina sin tope ni un desplazamiento imposible: el limite
+ * ausente usa el valor por defecto y el invalido falla con nombre antes de tocar el almacenamiento.
+ */
+export class SessionListingError extends ApplicationError {
+  static invalidLimit(max: number): SessionListingError {
+    return new SessionListingError(
+      `the session page limit must be an integer between 1 and ${max}`,
+      "InvalidSessionPageLimitError",
+    );
+  }
+
+  static invalidOffset(): SessionListingError {
+    return new SessionListingError(
+      "the session page offset must be a non-negative integer",
+      "InvalidSessionPageOffsetError",
+    );
+  }
+}

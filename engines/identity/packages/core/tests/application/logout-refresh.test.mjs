@@ -63,11 +63,12 @@ test("refresh rotates the token and keeps the session id, the user and the cap",
   const result = await refresh(world);
 
   assert.deepEqual(Object.keys(result), ["session", "token"]);
-  assert.equal(result.session.id.value, "session-1");
-  assert.equal(result.session.userId.value, "user-1");
-  assert.equal(result.session.absoluteExpiresAt.toISOString(), CAP.toISOString());
+  assert.equal(result.session.id, "session-1");
+  assert.equal(result.session.userId, "user-1");
+  assert.equal(result.session.absoluteExpiresAt, CAP.toISOString());
   assert.notEqual(result.token, RAW);
-  assert.equal(result.session.tokenHash, await world.tokens.hash(result.token));
+  assert.equal(Object.hasOwn(result.session, "tokenHash"), false);
+  assert.equal(world.sessions.byId("session-1").tokenHash, await world.tokens.hash(result.token));
   assert.equal(world.sessions.calls.rotate, 1);
 });
 
@@ -77,8 +78,11 @@ test("refresh opens a new window from the rotation instant", async () => {
   world.clock.advance(HOUR);
   const { session } = await refresh(world);
 
-  assert.equal(session.issuedAt.getTime(), ISSUED_AT.getTime() + HOUR);
-  assert.equal(session.expiresAt.getTime(), ISSUED_AT.getTime() + HOUR + SESSION_TTL_MS);
+  assert.equal(session.issuedAt, new Date(ISSUED_AT.getTime() + HOUR).toISOString());
+  assert.equal(
+    session.expiresAt,
+    new Date(ISSUED_AT.getTime() + HOUR + SESSION_TTL_MS).toISOString(),
+  );
 });
 
 test("refresh stores the rotated session under the same id and stops answering the old token", async () => {
@@ -104,8 +108,8 @@ test("refresh never pushes the window past the absolute cap", async () => {
   world.clock.set(new Date(cap.getTime() - 30 * 60 * 1000));
   const { session } = await refresh(world);
 
-  assert.equal(session.expiresAt.toISOString(), cap.toISOString());
-  assert.equal(session.absoluteExpiresAt.toISOString(), cap.toISOString());
+  assert.equal(session.expiresAt, cap.toISOString());
+  assert.equal(session.absoluteExpiresAt, cap.toISOString());
 });
 
 test("refresh works one millisecond before the absolute cap", async () => {
@@ -123,8 +127,8 @@ test("refresh works one millisecond before the absolute cap", async () => {
 
   const { session } = await refresh(world);
 
-  assert.equal(session.id.value, "session-1");
-  assert.equal(session.expiresAt.toISOString(), CAP.toISOString());
+  assert.equal(session.id, "session-1");
+  assert.equal(session.expiresAt, CAP.toISOString());
 });
 
 test("refresh refuses the session at the exact instant of the absolute cap", async () => {
@@ -146,7 +150,7 @@ test("refresh works one millisecond before the window ends and not at its end", 
   const world = await setupWithSession();
 
   world.clock.set(new Date(EXPIRES_AT.getTime() - 1));
-  assert.equal((await refresh(world)).session.id.value, "session-1");
+  assert.equal((await refresh(world)).session.id, "session-1");
 
   const other = await setupWithSession();
   other.clock.set(EXPIRES_AT);
@@ -223,7 +227,9 @@ test("logout revokes the session that owns the token", async () => {
   const result = await logout(world);
 
   assert.deepEqual(Object.keys(result), ["session", "events"]);
-  assert.equal(result.session.revokedAt.getTime(), ISSUED_AT.getTime() + HOUR);
+  assert.equal(result.session.revokedAt, new Date(ISSUED_AT.getTime() + HOUR).toISOString());
+  assert.equal(result.session.status, "revoked");
+  assert.equal(Object.hasOwn(result.session, "tokenHash"), false);
   assert.equal(world.sessions.byId("session-1").revokedAt.getTime(), ISSUED_AT.getTime() + HOUR);
   assert.equal(world.sessions.calls.revoke, 1);
   assert.equal(world.sessions.calls.rotate, 0);
@@ -277,6 +283,7 @@ test("logout revokes the session of a suspended user too", async () => {
   const result = await logout(world);
 
   assert.notEqual(result.session.revokedAt, undefined);
+  assert.equal(result.session.status, "revoked");
 });
 
 test("logout rejects an absent token as missing and a bad one as invalid", async () => {

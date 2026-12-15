@@ -1,4 +1,4 @@
-import type { Invitation } from "../../domain/invitation/index.js";
+import type { InvitationView } from "../../domain/invitation/index.js";
 import type { PermissionCatalog } from "../../domain/permission/index.js";
 import { CompanyId, InvitationId } from "../../domain/shared/index.js";
 import type { ActorContextPorts, ActorContextProps } from "../authorization/actor-context.js";
@@ -25,7 +25,7 @@ export interface RevokeInvitationInput {
 
 /** La invitacion como quedo guardada: revocada, con su instante y el emisor original. */
 export interface RevokeInvitationResult {
-  readonly invitation: Invitation;
+  readonly invitation: InvitationView;
 }
 
 /**
@@ -86,7 +86,7 @@ export class RevokeInvitation {
         }),
       );
 
-      return { invitation: revoked };
+      return { invitation: revoked.toView() };
     });
   }
 }

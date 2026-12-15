@@ -83,3 +83,112 @@ export class UserNotLockableError extends Error {
     this.userId = userId;
   }
 }
+
+/** Una opcion de `PgDatabase` no tiene el rango que el adaptador puede aplicar sin inventar. */
+export class DatabaseConfigurationError extends Error {
+  readonly code = "DATABASE_CONFIGURATION";
+
+  constructor(message: string) {
+    super(message);
+    this.name = "DatabaseConfigurationError";
+  }
+}
+
+/**
+ * Un fallo transitorio de PostgreSQL que conviene reintentar, pero solo si quien llama lo pide y la
+ * operacion es idempotente (S13/A13).
+ *
+ * Los dos SQLSTATE clasificados son `40001` (serialization_failure) y `40P01` (deadlock_detected):
+ * la transaccion ya fue deshecha por el servidor, asi que reintentar no deja escrituras a medias. El
+ * resto de los errores no se envuelve ni se reintenta: un `23505` o un timeout de sentencia no se
+ * arreglan repitiendo la sentencia.
+ */
+export class TransientDatabaseError extends Error {
+  readonly code = "TRANSIENT_DATABASE_ERROR";
+  readonly sqlState: "40001" | "40P01";
+
+  constructor(sqlState: "40001" | "40P01", detail: string, cause: unknown) {
+    super(`the database failed with transient SQLSTATE ${sqlState}: ${detail}`, { cause });
+    this.name = "TransientDatabaseError";
+    this.sqlState = sqlState;
+  }
+}
+
+/** `statement_timeout` configurado por `PgDatabase`; SQLSTATE 57014 con mensaje de timeout. */
+export class StatementTimeoutError extends Error {
+  readonly code = "STATEMENT_TIMEOUT";
+  readonly sqlState = "57014";
+
+  constructor(detail: string, cause: unknown) {
+    super(`the database statement timed out: ${detail}`, { cause });
+    this.name = "StatementTimeoutError";
+  }
+}
+
+/** `lock_timeout` configurado por `PgDatabase`; SQLSTATE 55P03 con mensaje de lock timeout. */
+export class LockTimeoutError extends Error {
+  readonly code = "LOCK_TIMEOUT";
+  readonly sqlState = "55P03";
+
+  constructor(detail: string, cause: unknown) {
+    super(`the database lock timed out: ${detail}`, { cause });
+    this.name = "LockTimeoutError";
+  }
+}
+
+function errorCodeOf(error: unknown): string | null {
+  if (typeof error !== "object" || error === null || !("code" in error)) {
+    return null;
+  }
+
+  const code = (error as { readonly code?: unknown }).code;
+
+  return typeof code === "string" ? code : null;
+}
+
+function errorMessageOf(error: unknown): string {
+  if (error instanceof Error) {
+    return error.message;
+  }
+
+  if (typeof error === "object" && error !== null && "message" in error) {
+    const message = (error as { readonly message?: unknown }).message;
+
+    return typeof message === "string" ? message : String(message);
+  }
+
+  return String(error);
+}
+
+/**
+ * Clasifica los fallos de PostgreSQL que el adaptador necesita nombrar (S13/A13).
+ *
+ * Los errores que no son transitorios ni timeouts se devuelven tal cual: las pruebas y los casos de
+ * uso miran sus SQLSTATE (`23505`, `23503`, `23514`) y envolverlos cambiaria el contrato del motor.
+ */
+export function classifyDatabaseError(error: unknown): unknown {
+  if (
+    error instanceof TransientDatabaseError ||
+    error instanceof StatementTimeoutError ||
+    error instanceof LockTimeoutError
+  ) {
+    return error;
+  }
+
+  const code = errorCodeOf(error);
+  const detail = errorMessageOf(error);
+
+  if (code === "40001" || code === "40P01") {
+    return new TransientDatabaseError(code, detail, error);
+  }
+
+  if (code === "57014" && /statement timeout/i.test(detail)) {
+    return new StatementTimeoutError(detail, error);
+  }
+
+  if (code === "55P03" && /lock timeout/i.test(detail)) {
+    return new LockTimeoutError(detail, error);
+  }
+
+  return error;
+}
