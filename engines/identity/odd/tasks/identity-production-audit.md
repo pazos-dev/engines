@@ -530,6 +530,8 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
 | T20 | S18, S21 | cierre | T1–T19 | por asignar | Suite consolidada de concurrencia/aislamiento/regresión, revisión independiente del candidato final, informe final (problemas, cambios API, pruebas, rendimiento antes/después, riesgos, limitaciones, PRs) | — |
 | T21 | S22, S3 | P1 | T4, T8 | por asignar | SessionPolicy configurable (max 1..N, default 1, onLimit revoke-oldest/reject); Login bajo lock cuenta sesiones vivas y aplica la política; índice único parcial reemplazado por índice no único con migración; tests core+PG concurrencia (tope no superado; revoke-oldest y reject); etiqueta opcional de dispositivo en list-sessions; README | 6c83e7b |
 | T22 | S11, S13, S18 | P0 | T13, T17 | por asignar | Corregir el deadlock intermitente 40P01 del bench mixto PostgreSQL (login con FOR UPDATE de usuario + auditoría con FKs a compañía vs operaciones de compañía con FOR UPDATE + FKs a usuario): lock-strength/orden consistente sin debilitar exclusión escritor-escritor, test de concurrencia real que lo reproduzca sin deadlock, suites de cupos/ownership/auditoría verdes, bench postgres 1k sin errores | a0c1e7b |
+| T23 | S1, S3, S4, S9, S14, S18 | P0 | T22 | por asignar | Fixes críticos de la revisión independiente (jueces ciegos): contraseña >512 con error opaco/nombrado y sin excepción del hasher; último owner cuenta usuarios activos y se serializa con locks de compañía; Login toma lock de compañía antes del usuario y revalida membresía/compañía; RequestPasswordReset atómico (delete+insert bajo lock; índice único parcial si aplica); teardown borra idempotency_key; CreateCompany valida owner bajo lock de usuario; tests de concurrencia PG | — |
+| T24 | S2, S3, S6, S8, S12, S18, S19 | P1 | T23 | por asignar | Resto de la revisión: LeaveCompany revoca sesiones; ActorContext valida user activo (incluye emisor de invitación); guard de compañía activa en mutaciones + ReactivateCompany/ReactivateMember; DisablePermission idempotente; ChangePassword con lockout/auditoría; atomicidad update+audit en revocaciones de sesión y auditorías de rechazo faltantes; validación de correlationId <=200; tamaño settings alineado al check jsonb; LIVE_SESSION con issued_at <= now; docs/ports FOR NO KEY UPDATE y README | — |
 
 ## Log
 
@@ -798,3 +800,18 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
   dispositivo, ABAC, outbox, caché distribuida, particionado, sharding, servicio: impacto, prerrequisitos,
   riesgos y recomendación; sin infraestructura distribuida sin decisión). README de identity con enlaces. Sin
   cambios de código; lint/format exit 0.
+- **L28** — Revisión independiente final (dos jueces adversariales ciegos, jd-judge-a/jd-judge-b) sobre
+  main..HEAD. Hallazgos CRÍTICOS confirmados y reproducidos: (1) contraseña >512 sale como
+  PasswordHasherError/500 en login/register/change/reset y rompe el error opaco del login (oráculo de cuenta
+  bloqueada); (2) la protección de último owner en SuspendUser/DeleteUser cuenta membresías owner activas sin
+  mirar el estado del usuario y sin lock de compañía (dos owners eliminados en secuencia → compañía sin owner
+  usable; carrera con RemoveMember/LeaveCompany/TransferOwnership); (3) Login no toma lock de compañía y
+  puede insertar sesión tras SuspendMember/RemoveMember/SuspendCompany; (4) RequestPasswordReset hace
+  delete+insert en autocommit → dos challenges vivos de reset; (5) teardown/dropSchema no borra
+  idempotency_key → migrateSchema posterior falla 42P07; (6) CreateCompany valida owner activo sin lock de
+  usuario. WARNINGs: LeaveCompany sin revocación de sesiones; ActorContext no valida User activo (tampoco
+  emisor de invitación); mutaciones de compañía no rechequean company activa; DisablePermission no idempotente;
+  ChangePassword sin lockout/auditoría; revocaciones de sesión update+audit no atómicas y auditorías de
+  rechazo faltantes; correlationId >200 revienta el INSERT; VO de settings mide JSON compacto vs jsonb con
+  espacios; LIVE_SESSION sin issued_at <= now; docs/ports aún dicen FOR UPDATE y README con ejemplo inválido.
+  Se abren T23 (críticos) y T24 (resto) antes del cierre.
