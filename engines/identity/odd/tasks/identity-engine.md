@@ -568,3 +568,31 @@ Tablas (12 + auditoría): `user`, `credential`, `session`, `company`, `membershi
   - API pública: `ApplicationError`, `Register`, `RegistrationError`, `SessionValidationError`,
     `ValidateSession`. Gate verificado: `pnpm check` (identity-core **209 pruebas**), `pnpm lint` exit 0,
     `pnpm format:check` exit 0. Cero `node:*` importado por el paquete.
+
+- **L21** (2026-12-13, T8 segunda mitad en la rama `feat/identity-session-usecases`, worker + dos
+  correcciones del padre): `Login`, `Logout`, `Refresh`, `ChangePassword`, `RevokeSession`,
+  `RevokeAllSessions` y `ListSessions`, más el cierre de los dos huecos que dejó L20
+  (`CredentialRepository.findByUserId` y `ValidateSession` rechazando a un usuario no activo, que hasta
+  ahora dejaba a un suspendido con sesión viva).
+  - **Sesión única (S7)**: `Login` revoca la sesión activa anterior en la misma llamada y **antes** de
+    emitir la nueva; si la emisión falla, el usuario vuelve a entrar, que es mejor que quedar con dos
+    vivas. El adaptador envuelve las dos escrituras en una transacción (T14).
+  - **D33**: `ChangePassword` revoca **todas** las sesiones. Una contraseña nueva con sesiones viejas
+    vivas es exactamente el bug que esa decisión existe para evitar.
+  - **IDOR**: `RevokeSession` sólo revoca sesiones del `userId` que la pide; el actor se pasa como
+    argumento, nunca se lee de la sesión que se está revocando.
+  - **Un solo error para todo desenlace fallido** (correo desconocido, cuenta sin credencial,
+    contraseña mal, usuario suspendido): distinguirlos le entrega el padrón de usuarios a quien prueba
+    contraseñas.
+  - **Corrección 1 del padre (canal temporal)**: el worker había dejado que un correo desconocido
+    respondiera **sin** verificar contraseña, y lo había fijado en una prueba. Eso responde en
+    microsegundos contra 232 ms de una contraseña mal: el tiempo alcanza para enumerar cuentas. Ahora
+    hay un hash de relleno (`TIMING_DECOY_HASH`) y la prueba afirma **una** verificación en ese caso.
+  - **Corrección 2**: el comentario de `domain/session/dto.ts` decía `PasswordHasher`; el token se
+    hashea con `TokenGenerator.hash` (L20), porque scrypt por request es un DoS de regalo.
+  - `Refresh` también rechaza usuarios inactivos y respeta el tope absoluto de la cadena; `ListSessions`
+    devuelve sólo las activas, más nuevas primero.
+  - API pública: `AuthenticationError`, `ChangePassword`, `InactiveUserError`, `ListSessions`, `Login`,
+    `Logout`, `Refresh`, `RevokeAllSessions`, `RevokeSession`, `SessionRevocationError`. Gate verificado:
+    `pnpm check` (identity-core **280 pruebas**, 1329 en el monorepo), `pnpm lint` exit 0,
+    `pnpm format:check` exit 0.

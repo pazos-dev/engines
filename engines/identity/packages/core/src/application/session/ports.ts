@@ -1,5 +1,5 @@
 import type { Session } from "../../domain/session/index.js";
-import type { UserId } from "../../domain/shared/index.js";
+import type { SessionId, UserId } from "../../domain/shared/index.js";
 
 /**
  * Las sesiones abiertas, con estado en servidor (D39).
@@ -14,14 +14,46 @@ import type { UserId } from "../../domain/shared/index.js";
  * es el unico que lee el reloj (puerto `Clock`), y el adaptador compara contra ese instante y no
  * contra el reloj del motor de la base: dos relojes distintos son dos respuestas distintas.
  *
- * `insert` guarda una sesion recien emitida. Que un usuario tenga una sola sesion viva no lo
- * impone el puerto —el login de T8 revoca la anterior (S7)— pero el adaptador lo respalda con su
+ * `listActiveByUser` es la misma pregunta en plural: **todas** las sesiones vivas del usuario en
+ * `now`, sin orden prometido. Existe porque revocar todas (D33) y listar las abiertas necesitan la
+ * lista, no la primera. Hoy S7 hace que sea de cero o una, pero el caso de uso no puede depender de
+ * que el invariante se cumpla en la base para no dejar sesiones vivas de una cuenta comprometida.
+ *
+ * `insert` guarda una sesion recien emitida. Que un usuario tenga una sola sesion viva no lo impone
+ * el puerto —el login de T8 revoca la anterior (S7)— pero el adaptador lo respalda con su
  * restriccion, porque dos logins simultaneos no pueden depender del orden de dos escrituras.
+ *
+ * Las dos escrituras de una sesion ya guardada son **estrechas**, una por operacion, y por eso el
+ * puerto no tiene un `update` (S3).
+ *
+ * `revoke` cierra una sesion viva por su id y anota cuando: recibe el id y el instante, nunca la
+ * fila. Existe porque el puerto viejo recibia la sesion entera y reescribia —con la copia que el
+ * llamador tuviera en la mano— el `company_id`, el `token_hash`, los dos plazos y el `revoked_at`:
+ * una copia leida antes de una revocacion des-revocaba la sesion al guardarse, que es el bug de la
+ * resurreccion. Ahora la unica columna que se mueve es `revoked_at`, y el resto de la fila no tiene
+ * por donde cambiar. Responde si la sesion **seguia viva**: una ya revocada, una vencida y una que
+ * gasto su tope absoluto responden `false` y no escriben nada, porque anotar una revocacion sobre
+ * algo que ya no estaba abierto seria escribir un hecho que no ocurrio.
+ *
+ * `rotate` cambia el secreto de una sesion viva y abre su ventana: recibe **el hash del token
+ * esperado** y la copia rotada. La espera no es un detalle, es la mitad del contrato: el adaptador
+ * escribe solo si la fila sigue viva **y** su `token_hash` sigue siendo el esperado, asi que dos
+ * refresh del mismo token no pueden ganar los dos y el que llega tarde no puede guardar un token
+ * que el portador no tiene. Lo que se escribe es el hash nuevo, la emision y la ventana; el
+ * `company_id`, el `user_id` y el tope absoluto de la cadena salen de la fila guardada, nunca de la
+ * copia. Responde `false` —sin escribir— si la fila no esta, si ya no esta viva o si el token
+ * esperado ya no es el suyo.
  */
 export interface SessionRepository {
   findByTokenHash(tokenHash: string): Promise<Session | null>;
 
   findActiveByUser(userId: UserId, now: Date): Promise<Session | null>;
 
+  listActiveByUser(userId: UserId, now: Date): Promise<readonly Session[]>;
+
   insert(session: Session): Promise<void>;
+
+  revoke(sessionId: SessionId, now: Date): Promise<boolean>;
+
+  rotate(previousTokenHash: string, rotated: Session): Promise<boolean>;
 }

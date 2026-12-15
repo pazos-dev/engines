@@ -50,4 +50,49 @@ export class SessionValidationError extends ApplicationError {
       "ExpiredSessionError",
     );
   }
+
+  /**
+   * La sesion cambio entre la lectura y la escritura: otro request la revoco o la roto primero (S3).
+   *
+   * Es el desenlace honesto de una carrera. El puerto contesta que la escritura no se aplico —no
+   * por que—, asi que lo unico que se sabe es que la sesion que se leyo ya no es la fila que se iba a
+   * escribir. Contestar exito seria peor: en un refresh seria entregar un token que no quedo
+   * guardado, y en un logout seria decir que se cerro algo que cerro otro.
+   */
+  static staleSession(): SessionValidationError {
+    return new SessionValidationError(
+      "the session is no longer the one this request read, so the write was not applied",
+      "StaleSessionError",
+    );
+  }
+
+  /**
+   * El usuario dueno de la sesion no esta activo: suspendido, dado de baja, o ya no hay fila.
+   *
+   * Una sesion viva de alguien suspendido es un agujero, no una comodidad: el estado del usuario
+   * manda sobre el token. Un usuario ausente cae aca tambien, porque "no esta" es la forma mas
+   * fuerte de "no esta activo" y separarlos solo agregaria un nombre para el mismo desenlace.
+   */
+  static inactiveUser(): SessionValidationError {
+    return new SessionValidationError(
+      "the session belongs to a user that is not active",
+      "InactiveUserError",
+    );
+  }
+}
+
+/**
+ * Raiz de los errores de revocar una sesion concreta.
+ *
+ * Un solo desenlace, y a proposito: el caso de uso lee unicamente las sesiones vivas del actor, asi
+ * que un id de otra persona y un id que no existe se ven igual desde adentro. Distinguirlos —"no es
+ * tuya" contra "no existe"— le diria a quien prueba identificadores que sesiones hay.
+ */
+export class SessionRevocationError extends ApplicationError {
+  static notRevocable(): SessionRevocationError {
+    return new SessionRevocationError(
+      "the session is not one of the acting user's live sessions",
+      "SessionNotRevocableError",
+    );
+  }
 }

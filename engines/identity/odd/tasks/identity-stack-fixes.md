@@ -65,8 +65,8 @@ incluidos por la elección "Unión completa" del usuario.
 | T3 | S10 | inline | 18 → PR 18 | hecho | 1899933 |
 | T4 | S9, S16, S15 (dominio) | worker | 19 → PR 19 | hecho | d9bae00 |
 | T5 | S11, S12, S15 (puertos) | worker | 20 → PR 20 | hecho | f6ab8d7 |
-| T6 | S4, S13 (gate), S14 (core), S3 (puertos), S15 | worker | 22 → PR 22 | pendiente | — |
-| T7 | S2 (core), S13 (productor) | worker | 23 → PR 23 | pendiente | — |
+| T6 | S4, S14 (core), S3 (puertos), S15 | worker | 22 → PR 22 | hecho | c2e3549 + 965748c |
+| T7 | S2 (core), S13 (productor + gate) | worker | 23 → PR 23 | pendiente | — |
 | T8 | S1 (core), S19 (puerto) | worker | 24 → PR 24 | pendiente | — |
 | T9 | S5, S17 (suspend), S7 (puerto), S19 (uso) | worker | 25 → PR 25 | pendiente | — |
 | T10 | S18 (contexto del guard) | inline | 26 → PR 26 | pendiente | — |
@@ -117,6 +117,21 @@ incluidos por la elección "Unión completa" del usuario.
 
 - **L10** — T5 cerrado vía worker. RED: 4 fallas S11 (Register sin parametro de unidad de trabajo) y
   6 fallas S12 (estados del union inexistentes). GREEN: 227/227; verificación propia del padre
+
+- **L11** — T6a cerrado via worker (c2e3549): login bajo `UserUnitOfWork.runLocked` con credencial
+  re-leída y `assertStillCurrent` (cambio concurrente → fail closed, S4); `MembershipReader` +
+  `NotAMemberOfCompanyError` despues de la prueba de contrasena (S14); decoy via puerto, sin literal
+  (S15); emision por `Session.open`/`reopenChain` con id nuevo y cap heredado (S16). 312/312,
+  verificacion propia igual. Desviacion aceptada: scrypt UNA vez fuera del lock + re-chequeo barato
+  de identidad adentro (evita duplicar el KDF y reintroducir diferencias de timing).
+- **L12** — Decision S13: el estado de verificacion del User (accesores + verifyEmail) nace en el
+  commit del propio slice 23 (a07e076) — el mapeo ponia el gate en T6 pero la dependencia real lo
+  manda a T7 junto con el productor del challenge. No cae alcance: se reordena. T6b cerrado via
+  worker (965748c): `update()` eliminado del puerto; `revoke(sessionId, now)` y
+  `rotate(previousTokenHash, rotated)` con guards; los cinco call sites migrados honrando el
+  booleano (logout/refresh -> `StaleSessionError`, revokeSession -> notRevocable, revokeAll cuenta
+  escrituras aplicadas, login ignora el false con razon documentada). 328/328, verificacion propia
+  igual, assess medium diferido al PR. Nota T13: SQL de revoke/rotate con estos guards exactos.
   227/227; typecheck/prettier/oxlint limpios. Commit `f6ab8d7` en `wt/identity-20`. Contrato final:
   `UserUnitOfWork` en `identity/ports.ts` con solo `run` (sin `runLocked`: no hay caso de uso todavia;
   el texto del contrato le dice al login de T6 que pida su variante bloqueada sobre la misma forma).

@@ -1,5 +1,6 @@
 import type { Credential } from "../../domain/credential/index.js";
-import type { Email } from "../../domain/shared/index.js";
+import type { Membership } from "../../domain/membership/index.js";
+import type { CompanyId, Email, UserId } from "../../domain/shared/index.js";
 import type { User } from "../../domain/user/index.js";
 
 /**
@@ -21,11 +22,17 @@ export type UserInsertion =
  * normalizar nada porque el valor ya viene normalizado. Un usuario que no existe responde `null` y
  * no es un error.
  *
+ * `findById` es la lectura que pide una sesion ya emitida: el token identifica la sesion y no el
+ * correo, asi que validarla o rotarla necesita al usuario por id. Tambien responde `null` cuando no
+ * hay fila: quien llama decide si eso es un error (un usuario ausente no esta activo).
+ *
  * `insert` escribe y responde que paso. Es un alta y no un upsert: reemplazar a alguien que ya
  * existe por la misma direccion convertiria un choque de identidad en un cambio silencioso de dueno.
  */
 export interface UserRepository {
   findByEmail(email: Email): Promise<User | null>;
+
+  findById(userId: UserId): Promise<User | null>;
 
   insert(user: User): Promise<UserInsertion>;
 }
@@ -33,17 +40,42 @@ export interface UserRepository {
 /**
  * La credencial de un usuario: una sola por usuario (S8, S21, D38).
  *
- * `save` crea o reemplaza esa fila unica, que es lo mismo que necesita el cambio de contrasena de
- * T8. El adaptador guarda el string tal como lo produjo el hasher junto con el `algorithm` que lo
- * acompana: no hashea, no compara, no interpreta los parametros y no decide si hay que rehashear.
+ * `findByUserId` es la lectura que necesitan entrar y cambiar la contrasena: en los dos casos el
+ * usuario ya esta identificado —por su correo en el login, por su sesion en el cambio— y lo que
+ * falta es el hash guardado para que el hasher lo verifique. Sin fila responde `null`; una cuenta
+ * sin credencial no puede probar nada y el caso de uso lo trata como un intento fallido.
+ *
+ * `save` crea o reemplaza esa fila unica. Es lo que necesita el cambio de contrasena de T8 y lo que
+ * necesita el login cuando el hash guardado quedo atras y hay que rehacerlo (D38). El adaptador
+ * guarda el string tal como lo produjo el hasher junto con el `algorithm` que lo acompana: no
+ * hashea, no compara, no interpreta los parametros y no decide si hay que rehashear.
  */
 export interface CredentialRepository {
+  findByUserId(userId: UserId): Promise<Credential | null>;
+
   save(credential: Credential): Promise<void>;
 }
 
 /**
- * La unidad de trabajo del alta: el limite de transaccion que hace de usuario + credencial un solo
- * hecho (S11).
+ * La membresia que el login exige antes de emitir la sesion (S14).
+ *
+ * El host elige **en que** compania se entra —es la que la persona selecciono en la pantalla—, pero
+ * no puede dar fe de la pertenencia: eso es un hecho guardado. Mientras el login confio en la
+ * palabra del host, cualquiera con una contrasena valida emitia una sesion para una compania de la
+ * que no era miembro, y la sesion lleva la compania adentro (S2).
+ *
+ * `findByUserAndCompany` devuelve la membresia **con su estado**, sin filtrar por activa: una
+ * membresia suspendida es una fila que existe y que el caso de uso tiene que rechazar, no una fila
+ * ausente. Sin fila responde `null`, que tampoco es un error: quien llama decide que significa. La
+ * pareja `(companyId, userId)` es la del indice de D16.
+ */
+export interface MembershipReader {
+  findByUserAndCompany(companyId: CompanyId, userId: UserId): Promise<Membership | null>;
+}
+
+/**
+ * La unidad de trabajo de los casos de uso de identidad: el limite de transaccion que hace de un
+ * conjunto de escrituras un solo hecho (S11, S4).
  *
  * `run` ejecuta `work` adentro de una transaccion y la confirma si `work` termina, o la revierte
  * entera si lanza. Los puertos que se usen adentro tienen que escribir sobre esa misma conexion; eso
@@ -54,14 +86,31 @@ export interface CredentialRepository {
  * envolver la llamada) es exactamente el silencio que S11 cierra.
  *
  * `run` no bloquea filas por si sola: el caso de uso que necesite serializar contra otra transaccion
- * (S4, S6) pide su variante bloqueada cuando ese caso exista, sobre esta misma forma. Tampoco
+ * pide `runLocked` (S4), que es la misma transaccion con la fila del usuario tomada. Tampoco
  * reintenta ni elige el aislamiento —reintentar trabajo que ya corrio es del adaptador— y no anida:
  * una llamada adentro de otra escribe en la transaccion que ya esta abierta.
  *
- * El mismo puerto sirve al login de T8: la transaccion que verifica la credencial, emite la sesion y
- * revoca la anterior es una sola, y los puertos que participan de ella son los que el host comparte
- * sobre la misma conexion (S4).
+ * El mismo puerto sirve al login: la transaccion que comprueba la credencial, revoca la sesion
+ * anterior y emite la nueva es una sola, y los puertos que participan de ella son los que el host
+ * comparte sobre la misma conexion (S4).
  */
 export interface UserUnitOfWork {
   run<T>(work: () => Promise<T>): Promise<T>;
+
+  /**
+   * La misma unidad de trabajo, con la fila del usuario tomada hasta que `work` termine (S4, S6).
+   *
+   * El bloqueo es de la fila —`FOR UPDATE` sobre `user(id)` en el adaptador, no un mutex del
+   * proceso—, asi que serializa contra cualquier otra transaccion que pida la misma fila, venga del
+   * proceso que venga. Un login que emite la sesion unica del usuario y una baja que lo suspende no
+   * pueden intercalarse a la mitad.
+   *
+   * El bloqueo **no** vuelve fresca la lectura que se hizo afuera: lo unico que garantiza es que nada
+   * cambia mientras `work` corre. Por eso `work` tiene que releer lo que va a escribir y decidir con
+   * esa lectura; la copia que traia de antes es una copia vieja con otro estado posible.
+   *
+   * Adentro de `work` no corre scrypt (L11): el costo del KDF se paga antes de pedir el bloqueo, y el
+   * bloqueo no es un lugar donde esperar 232 ms.
+   */
+  runLocked<T>(userId: UserId, work: () => Promise<T>): Promise<T>;
 }

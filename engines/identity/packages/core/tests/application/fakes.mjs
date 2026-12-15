@@ -1,4 +1,14 @@
-import { CompanyId, Email, Session, SessionId, User, UserId } from "../../dist/index.js";
+import {
+  CompanyId,
+  Credential,
+  Email,
+  Membership,
+  MembershipId,
+  Session,
+  SessionId,
+  User,
+  UserId,
+} from "../../dist/index.js";
 
 /**
  * Dobles funcionales de los puertos (D9): no hay mocks ni libreria de dobles.
@@ -84,9 +94,32 @@ export function createPasswordHasher({
       calls.decoyHash += 1;
       return encode(`decoy-${calls.decoyHash}`);
     },
+    /**
+     * Verifica leyendo el algoritmo y los parametros del hash guardado, como el scrypt real: un
+     * hash viejo se acepta y despues `needsRehash` dice que hay que rehacerlo (D38).
+     */
     async verify(plainPassword, storedHash) {
       calls.verify += 1;
-      return storedHash === encode(plainPassword);
+
+      if (typeof storedHash !== "string") {
+        return false;
+      }
+
+      const parts = storedHash.split("$");
+      if (parts.length !== 3) {
+        return false;
+      }
+
+      const storedDigest = parts[2];
+      const computed = digest(`${parts[1]}:${plainPassword}`);
+
+      // Sin cortar en la primera diferencia: el puerto real compara en tiempo constante.
+      let difference = computed.length ^ storedDigest.length;
+      for (let index = 0; index < computed.length; index += 1) {
+        difference |= computed.charCodeAt(index) ^ (storedDigest.charCodeAt(index) || 0);
+      }
+
+      return difference === 0;
     },
     needsRehash(storedHash) {
       calls.needsRehash += 1;
@@ -121,7 +154,7 @@ export function createTokenGenerator() {
 export function createUserRepository(initial = []) {
   const byEmail = new Map(initial.map((user) => [user.email.value, user]));
   const byId = new Map(initial.map((user) => [user.id.value, user]));
-  const calls = { findByEmail: 0, insert: 0 };
+  const calls = { findByEmail: 0, findById: 0, insert: 0 };
   const asked = [];
 
   return {
@@ -132,6 +165,10 @@ export function createUserRepository(initial = []) {
       calls.findByEmail += 1;
       asked.push(email.value);
       return byEmail.get(email.value) ?? null;
+    },
+    async findById(userId) {
+      calls.findById += 1;
+      return byId.get(userId.value) ?? null;
     },
     async insert(user) {
       calls.insert += 1;
@@ -157,34 +194,79 @@ export function createUserRepository(initial = []) {
  * caso de uso abre una unidad de trabajo y a que profundidad llama cada puerto—, no el rollback, que
  * es del adaptador. `depth()` deja afirmar que las dos escrituras del alta corren adentro y que el
  * hash corre afuera.
+ *
+ * `runLocked` es el mismo doble con el bloqueo por usuario de S4: en memoria no hay `FOR UPDATE`, asi
+ * que lo que se puede afirmar es que el caso de uso lo pidio, por que usuario y en que orden respecto
+ * de cada lectura. `locked` guarda los ids pedidos, en orden.
  */
 export function createUnitOfWork() {
-  const calls = { run: 0 };
+  const calls = { run: 0, runLocked: 0 };
+  const locked = [];
   let depth = 0;
+
+  const enter = async (work) => {
+    depth += 1;
+
+    try {
+      return await work();
+    } finally {
+      depth -= 1;
+    }
+  };
 
   return {
     calls,
+    locked,
     depth: () => depth,
     async run(work) {
       calls.run += 1;
-      depth += 1;
-
-      try {
-        return await work();
-      } finally {
-        depth -= 1;
-      }
+      return enter(work);
+    },
+    async runLocked(userId, work) {
+      calls.runLocked += 1;
+      locked.push(typeof userId === "string" ? userId : userId.value);
+      return enter(work);
     },
   };
 }
 
-export function createCredentialRepository(initial = []) {
+/**
+ * Credenciales en memoria, con la carrera de S4 a pedido.
+ *
+ * `swapAfterFirstRead` reemplaza la fila **despues** de la primera lectura de cada usuario: la
+ * primera llamada sigue devolviendo la copia vieja —la que el caso de uso ya tiene en la mano— y las
+ * siguientes devuelven la nueva. Es la forma barata de simular que otra escritura gano la carrera
+ * entre la lectura de afuera del bloqueo y la de adentro, sin dormir y sin hilos (L11).
+ */
+export function createCredentialRepository(initial = [], { swapAfterFirstRead = null } = {}) {
   const items = new Map(initial.map((credential) => [credential.userId.value, credential]));
-  const calls = { save: 0 };
+  const calls = { findByUserId: 0, save: 0 };
+  const reads = new Map();
 
   return {
     calls,
     size: () => items.size,
+    async findByUserId(userId) {
+      calls.findByUserId += 1;
+
+      const key = userId.value;
+      const seen = (reads.get(key) ?? 0) + 1;
+      reads.set(key, seen);
+
+      const current = items.get(key) ?? null;
+
+      if (swapAfterFirstRead !== null && seen === 1) {
+        const replacement = swapAfterFirstRead(current);
+
+        if (replacement === null) {
+          items.delete(key);
+        } else {
+          items.set(key, replacement);
+        }
+      }
+
+      return current;
+    },
     async save(credential) {
       calls.save += 1;
       items.set(credential.userId.value, credential);
@@ -193,19 +275,50 @@ export function createCredentialRepository(initial = []) {
   };
 }
 
+/**
+ * Sesiones en memoria. La clave es el id y no el hash: rotar cambia el hash y la sesion sigue
+ * siendo la misma fila (S7), asi que el doble tiene que reemplazar por id igual que el adaptador.
+ *
+ * Las dos escrituras de una fila guardada son las estrechas del puerto (S3) y el doble las cumple al
+ * pie de la letra, porque es el unico lugar donde una prueba puede ver que columnas se movieron:
+ *
+ * - `revoke(id, now)` contesta `false` —sin escribir— si no hay fila o si la fila no esta viva en
+ *   `now` (revocada, vencida o con el tope absoluto gastado), y cuando contesta `true` guarda la
+ *   revocacion derivada de la fila **guardada**: solo `revoked_at` cambia, el resto queda igual.
+ * - `rotate(previousTokenHash, rotated)` contesta `false` —sin escribir— si no hay fila, si el
+ *   `token_hash` guardado ya no es el esperado o si la fila no esta viva en el instante de la
+ *   rotacion, y cuando contesta `true` mueve solo el hash, la emision y la ventana: el usuario, la
+ *   compania y el tope absoluto salen de la fila, nunca de la copia del llamador.
+ */
 export function createSessionRepository(initial = []) {
-  const items = new Map(initial.map((session) => [session.tokenHash, session]));
-  const calls = { findByTokenHash: 0, findActiveByUser: 0, insert: 0 };
+  const items = new Map(initial.map((session) => [session.id.value, session]));
+  const calls = {
+    findByTokenHash: 0,
+    findActiveByUser: 0,
+    listActiveByUser: 0,
+    insert: 0,
+    revoke: 0,
+    rotate: 0,
+  };
   const asked = [];
 
   return {
     calls,
     asked,
     size: () => items.size,
+    all: () => [...items.values()],
+    byId: (value) => items.get(typeof value === "string" ? value : value.value) ?? null,
     async findByTokenHash(tokenHash) {
       calls.findByTokenHash += 1;
       asked.push(tokenHash);
-      return items.get(tokenHash) ?? null;
+
+      for (const session of items.values()) {
+        if (session.tokenHash === tokenHash) {
+          return session;
+        }
+      }
+
+      return null;
     },
     async findActiveByUser(userId, now) {
       calls.findActiveByUser += 1;
@@ -218,9 +331,61 @@ export function createSessionRepository(initial = []) {
 
       return null;
     },
+    /** Sin orden prometido: el caso de uso es el que ordena (L11 no aplica a listados chicos). */
+    async listActiveByUser(userId, now) {
+      calls.listActiveByUser += 1;
+
+      return [...items.values()].filter(
+        (session) => session.belongsTo(userId) && session.isActiveAt(now),
+      );
+    },
     async insert(session) {
       calls.insert += 1;
-      items.set(session.tokenHash, session);
+      items.set(session.id.value, session);
+    },
+    async revoke(sessionId, now) {
+      calls.revoke += 1;
+      const id = typeof sessionId === "string" ? sessionId : sessionId.value;
+      const stored = items.get(id);
+
+      // La guarda es la vida de la fila guardada, no la de la copia del llamador (S3).
+      if (stored === undefined || !stored.isActiveAt(now)) {
+        return false;
+      }
+
+      // Derivada de la fila guardada: lo unico distinto es `revoked_at`.
+      items.set(id, stored.revoke(now));
+
+      return true;
+    },
+    async rotate(previousTokenHash, rotated) {
+      calls.rotate += 1;
+      const stored = items.get(rotated.id.value);
+
+      if (stored === undefined || stored.tokenHash !== previousTokenHash) {
+        return false;
+      }
+
+      if (!stored.isActiveAt(rotated.issuedAt)) {
+        return false;
+      }
+
+      // Solo el hash, la emision y la ventana salen de la copia; el resto es la fila guardada.
+      items.set(
+        stored.id.value,
+        Session.rehydrate({
+          id: stored.id,
+          userId: stored.userId,
+          companyId: stored.companyId,
+          tokenHash: rotated.tokenHash,
+          issuedAt: rotated.issuedAt,
+          expiresAt: rotated.expiresAt,
+          absoluteExpiresAt: stored.absoluteExpiresAt,
+          revokedAt: stored.revokedAt,
+        }),
+      );
+
+      return true;
     },
   };
 }
@@ -228,6 +393,66 @@ export function createSessionRepository(initial = []) {
 /** Usuario armado por el dominio: los tests no fabrican objetos a mano. */
 export function buildUser({ id = "user-1", email = "ana@example.com", status } = {}) {
   return new User({ id: new UserId(id), email: new Email(email), status });
+}
+
+/** Membresia armada por el dominio (S14): sin `status` el agregado la completa con `active`. */
+export function buildMembership({
+  id = "membership-1",
+  userId = "user-1",
+  companyId = "company-1",
+  status,
+  roleIds = [],
+} = {}) {
+  return new Membership({
+    id: new MembershipId(id),
+    userId: new UserId(userId),
+    companyId: new CompanyId(companyId),
+    status,
+    roleIds,
+  });
+}
+
+/**
+ * Membresias por (compania, usuario): lo que el login necesita para exigir pertenencia (S14).
+ *
+ * Devuelve la membresia tal como esta guardada, con su estado: quien decide si sirve es el caso de
+ * uso, porque "suspendida" es un hecho guardado y no una fila ausente.
+ */
+export function createMembershipReader(initial = []) {
+  const items = new Map(initial.map((membership) => [membershipKey(membership), membership]));
+  const calls = { findByUserAndCompany: 0 };
+  const asked = [];
+
+  return {
+    calls,
+    asked,
+    size: () => items.size,
+    async findByUserAndCompany(companyId, userId) {
+      calls.findByUserAndCompany += 1;
+      asked.push(`${companyId.value}/${userId.value}`);
+
+      return items.get(`${companyId.value}/${userId.value}`) ?? null;
+    },
+    put: (membership) => items.set(membershipKey(membership), membership),
+  };
+}
+
+function membershipKey(membership) {
+  return `${membership.companyId.value}/${membership.userId.value}`;
+}
+
+export function buildCredential({
+  userId = "user-1",
+  passwordHash,
+  algorithm,
+  updatedAt = new Date("2024-05-01T00:00:00.000Z"),
+} = {}) {
+  return new Credential({
+    userId: new UserId(userId),
+    passwordHash,
+    algorithm,
+    updatedAt,
+  });
 }
 
 export function buildSession({

@@ -26,3 +26,78 @@ export class RegistrationError extends ApplicationError {
     );
   }
 }
+
+/** El campo de la contrasena que fallo. `undefined` es la del login, que el host no etiqueta. */
+export type PasswordField = "current" | "new";
+
+/**
+ * Raiz de los errores de los casos de uso que prueban una contrasena: entrar y cambiarla.
+ *
+ * Un solo error para todo lo que puede salir mal al probar una credencial —correo desconocido,
+ * credencial ausente, contrasena equivocada, usuario suspendido o dado de baja—. Es deliberado: si el
+ * nombre del error cambiara segun cual de los cuatro fallo, la respuesta le diria a quien prueba
+ * contrasenas que la cuenta existe, o que existe y esta activa. El mensaje tampoco los distingue.
+ *
+ * Los errores que **si** se distinguen —`notAMemberOfCompany` (S14) y la verificacion de correo de
+ * S13 cuando entre— son posteriores a esa prueba: solo se responden con la contrasena ya verificada,
+ * asi que quien los lee ya demostro que la cuenta es suya. Ahi distinguir es lo util —el host manda
+ * al flujo de invitacion o al de verificacion en vez de dejar a la persona adivinando— y no le sirve
+ * a nadie mas que a su dueno.
+ *
+ * El cambio de contrasena si dice que la contrasena actual no coincide: ahi quien llama ya tiene
+ * una sesion probada, asi que no hay nada que ocultarle, y saber que el campo esta mal es lo unico
+ * que le permite corregirlo.
+ *
+ * Ningun mensaje repite la contrasena, el hash ni el token (D37, AGENTS.md).
+ */
+export class AuthenticationError extends ApplicationError {
+  static invalidCredentials(): AuthenticationError {
+    return new AuthenticationError(
+      "the email and the password do not match an active account",
+      "InvalidCredentialsError",
+    );
+  }
+
+  /** Ausente: no vino contrasena. Es distinto de una que vino mal (L13). */
+  static missingPassword(field?: PasswordField): AuthenticationError {
+    return new AuthenticationError(
+      field === undefined
+        ? "the request carried no password"
+        : `the request carried no ${field} password`,
+      "MissingPasswordError",
+    );
+  }
+
+  /** Presente pero invalida, `null` incluido: texto vacio o algo que no es texto (L13). */
+  static invalidPassword(field?: PasswordField): AuthenticationError {
+    return new AuthenticationError(
+      field === undefined
+        ? "a password must be a string of text with at least one non-space character"
+        : `the ${field} password must be a string of text with at least one non-space character`,
+      "InvalidPlainPasswordError",
+    );
+  }
+
+  /** La contrasena actual no verifica contra la credencial guardada. */
+  static wrongPassword(): AuthenticationError {
+    return new AuthenticationError(
+      "the current password does not match the stored credential",
+      "WrongPasswordError",
+    );
+  }
+
+  /**
+   * La contrasena verifico y el usuario no es miembro activo de la compania pedida (S14).
+   *
+   * Es distinguible a proposito, y solo porque llega **despues** de probar la contrasena: quien lo
+   * recibe ya demostro que la cuenta es suya. Decirle "las credenciales no coinciden" seria mentira
+   * —coinciden— y lo dejaria sin salida; con el nombre propio, el host puede ofrecerle entrar a otra
+   * de sus companias o pedir la invitacion a esta.
+   */
+  static notAMemberOfCompany(): AuthenticationError {
+    return new AuthenticationError(
+      "the user is not an active member of the requested company",
+      "NotAMemberOfCompanyError",
+    );
+  }
+}
