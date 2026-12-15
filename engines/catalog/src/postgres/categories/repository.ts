@@ -14,11 +14,7 @@ import { foldText } from "../../core/domain/shared/foldText.js";
 import { assertSchemaName } from "../createSchema.js";
 import type { CatalogSchemas } from "../schemas/index.js";
 import { diagnoseRows, type SqlSession } from "../session.js";
-import {
-  foreignKeyViolation,
-  groupRows,
-  PostgresConstraintError,
-} from "../shared/index.js";
+import { foreignKeyViolation, groupRows, PostgresConstraintError } from "../shared/index.js";
 import PostgresCategoryQueries from "./queries.js";
 
 /** Un eslabón de la cadena de ancestros, con los atributos que declara. */

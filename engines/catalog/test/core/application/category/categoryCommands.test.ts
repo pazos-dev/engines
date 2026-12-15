@@ -950,9 +950,7 @@ describe("CategoryCommands", () => {
       parentId: "cat-hija",
     });
 
-    const rejection = await rejectionOf(() =>
-      commands.update("cat-hija", { parentId: "cat-b" }),
-    );
+    const rejection = await rejectionOf(() => commands.update("cat-hija", { parentId: "cat-b" }));
 
     expect(rejection).toBeInstanceOf(InvalidCategoryError);
     expect(rejection.message).toContain(await idOf(attributes, "Pulgada"));

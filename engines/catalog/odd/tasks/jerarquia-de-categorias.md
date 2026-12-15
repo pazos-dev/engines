@@ -82,8 +82,9 @@ inexistente devuelve ventana vacía con total 0.
 S12. **Filtro de artículos por todo un subárbol.** Decisión del dueño: "…y artículos de todo un
 subárbol." `ArticleQueries.search` suma `categoryId?: string` y devuelve los artículos cuya
 categoría es esa o cualquiera de sus descendientes, combinable con `text`, `cursor` y `counts`. El
-subárbol se resuelve una sola vez con `CategoryRepository.subtreeIds(categoryId)` y al filtro del
-puerto viaja `categoryIds` (pertenencia): los adaptadores no conocen la jerarquía y no hay N+1. Un
+subárbol se resuelve una sola vez con `CategoryRepository.findSubtree(categoryId)`, que devuelve
+las categorías del subárbol, y `ArticleQueries` usa sus ids para que al filtro del puerto viaje
+`categoryIds` (pertenencia): los adaptadores no conocen la jerarquía y no hay N+1. Un
 `categoryId` inexistente devuelve ventana vacía con total 0. Cambio de contrato anotado:
 `ArticleQueries` pasa a leer el puerto de categorías, como S24 de compatibilidad.
 
@@ -93,17 +94,17 @@ fija del árbol." `categories` suma `parent_id` nullable con FK a `categories(id
 `parent_id`; el SQL generado se regenera con `pnpm generate:sql`. La cadena de ancestros y el
 subárbol se leen con CTE recursivas sin profundidad fija; reconstruir una página de categorías
 resuelve los atributos efectivos de toda la página en una lectura, no una por categoría.
-`subtreeIds` devuelve la categoría y todos sus descendientes en una sola consulta; el adaptador en
+`findSubtree` devuelve la categoría y todos sus descendientes en una sola consulta; el adaptador en
 memoria recorre el árbol con el mismo alcance.
 
 ## Tasks
 
 | ID  | Specs          | Qué entrega                                                                                                                                                                                                 | Route  | Commit |
 | --- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ------ |
-| T1  | S1-S4, S7, S9  | Dominio: `Category` con `parentId`, `ownAttributeIds`, `attributeIds` efectivo y regla pura de resolución/validación; errores y tests unitarios                                                                 | inline | —      |
-| T2  | S5, S6, S10, S11 | Aplicación y adaptador en memoria: comandos con padre, validación de descendientes y baja con hijos; filtro `parentId`; reconstrucción resuelta, validación en el mismo tick y `subtreeIds`; tests            | inline | —      |
-| T3  | S5, S10, S13   | Postgres: DDL (`parent_id`, FK, índice) y SQL generado; CTE recursivas de cadena y subárbol; atributos efectivos por página en una lectura; validación transaccional con lock; baja con hijos; filtro `parentId`; tests de integración y de carrera de ciclos | inline | —      |
-| T4  | S8, S12        | Filtro de artículos por subárbol: `categoryIds` en el filtro del puerto, `categoryId` en `ArticleQueries` resolviendo el subárbol una vez; adaptadores en memoria y Postgres; tests y nota de contrato         | inline | —      |
+| T1  | S1-S4, S7, S9  | Dominio: `Category` con `parentId`, `ownAttributeIds`, `attributeIds` efectivo y regla pura de resolución/validación; errores y tests unitarios                                                                 | inline | c9f5199 |
+| T2  | S5, S6, S10, S11 | Aplicación y adaptador en memoria: comandos con padre, validación de descendientes y baja con hijos; filtro `parentId`; reconstrucción resuelta, validación en el mismo tick y `findSubtree`; tests            | inline | 26e027c |
+| T3  | S5, S10, S13   | Postgres: DDL (`parent_id`, FK, índice) y SQL generado; CTE recursivas de cadena y subárbol; atributos efectivos por página en una lectura; validación transaccional con lock; baja con hijos; filtro `parentId`; tests de integración y de carrera de ciclos | inline | 9a26be3 |
+| T4  | S8, S12        | Filtro de artículos por subárbol: `categoryIds` en el filtro del puerto, `categoryId` en `ArticleQueries` resolviendo el subárbol una vez; adaptadores en memoria y Postgres; tests y nota de contrato         | inline | 1ce715a |
 | T5  | S1-S13         | README (modelo, puertos, esquema Postgres, consultas, errores y nota de contrato), sincronización de pendientes y gates `pnpm check`, `pnpm lint`, `pnpm format:check`                                        | inline | —      |
 
 ## Log
@@ -170,3 +171,35 @@ L4. Nota de arquitectura para no esconderla: la FK de `articles.category_id` no 
 el rechazo de baja con artículos vive en el adaptador Postgres (`translateRemoval`), no en el motor;
 S10 lo conserva así. `ArticleQueries` suma la lectura del puerto de categorías para resolver el
 subárbol una sola vez (S12), cambio de constructor anotado como contrato.
+
+L5. Ajuste de spec al nombre implementado: S12 y S13 nombran `CategoryRepository.findSubtree`, que
+devuelve las categorías del subárbol y no solo ids; `ArticleQueries` mapea esas categorías a sus ids
+para la pertenencia `categoryIds`. La tabla de tareas registra los commits T1 `c9f5199`, T2
+`26e027c`, T3 `9a26be3`, T4 `1ce715a` y T5 `—`.
+
+L6. Frontera del slice T1: 427 líneas autoradas (422 altas + 5 bajas), por encima de las ~400; el
+commit gate exige registrar la frontera. El total del feature entre los commits T1-T4 es de ~3200
+líneas autoradas (3086 altas + 122 bajas en `9e368df..1ce715a`). Forma de entrega, push y PR quedan
+sin decidir.
+
+L7. Detalle T2: el repositorio en memoria reusa la instancia inmutable guardada cuando su lista
+efectiva ya coincide exactamente con la resuelta, y reconstruye una nueva cuando no coincide; así
+`findById` devuelve la misma identidad que se acaba de guardar sin mutar nada.
+
+L8. Diseño del test de concurrencia T3: usa dos transacciones reales con una barrera de dos vías en
+lugar de `racingPool`, porque el lock `share row exclusive` de la tabla serializa a los escritores y
+el patrón de read-hook de `racingPool` quedaría en deadlock.
+
+L9. Notas de contrato T4: `ArticleQueries` recibe `CategoryRepository` como tercera dependencia (la
+caché de conteos pasa al cuarto argumento); la clave de la caché de conteos incluye `categoryId`
+cuando hay filtro; `catalogTotal` sigue siendo el total del catálogo completo, ajeno al filtro.
+
+L10. Cierre T5: README sincronizado (modelo, `findSubtree`, esquema Postgres con `parent_id` FK e
+índice, CTE recursivas, lock `share row exclusive` y resolución por lote, comandos y consultas con
+`parentId`/`categoryId`, contrato de `ArticleQueries` y clave de caché, tabla de errores y scripts
+con `pnpm lint` = oxlint); pendientes revisados sin ítems nuevos. `pnpm exec prettier --write` sobre
+los seis archivos de catálogo indicados: exit 0. Gates desde la raíz: `pnpm lint` exit 0 (solo
+warnings de `max-lines`); `pnpm format:check` exit 1 únicamente por 9 archivos preexistentes en
+`.worktrees/identity-hardening/**`, fuera de catálogo; `pnpm check` exit 0 con build, typecheck y
+tests verdes (catálogo: 46 archivos, 646 tests pasados; total del monorepo: 2526 tests pasados,
+0 fallos).

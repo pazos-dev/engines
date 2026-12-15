@@ -2,7 +2,10 @@ import Attribute from "../../domain/attribute/attribute.js";
 import AttributeGuard from "../../domain/attribute/attributeGuard.js";
 import type AttributeRepository from "../../domain/attribute/attributeRepository.js";
 import Category from "../../domain/category/category.js";
-import { CategoryHasChildrenError, InvalidCategoryError } from "../../domain/category/categoryErrors.js";
+import {
+  CategoryHasChildrenError,
+  InvalidCategoryError,
+} from "../../domain/category/categoryErrors.js";
 import CategoryGuard from "../../domain/category/categoryGuard.js";
 import { mergeAttributeIds } from "../../domain/category/categoryHierarchy.js";
 import type CategoryRepository from "../../domain/category/categoryRepository.js";

@@ -293,12 +293,10 @@ describe("ArticleQueries: caché de conteos (S8)", () => {
     await inner.insert(articleInCategory("p-1", "Disco A15", "cat-a"));
     await inner.insert(articleInCategory("p-2", "Disco A02", "cat-b"));
 
-    const queries = new ArticleQueries(
-      inner,
-      new InMemoryCompatibilityRepository(),
-      categories,
-      { cache, ttlSeconds: 60 },
-    );
+    const queries = new ArticleQueries(inner, new InMemoryCompatibilityRepository(), categories, {
+      cache,
+      ttlSeconds: 60,
+    });
 
     const all = await queries.search({ text: "dis", counts: "exact" });
     const onlyA = await queries.search({ text: "dis", categoryId: "cat-a", counts: "exact" });

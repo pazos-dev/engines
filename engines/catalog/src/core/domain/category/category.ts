@@ -45,9 +45,7 @@ export default class Category {
     // Copia congelada: quien construye ya no puede romper el invariante por atrás.
     this._ownAttributeIds = Object.freeze([...attributeIds]);
     this._inheritedAttributeIds = Object.freeze([...inheritedAttributeIds]);
-    this._attributeIds = Object.freeze(
-      mergeAttributeIds(id, inheritedAttributeIds, attributeIds),
-    );
+    this._attributeIds = Object.freeze(mergeAttributeIds(id, inheritedAttributeIds, attributeIds));
   }
 
   get id(): string {

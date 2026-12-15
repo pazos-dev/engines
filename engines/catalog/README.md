@@ -17,8 +17,17 @@ is not part of the engine; it is injected through ports, one per aggregate.
 - `Attribute` describes an article: `id`, `name` and `createsVariant`. With
   `createsVariant: true` every value of that attribute opens a new variant of the
   article — `Color` creates variants, `Marca` does not.
-- `Category` groups articles and declares which attributes describe them, as
-  `attributeIds`.
+- `Category` groups articles, hangs from a single nullable `parentId` and declares
+  the attributes it owns, as `ownAttributeIds`. It inherits its parent's attributes
+  automatically: `attributeIds` is the effective list ordered from root to self
+  (inherited first, own after), `ownAttributeIds` is what is persisted and `parentId`
+  is the parent reference — `null` at a root. Constructed without parent options it is
+  a root and behaves as before. A child cannot redeclare an inherited attribute; the
+  construction fails with `CATEGORY_INVALID` naming the attribute. Inheritance is
+  dynamic on read — reading a category after changing its parent returns the new list
+  — while existing `Article` snapshots are untouched: an article keeps the attribute
+  list it snapshotted when it was built. `createsVariant` stays global on `Attribute`;
+  there are no attribute groups, new entities or variant model changes.
 - `Article` belongs to a category and carries the values of the attributes that do
   not create variants. It receives the `Category`, the attribute definitions the
   engine resolved from it and the values `{ attributeId, value }`, and deduces its
@@ -101,7 +110,14 @@ A port per aggregate. Every port ships an in-memory implementation under
 `catalog/in-memory`.
 
 - `AttributeRepository` — `findById`, `findAll`, `save`, `remove`.
-- `CategoryRepository` — `findById`, `save`, `remove`, `search`.
+- `CategoryRepository` — `findById`, `save`, `remove`, `findSubtree`, `search`.
+  Categories persist only their own attributes and `parent_id`; the effective list is
+  resolved on read with the pure domain rule and never stored twice. `findSubtree`
+  answers the category and all its descendants, resolved, in breadth-first order
+  without a fixed depth; an absent id is an empty list, not an error. `remove` rejects
+  a category with children with `CATEGORY_HAS_CHILDREN`; the in-memory adapter does
+  not know about articles because each aggregate has its own port, while PostgreSQL
+  keeps rejecting removal with articles through the existing foreign key and message.
 - `ArticleRepository` — `findById`, `stateOf`, `findByVariantSku`, `insert`,
   `update`, `remove`, `search`. Every stored article carries a **revision**: `insert`
   stores it at 1 and `update` writes the next one. `stateOf` answers the article
@@ -267,11 +283,26 @@ original error as its `cause`. Every rejection the adapter translates carries th
 driver error as its `cause`, so the PostgreSQL `code` is never lost.
 
 The schema owns the references between aggregates: `articles.category_id`
-references `categories (id)` and `category_attributes.attribute_id` references
-`attributes (id)`, both without cascade. Deleting a category that still has
-articles, or an attribute a category declares, is rejected with an error that
-names it. Lists inside an aggregate — values, variants, a variant's values and a
-statement's target — belong to their parent and are deleted with it.
+references `categories (id)`, `category_attributes.attribute_id` references
+`attributes (id)` and `categories.parent_id` references `categories (id)`, all
+without cascade. Deleting a category with children is rejected with
+`CATEGORY_HAS_CHILDREN`, checked in the same transaction that removes it and
+backed by the `parent_id` reference; deleting a category that still has articles
+keeps the existing foreign-key rejection and message, and deleting an attribute a
+category declares is rejected with an error that names it. Lists inside an
+aggregate — values, variants, a variant's values and a statement's target — belong
+to their parent and are deleted with it.
+
+The category hierarchy lives in `categories.parent_id` with its index
+`categories_parent` on `parent_id`; `category_attributes` stores only what each
+category declares. Ancestor chains, subtrees and effective attributes for a page
+are read with recursive CTEs that assume no fixed depth and resolve the whole page
+in batch — no per-category read and no N+1. `findSubtree` returns the requested
+category first and then each level, ordered by depth and `id`. Category writes run
+in a transaction that takes `lock table ... in share row exclusive mode` before
+re-reading the ancestor chain and descendants, so concurrent reparentings serialize
+and cannot close a cycle while reads keep running; the generated SQL module is
+refreshed by `pnpm generate:sql`.
 
 The article revision is a column (see `odd/tasks/actualizacion-optimista.md`) and
 the compare-and-swap is a single `update ... where id = $1 and revision = $2`, so
@@ -346,7 +377,34 @@ await categories.update("cat-cel", { name: "Celulares y tablets" });
 await categories.update("cat-cel", { attributes: ["marca", "Modelo"] });
 
 await categories.remove("cat-cel");
+
+// a child inherits its parent's attributes and declares only its own
+await categories.create({
+  id: "cat-tec",
+  name: "Tecnología",
+  attributes: ["Marca"],
+});
+await categories.create({
+  id: "cat-cel2",
+  name: "Celulares",
+  parentId: "cat-tec",
+  attributes: ["Modelo"],
+});
+await categories.update("cat-cel2", { parentId: null });
 ```
+
+`create` and `update` accept `parentId`: omitted or `null` makes a root on create,
+while on update omitted preserves the current parent and `null` makes the category
+a root. The parent must exist — a missing one is `CATEGORY_NOT_FOUND` of the parent
+— and hanging a category from itself or from a descendant is rejected as a cycle
+with `CATEGORY_INVALID`. Changing a parent's attributes or moving a category
+validates every descendant, rejecting with `CATEGORY_INVALID` if one redeclares an
+attribute it now inherits. `update` without `attributes` preserves `ownAttributeIds`,
+not the effective list. `remove` rejects a category with children with
+`CATEGORY_HAS_CHILDREN`; in PostgreSQL removal with articles keeps the existing
+foreign-key rejection and message. The subtree is read once, nothing is written on
+rejection, the in-memory adapter checks and writes in the same tick, and PostgreSQL
+repeats the validation inside its hierarchy lock.
 
 Attribute names are matched after trimming and lowercasing, so `" MARCA "`
 reuses an existing `Marca`. An omitted field keeps its current value, and an
@@ -549,7 +607,9 @@ written.
 `CategoryQueries` is the read side of the category aggregate: one operation,
 `search`, and no mutation at all. It receives the `CategoryRepository` and returns
 `Category` entities, without a DTO or a mapper, and it never resolves nor creates
-attributes.
+attributes. `search` accepts `parentId` alongside `text`: omitted means all
+categories, `null` roots and an id direct children, combined with text and
+pagination. An unknown `parentId` returns an empty window with total 0.
 
 ```ts
 import { CategoryQueries } from "catalog";
@@ -564,6 +624,7 @@ page.offset; // 0
 page.limit; // 20
 
 await categories.search({ text: "celu", page: { offset: 20, limit: 10 } });
+await categories.search({ parentId: null }); // only root categories
 ```
 
 `limit` defaults to 20 and is valid from 1 to 100; `offset` defaults to 0 and
@@ -576,22 +637,25 @@ behind the text filter and the ordering, and ties break by `id` so pages are
 stable.
 
 `ArticleQueries` is the read side of the article aggregate over the article
-port: one `search`, `Article` entities, no DTO, and no read of the category or
-the attribute ports. It reports the filtered total and the catalog total
-separately. It also receives the compatibility port, because the caller asked for
-a single answer with the article and what it serves: the alternative is one read
-per article, which is exactly the cost the spec avoids.
+port: one `search`, `Article` entities, no DTO, and no read of the attribute port.
+It reports the filtered total and the catalog total separately. It also receives
+the category port — a constructor contract change (S12) — to resolve a category
+subtree once per search when `categoryId` is present, and the compatibility port,
+because the caller asked for a single answer with the article and what it serves:
+the alternative is one read per article, which is exactly the cost the spec avoids.
 
 ```ts
 import { ArticleQueries } from "catalog";
 import {
   InMemoryArticleRepository,
+  InMemoryCategoryRepository,
   InMemoryCompatibilityRepository,
 } from "catalog/in-memory";
 
 const articles = new ArticleQueries(
   new InMemoryArticleRepository(),
   new InMemoryCompatibilityRepository(),
+  new InMemoryCategoryRepository(),
 );
 
 const page = await articles.search({ text: "iphone", page: { limit: 10 } });
@@ -606,6 +670,10 @@ const withCompatibilities = await articles.search({
 });
 withCompatibilities.items;
 // [{ article, compatibilities: { verdict: "included" | "excluded", statements } }]
+
+// the category filter includes the category and its whole subtree, resolved once
+const subtree = await articles.search({ categoryId: "cat-cel", text: "iphone" });
+subtree.total; // every article of the subtree matching the text
 ```
 
 Without the request the item is `{ article }` and the compatibility port is not
@@ -618,6 +686,13 @@ statement of the article: the rest say nothing about the device the caller is
 looking at. An article that states nothing about that equipment carries no
 `compatibilities` field, because not stating something is not the same as stating
 that it does not fit.
+
+`search` also accepts `categoryId`: it returns articles whose category is that one
+or any descendant, combinable with `text`, cursor and counts. The subtree is
+resolved once through `CategoryRepository.findSubtree(categoryId)` and the article
+port receives `categoryIds` membership, so adapters never know the hierarchy and
+there is no N+1. An unknown `categoryId` returns an empty window with total 0.
+`catalogTotal` stays the whole-catalog count, filter aside.
 
 > The item shape is a package contract change: `items` used to be
 > `readonly Article[]` and is now `readonly { article, compatibilities? }[]`.
@@ -679,9 +754,10 @@ counted.catalogTotal;
 
 Counting is cached by default. `ArticleQueries` builds an
 `InMemoryArticleSearchCountCache` with `DEFAULT_COUNT_TTL_SECONDS` (30 s) when the
-caller does not pass a third argument; passing `null` disables it, and passing
-`{ cache, ttlSeconds }` replaces it with any other implementation of the port
-(`catalog/in-memory` re-exports the same class, with an injectable clock).
+caller does not pass the fourth argument (after the three repositories); passing
+`null` disables it, and passing `{ cache, ttlSeconds }` replaces it with any other
+implementation of the port (`catalog/in-memory` re-exports the same class, with an
+injectable clock).
 
 ```ts
 import { InMemoryArticleSearchCountCache } from "catalog/in-memory";
@@ -689,17 +765,25 @@ import { InMemoryArticleSearchCountCache } from "catalog/in-memory";
 const fresh = new ArticleQueries(
   articleRepository,
   compatibilityRepository,
+  categoryRepository,
   null,
 );
-const shared = new ArticleQueries(articleRepository, compatibilityRepository, {
-  cache: new InMemoryArticleSearchCountCache(),
-  ttlSeconds: 60,
-});
+const shared = new ArticleQueries(
+  articleRepository,
+  compatibilityRepository,
+  categoryRepository,
+  {
+    cache: new InMemoryArticleSearchCountCache(),
+    ttlSeconds: 60,
+  },
+);
 ```
 
 The key is the token list sorted alphabetically, because the score does not depend on
 the order in which the tokens arrived: `"dis a15"` and `"a15 dis"` share an entry.
-**There is no invalidation on write.** A new article does not refresh the number until
+When a category filter is present the key also carries the requested `categoryId`,
+because two subtrees with the same text have different totals and cannot share an
+entry. **There is no invalidation on write.** A new article does not refresh the number until
 the TTL expires, which is the price of counting once instead of once per page; a page
 served from the cache asks the adapter for no counts at all.
 
@@ -785,6 +869,7 @@ subclass with a stable `code`, and the message says what is wrong in Spanish.
 | ------------------------------------- | ------------------------------ | ----------- |
 | `InvalidAttributeError`               | `ATTRIBUTE_INVALID`            | domain      |
 | `InvalidCategoryError`                | `CATEGORY_INVALID`             | domain      |
+| `CategoryHasChildrenError`            | `CATEGORY_HAS_CHILDREN`        | domain      |
 | `InvalidArticleError`                 | `ARTICLE_INVALID`              | domain      |
 | `CategoryNotFoundError`               | `CATEGORY_NOT_FOUND`           | application |
 | `CategoryAlreadyExistsError`          | `CATEGORY_ALREADY_EXISTS`      | application |
@@ -799,6 +884,10 @@ subclass with a stable `code`, and the message says what is wrong in Spanish.
 | `CompatibilityNotFoundError`          | `COMPATIBILITY_NOT_FOUND`      | application |
 | `CompatibilityAlreadyExistsError`     | `COMPATIBILITY_ALREADY_EXISTS` | application |
 | `CompatibilityAttributeNotFoundError` | `ATTRIBUTE_NOT_FOUND`          | application |
+
+`CATEGORY_INVALID` also covers the hierarchy reasons: a blank parent id,
+redeclaring an inherited attribute (the reason names the attribute) and hanging a
+category from itself or from a descendant (a cycle).
 
 A failure of the store or of the connection is a different question, so it has its
 own hierarchy: `InfrastructureError`, also with a stable `code`. The PostgreSQL
@@ -837,7 +926,8 @@ new Attribute("a-color", "  ");
 - `pnpm test` — run the vitest suite.
 - `pnpm format:check` — verify prettier formatting.
 
-`pnpm lint` does not run yet: ESLint is not wired.
+From the monorepo root, `pnpm lint` runs oxlint and `pnpm format:check` verifies
+prettier formatting.
 
 ## Pending
 

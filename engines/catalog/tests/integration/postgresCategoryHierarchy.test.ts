@@ -66,9 +66,7 @@ describe("PostgresCategoryRepository: jerarquía de categorías", () => {
 
     await saveAttributes(...names);
     await harness.categories.save(new Category("cat-raiz", "Raíz", ["a-raiz"]));
-    await harness.categories.save(
-      new Category("cat-a", "A", ["a-a"], { parentId: "cat-raiz" }),
-    );
+    await harness.categories.save(new Category("cat-a", "A", ["a-a"], { parentId: "cat-raiz" }));
     await harness.categories.save(
       new Category("cat-hermana", "Hermana", ["a-hermana"], { parentId: "cat-raiz" }),
     );
@@ -100,15 +98,7 @@ describe("PostgresCategoryRepository: jerarquía de categorías", () => {
 
     expect(leaf?.parentId).toBe("cat-e");
     expect(leaf?.ownAttributeIds).toEqual(["a-f"]);
-    expect(leaf?.attributeIds).toEqual([
-      "a-raiz",
-      "a-a",
-      "a-b",
-      "a-c",
-      "a-d",
-      "a-e",
-      "a-f",
-    ]);
+    expect(leaf?.attributeIds).toEqual(["a-raiz", "a-a", "a-b", "a-c", "a-d", "a-e", "a-f"]);
 
     expect(idsOf(await harness.categories.findSubtree("cat-hermana"))).toEqual(["cat-hermana"]);
     expect(await harness.categories.findSubtree("cat-fantasma")).toEqual([]);
@@ -196,9 +186,7 @@ describe("PostgresCategoryRepository: jerarquía de categorías", () => {
 
     // La nieta está a dos niveles: la validación recorre el subárbol entero (S6).
     const error = await rejectionOf(
-      harness.categories.save(
-        new Category("cat-raiz", "Dispositivos", ["a-marca", "a-pulgada"]),
-      ),
+      harness.categories.save(new Category("cat-raiz", "Dispositivos", ["a-marca", "a-pulgada"])),
     );
 
     expect(error).toBeInstanceOf(InvalidCategoryError);
