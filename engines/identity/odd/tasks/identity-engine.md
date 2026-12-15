@@ -739,3 +739,27 @@ Tablas (12 + auditoría): `user`, `credential`, `session`, `company`, `membershi
     `PermissionManagementError`, `RevokeRole`, `RoleManagementError`, `UpdateRolePermissions`. Gate
     verificado: `pnpm check` (identity-core **468 pruebas**, 1546 en el monorepo), `pnpm lint` exit 0,
     `pnpm format:check` exit 0.
+
+- **L29** (2026-12-13, T12 ejecutada en la rama `feat/identity-invitation-usecases`, worker + verificación
+  del padre): `InviteMember`, `ResendInvitation`, `RevokeInvitation` y `AcceptInvitation` sobre el lock de
+  compañía.
+  - **D25, la regla que el plan marcó como la más fácil de romper**: `AcceptInvitation` **no lee el cupo**.
+    No es un olvido: aceptar convierte una reserva en membresía y el total no cambia. Si se chequeara, una
+    compañía que bajó de plan quedaría con invitaciones ya emitidas y pagadas que nadie puede aceptar. Está
+    escrito en el archivo, y verifiqué con grep que `accept-invitation.ts` no usa `SeatLimitReader` ni
+    `requireAvailableSeat` en código — sólo en el comentario que explica por qué no está.
+  - `InviteMember` sí: lock, `maxUsers` después del lock, conteo de activas + suspendidas + pendientes y
+    `SeatRules.hasRoomForAnother`.
+  - `ResendInvitation` revoca y emite una nueva **sin leer el cupo en absoluto** (la reserva no se mueve);
+    `RevokeInvitation` libera el lugar.
+  - **D40 al aceptar**: si el usuario no existe se crea sin verificar con su desafío de email; si la
+    membresía no existe se crea activa con los roles invitados. El link de la invitación **no** marca el
+    email como verificado. Un email que ya es miembro se rechaza con `MembershipAlreadyExistsError`.
+  - **D43 fuera de alcance a propósito**: las claves de idempotencia necesitan un almacén que llega en T14;
+    preferí dejar el parámetro afuera antes que inventar medio store.
+  - Riesgos anotados: la inserción del usuario, el desafío y la actualización de la invitación son tres
+    escrituras y sólo la transacción del adaptador las hace atómicas; y un reenvío deja una fila revocada por
+    reenvío, por diseño.
+  - API pública: `AcceptInvitation`, `InvitationManagementError`, `InviteMember`, `ResendInvitation`,
+    `RevokeInvitation`, `readCompanySeats`, `requireAvailableSeat`. Gate verificado: `pnpm check`
+    (identity-core **495 pruebas**, 2140 en el monorepo), `pnpm lint` exit 0, `pnpm format:check` exit 0.

@@ -68,10 +68,10 @@ incluidos por la elección "Unión completa" del usuario.
 | T6  | S4, S14 (core), S3 (puertos), S15                                | worker                      | 22 → PR 22                    | hecho     | c2e3549 + 965748c           |
 | T7  | S2 (core), S13 (productor + gate)                                | inline after worker failure | 23 → PR 23                    | hecho     | c493c47 + docs follow-up    |
 | T8  | S1 (core), S19 (puerto)                                          | inline after worker failure | 24 → PR 24                    | hecho     | 533e062                     |
-| T9  | S5, S17 (suspend), S7 (puerto), S19 (uso)                        | inline after worker failure | 25 → PR 25                    | hecho     | 7e1373d                     |
-| T10 | S18 (contexto del guard)                                         | inline                      | 26 → PR 26                    | hecho     | cfa7391 + 5a09eba + 01fbfa4 |
-| T11 | S18, S6                                                          | inline                      | 27 → PR 27                    | hecho     | aa419d7 + d7ed459           |
-| T12 | S5, S7                                                           | worker                      | 28 → PR 28                    | pendiente | —                           |
+| T9  | S5, S17 (suspend + roles), S7 (puerto), S19 (uso)                | inline after worker failure | 25 → PR 25                    | hecho     | 7e1373d + 3e7357d           |
+| T10 | S18 (contexto del guard)                                         | inline                      | 26 → PR 26                    | hecho     | 23b10d3 + e97f98d + 5cf4a13 |
+| T11 | S18, S6                                                          | inline                      | 27 → PR 27                    | hecho     | 3af5673 + 0b20b68 + 955e036 |
+| T12 | S5, S7, S17 (roles en invitación)                                | inline                      | 28 → PR 28                    | hecho     | 5b31019 + 6f7bd29           |
 | T13 | S1 (test), S2 (SQL), S3, S6, S7 (SQL+índice), S14 (FK), S19, S20 | worker                      | 30 → PR 30                    | pendiente | —                           |
 | T14 | todos                                                            | inline                      | rebase + push por slice       | pendiente | —                           |
 | T15 | todos                                                            | inline                      | verificación final de la pila | pendiente | —                           |
@@ -190,3 +190,14 @@ del padre)` para no repetir commits ya absorbidos, y nunca enmascarar exits con 
   activo, PATCH ausente conserva claves y `AssignRole`/`RevokeRole` comparten `CompanyUnitOfWork.runLocked`.
   GREEN: 526/526, incluida concurrencia assign+revoke; diff-check/lint/format raíz verdes. Commits
   `aa419d7` (slice reubaseado) + `d7ed459` (fix S18/S6); assess nativo pendiente.
+- **L18** — T9 se reabrió durante T12 porque S17 exige validar los `roleIds` contra los roles de la
+  compañía en `AddMember`. Como el slice 25 antecede al `RoleRepository`, se agregó el puerto angosto
+  `CompanyRoleReader` (`findByIds` por compañía, satisfecho estructuralmente por el repo posterior) y
+  `requireCompanyRoles`; RED 434/435, GREEN 436/436, diff-check/lint/format verdes. Commit `3e7357d` en
+  `wt/identity-25`; rebase de `wt/identity-26/27/28` completado. Follow-up documentado acá en T12.
+- **L19** — T12 se hizo inline sobre `wt/identity-28`. El baseline falló en compilación porque T9 exige
+  `now` en `readCompanySeats`; se tomó un solo `clock.now()` dentro del lock y se usó para conteo y
+  vencimiento. RED de reglas nuevas: 555 pass / 3 fail (rol inexistente, rol de otra compañía, invitación
+  vencida contando asiento). Implementación: `InviteMember` valida roles con `requireCompanyRoles`, el
+  fake de pendientes filtra por `now` y `seat-fakes` propaga el instante. GREEN 558/558; diff-check,
+  lint y format raíz verdes tras renombrar un callback con `no-shadow`. Commit `6f7bd29`; assess pendiente.

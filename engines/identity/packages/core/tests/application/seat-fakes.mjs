@@ -46,7 +46,7 @@ export function createPendingInvitationReader(pending = 0, { journal } = {}) {
       calls.now.push(new Date(now));
       journal?.push("invitation.countPendingByCompany");
 
-      return typeof pending === "function" ? pending(companyId) : pending;
+      return typeof pending === "function" ? pending(companyId, now) : pending;
     },
   };
 }
