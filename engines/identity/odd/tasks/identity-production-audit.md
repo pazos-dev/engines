@@ -520,7 +520,7 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
 | T10 | S8 | P1 | T8 | por asignar | RenameCompany, UpdateCompanySettings, UpdateUserSettings (VO cerrados, 4 KB, schemaVersion/migración, permisos, patch parcial bajo lock, persistencia jsonb); tests dominio/app/PG | 4118897 |
 | T11 | S9 | P1 | T2 | por asignar | Persistir accepted_at/revoked_at/invited_by_user_id; revalidar roles y permisos del rol al reenviar y aceptar; rechazo de rol ajeno/eliminado; anti-apropiación de cuenta existente; duplicados; tests core+PG concurrencia | 8ce5344 |
 | T12 | S10 | P1 | — | por asignar | Puerto COUNT especializado (active+suspended) + pending count; readCompanySeats sin hidratar; lock y maxUsers dentro del lock; índices; tests contrato+concurrencia PG; sin contadores materializados | 14228bb |
-| T13 | S11, S12, S13 | P1 | T12 | por asignar | Diffs incrementales membership_role/role_permission; batch de memberships; N+1/redundancias; paginación; statement_timeout/transacción anidada explícita/retry transitorio/orden de locks; índices; EXPLAIN ANALYZE antes/después; tests | — |
+| T13 | S11, S12, S13 | P1 | T12 | por asignar | Diffs incrementales membership_role/role_permission; batch de memberships; N+1/redundancias; paginación; statement_timeout/transacción anidada explícita/retry transitorio/orden de locks; índices; EXPLAIN ANALYZE antes/después; tests | ed491a1 |
 | T14 | S15 | P1 | T8, T9 | por asignar | Barridos configurables por lotes (sesiones vencidas/revocadas, invitaciones vencidas, challenges consumidos, idempotencia expirada, auditoría por antigüedad); tests; host-driven | — |
 | T15 | S12 | P1 | T2, T13 | por asignar | Resolución de permisos una vez por request; proyección/consulta agregada si hace falta; caché request-scoped opcional; guía de revocación multi-instancia; sin Redis; tests de no-stale | — |
 | T16 | S19 | P1 | T1, T3, T10 | por asignar | createIdentityEngine real; DTOs de vista sin hashes; paginación; README raíz/paquetes y ejemplo; compat de versiones; public-api tests actualizados | — |
@@ -711,3 +711,18 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
   el mismo lock documentados en ports/seat-usage/pg unit-of-work. RED: core fallas (listByCompany seguía
   llamándose), postgres import faltante; GREEN core 800/800, postgres 193/193, lint/format exit 0.
   Pendiente: cambios de plan son responsabilidad del host (documentado, sin use case de update de plan).
+- **L20** — T13 cerrado (commit `ed491a1`). S11+S13/A13 (S12 queda en T15): `PgMembershipRepository.update` y
+  `PgRoleRepository.update` hacen diff incremental de `membership_role`/`role_permission` (delete de
+  removidos + insert de agregados, preservando filas intactas); `persistChangedMemberships` ordenado y
+  secuencial; `ListSessions` paginado determinístico (`issuedAt desc, id desc`;
+  `DEFAULT_SESSION_PAGE_LIMIT=20`, `MAX=100`, `SessionListingError`); `listActiveByUser` sin page sigue
+  completo para usos internos; migración v7 `query-indexes`: `session_company_live_idx (company_id, user_id)`
+  parcial live y `role_permission_permission_idx (permission_key, company_id, role_id)`; `PgDatabase` con
+  `statement_timeout`/`lock_timeout` locales opcionales, errores clasificados (timeout/transient/config),
+  retry acotado opt-in solo en `PgPermissionRepository.apply`, política explícita de transacción anidada
+  (join sin savepoint, documentada y testeada), release de conexión en commit/rollback/throw, orden de
+  locks `company -> user -> session/credential/challenge` documentado + test de concurrencia. EXPLAIN
+  (ANALYZE, BUFFERS) con datos sembrados: `role_permission` por `permission_key` 1.381ms/Seq Scan →
+  0.140ms/Bitmap Index Scan; `revokeByCompany` 28.013ms Seq Scan (76k filtradas) → 11.998ms Bitmap Index
+  Scan; listado paginado top-N 0.513ms; seat count sin cambio (índice existente). RED core 800/801, postgres
+  tests nuevos; GREEN core 804/804, postgres 210/210, lint/format exit 0.
