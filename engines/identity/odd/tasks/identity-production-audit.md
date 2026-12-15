@@ -522,7 +522,7 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
 | T12 | S10 | P1 | — | por asignar | Puerto COUNT especializado (active+suspended) + pending count; readCompanySeats sin hidratar; lock y maxUsers dentro del lock; índices; tests contrato+concurrencia PG; sin contadores materializados | 14228bb |
 | T13 | S11, S12, S13 | P1 | T12 | por asignar | Diffs incrementales membership_role/role_permission; batch de memberships; N+1/redundancias; paginación; statement_timeout/transacción anidada explícita/retry transitorio/orden de locks; índices; EXPLAIN ANALYZE antes/después; tests | ed491a1 |
 | T14 | S15 | P1 | T8, T9 | por asignar | Barridos configurables por lotes (sesiones vencidas/revocadas, invitaciones vencidas, challenges consumidos, idempotencia expirada, auditoría por antigüedad); tests; host-driven | ae7d3e5 |
-| T15 | S12 | P1 | T2, T13 | por asignar | Resolución de permisos una vez por request; proyección/consulta agregada si hace falta; caché request-scoped opcional; guía de revocación multi-instancia; sin Redis; tests de no-stale | — |
+| T15 | S12 | P1 | T2, T13 | por asignar | Resolución de permisos una vez por request; proyección/consulta agregada si hace falta; caché request-scoped opcional; guía de revocación multi-instancia; sin Redis; tests de no-stale | e93c940 |
 | T16 | S19 | P1 | T1, T3, T10 | por asignar | createIdentityEngine real; DTOs de vista sin hashes; paginación; README raíz/paquetes y ejemplo; compat de versiones; public-api tests actualizados | — |
 | T17 | S17 | P2 | T13 | por asignar | bench reproducible (core/postgres/full), escenarios 1k..1M, concurrencia/multi-instancia, métricas pedidas, configs no durables etiquetadas, antes/después | — |
 | T18 | S16 | P2 | — | por asignar | Documento integración SaaS y faltantes de inventory/contability/catalog (company_id, restricciones, tenant context) como features independientes; sin tocar otros motores | — |
@@ -738,3 +738,13 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
   808/808, postgres 218/218, lint/format exit 0. Notas: `PurgeDeletedAccountSecrets` purga inmediato sin esperar
   cutoff; `PurgeExpiredInvitations` usa `coalesce(accepted_at, revoked_at, expires_at) < cutoff` (no toca
   pendientes válidas).
+- **L22** — T15 cerrado (commit `e93c940`). S12: `EffectivePermissionReader` (proyección agregada de una
+  sola consulta SQL: membership_role → role_permission → permission menos company_disabled_permission,
+  company_id en todos los joins, respeta retired y claves deshabilitadas) + `PgEffectivePermissionReader`;
+  `GetEffectivePermissions.executeWithReader` (3→1 round trips) y `ValidateCompanyContext.executeWithReader`
+  (6→4) conservando `execute` legacy; `RequestScope` (memoización por petición por token/compañía y por
+  compañía/usuario, sin caché entre peticiones ni estado de módulo; cada scope nuevo re-lee, revocación y
+  cambios de permisos visibles de inmediato); `SyncPermissions` documentado idempotente para despliegues
+  mixtos; requisitos de invalidación si el host agrega caché entre peticiones documentados en código; sin
+  Redis. RED core 807/814 (7), postgres 217/219 (2); GREEN core 819/819, postgres 220/220, lint/format
+  exit 0.
