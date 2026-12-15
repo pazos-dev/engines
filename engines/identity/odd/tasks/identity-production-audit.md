@@ -514,7 +514,7 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
 | T4  | S3, S10 | P0 | T2 | por asignar | ChangePassword en UoW+lock (hash+revocación); VerifyEmail claim+update en una tx; ChangeActiveCompany revalida membership/company dentro del lock; retirado PgSessionRepository.update sin guard; tests concurrencia PG | 42a0abf |
 | T5  | S4 | P0 | — | por asignar | D34 completo con política configurable y backoff progresivo; chequeo antes del KDF; contador atómico bajo lock; reset en éxito; error opaco; contrato rate-limit host documentado; tests unit+PG concurrencia | ccc826d |
 | T6  | S5 | P0 | — | por asignar | Paquete de referencia ScryptPasswordHasher+CryptoTokenGenerator conformes a los contratos (params, salt, formato, tiempo constante, rehash, decoy, límites, concurrencia, CSPRNG y digest); README/ejemplos; tests | 5ce3fd4 |
-| T7  | S6 | P0 | T2 | por asignar | PgAuditWriter + wiring de los eventos sensibles listados; aceptadas en tx y rechazos durables; sin secretos; correlación; retención/índices revisados; tests PG | — |
+| T7  | S6 | P0 | T2 | por asignar | PgAuditWriter + wiring de los eventos sensibles listados; aceptadas en tx y rechazos durables; sin secretos; correlación; retención/índices revisados; tests PG | 8a0e369 |
 | T8  | S14 | P0 | — | por asignar | migrateSchema con tabla de versiones y advisory lock; migraciones forward transaccionales/idempotentes; 135-session-ending como migración; compat una versión atrás; migración settings/permisos; tests de upgrade con datos; nada destructivo automático | 4805399 |
 | T9  | S7 | P1 | T8 | por asignar | Tabla+puerto idempotencia con alcance operation/company/actor, hash de payload, conflicto por datos distintos, atómica con la operación, expiración/limpieza, respuesta sin secretos; integrada en inviteMember, acceptInvitation, transferOwnership, revokeSession (+evaluar register/createCompany); tests concurrencia | — |
 | T10 | S8 | P1 | T8 | por asignar | RenameCompany, UpdateCompanySettings, UpdateUserSettings (VO cerrados, 4 KB, schemaVersion/migración, permisos, patch parcial bajo lock, persistencia jsonb); tests dominio/app/PG | — |
@@ -643,3 +643,13 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
   eliminado `PgSessionRepository.update` sin guard y migrados tests a operaciones estrechas. RED: core
   714/720 (6 fallas), postgres 147/152 (5); GREEN core 720/720, postgres 152/152, lint/format exit 0.
   Cambio de firma: ChangePassword suma unitOfWork+users, VerifyEmail suma unitOfWork (documentar en T16).
+- **L14** — T7 cerrado (commit `8a0e369`). A6/S6: `AuditEntry` gana `result`/`correlationId` opcionales y
+  factories `accepted`/`rejected`; migración v3 `audit-context` (`result`, `correlation_id` + índice);
+  `PgAuditWriter` inserta en `security_audit` (changes jsonb array); auditoría cableada en Login (éxito en tx;
+  fallo y lockout durables fuera), Reset/ChangePassword, revocaciones y lifecycle, ChangeActiveCompany,
+  CreateCompany, miembros, usuarios, compañía, roles/permisos, transferencia, invitaciones y denegaciones de
+  actor/escalada/ownership (fuera de la tx rechazada); sin secretos. RED core 720/743 (23 fallas); GREEN core
+  743/743, postgres 158/158, lint/format exit 0. Cambios de API: `audit`/`correlationId` opcionales en casos de
+  uso + `clock` requerido en ReactivateUser/CreateRole/DeleteRole/RevokeRole/EnablePermission/
+  DisablePermission (documentar en T16). Nota: `createSchema` solo crea v2 de `security_audit`; `migrateSchema`
+  aplica v3 (los helpers de test corren `createSchema` + `migrateSchema`).
