@@ -8,8 +8,10 @@ import type { Queryable, SchemaTarget } from "../schema.js";
  *
  * El SQL de las versiones 1 y 2 sigue viviendo en `src/schema/`: el baseline es todo lo anterior a
  * `135-session-ending.sql` y la version 2 es ese delta. La version 3 agrega a `security_audit` las
- * columnas de resultado y correlacion (S6/A6). Una base vacia aplica las tres y una base legada se
- * adopta sin perder filas. El lock y cada transaccion son del motor, no del host.
+ * columnas de resultado y correlacion (S6/A6) y la version 4 reemplaza el indice unico parcial de
+ * sesion por uno no unico y agrega la etiqueta opcional de dispositivo (S22/A16). Una base vacia
+ * aplica las cuatro y una base legada se adopta sin perder filas. El lock y cada transaccion son del
+ * motor, no del host.
  */
 export interface SchemaMigration {
   readonly version: number;
@@ -51,6 +53,22 @@ alter table security_audit
 
 create index security_audit_correlation_idx on security_audit (correlation_id);`;
 
+/** El delta de S22/A16: sesiones vivas concurrentes y etiqueta opcional de dispositivo. */
+const SESSION_CONCURRENCY_SQL = `alter table session
+  add column device_label text;
+
+alter table session
+  add constraint session_device_label_ck check (
+    device_label is null or (
+      char_length(device_label) between 1 and 100 and device_label = btrim(device_label)
+    )
+  );
+
+drop index session_single_live_uk;
+
+create index session_live_idx on session (user_id)
+  where revoked_at is null and closed_at is null;`;
+
 function checksumOf(sql: string): string {
   return createHash("sha256").update(sql).digest("hex");
 }
@@ -90,6 +108,12 @@ function buildMigrations(): readonly SchemaMigration[] {
       sql: AUDIT_CONTEXT_SQL,
       checksum: checksumOf(AUDIT_CONTEXT_SQL),
     }),
+    Object.freeze({
+      version: 4,
+      name: "concurrent-sessions",
+      sql: SESSION_CONCURRENCY_SQL,
+      checksum: checksumOf(SESSION_CONCURRENCY_SQL),
+    }),
   ]);
 }
 
@@ -111,7 +135,7 @@ interface LedgerRow {
   readonly checksum: string;
 }
 
-type SessionShape = "baseline" | "current";
+type SessionShape = "baseline" | "ending" | "concurrent";
 type AuditShape = "base" | "current";
 
 /**
@@ -219,12 +243,7 @@ async function migrateLocked(client: Queryable): Promise<readonly number[]> {
     );
   }
 
-  const adopted =
-    shape === "baseline"
-      ? migrations.slice(0, 1)
-      : auditShape === "current"
-        ? migrations
-        : migrations.slice(0, 2);
+  const adopted = legacyAdoptedMigrations(migrations, shape, auditShape);
   const adoptedVersions = adopted.map((migration) => migration.version);
 
   await adoptLedger(client, adopted);
@@ -341,7 +360,32 @@ function validateLedger(
 }
 
 function expectedShapeFor(recorded: readonly number[]): SessionShape {
-  return recorded.includes(2) ? "current" : "baseline";
+  if (recorded.includes(4)) return "concurrent";
+  if (recorded.includes(2)) return "ending";
+  return "baseline";
+}
+
+function legacyAdoptedMigrations(
+  migrations: readonly SchemaMigration[],
+  shape: SessionShape,
+  auditShape: AuditShape,
+): readonly SchemaMigration[] {
+  if (shape === "baseline") {
+    return migrations.slice(0, 1);
+  }
+
+  if (shape === "ending") {
+    return migrations.slice(0, auditShape === "current" ? 3 : 2);
+  }
+
+  if (auditShape !== "current") {
+    throw new SchemaMigrationError(
+      "SCHEMA_MIGRATION_STATE_UNKNOWN",
+      "the concurrent session schema has no audit context columns, so its version history is ambiguous",
+    );
+  }
+
+  return migrations.slice(0, 4);
 }
 
 function pendingVersions(
@@ -354,55 +398,87 @@ function pendingVersions(
 }
 
 async function detectSessionShape(client: Queryable): Promise<SessionShape> {
-  const column = await client.query<{ present: boolean }>(
-    `select exists(
-       select 1 from information_schema.columns
-        where table_schema = current_schema()
-          and table_name = 'session'
-          and column_name = 'closed_at'
-     ) as present`,
+  const columns = await client.query<{ column_name: string }>(
+    `select column_name from information_schema.columns
+      where table_schema = current_schema()
+        and table_name = 'session'
+        and column_name in ('closed_at', 'device_label')`,
   );
-  const hasClosedAt = column.rows[0]?.present === true;
-  const indexes = await client.query<{ indexdef: string }>(
-    `select indexdef from pg_indexes
-      where schemaname = current_schema() and indexname = 'session_single_live_uk'`,
+  const names = new Set(columns.rows.map((row) => row.column_name));
+  const hasClosedAt = names.has("closed_at");
+  const hasDeviceLabel = names.has("device_label");
+  const indexes = await client.query<{ indexname: string; indexdef: string }>(
+    `select indexname, indexdef from pg_indexes
+      where schemaname = current_schema()
+        and indexname in ('session_single_live_uk', 'session_live_idx')`,
   );
-  const index = indexes.rows[0];
+  const byName = new Map(
+    indexes.rows.map((row) => [row.indexname, normalizeIndexDefinition(row.indexdef)]),
+  );
+  const uniqueIndex = byName.get("session_single_live_uk");
+  const liveIndex = byName.get("session_live_idx");
+  const hasBothEndings = (definition: string) =>
+    definition.includes("revoked_at is null") && definition.includes("closed_at is null");
 
-  if (index === undefined) {
+  if (!hasClosedAt) {
+    const revokedOnly =
+      uniqueIndex !== undefined &&
+      uniqueIndex.includes("unique") &&
+      uniqueIndex.includes("revoked_at is null") &&
+      !uniqueIndex.includes("closed_at");
+
+    if (hasDeviceLabel || liveIndex !== undefined || !revokedOnly) {
+      throw new SchemaMigrationError(
+        "SCHEMA_MIGRATION_STATE_UNKNOWN",
+        "the legacy session schema is neither the baseline nor an ending shape",
+      );
+    }
+
+    return "baseline";
+  }
+
+  const constraint = await client.query<{ total: number }>(
+    `select count(*)::int as total from pg_constraint
+      where conrelid = format('%I.%I', current_schema(), 'session')::regclass
+        and conname = 'session_ending_ck'`,
+  );
+
+  if (constraint.rows[0]?.total !== 1) {
     throw new SchemaMigrationError(
       "SCHEMA_MIGRATION_STATE_UNKNOWN",
-      "the legacy session schema is missing the session_single_live_uk index",
+      "the session table has closed_at but its ending constraint is missing",
     );
   }
 
-  const normalized = index.indexdef.toLowerCase().replaceAll(/\s+/g, " ");
-  const hasBothEndings =
-    normalized.includes("revoked_at is null") && normalized.includes("closed_at is null");
-  const revokedOnly =
-    normalized.includes("revoked_at is null") && !normalized.includes("closed_at");
+  if (hasDeviceLabel) {
+    const nonUniqueLive =
+      liveIndex !== undefined && !liveIndex.includes("unique") && hasBothEndings(liveIndex);
 
-  if (hasClosedAt) {
-    const constraint = await client.query<{ total: number }>(
-      `select count(*)::int as total from pg_constraint
-        where conrelid = format('%I.%I', current_schema(), 'session')::regclass
-          and conname = 'session_ending_ck'`,
-    );
+    if (uniqueIndex !== undefined || !nonUniqueLive) {
+      throw new SchemaMigrationError(
+        "SCHEMA_MIGRATION_STATE_UNKNOWN",
+        "the concurrent session schema must carry a non-unique live index and no unique live index",
+      );
+    }
 
-    if (constraint.rows[0]?.total === 1 && hasBothEndings) return "current";
+    return "concurrent";
+  }
 
+  const uniqueLive =
+    uniqueIndex !== undefined && uniqueIndex.includes("unique") && hasBothEndings(uniqueIndex);
+
+  if (!uniqueLive || liveIndex !== undefined) {
     throw new SchemaMigrationError(
       "SCHEMA_MIGRATION_STATE_UNKNOWN",
-      "the session table has closed_at but its ending constraint or live-session index is incomplete",
+      "the ending session schema must carry the unique live index and no concurrent live index",
     );
   }
 
-  if (revokedOnly) return "baseline";
+  return "ending";
+}
 
-  throw new SchemaMigrationError(
-    "SCHEMA_MIGRATION_STATE_UNKNOWN",
-    "the legacy session schema is neither the baseline nor the current ending shape",
-  );
+function normalizeIndexDefinition(definition: string): string {
+  return definition.toLowerCase().replaceAll(/\s+/g, " ");
 }
 
 async function detectAuditShape(client: Queryable): Promise<AuditShape> {

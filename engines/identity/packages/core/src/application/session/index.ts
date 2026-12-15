@@ -1,4 +1,9 @@
-export { CompanyContextError, SessionRevocationError, SessionValidationError } from "./errors.js";
+export {
+  CompanyContextError,
+  SessionPolicyError,
+  SessionRevocationError,
+  SessionValidationError,
+} from "./errors.js";
 export type { SessionRepository } from "./ports.js";
 export { requireActiveUser, requireLiveSession } from "./live-session.js";
 export type { LiveSession } from "./live-session.js";

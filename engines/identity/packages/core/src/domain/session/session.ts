@@ -40,6 +40,7 @@ export class Session {
   readonly #expiresAt: number;
   readonly #absoluteExpiresAt: number;
   readonly #revokedAt: number | undefined;
+  readonly deviceLabel: string | undefined;
 
   /**
    * Abrir una sesion nueva: la unica puerta que **deriva** los dos plazos (S16).
@@ -62,6 +63,7 @@ export class Session {
       issuedAt: new Date(issuedAt),
       expiresAt: new Date(issuedAt + SESSION_TTL_MS),
       absoluteExpiresAt: new Date(issuedAt + SESSION_MAX_LIFETIME_MS),
+      ...(props.deviceLabel === undefined ? {} : { deviceLabel: props.deviceLabel }),
     });
   }
 
@@ -126,6 +128,12 @@ export class Session {
     this.#revokedAt =
       props.revokedAt === undefined ? undefined : Session.instant("revokedAt", props.revokedAt);
 
+    if (props.deviceLabel !== undefined && !SessionRules.isDeviceLabel(props.deviceLabel)) {
+      throw SessionError.invalidDeviceLabel(props.deviceLabel);
+    }
+
+    this.deviceLabel =
+      props.deviceLabel === undefined ? undefined : TextRules.normalizeText(props.deviceLabel);
     this.id = props.id;
     this.userId = props.userId;
     this.companyId = props.companyId;
@@ -210,6 +218,7 @@ export class Session {
         expiresAt: this.expiresAt,
         absoluteExpiresAt: this.absoluteExpiresAt,
         revokedAt: new Date(now.getTime()),
+        ...(this.deviceLabel === undefined ? {} : { deviceLabel: this.deviceLabel }),
       },
       STORED,
     );
@@ -241,6 +250,7 @@ export class Session {
         issuedAt: new Date(now.getTime()),
         expiresAt: new Date(windowEnd),
         absoluteExpiresAt: this.absoluteExpiresAt,
+        ...(this.deviceLabel === undefined ? {} : { deviceLabel: this.deviceLabel }),
       },
       STORED,
     );

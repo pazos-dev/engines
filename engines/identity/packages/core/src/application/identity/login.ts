@@ -5,7 +5,12 @@ import {
   type LockoutPolicy,
   type LockoutState,
 } from "../../domain/credential/index.js";
-import { Session } from "../../domain/session/index.js";
+import {
+  DEFAULT_SESSION_POLICY,
+  Session,
+  SessionPolicyRules,
+  type SessionPolicy,
+} from "../../domain/session/index.js";
 import { CompanyId, Email, SessionId, type UserId } from "../../domain/shared/index.js";
 import type { User } from "../../domain/user/index.js";
 import { AuditEntry, IdentityEvents } from "../shared/index.js";
@@ -18,7 +23,7 @@ import type {
   TokenGenerator,
 } from "../shared/index.js";
 import type { CompanyRepository } from "../company/index.js";
-import { CompanyContextError } from "../session/index.js";
+import { CompanyContextError, SessionPolicyError } from "../session/index.js";
 import type { SessionRepository } from "../session/index.js";
 import { AuthenticationError } from "./errors.js";
 import { requirePlainPassword } from "./plain-password.js";
@@ -48,6 +53,8 @@ export interface LoginInput {
   readonly companyId: string;
   /** Identificador de correlacion de la request, para la auditoria (A6). */
   readonly correlationId?: string | undefined;
+  /** Etiqueta opaca del cliente o dispositivo, sin vinculo a hardware (S22, A16). */
+  readonly deviceLabel?: string | undefined;
 }
 
 /**
@@ -60,7 +67,7 @@ export interface LoginInput {
 export interface LoginResult {
   readonly session: Session;
   readonly token: string;
-  /** `SessionRevoked` si el login tumbo la sesion anterior; vacio si no habia ninguna. */
+  /** `SessionRevoked` por cada sesion que el login tumbo; vacio si no tumbo ninguna. */
   readonly events: readonly IdentityEvent[];
 }
 
@@ -111,23 +118,23 @@ export interface LoginResult {
  *    usuario acaba de escribir, que es la unica vez que esta disponible en claro, y sobre la copia
  *    leida adentro del bloqueo. Rehashear no reinicia D34: son dos decisiones distintas y la segunda
  *    tiene su propio metodo del puerto.
- * 11. La sesion anterior del usuario se revoca en la misma llamada (S7). Se revoca **antes** de
- *    emitir la nueva: si la emision falla, el usuario queda sin sesion y vuelve a entrar, que es
- *    mejor que quedar con dos vivas. El bloqueo de S4 hace que las dos escrituras y la emision sean
- *    un solo paso visto desde afuera; un corte entre ellas se arregla volviendo a entrar. Esa
- *    revocacion viaja como `SessionRevoked` en el resultado (T13, D36) y **sin** el token.
+ * 11. La politica de sesiones vivas concurrentes decide el lugar (S22, A16): se cierra lo vencido,
+ *    se cuenta lo vivo con `countLiveByUser` y, si el usuario llega al tope, `revoke-oldest` revoca
+ *    las mas antiguas necesarias antes de emitir la nueva o `reject` corta con
+ *    `SessionLimitReachedError` sin escribir sesion. Todo corre bajo el mismo lock de S4, asi que
+ *    dos logins simultaneos no pueden superar el tope. Cada sesion revocada viaja como
+ *    `SessionRevoked` en el resultado (T13, D36) y **sin** el token.
  *
- *    Despues de revocar la viva, y antes del alta, se barre la que vencio sin ser revocada
- *    (`closeExpiredByUser`). No es una revocacion —nadie decidio terminarla, se termino— pero ocupa
- *    el unico lugar de S7 igual, porque la restriccion de la base mira `revoked_at` y no las fechas
- *    (L32). Va una sola vez y sin condicional: el barrido es idempotente.
+ *    El barrido de vencidas no es una revocacion —nadie decidio terminarlas, se terminaron— y es
+ *    idempotente; va una sola vez y sin condicional.
  * 12. Los instantes de la sesion nueva los deriva el agregado (S16). Sin sesion viva, `Session.open`
  *    abre una cadena de 12 horas bajo un tope de 7 dias (D13). Con una sesion viva, `reopenChain`
  *    rota la ventana **bajo el tope que la cadena ya tenia**: volver a entrar no regala siete dias
  *    nuevos, y el login no hace aritmetica de plazos por su cuenta.
  *
- * La politica de D34 es un parametro opcional al final: el host que no la configura usa
- * `DEFAULT_LOCKOUT_POLICY` y las llamadas que ya existian siguen funcionando igual.
+ * La politica de D34 es un parametro opcional y la de sesiones concurrentes va al final: el host que
+ * no las configura usa `DEFAULT_LOCKOUT_POLICY` y `DEFAULT_SESSION_POLICY`, y las llamadas que ya
+ * existian siguen funcionando igual.
  */
 export class Login {
   private constructor() {}
@@ -146,10 +153,12 @@ export class Login {
     input: LoginInput,
     policy: LockoutPolicy = DEFAULT_LOCKOUT_POLICY,
     audit?: AuditWriter,
+    sessionPolicy: SessionPolicy = DEFAULT_SESSION_POLICY,
   ): Promise<LoginResult> {
     // La politica llega del host: si no se puede aplicar, no se empieza el intento. Un cero o un
     // `NaN` aca se convertiria en un bloqueo de duracion absurda o en ninguno.
     LockoutRules.assertValid(policy);
+    SessionPolicyRules.assertValid(sessionPolicy);
 
     const email = new Email(input.email);
     const password = requirePlainPassword(input.password, {
@@ -267,6 +276,39 @@ export class Login {
           throw CompanyContextError.companyNotActive(company === null ? "missing" : company.status);
         }
 
+        // S22/A16: se cierra lo vencido, se cuenta lo vivo y la politica decide si hay lugar. Todo
+        // corre bajo el bloqueo del usuario, asi que dos logins de la misma persona no pueden leer el
+        // mismo conteo y superar el tope.
+        await sessions.closeExpiredByUser(user.id, now);
+
+        const liveCount = await sessions.countLiveByUser(user.id, now);
+        const live =
+          liveCount > 0
+            ? (await sessions.listActiveByUser(user.id, now)).toSorted(oldestSessionFirst)
+            : [];
+        const previous = live.at(-1) ?? null;
+        const revokedSessions: Session[] = [];
+
+        if (liveCount >= sessionPolicy.maxActiveSessionsPerUser) {
+          if (sessionPolicy.onLimit === "reject") {
+            throw SessionPolicyError.limitReached(sessionPolicy.maxActiveSessionsPerUser);
+          }
+
+          // Se revocan las mas viejas hasta hacer lugar para la nueva; si la politica se bajo, son
+          // mas de una y el login igual entra. La copia revocada no se guarda: la escritura es estrecha.
+          const toRevoke = liveCount - sessionPolicy.maxActiveSessionsPerUser + 1;
+
+          for (const candidate of live) {
+            if (revokedSessions.length >= toRevoke) {
+              break;
+            }
+
+            if (await sessions.revoke(candidate.id, now)) {
+              revokedSessions.push(candidate);
+            }
+          }
+        }
+
         // D34: el exito reinicia el contador y el bloqueo. Se escribe solo si habia algo que reiniciar,
         // y aca: mas arriba un rechazo posterior revierte la transaccion, mas abajo la sesion ya salio.
         if (credential.hasLockoutState) {
@@ -274,24 +316,6 @@ export class Login {
         }
 
         await Login.rehashIfStale(credentials, hasher, credential, password, now);
-
-        const previous = await sessions.findActiveByUser(user.id, now);
-        let revokedPrevious: Session | null = null;
-        if (previous !== null) {
-          // Revocar es una escritura estrecha (S3): viaja el id y el instante. La copia revocada del
-          // agregado no se guarda —antes se guardaba y con ella se podia des-revocar una sesion— y
-          // `previous` sigue haciendo falta para reabrir la cadena de la sesion nueva. Una respuesta
-          // `false` aca no cambia nada: la sesion anterior ya no estaba viva, que es lo que este paso
-          // buscaba, y la sesion nueva se emite igual.
-          if (await sessions.revoke(previous.id, now)) {
-            revokedPrevious = previous;
-          }
-        }
-
-        // La que vencio sin ser revocada no la ve `findActiveByUser` y el agregado no deja revocarla,
-        // pero sigue ocupando el unico lugar de S7: se cierra antes del alta (L32). El barrido es
-        // idempotente y corre siempre, sin una lectura previa que agregue otra carrera.
-        await sessions.closeExpiredByUser(user.id, now);
 
         const issued = await tokens.issue();
         const session = Login.openSession(
@@ -301,19 +325,20 @@ export class Login {
           issued.tokenHash,
           ids,
           now,
+          input.deviceLabel,
         );
 
         await sessions.insert(session);
 
-        if (revokedPrevious !== null) {
+        for (const revoked of revokedSessions) {
           await audit?.record(
             AuditEntry.accepted({
               action: "session.revoked",
               resourceType: "session",
-              resourceId: revokedPrevious.id.value,
+              resourceId: revoked.id.value,
               occurredAt: now.getTime(),
               actorUserId: user.id.value,
-              companyId: revokedPrevious.companyId.value,
+              companyId: revoked.companyId.value,
               correlationId,
             }),
           );
@@ -334,21 +359,24 @@ export class Login {
         return {
           session,
           token: issued.token,
-          events:
-            revokedPrevious === null
-              ? IdentityEvents.of()
-              : IdentityEvents.of(
-                  IdentityEvents.sessionRevoked({
-                    sessionId: revokedPrevious.id.value,
-                    userId: revokedPrevious.userId.value,
-                    companyId: revokedPrevious.companyId.value,
-                    occurredAt: now.getTime(),
-                  }),
-                ),
+          events: IdentityEvents.of(
+            ...revokedSessions.map((revoked) =>
+              IdentityEvents.sessionRevoked({
+                sessionId: revoked.id.value,
+                userId: revoked.userId.value,
+                companyId: revoked.companyId.value,
+                occurredAt: now.getTime(),
+              }),
+            ),
+          ),
         };
       });
     } catch (error) {
-      if (error instanceof AuthenticationError || error instanceof CompanyContextError) {
+      if (
+        error instanceof AuthenticationError ||
+        error instanceof CompanyContextError ||
+        error instanceof SessionPolicyError
+      ) {
         await fail(user.id.value);
       }
 
@@ -437,11 +465,13 @@ export class Login {
     tokenHash: string,
     ids: IdGenerator,
     now: Date,
+    deviceLabel: string | undefined,
   ): Session {
     const id = new SessionId(ids.newId());
+    const label = deviceLabel === undefined ? {} : { deviceLabel };
 
     if (previous === null) {
-      return Session.open({ id, userId: user.id, companyId, tokenHash, now });
+      return Session.open({ id, userId: user.id, companyId, tokenHash, now, ...label });
     }
 
     return Session.reopenChain(
@@ -453,6 +483,7 @@ export class Login {
         issuedAt: previous.issuedAt,
         expiresAt: previous.expiresAt,
         absoluteExpiresAt: previous.absoluteExpiresAt,
+        ...label,
       },
       now,
     );
@@ -496,4 +527,10 @@ export class Login {
     const passwordHash = await hasher.hash(password);
     await credentials.save(credential.withHash(hasher.algorithm, passwordHash, now));
   }
+}
+
+function oldestSessionFirst(left: Session, right: Session): number {
+  const byIssue = left.issuedAt.getTime() - right.issuedAt.getTime();
+
+  return byIssue !== 0 ? byIssue : left.id.value.localeCompare(right.id.value);
 }

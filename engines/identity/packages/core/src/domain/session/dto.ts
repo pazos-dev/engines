@@ -30,6 +30,8 @@ export interface SessionProps {
   readonly absoluteExpiresAt: Date;
   /** Cuando se revoco. Ausente significa viva; presente pero invalido es un error. */
   readonly revokedAt?: Date;
+  /** Etiqueta opaca del cliente o dispositivo, sin vinculo a hardware (S22, A16). */
+  readonly deviceLabel?: string;
 }
 
 /**
@@ -45,4 +47,17 @@ export interface SessionOpenProps {
   readonly tokenHash: string;
   /** El instante del login: `issuedAt` de la ventana nueva. */
   readonly now: Date;
+  /** Etiqueta opaca del cliente o dispositivo, sin vinculo a hardware (S22, A16). */
+  readonly deviceLabel?: string;
+}
+
+/** Que hace el login cuando un usuario ya tiene el maximo de sesiones vivas (S22, A16). */
+export type SessionOnLimit = "revoke-oldest" | "reject";
+
+/** La politica de sesiones vivas concurrentes por usuario que configura el host (S22, A16). */
+export interface SessionPolicy {
+  /** Tope de sesiones vivas simultaneas por usuario. Entero mayor o igual que uno. */
+  readonly maxActiveSessionsPerUser: number;
+  /** Si al llegar al tope se revoca la mas antigua o se rechaza el login. */
+  readonly onLimit: SessionOnLimit;
 }

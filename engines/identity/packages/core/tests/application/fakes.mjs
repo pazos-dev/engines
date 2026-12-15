@@ -386,6 +386,7 @@ export function createSessionRepository(initial = [], sharedJournal) {
     findByTokenHash: 0,
     findActiveByUser: 0,
     listActiveByUser: 0,
+    countLiveByUser: 0,
     closeExpiredByUser: 0,
     insert: 0,
     revoke: 0,
@@ -442,6 +443,13 @@ export function createSessionRepository(initial = [], sharedJournal) {
       return [...items.values()].filter(
         (session) => session.belongsTo(userId) && session.isActiveAt(now),
       );
+    },
+    async countLiveByUser(userId, now) {
+      calls.countLiveByUser += 1;
+
+      return [...items.values()].filter(
+        (session) => session.belongsTo(userId) && session.isActiveAt(now),
+      ).length;
     },
     /**
      * Cierra las sesiones vencidas y sin revocar de un usuario y dice cuantas cerro. Cierra, no
@@ -547,6 +555,7 @@ export function createSessionRepository(initial = [], sharedJournal) {
           expiresAt: stored.expiresAt,
           absoluteExpiresAt: stored.absoluteExpiresAt,
           revokedAt: stored.revokedAt,
+          ...(stored.deviceLabel === undefined ? {} : { deviceLabel: stored.deviceLabel }),
         }),
       );
 
@@ -576,6 +585,7 @@ export function createSessionRepository(initial = [], sharedJournal) {
           expiresAt: rotated.expiresAt,
           absoluteExpiresAt: stored.absoluteExpiresAt,
           revokedAt: stored.revokedAt,
+          ...(stored.deviceLabel === undefined ? {} : { deviceLabel: stored.deviceLabel }),
         }),
       );
 
@@ -667,6 +677,7 @@ export function buildSession({
   expiresAt = new Date(issuedAt.getTime() + 12 * 60 * 60 * 1000),
   absoluteExpiresAt = new Date(issuedAt.getTime() + 7 * 24 * 60 * 60 * 1000),
   revokedAt,
+  deviceLabel,
 } = {}) {
   return new Session({
     id: new SessionId(id),
@@ -677,6 +688,7 @@ export function buildSession({
     expiresAt,
     absoluteExpiresAt,
     revokedAt,
+    ...(deviceLabel === undefined ? {} : { deviceLabel }),
   });
 }
 

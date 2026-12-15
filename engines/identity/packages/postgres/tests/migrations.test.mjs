@@ -49,16 +49,20 @@ async function seedBaselineRows(client) {
 }
 
 test("SCHEMA_MIGRATIONS is an ordered checksummed forward list from the schema files", () => {
-  assert.equal(SCHEMA_MIGRATIONS.length, 3, "baseline, session ending y contexto de auditoria");
+  assert.equal(
+    SCHEMA_MIGRATIONS.length,
+    4,
+    "baseline, session ending, contexto de auditoria y sesiones concurrentes",
+  );
 
   assert.deepEqual(
     SCHEMA_MIGRATIONS.map((migration) => migration.version),
-    [1, 2, 3],
+    [1, 2, 3, 4],
     "las versiones van en orden y sin huecos",
   );
   assert.deepEqual(
     SCHEMA_MIGRATIONS.map((migration) => migration.name),
-    ["baseline", "session-ending", "audit-context"],
+    ["baseline", "session-ending", "audit-context", "concurrent-sessions"],
     "cada version tiene un nombre estable",
   );
 
@@ -85,6 +89,26 @@ test("SCHEMA_MIGRATIONS is an ordered checksummed forward list from the schema f
     SCHEMA_MIGRATIONS[2].sql,
     /alter table security_audit/,
     "la version 3 agrega resultado y correlacion a la auditoria",
+  );
+  assert.doesNotMatch(
+    SCHEMA_MIGRATIONS[0].sql,
+    /device_label|drop index session_single_live_uk/,
+    "el baseline v1 sigue intacto y no trae el delta de sesiones concurrentes",
+  );
+  assert.match(
+    SCHEMA_MIGRATIONS[3].sql,
+    /drop index session_single_live_uk/,
+    "la version 4 reemplaza el indice unico parcial",
+  );
+  assert.match(
+    SCHEMA_MIGRATIONS[3].sql,
+    /create index session_live_idx on session \(user_id\)/,
+    "la version 4 crea el indice parcial no unico",
+  );
+  assert.match(
+    SCHEMA_MIGRATIONS[3].sql,
+    /add column device_label text/,
+    "la version 4 agrega la etiqueta opcional de dispositivo",
   );
   assert.deepEqual(
     readSchema().map((file) => file.name),
@@ -115,8 +139,8 @@ integrationTest("a fresh migrate records both versions and a rerun applies nothi
 
     assert.deepEqual(
       [...applied],
-      [1, 2, 3],
-      "la base vacia aplica el baseline, su delta y el contexto de auditoria",
+      [1, 2, 3, 4],
+      "la base vacia aplica el baseline y los tres deltas",
     );
 
     const columns = await client.query(
@@ -182,6 +206,29 @@ integrationTest("a fresh migrate records both versions and a rerun applies nothi
       sessionColumns.rows.some((row) => row.name === "closed_at"),
       "la version 2 dejo la columna closed_at",
     );
+    assert.ok(
+      sessionColumns.rows.some((row) => row.name === "device_label"),
+      "la version 4 dejo la columna device_label",
+    );
+
+    const sessionIndexes = await client.query(
+      `select indexname, indexdef from pg_indexes
+        where schemaname = 'public' and tablename = 'session'
+          and indexname in ('session_single_live_uk', 'session_live_idx')`,
+    );
+    const byName = Object.fromEntries(
+      sessionIndexes.rows.map((row) => [row.indexname, row.indexdef]),
+    );
+
+    assert.equal(byName.session_single_live_uk, undefined, "el indice unico parcial ya no existe");
+    assert.match(byName.session_live_idx, /create index session_live_idx on public\.session/i);
+    assert.doesNotMatch(
+      byName.session_live_idx,
+      /unique/i,
+      "el indice parcial vivo no es unico: la politica del core fija el tope",
+    );
+    assert.match(byName.session_live_idx, /revoked_at is null/i);
+    assert.match(byName.session_live_idx, /closed_at is null/i);
 
     const auditColumns = await client.query(
       `select column_name as name from information_schema.columns
@@ -214,8 +261,8 @@ integrationTest("concurrent migrateSchema calls apply each version exactly once"
 
       assert.deepEqual(
         applied,
-        [[], [1, 2, 3]],
-        "una conexion aplica las tres versiones y la otra espera al lock y no aplica nada",
+        [[], [1, 2, 3, 4]],
+        "una conexion aplica las cuatro versiones y la otra espera al lock y no aplica nada",
       );
     } finally {
       await second.end();
@@ -223,14 +270,14 @@ integrationTest("concurrent migrateSchema calls apply each version exactly once"
 
     assert.deepEqual(
       (await ledger(client)).map((row) => row.version),
-      [1, 2, 3],
+      [1, 2, 3, 4],
       "el libro mayor tiene una sola fila por version",
     );
   });
 });
 
 integrationTest(
-  "upgrading a baseline with data applies versions 2 and 3 and preserves the rows",
+  "upgrading a baseline with data applies versions 2, 3 and 4 and preserves the rows",
   async () => {
     await withDatabase(async (client) => {
       await client.query(SCHEMA_MIGRATIONS[0].sql);
@@ -240,13 +287,13 @@ integrationTest(
 
       assert.deepEqual(
         [...applied],
-        [1, 2, 3],
-        "adopta el baseline y aplica los dos deltas pendientes",
+        [1, 2, 3, 4],
+        "adopta el baseline y aplica los tres deltas pendientes",
       );
       assert.deepEqual(
         (await ledger(client)).map((row) => row.version),
-        [1, 2, 3],
-        "quedan registradas las tres versiones",
+        [1, 2, 3, 4],
+        "quedan registradas las cuatro versiones",
       );
 
       const company = await client.query(`select id, name, slug from company where id = $1`, [
@@ -255,11 +302,17 @@ integrationTest(
       assert.deepEqual(company.rows, [{ id: COMPANY, name: "Baseline Co", slug: "baseline" }]);
 
       const session = await client.query(
-        `select id, user_id, company_id, closed_at from session where id = $1`,
+        `select id, user_id, company_id, closed_at, device_label from session where id = $1`,
         [SESSION],
       );
       assert.deepEqual(session.rows, [
-        { id: SESSION, user_id: USER, company_id: COMPANY, closed_at: null },
+        {
+          id: SESSION,
+          user_id: USER,
+          company_id: COMPANY,
+          closed_at: null,
+          device_label: null,
+        },
       ]);
 
       const membership = await client.query(`select id from membership where id = $1`, [
@@ -277,7 +330,7 @@ integrationTest(
 );
 
 integrationTest(
-  "a legacy schema without ledger is adopted by recording both versions",
+  "a legacy schema without ledger is adopted by recording the baseline and applying pending versions",
   async () => {
     await withDatabase(async (client) => {
       // Lo que dejaba el createSchema anterior: todos los archivos aplicados y ningun libro mayor.
@@ -294,8 +347,8 @@ integrationTest(
 
       assert.deepEqual(
         [...applied],
-        [1, 2, 3],
-        "el esquema legado completo se registra como adoptado y recibe el delta de auditoria",
+        [1, 2, 3, 4],
+        "el esquema legado completo se registra como adoptado y recibe los deltas pendientes",
       );
       assert.deepEqual(
         (await ledger(client)).map((row) => [row.version, row.checksum]),
@@ -327,8 +380,8 @@ integrationTest("createSchema followed by migrateSchema is a no-op", async () =>
 
     assert.deepEqual(
       [...adopted],
-      [1, 2, 3],
-      "migrateSchema adopta 1 y 2 y aplica el delta de auditoria pendiente",
+      [1, 2, 3, 4],
+      "migrateSchema adopta 1 y 2 y aplica los deltas de auditoria y sesiones concurrentes",
     );
     assert.deepEqual([...(await migrateSchema(client))], [], "y la segunda corrida no hace nada");
 
@@ -356,7 +409,7 @@ integrationTest("a recorded checksum that differs fails with the named drift err
     );
     assert.deepEqual(
       (await ledger(client)).map((row) => row.version),
-      [1, 2, 3],
+      [1, 2, 3, 4],
       "el rechazo no aplica ni registra nada",
     );
   });
@@ -415,7 +468,7 @@ integrationTest("migrateSchema with a Pool takes its own connection and returns 
     try {
       const applied = await migrateSchema(pool);
 
-      assert.deepEqual([...applied], [1, 2, 3]);
+      assert.deepEqual([...applied], [1, 2, 3, 4]);
       assert.equal(pool.idleCount, 1, "la conexion volvio al pool");
       assert.equal(pool.totalCount, 1, "no abrio una conexion por sentencia");
     } finally {
@@ -425,7 +478,7 @@ integrationTest("migrateSchema with a Pool takes its own connection and returns 
 });
 
 integrationTest(
-  "migrating to version 3 preserves existing audit rows and adds the new columns",
+  "migrating from versions 1 and 2 preserves audit rows and adds the pending deltas",
   async () => {
     await withDatabase(async (client) => {
       await client.query(SCHEMA_MIGRATIONS[0].sql);
@@ -441,13 +494,13 @@ integrationTest(
 
       assert.deepEqual(
         [...applied],
-        [1, 2, 3],
-        "adopta 1 y 2 y aplica el delta de auditoria pendiente",
+        [1, 2, 3, 4],
+        "adopta 1 y 2 y aplica los deltas de auditoria y sesiones concurrentes",
       );
       assert.deepEqual(
         (await ledger(client)).map((row) => row.version),
-        [1, 2, 3],
-        "la version 3 queda registrada en el libro mayor",
+        [1, 2, 3, 4],
+        "las cuatro versiones quedan registradas en el libro mayor",
       );
 
       const { rows } = await client.query(
@@ -465,6 +518,64 @@ integrationTest(
           correlation_id: null,
         },
       ]);
+    });
+  },
+);
+
+integrationTest(
+  "migrating from version 3 adopts it and applies version 4 without losing sessions",
+  async () => {
+    await withDatabase(async (client) => {
+      await client.query(SCHEMA_MIGRATIONS[0].sql);
+      await client.query(SCHEMA_MIGRATIONS[1].sql);
+      await client.query(SCHEMA_MIGRATIONS[2].sql);
+      await seedBaselineRows(client);
+
+      const applied = await migrateSchema(client);
+
+      assert.deepEqual(
+        [...applied],
+        [1, 2, 3, 4],
+        "adopta 1, 2 y 3 y aplica la version 4 pendiente",
+      );
+      assert.deepEqual(
+        (await ledger(client)).map((row) => row.version),
+        [1, 2, 3, 4],
+      );
+
+      const session = await client.query(`select id, device_label from session where id = $1`, [
+        SESSION,
+      ]);
+
+      assert.deepEqual(session.rows, [{ id: SESSION, device_label: null }]);
+
+      const indexes = await client.query(
+        `select indexname, indexdef from pg_indexes
+          where schemaname = 'public' and tablename = 'session'
+            and indexname in ('session_single_live_uk', 'session_live_idx')`,
+      );
+      const byName = Object.fromEntries(indexes.rows.map((row) => [row.indexname, row.indexdef]));
+
+      assert.equal(byName.session_single_live_uk, undefined);
+      assert.match(byName.session_live_idx, /revoked_at is null/i);
+      assert.match(byName.session_live_idx, /closed_at is null/i);
+      assert.doesNotMatch(byName.session_live_idx, /unique/i);
+
+      await client.query(
+        `insert into session
+           (id, user_id, company_id, token_hash, issued_at, expires_at, absolute_expires_at)
+         values ('00000000-0000-4000-8000-000000000031', $1, $2, $3,
+                 now(), now() + interval '1 hour', now() + interval '1 day')`,
+        [USER, COMPANY, "sha256:" + "b".repeat(64)],
+      );
+
+      const live = await client.query(
+        `select count(*)::int as total from session
+          where user_id = $1 and revoked_at is null and closed_at is null`,
+        [USER],
+      );
+
+      assert.equal(live.rows[0].total, 2, "varias sesiones vivas del mismo usuario conviven");
     });
   },
 );

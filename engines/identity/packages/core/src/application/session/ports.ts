@@ -15,26 +15,25 @@ import type { CompanyId, SessionId, UserId } from "../../domain/shared/index.js"
  * contra el reloj del motor de la base: dos relojes distintos son dos respuestas distintas.
  *
  * `listActiveByUser` es la misma pregunta en plural: **todas** las sesiones vivas del usuario en
- * `now`, sin orden prometido. Existe porque revocar todas (D33) y listar las abiertas necesitan la
- * lista, no la primera. Hoy S7 hace que sea de cero o una, pero el caso de uso no puede depender de
- * que el invariante se cumpla en la base para no dejar sesiones vivas de una cuenta comprometida.
+ * `now`, sin orden prometido. Existe porque revocar todas (D33), listar las abiertas y elegir la mas
+ * antigua cuando la politica lo pide necesitan la lista, no la primera. `countLiveByUser` es el conteo
+ * estrecho que decide el tope sin hidratar filas (S22, A16).
  *
- * `closeExpiredByUser` **cierra** la sesion que vencio sin ser revocada y asi libera el lugar de S7 que
- * todavia ocupa. **Cerrar no es revocar**, y el adaptador tiene que distinguirlo en la fila (L33): el
- * instante que queda escrito es cuando de verdad termino —el primero de sus dos plazos, nunca `now`— y no
- * es una decision de nadie, se termino. Por eso `Session.revoke` sigue negandose a revocar una vencida y
- * por eso `revoked_at` no puede llevar las dos cosas: una fila que dice "revocada" cuando nadie la revoco
- * es una fila que miente sobre quien la termino. El unico parcial de la base mira las dos terminaciones.
+ * `closeExpiredByUser` **cierra** la sesion que vencio sin ser revocada. **Cerrar no es revocar**, y el
+ * adaptador tiene que distinguirlo en la fila (L33): el instante que queda escrito es cuando de verdad
+ * termino —el primero de sus dos plazos, nunca `now`— y no es una decision de nadie, se termino. Por eso
+ * `Session.revoke` sigue negandose a revocar una vencida y por eso `revoked_at` no puede llevar las dos
+ * cosas: una fila que dice "revocada" cuando nadie la revoco es una fila que miente sobre quien la
+ * termino. El indice parcial de la base mira las dos terminaciones.
  *
- * El lugar hay que liberarlo igual, porque la restriccion no mira las fechas: sin este barrido, esa fila
- * ocupa el unico del usuario para siempre y su siguiente login muere en el 23505 (L32). El metodo devuelve
- * cuantas cerro, cero incluido. Es idempotente: la segunda pasada no encuentra nada. El login lo llama en
- * cada alta, despues de revocar la viva y antes de insertar, sin preguntar antes: preguntar seria una
- * lectura de mas y una carrera entre la lectura y la escritura.
+ * El barrido deja la fila vencida fuera de las vivas y la cierra anotando cuando murio. El metodo
+ * devuelve cuantas cerro, cero incluido. Es idempotente: la segunda pasada no encuentra nada. El login
+ * lo llama en cada alta, sin preguntar antes: preguntar seria una lectura de mas y una carrera entre la
+ * lectura y la escritura.
  *
- * `insert` guarda una sesion recien emitida. Que un usuario tenga una sola sesion viva no lo impone
- * el puerto —el login de T8 revoca la anterior (S7)— pero el adaptador lo respalda con su
- * restriccion, porque dos logins simultaneos no pueden depender del orden de dos escrituras.
+ * `insert` guarda una sesion recien emitida, con su etiqueta opcional de dispositivo. El tope de
+ * sesiones vivas lo aplica el login bajo el lock del usuario (S22, A16), y el adaptador respalda la
+ * convivencia con un indice parcial no unico.
  *
  * Las dos escrituras de una sesion ya guardada son **estrechas**, una por operacion, y por eso el
  * puerto no tiene un `update` (S3).
@@ -74,6 +73,9 @@ export interface SessionRepository {
   findActiveByUser(userId: UserId, now: Date): Promise<Session | null>;
 
   listActiveByUser(userId: UserId, now: Date): Promise<readonly Session[]>;
+
+  /** Cuenta las sesiones vivas del usuario en `now` sin hidratar entidades (S22, A16). */
+  countLiveByUser(userId: UserId, now: Date): Promise<number>;
 
   /**
    * Cierra las sesiones del usuario que ya terminaron por tiempo y no fueron revocadas, y devuelve
