@@ -527,7 +527,7 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
 | T17 | S17 | P2 | T13 | por asignar | bench reproducible (core/postgres/full), escenarios 1k..1M, concurrencia/multi-instancia, métricas pedidas, configs no durables etiquetadas, antes/después | 39ec595 |
 | T18 | S16 | P2 | — | por asignar | Documento integración SaaS y faltantes de inventory/contability/catalog (company_id, restricciones, tenant context) como features independientes; sin tocar otros motores | c3cee77 |
 | T19 | S20 | P2 | — | por asignar | Documento futuras features (MFA, passkeys, OAuth/OIDC, SSO, sesiones por dispositivo, ABAC, outbox, caché distribuida, particionado, sharding, servicio) sin implementar | c3cee77 |
-| T20 | S18, S21 | cierre | T1–T19 | por asignar | Suite consolidada de concurrencia/aislamiento/regresión, revisión independiente del candidato final, informe final (problemas, cambios API, pruebas, rendimiento antes/después, riesgos, limitaciones, PRs) | — |
+| T20 | S18, S21 | cierre | T1–T19 | por asignar | Suite consolidada de concurrencia/aislamiento/regresión, revisión independiente del candidato final, informe final (problemas, cambios API, pruebas, rendimiento antes/después, riesgos, limitaciones, PRs) | L35 |
 | T21 | S22, S3 | P1 | T4, T8 | por asignar | SessionPolicy configurable (max 1..N, default 1, onLimit revoke-oldest/reject); Login bajo lock cuenta sesiones vivas y aplica la política; índice único parcial reemplazado por índice no único con migración; tests core+PG concurrencia (tope no superado; revoke-oldest y reject); etiqueta opcional de dispositivo en list-sessions; README | 6c83e7b |
 | T22 | S11, S13, S18 | P0 | T13, T17 | por asignar | Corregir el deadlock intermitente 40P01 del bench mixto PostgreSQL (login con FOR UPDATE de usuario + auditoría con FKs a compañía vs operaciones de compañía con FOR UPDATE + FKs a usuario): lock-strength/orden consistente sin debilitar exclusión escritor-escritor, test de concurrencia real que lo reproduzca sin deadlock, suites de cupos/ownership/auditoría verdes, bench postgres 1k sin errores | a0c1e7b |
 | T23 | S1, S3, S4, S9, S14, S18 | P0 | T22 | por asignar | Fixes críticos de la revisión independiente (jueces ciegos): contraseña >512 con error opaco/nombrado y sin excepción del hasher; último owner cuenta usuarios activos y se serializa con locks de compañía; Login toma lock de compañía antes del usuario y revalida membresía/compañía; RequestPasswordReset atómico (delete+insert bajo lock; índice único parcial si aplica); teardown borra idempotency_key; CreateCompany valida owner bajo lock de usuario; tests de concurrencia PG | 1ded58c |
@@ -885,3 +885,14 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
   actualizados; tests de camino con company lock y fail-closed). Fix menor del padre: README postgres línea de
   predicates live vs revocable. RED core 874/877 (3) + bench revoke-session 12/12 errores; GREEN core 877/877,
   postgres 256/256, node 17/17, bench 0 errores, lint/format exit 0.
+- **L35** — T20 cerrado (cierre). Verificación final: `pnpm check` del monorepo exit 0 (identity core 877/877,
+  identity postgres 256/256, identity node 17/17, contability core 397, inventory core 502 + postgres 242,
+  adapter-postgres 29, catalog OK), `pnpm lint` exit 0 (solo warnings max-lines preexistentes), `pnpm format:check`
+  exit 0. Revisión independiente: dos jueces adversariales ciegos sobre main..HEAD con dos rondas de corrección
+  (T23 `1ded58c` críticos; T24 `9f93a85` warnings; T25 `556ea10` regresiones N1-N6; T26 `ad20c70` N7-N10) y
+  re-verificación final del juez B: todos los hallazgos Fixed, sin regresiones nuevas, veredicto merge-ready.
+  Bench final: core 1k 3114.8 ops/s, postgres 1k 361.2, core 10k 730.7, postgres 10k 296.3, full 1k 38.1,
+  crypto scrypt 4.1 ops/s (100k/1M sin medir, documentados). Entrega: rama `feat/identity-production-hardening`
+  (52 commits, 297 archivos, +37626/-1915 sobre main) en `.worktrees/identity-hardening`; sin push ni PR (decisión
+  del humano). La rama acumulada no es candidata válida de revisión nativa RDD (límite de presupuesto de lentes):
+  trocear en PRs por tarea/bloque y correr la revisión nativa por slice antes de mergear.
