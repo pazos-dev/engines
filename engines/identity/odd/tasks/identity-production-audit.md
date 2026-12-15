@@ -531,7 +531,7 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
 | T21 | S22, S3 | P1 | T4, T8 | por asignar | SessionPolicy configurable (max 1..N, default 1, onLimit revoke-oldest/reject); Login bajo lock cuenta sesiones vivas y aplica la política; índice único parcial reemplazado por índice no único con migración; tests core+PG concurrencia (tope no superado; revoke-oldest y reject); etiqueta opcional de dispositivo en list-sessions; README | 6c83e7b |
 | T22 | S11, S13, S18 | P0 | T13, T17 | por asignar | Corregir el deadlock intermitente 40P01 del bench mixto PostgreSQL (login con FOR UPDATE de usuario + auditoría con FKs a compañía vs operaciones de compañía con FOR UPDATE + FKs a usuario): lock-strength/orden consistente sin debilitar exclusión escritor-escritor, test de concurrencia real que lo reproduzca sin deadlock, suites de cupos/ownership/auditoría verdes, bench postgres 1k sin errores | a0c1e7b |
 | T23 | S1, S3, S4, S9, S14, S18 | P0 | T22 | por asignar | Fixes críticos de la revisión independiente (jueces ciegos): contraseña >512 con error opaco/nombrado y sin excepción del hasher; último owner cuenta usuarios activos y se serializa con locks de compañía; Login toma lock de compañía antes del usuario y revalida membresía/compañía; RequestPasswordReset atómico (delete+insert bajo lock; índice único parcial si aplica); teardown borra idempotency_key; CreateCompany valida owner bajo lock de usuario; tests de concurrencia PG | 1ded58c |
-| T24 | S2, S3, S6, S8, S12, S18, S19 | P1 | T23 | por asignar | Resto de la revisión: LeaveCompany revoca sesiones; ActorContext valida user activo (incluye emisor de invitación); guard de compañía activa en mutaciones + ReactivateCompany/ReactivateMember; DisablePermission idempotente; ChangePassword con lockout/auditoría; atomicidad update+audit en revocaciones de sesión y auditorías de rechazo faltantes; validación de correlationId <=200; tamaño settings alineado al check jsonb; LIVE_SESSION con issued_at <= now; docs/ports FOR NO KEY UPDATE y README | — |
+| T24 | S2, S3, S6, S8, S12, S18, S19 | P1 | T23 | por asignar | Resto de la revisión: LeaveCompany revoca sesiones; ActorContext valida user activo (incluye emisor de invitación); guard de compañía activa en mutaciones + ReactivateCompany/ReactivateMember; DisablePermission idempotente; ChangePassword con lockout/auditoría; atomicidad update+audit en revocaciones de sesión y auditorías de rechazo faltantes; validación de correlationId <=200; tamaño settings alineado al check jsonb; LIVE_SESSION con issued_at <= now; docs/ports FOR NO KEY UPDATE y README | 9f93a85 |
 
 ## Log
 
@@ -827,3 +827,14 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
   todas las tablas de migraciones; CreateCompany valida owner bajo `FOR NO KEY UPDATE` (`runWithLockedUser`);
   export `MAX_PLAIN_PASSWORD_LENGTH`. RED core 835/845 (10), postgres 226/234 (8); GREEN core 845/845, postgres
   234/234, lint/format exit 0.
+- **L30** — T24 cerrado (commit `9f93a85`). Warnings/suggestions de la revisión: LeaveCompany revoca sesiones
+  de la compañía dentro del lock; `resolveActorContext` exige User activo (incluye revalidación del emisor en
+  AcceptInvitation); guard `requireActiveCompany` en todas las mutaciones con alcance de compañía (20 archivos;
+  `CompanyNotActiveError` + auditoría de rechazo durable); nuevos `ReactivateCompany` y `ReactivateMember`
+  (domain.reactivate, actor/permisos/ownership, audit, factory + public API); `DisablePermission` idempotente
+  (claves crudas de rol); `ChangePassword` con D34 lockout/reset atómico + auditoría;
+  Logout/RevokeSession/RevokeAllSessions con revocación + auditoría en la misma unidad de trabajo y auditorías
+  de rechazo en invitaciones/change/reset; `AuditEntry` valida `correlationId` 1..200; tamaño de settings
+  alineado al texto jsonb de PostgreSQL; `LIVE_SESSION` con `issued_at <= $2`; puertos/READMEs corregidos a
+  `FOR NO KEY UPDATE` (razón T22) y ejemplo de migración válido. RED suites T24: core 0/12 + reactivación
+  faltante, postgres 0/9 + exports; GREEN core 863/863, postgres 246/246, node 17/17, lint/format exit 0.
