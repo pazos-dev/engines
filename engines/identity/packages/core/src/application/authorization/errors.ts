@@ -1,4 +1,5 @@
 import { PermissionKey } from "../../domain/shared/index.js";
+import type { CompanyId, MembershipId, RoleId } from "../../domain/shared/index.js";
 import { ApplicationError } from "../shared/index.js";
 
 /**
@@ -71,4 +72,96 @@ function namedKey(permissionKey: unknown): string {
   return permissionKey instanceof PermissionKey
     ? permissionKey.value
     : "a permission key that is not a non-empty string";
+}
+
+/**
+ * Raiz de los errores de administrar roles (S6, S13, D17, D20, D23).
+ *
+ * Cada desenlace tiene nombre propio porque el host responde distinto: un rol que no esta en la
+ * compania se resuelve releyendo; un rol de sistema no se toca y no se reintenta; y una negativa por
+ * escalada es una decision de seguridad, no un error de forma.
+ *
+ * **Ningun mensaje enumera los permisos del actor.** `RoleEscalationDeniedError` nombra el rol que se
+ * quiso escribir, asignar o quitar, y nada mas: repetir el conjunto del actor convierte el error en un
+ * mapa de privilegios en un log (D37) y en la respuesta que recibe quien esta probando (D23).
+ */
+export class RoleManagementError extends ApplicationError {
+  /**
+   * El rol no esta **en esa compania**: no hay fila con ese id para ese inquilino (D35).
+   *
+   * No distingue "no existe" de "es de otra compania": los dos son el mismo hecho para quien actua
+   * ahi, y separarlos le contaria a quien prueba identificadores que roles existen (L15).
+   */
+  static notFound(companyId: CompanyId, roleId: RoleId): RoleManagementError {
+    return new RoleManagementError(
+      `company ${companyId.value} has no role with the id ${roleId.value}`,
+      "RoleNotFoundError",
+    );
+  }
+
+  /**
+   * D17: los roles base los siembra el motor y el inquilino no los edita, ni el nombre ni las claves.
+   *
+   * Nombra el rol porque quien llama ya lo tiene: el error dice cual se nego, no por que otro camino
+   * se puede hacer.
+   */
+  static systemRoleNotEditable(name: string): RoleManagementError {
+    return new RoleManagementError(
+      `${name} is a system role and cannot be renamed or have its permissions changed`,
+      "SystemRoleNotEditableError",
+    );
+  }
+
+  /**
+   * D23: el conjunto de claves del rol no esta dentro del conjunto efectivo del actor.
+   *
+   * Uno solo para escribir claves, asignar y quitar: los tres caminos cambian lo que alguien puede
+   * hacer, y los tres preguntan lo mismo —conjuntos de claves, nunca el nombre ni el id del rol—. El
+   * mensaje nombra el rol y **no** enumera los permisos del actor.
+   */
+  static escalationDenied(roleName: string): RoleManagementError {
+    return new RoleManagementError(
+      `${roleName} has permissions the actor does not have`,
+      "RoleEscalationDeniedError",
+    );
+  }
+
+  /**
+   * D22: el rol `owner` no se quita por la api de roles. Sacarlo es una operacion de ownership
+   * —`TransferOwnership`, o la degradacion del agregado—, que es la que sabe si la compania se queda
+   * sin un owner activo y si quien actua manda sobre el ownership.
+   */
+  static ownershipRoleNotRevocable(name: string): RoleManagementError {
+    return new RoleManagementError(
+      `${name} is the ownership role: revoke it through the ownership operations`,
+      "OwnershipRoleNotRevocableError",
+    );
+  }
+
+  /** La membresia no esta en la compania: el rol se asigna dentro de un inquilino (D35, D23). */
+  static unknownMembership(companyId: CompanyId, membershipId: MembershipId): RoleManagementError {
+    return new RoleManagementError(
+      `company ${companyId.value} has no membership with the id ${membershipId.value}`,
+      "MembershipNotFoundError",
+    );
+  }
+}
+
+/**
+ * Raiz de los errores de desactivar y habilitar permisos de una compania (S17, D21).
+ *
+ * Una clave desconocida no llega hasta aca: la rechaza el catalogo con su propio error
+ * (`UnknownPermissionKeyError`), porque "esa clave no existe" no es una decision de la compania.
+ */
+export class PermissionManagementError extends ApplicationError {
+  /**
+   * D21: el host marco la clave `disableable: false`, asi que la compania no la puede ocultar. Sin
+   * estas claves la compania se quedaria sin forma de revertir sus propias decisiones.
+   */
+  static notDisableable(permissionKey: PermissionKey): PermissionManagementError {
+    return new PermissionManagementError(
+      `permission ${permissionKey.value} cannot be disabled by the company`,
+      "PermissionNotDisableableError",
+    );
+  }
 }

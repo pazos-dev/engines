@@ -1,7 +1,7 @@
 import type { Company } from "../../domain/company/index.js";
 import type { Membership } from "../../domain/membership/index.js";
 import type { Role } from "../../domain/role/index.js";
-import type { CompanyId, RoleId, Slug, UserId } from "../../domain/shared/index.js";
+import type { CompanyId, MembershipId, RoleId, Slug, UserId } from "../../domain/shared/index.js";
 
 /**
  * Resultado del alta de una compania.
@@ -55,6 +55,10 @@ export interface CompanyRepository {
  * (los invariantes del owner, S18/D22) y el conteo de cupo: las dos cosas se resuelven **adentro** de
  * la unidad de trabajo bloqueada por compania (D16, D24), nunca antes.
  *
+ * `findById` es la lectura de las operaciones sobre una membresia concreta —asignarle o quitarle un rol—
+ * cuando quien llama ya tiene la membresia y no la fila del usuario. Pide la compania porque los ids no
+ * son globales: la membresia de otro inquilino con el mismo id no existe (D35, L15).
+ *
  * `insert` guarda una membresia nueva. Que un usuario tenga una sola membresia por compania lo impone
  * el unico de D35; el caso de uso pregunta antes para no escribir de gusto.
  *
@@ -69,6 +73,8 @@ export interface MembershipRepository {
   listByCompany(companyId: CompanyId): Promise<readonly Membership[]>;
 
   findByCompanyAndUser(companyId: CompanyId, userId: UserId): Promise<Membership | null>;
+
+  findById(companyId: CompanyId, membershipId: MembershipId): Promise<Membership | null>;
 
   insert(membership: Membership): Promise<MembershipInsertion>;
 

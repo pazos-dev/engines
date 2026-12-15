@@ -715,3 +715,27 @@ Tablas (12 + auditoría): `user`, `credential`, `session`, `company`, `membershi
     política anónima.
   - Evidencia: **430/430 pruebas** antes y después (428 + 2 de precedencia de veredictos), sin tocar ninguna
     prueba existente. Gate: `pnpm lint` exit 0, `pnpm format:check` exit 0.
+
+- **L28** (2026-12-13, T11 segunda mitad en la rama `feat/identity-role-usecases`, worker + verificación del
+  padre): `CreateRole`, `UpdateRolePermissions`, `DeleteRole`, `AssignRole`, `RevokeRole`,
+  `DisablePermission` y `EnablePermission`, cada decisión en su módulo de reglas (L27 aplicado de entrada).
+  - **Anti-escalada (D23)** en `RoleGrantRules`: se comparan **conjuntos de claves**, nunca nombres ni ids.
+    Un rol queda dentro del actor cuando *todas* sus claves están en el conjunto efectivo del actor, y
+    reescribir un rol exige alcanzar el de **hoy** y el de **después** —mirar sólo el resultado dejaría que
+    un admin vaciara un rol que no alcanza, que es disponer de privilegios ajenos—. Las claves del rol se
+    comparan crudas a propósito: una clave desactivada o retirada que el rol todavía nombra cuenta como
+    exceso, porque el guard prefiere negar antes que aprobar un conjunto que no pudo verificar.
+  - **D17**: una clave que el catálogo no registra se rechaza al crear o editar el rol, y un rol de sistema
+    no lo edita el inquilino.
+  - **D20/S16**: `DeleteRole` delega el veredicto en el agregado y la negativa **nombra la cantidad**.
+  - **D21**: una clave con `disableable: false` no se desactiva; desactivar nunca borra y habilitar restaura
+    sin perder asignaciones.
+  - **D22**: sacar el rol de ownership por la API de roles se rechaza; la transferencia es su caso de uso
+    (`TransferOwnership`, T10).
+  - Riesgos anotados para T14: `DeleteRole` cuenta y después borra en dos viajes (un alta concurrente puede
+    colarse; hace falta un `DELETE` guardado por `membership_role` o el conteo bajo el lock de compañía), y
+    un rol sin claves es asignable por cualquiera (no concede nada, pero conviene saberlo).
+  - API pública: `AssignRole`, `CreateRole`, `DeleteRole`, `DisablePermission`, `EnablePermission`,
+    `PermissionManagementError`, `RevokeRole`, `RoleManagementError`, `UpdateRolePermissions`. Gate
+    verificado: `pnpm check` (identity-core **468 pruebas**, 1546 en el monorepo), `pnpm lint` exit 0,
+    `pnpm format:check` exit 0.

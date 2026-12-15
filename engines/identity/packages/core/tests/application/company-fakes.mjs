@@ -75,7 +75,7 @@ export function createCompanyRepository(initial = [], { journal } = {}) {
  */
 export function createMembershipRepository(initial = [], { journal } = {}) {
   const items = new Map(initial.map((membership) => [membership.id.value, membership]));
-  const calls = { listByCompany: 0, findByCompanyAndUser: 0, insert: 0, update: 0 };
+  const calls = { listByCompany: 0, findByCompanyAndUser: 0, findById: 0, insert: 0, update: 0 };
   const note = (entry) => journal?.push(entry);
 
   return {
@@ -100,6 +100,16 @@ export function createMembershipRepository(initial = [], { journal } = {}) {
             membership.userId.value === userId.value,
         ) ?? null
       );
+    },
+    /** Una membresia por id **y** por compania: la de otro inquilino con el mismo id no existe (D35). */
+    async findById(companyId, membershipId) {
+      calls.findById += 1;
+      note("membership.findById");
+      const membership = items.get(membershipId.value);
+
+      return membership !== undefined && membership.companyId.value === companyId.value
+        ? membership
+        : null;
     },
     async insert(membership) {
       calls.insert += 1;
