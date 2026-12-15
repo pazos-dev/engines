@@ -14,6 +14,7 @@ import {
   createClock,
   createSessionRepository,
   createTokenGenerator,
+  createUnitOfWork,
   createUserRepository,
 } from "./fakes.mjs";
 
@@ -34,6 +35,7 @@ async function setupWithSession({ user = buildUser(), clock = createClock(ISSUED
     session,
     users: createUserRepository([user]),
     sessions: createSessionRepository([session]),
+    unitOfWork: createUnitOfWork(),
   };
 }
 
@@ -45,7 +47,14 @@ function refresh(world, input = {}) {
 }
 
 function logout(world, input = {}) {
-  return Logout.execute(world.sessions, world.tokens, world.clock, { token: RAW, ...input });
+  return Logout.execute(
+    world.sessions,
+    world.tokens,
+    world.clock,
+    { token: RAW, ...input },
+    undefined,
+    world.unitOfWork,
+  );
 }
 
 async function rejectsWith(promise, name) {

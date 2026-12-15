@@ -72,6 +72,10 @@ export class CompanyMemberships {
   leave(membershipId: MembershipId): CompanyMemberships {
     const membership = this.require(membershipId);
 
+    if (this.isInactiveUser(membership.userId)) {
+      throw OwnershipError.inactiveActor();
+    }
+
     if (OwnershipRules.isLastActiveOwner(membership, this.ownerRoleId, this.activeOwners.length)) {
       throw OwnershipError.lastActiveOwnerCannotLeave();
     }
@@ -88,7 +92,7 @@ export class CompanyMemberships {
     // (S18): la comprobacion corre antes de mirar al objetivo, porque un actor suspendido o
     // removido no gobierna nada, y si dependiera de quien le toca volveria a mandar sobre los
     // miembros que no son owners.
-    if (!actor.isActive) {
+    if (!actor.isActive || this.isInactiveUser(actor.userId)) {
       throw OwnershipError.inactiveActor();
     }
 
@@ -127,7 +131,7 @@ export class CompanyMemberships {
     const target = this.require(membershipId);
     const actor = this.require(actorMembershipId);
 
-    if (!actor.isActive) {
+    if (!actor.isActive || this.isInactiveUser(actor.userId)) {
       throw OwnershipError.inactiveActor();
     }
 
@@ -152,7 +156,7 @@ export class CompanyMemberships {
     const target = this.require(membershipId);
     const actor = this.require(actorMembershipId);
 
-    if (!actor.isActive) {
+    if (!actor.isActive || this.isInactiveUser(actor.userId)) {
       throw OwnershipError.inactiveActor();
     }
 
@@ -199,6 +203,10 @@ export class CompanyMemberships {
 
     if (!OwnershipRules.canGovernOwners(actor, this.ownerRoleId)) {
       throw OwnershipError.transferRequiresOwner();
+    }
+
+    if (this.isInactiveUser(actor.userId)) {
+      throw OwnershipError.inactiveActor();
     }
 
     if (!target.isActive || this.isInactiveUser(target.userId)) {

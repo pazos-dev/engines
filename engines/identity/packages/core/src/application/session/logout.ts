@@ -49,8 +49,8 @@ export class Logout {
     tokens: TokenGenerator,
     clock: Clock,
     input: LogoutInput,
-    audit?: AuditWriter,
-    unitOfWork?: UserUnitOfWork,
+    audit: AuditWriter | undefined,
+    unitOfWork: UserUnitOfWork,
   ): Promise<LogoutResult> {
     const apply = async (): Promise<LogoutResult> => {
       const { session, now } = await requireLiveSession(sessions, tokens, clock, input.token);
@@ -84,10 +84,6 @@ export class Logout {
         ),
       };
     };
-
-    if (unitOfWork === undefined) {
-      return apply();
-    }
 
     const preview = await requireLiveSession(sessions, tokens, clock, input.token);
 

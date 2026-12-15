@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
 import {
   CompanyId,
   Credential,
@@ -408,6 +410,7 @@ export function createSessionRepository(initial = [], sharedJournal) {
     findByTokenHash: 0,
     findActiveByUser: 0,
     listActiveByUser: 0,
+    listRevocableByUser: 0,
     countLiveByUser: 0,
     closeExpiredByUser: 0,
     insert: 0,
@@ -488,6 +491,13 @@ export function createSessionRepository(initial = [], sharedJournal) {
         (session) => session.belongsTo(userId) && session.isActiveAt(now),
       ).length;
     },
+    async listRevocableByUser(userId, now) {
+      calls.listRevocableByUser += 1;
+
+      return [...items.values()].filter(
+        (session) => session.belongsTo(userId) && !session.isRevoked && !session.isExpiredAt(now),
+      );
+    },
     /**
      * Cierra las sesiones vencidas y sin revocar de un usuario y dice cuantas cerro. Cierra, no
      * revoca: nadie decidio terminarlas, se terminaron, y por eso el instante que queda escrito es
@@ -528,8 +538,10 @@ export function createSessionRepository(initial = [], sharedJournal) {
       const id = typeof sessionId === "string" ? sessionId : sessionId.value;
       const stored = items.get(id);
 
-      // La guarda es la vida de la fila guardada, no la de la copia del llamador (S3).
-      if (stored === undefined || !stored.isActiveAt(now)) {
+      // La guarda es la vida de la fila guardada, no la de la copia del llamador (S3). Una
+      // sesion emitida por delante del reloj sigue siendo revocable: el corte de emision es de las
+      // lecturas vivas, no de la revocacion.
+      if (stored === undefined || stored.isRevoked || stored.isExpiredAt(now)) {
         return false;
       }
 
@@ -547,7 +559,8 @@ export function createSessionRepository(initial = [], sharedJournal) {
           (session) =>
             session.companyId.value === companyId.value &&
             session.belongsTo(userId) &&
-            session.isActiveAt(now),
+            !session.isRevoked &&
+            !session.isExpiredAt(now),
         )
         .map((session) => {
           const revoked = session.revoke(now);
@@ -560,7 +573,12 @@ export function createSessionRepository(initial = [], sharedJournal) {
       journal.push("revokeByCompany");
 
       return [...items.values()]
-        .filter((session) => session.companyId.value === companyId.value && session.isActiveAt(now))
+        .filter(
+          (session) =>
+            session.companyId.value === companyId.value &&
+            !session.isRevoked &&
+            !session.isExpiredAt(now),
+        )
         .map((session) => {
           const revoked = session.revoke(now);
           items.set(session.id.value, revoked);
@@ -606,7 +624,7 @@ export function createSessionRepository(initial = [], sharedJournal) {
         return false;
       }
 
-      if (!stored.isActiveAt(rotated.issuedAt)) {
+      if (stored.isRevoked || stored.isExpiredAt(rotated.issuedAt)) {
         return false;
       }
 
@@ -742,26 +760,29 @@ export function createUserUnitOfWork({ journal, resources = [] } = {}) {
   const locks = [];
   const waiting = new Map();
   const held = new Set();
+  const context = new AsyncLocalStorage();
 
-  const acquire = (userId) => {
-    if (!held.has(userId)) {
-      held.add(userId);
+  const owns = (key) => !context.getStore()?.has(key);
+
+  const acquire = (key) => {
+    if (!held.has(key)) {
+      held.add(key);
       return Promise.resolve();
     }
 
     return new Promise((resolve) => {
-      const queue = waiting.get(userId) ?? [];
+      const queue = waiting.get(key) ?? [];
       queue.push(resolve);
-      waiting.set(userId, queue);
+      waiting.set(key, queue);
     });
   };
 
-  const release = (userId) => {
-    const queue = waiting.get(userId) ?? [];
+  const release = (key) => {
+    const queue = waiting.get(key) ?? [];
     const next = queue.shift();
 
     if (next === undefined) {
-      held.delete(userId);
+      held.delete(key);
       return;
     }
 
@@ -770,7 +791,7 @@ export function createUserUnitOfWork({ journal, resources = [] } = {}) {
 
   const companyLocks = [];
 
-  const runWork = async (userId, work) => {
+  const runWork = async (userId, work, ownsUser) => {
     const snapshots = resources.map((resource) => resource.snapshot());
 
     try {
@@ -782,9 +803,17 @@ export function createUserUnitOfWork({ journal, resources = [] } = {}) {
 
       throw error;
     } finally {
-      journal?.push(`unlock:${userId.value}`);
-      release(userId.value);
+      if (ownsUser) {
+        journal?.push(`unlock:${userId.value}`);
+        release(userId.value);
+      }
     }
+  };
+
+  const runInContext = (key, work) => {
+    const next = new Set(context.getStore() ?? []);
+    next.add(key);
+    return context.run(next, work);
   };
 
   return {
@@ -792,11 +821,16 @@ export function createUserUnitOfWork({ journal, resources = [] } = {}) {
     locks,
     companyLocks,
     async runLocked(userId, work) {
-      calls.runLocked += 1;
-      locks.push(userId.value);
-      await acquire(userId.value);
-      journal?.push(`lock:${userId.value}`);
-      return runWork(userId, work);
+      const ownsUser = owns(userId.value);
+
+      if (ownsUser) {
+        calls.runLocked += 1;
+        locks.push(userId.value);
+        await acquire(userId.value);
+        journal?.push(`lock:${userId.value}`);
+      }
+
+      return runInContext(userId.value, () => runWork(userId, work, ownsUser));
     },
     async runLockedWithCompanies(userId, companyIds, work) {
       calls.runLocked += 1;
@@ -805,20 +839,35 @@ export function createUserUnitOfWork({ journal, resources = [] } = {}) {
         ...new Map(companyIds.map((companyId) => [companyId.value, companyId])).values(),
       ].toSorted((left, right) => left.value.localeCompare(right.value));
       const keys = sorted.map((companyId) => `company:${companyId.value}`);
+      const ownedKeys = [];
 
       for (const [index, key] of keys.entries()) {
         companyLocks.push(sorted[index].value);
-        await acquire(key);
-        journal?.push(`lock:${sorted[index].value}`);
+
+        if (owns(key)) {
+          await acquire(key);
+          journal?.push(`lock:${sorted[index].value}`);
+          ownedKeys.push(key);
+        }
       }
 
-      await acquire(userId.value);
-      journal?.push(`lock:${userId.value}`);
+      const ownsUser = owns(userId.value);
+
+      if (ownsUser) {
+        await acquire(userId.value);
+        journal?.push(`lock:${userId.value}`);
+      }
+
+      const next = new Set(context.getStore() ?? []);
+      for (const key of ownedKeys) {
+        next.add(key);
+      }
+      next.add(userId.value);
 
       try {
-        return await runWork(userId, work);
+        return await context.run(next, () => runWork(userId, work, ownsUser));
       } finally {
-        for (const key of keys.toReversed()) {
+        for (const key of ownedKeys.toReversed()) {
           release(key);
         }
       }

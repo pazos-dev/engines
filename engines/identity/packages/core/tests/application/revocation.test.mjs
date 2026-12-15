@@ -14,6 +14,7 @@ import {
   createClock,
   createSessionRepository,
   createTokenGenerator,
+  createUnitOfWork,
 } from "./fakes.mjs";
 
 const HOUR = 60 * 60 * 1000;
@@ -59,18 +60,28 @@ async function setup() {
     buildSession({ id: "session-other", userId: "user-2", tokenHash: await tokenHash("other") }),
   ]);
 
-  return { clock: createClock(ISSUED_AT), sessions };
+  return { clock: createClock(ISSUED_AT), sessions, unitOfWork: createUnitOfWork() };
 }
 
 function revoke(world, input) {
-  return RevokeSession.execute(world.sessions, world.clock, {
-    actorUserId: "user-1",
-    ...input,
-  });
+  return RevokeSession.execute(
+    world.sessions,
+    world.clock,
+    { actorUserId: "user-1", ...input },
+    undefined,
+    undefined,
+    world.unitOfWork,
+  );
 }
 
 function revokeAll(world, input = {}) {
-  return RevokeAllSessions.execute(world.sessions, world.clock, { userId: "user-1", ...input });
+  return RevokeAllSessions.execute(
+    world.sessions,
+    world.clock,
+    { userId: "user-1", ...input },
+    undefined,
+    world.unitOfWork,
+  );
 }
 
 function list(world, input = {}) {
@@ -141,7 +152,7 @@ test("revokeSession reads only the sessions of the actor", async () => {
 
   await revoke(world, { sessionId: "session-old" });
 
-  assert.equal(world.sessions.calls.listActiveByUser, 1);
+  assert.equal(world.sessions.calls.listRevocableByUser, 1);
   assert.equal(world.sessions.calls.findByTokenHash, 0);
 });
 
@@ -152,7 +163,7 @@ test("revokeSession refuses a missing or invalid actor id through the domain", a
     await assert.rejects(revoke(world, { sessionId: "session-old", actorUserId }), UserIdError);
   }
 
-  assert.equal(world.sessions.calls.listActiveByUser, 0);
+  assert.equal(world.sessions.calls.listRevocableByUser, 0);
 });
 
 test("revokeSession refuses a missing or invalid session id", async () => {

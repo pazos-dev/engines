@@ -85,9 +85,14 @@ async function setup({
 }
 
 function request(world, email = "ana@example.com") {
-  return RequestPasswordReset.execute(world.users, world.challenges, world.tokens, world.clock, {
-    email,
-  });
+  return RequestPasswordReset.execute(
+    world.unitOfWork,
+    world.users,
+    world.challenges,
+    world.tokens,
+    world.clock,
+    { email },
+  );
 }
 
 function reset(world, input = {}) {

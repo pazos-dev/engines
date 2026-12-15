@@ -28,7 +28,7 @@ export async function loadCompanyMemberships(
   users?: UserRepository,
 ): Promise<CompanyMemberships> {
   const known = await memberships.listByCompany(companyId);
-  const inactiveUserIds = await inactiveUsersOf(memberships, companyId, known, ownerRoleId, users);
+  const inactiveUserIds = await inactiveUsersOf(memberships, companyId, known, users);
   const collection = new CompanyMemberships({
     memberships: known,
     ownerRoleId,
@@ -44,7 +44,6 @@ async function inactiveUsersOf(
   memberships: MembershipRepository,
   companyId: CompanyId,
   known: readonly Membership[],
-  ownerRoleId: RoleId,
   users: UserRepository | undefined,
 ): Promise<readonly UserId[]> {
   if (memberships.inactiveUserIdsByCompany !== undefined) {
@@ -55,20 +54,20 @@ async function inactiveUsersOf(
     return [];
   }
 
-  const owners = new Map<string, Membership>();
+  const activeUsers = new Map<string, Membership>();
 
   for (const membership of known) {
-    if (membership.isActive && membership.hasRole(ownerRoleId)) {
-      owners.set(membership.userId.value, membership);
+    if (membership.isActive) {
+      activeUsers.set(membership.userId.value, membership);
     }
   }
 
   const inactive: UserId[] = [];
 
-  for (const membership of owners.values()) {
-    const owner = await users.findById(membership.userId);
+  for (const membership of activeUsers.values()) {
+    const user = await users.findById(membership.userId);
 
-    if (owner === null || !owner.isActive) {
+    if (user === null || !user.isActive) {
       inactive.push(membership.userId);
     }
   }

@@ -17,6 +17,7 @@ import {
   loadCompanyMemberships,
   persistChangedMemberships,
   requireActorMembership,
+  requireMembership,
 } from "./membership-collection.js";
 import type { CompanyRepository, CompanyUnitOfWork, MembershipRepository } from "./ports.js";
 
@@ -122,6 +123,15 @@ export class TransferOwnership {
 
             requireActorMembership(collection, actor);
             actorUserId = actor.userId.value;
+            const target = requireMembership(collection, toMembershipId);
+
+            if (users !== undefined) {
+              const targetUser = await users.findById(target.userId);
+
+              if (targetUser === null || !targetUser.isActive) {
+                throw OwnershipError.transferTargetNotActive();
+              }
+            }
 
             const next = collection.transferOwnership(toMembershipId, actor.membershipId);
             const changed = await persistChangedMemberships(memberships, collection, next);

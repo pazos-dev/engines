@@ -33,7 +33,8 @@ export interface PasswordResetRequestResult {
  * Un unico desafio vivo por usuario (D31): el borrado de los anteriores y la insercion del nuevo
  * corren en la misma unidad de trabajo bloqueada por usuario, asi que dos pedidos concurrentes no
  * dejan dos enlaces vivos. El estado del usuario se relee adentro del bloqueo para no emitir un
- * enlace a una cuenta que se suspendio mientras esperaba.
+ * enlace a una cuenta que se suspendio mientras esperaba. La unidad de trabajo es obligatoria: no
+ * hay rama en autocommit que deje el borrado y el alta separados.
  */
 export class RequestPasswordReset {
   private constructor() {}
@@ -46,21 +47,8 @@ export class RequestPasswordReset {
     clock: Clock,
     input: RequestPasswordResetInput,
     audit?: AuditWriter,
-  ): Promise<PasswordResetRequestResult>;
-  static async execute(
-    users: UserRepository,
-    challenges: IdentityChallengeRepository,
-    tokens: TokenGenerator,
-    clock: Clock,
-    input: RequestPasswordResetInput,
-    audit?: AuditWriter,
-    unitOfWork?: UserUnitOfWork,
-  ): Promise<PasswordResetRequestResult>;
-  static async execute(...args: readonly unknown[]): Promise<PasswordResetRequestResult> {
-    const resolved = resolveArguments(args);
-    const { unitOfWork, users, challenges, tokens, clock, input, audit } = resolved;
+  ): Promise<PasswordResetRequestResult> {
     const email = new Email(input.email);
-
     const user = await users.findByEmail(email);
 
     if (user === null || !user.isActive) {
@@ -71,7 +59,8 @@ export class RequestPasswordReset {
     }
 
     const issued = await tokens.issue();
-    const persist = async (): Promise<PasswordResetRequestResult> => {
+
+    return unitOfWork.runLocked(user.id, async () => {
       const current = await users.findById(user.id);
 
       if (current === null || !current.isActive) {
@@ -100,69 +89,6 @@ export class RequestPasswordReset {
       );
 
       return { token: issued.token };
-    };
-
-    return unitOfWork === undefined ? persist() : unitOfWork.runLocked(user.id, persist);
+    });
   }
-}
-
-interface ResolvedArguments {
-  readonly unitOfWork: UserUnitOfWork | undefined;
-  readonly users: UserRepository;
-  readonly challenges: IdentityChallengeRepository;
-  readonly tokens: TokenGenerator;
-  readonly clock: Clock;
-  readonly input: RequestPasswordResetInput;
-  readonly audit: AuditWriter | undefined;
-}
-
-function resolveArguments(args: readonly unknown[]): ResolvedArguments {
-  if (isUnitOfWork(args[0])) {
-    return {
-      unitOfWork: args[0],
-      users: args[1] as UserRepository,
-      challenges: args[2] as IdentityChallengeRepository,
-      tokens: args[3] as TokenGenerator,
-      clock: args[4] as Clock,
-      input: args[5] as RequestPasswordResetInput,
-      audit: args[6] as AuditWriter | undefined,
-    };
-  }
-
-  let unitOfWork: UserUnitOfWork | undefined;
-  let audit: AuditWriter | undefined;
-
-  for (const value of args.slice(5)) {
-    if (isUnitOfWork(value)) {
-      unitOfWork = value;
-    } else if (isAuditWriter(value)) {
-      audit = value;
-    }
-  }
-
-  return {
-    unitOfWork,
-    users: args[0] as UserRepository,
-    challenges: args[1] as IdentityChallengeRepository,
-    tokens: args[2] as TokenGenerator,
-    clock: args[3] as Clock,
-    input: args[4] as RequestPasswordResetInput,
-    audit,
-  };
-}
-
-function isUnitOfWork(value: unknown): value is UserUnitOfWork {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    typeof (value as { runLocked?: unknown }).runLocked === "function"
-  );
-}
-
-function isAuditWriter(value: unknown): value is AuditWriter {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    typeof (value as { record?: unknown }).record === "function"
-  );
 }

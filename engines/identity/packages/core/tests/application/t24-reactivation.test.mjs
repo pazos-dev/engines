@@ -1,8 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { ReactivateCompany, ReactivateMember, RoleId } from "../../dist/index.js";
+import {
+  PermissionCatalog,
+  ReactivateCompany,
+  ReactivateMember,
+  RoleId,
+} from "../../dist/index.js";
 import { createAuditWriter } from "./audit-fakes.mjs";
+import {
+  buildRole,
+  createCompanyPermissionRepository,
+  createRoleRepository,
+} from "./authorization-fakes.mjs";
 import {
   buildCompany,
   buildMembership,
@@ -16,16 +26,43 @@ const COMPANY = "company-1";
 const OWNER_ROLE = "r-owner";
 const OWNER_USER = "user-owner";
 const OWNER_MEMBERSHIP = "m-owner";
+const WRITE = "identity.company.settings.write";
+const CATALOG = new PermissionCatalog([{ key: WRITE, disableable: false }]);
 
-function companyWorld(status, audit = createAuditWriter()) {
+function companyWorld(
+  status,
+  audit = createAuditWriter(),
+  { roleKeys = [WRITE], membershipRoleIds = [OWNER_ROLE] } = {},
+) {
   const journal = [];
+  const memberships = createMembershipRepository(
+    [
+      buildMembership({
+        id: OWNER_MEMBERSHIP,
+        companyId: COMPANY,
+        userId: OWNER_USER,
+        roleIds: membershipRoleIds,
+      }),
+    ],
+    { journal },
+  );
 
   return {
     audit,
     journal,
     clock: createClock(),
     companies: createCompanyRepository([buildCompany({ id: COMPANY, status })], { journal }),
+    memberships,
+    owners: { ownerRoleId: async () => new RoleId(OWNER_ROLE) },
+    roles: createRoleRepository(
+      [buildRole({ id: OWNER_ROLE, companyId: COMPANY, name: "Owner", permissionKeys: roleKeys })],
+      { memberships },
+    ),
+    companyPermissions: createCompanyPermissionRepository(),
+    catalog: CATALOG,
+    users: createUserRepository([buildUser({ id: OWNER_USER, email: "owner@example.com" })]),
     unitOfWork: createCompanyUnitOfWork({ journal }),
+    actor: { companyId: COMPANY, userId: OWNER_USER, membershipId: OWNER_MEMBERSHIP },
   };
 }
 
@@ -60,10 +97,16 @@ function memberWorld({
 function reactivateCompany(world, input = {}) {
   return ReactivateCompany.execute(
     world.companies,
+    world.memberships,
+    world.users,
+    world.roles,
+    world.companyPermissions,
+    world.catalog,
     world.unitOfWork,
     world.clock,
-    { companyId: COMPANY, ...input },
+    { companyId: COMPANY, actor: world.actor, ...input },
     world.audit,
+    world.owners,
   );
 }
 
@@ -116,12 +159,45 @@ test("reactivateCompany reactivates a suspended company under its lock and audit
   assert.deepEqual(world.journal, [
     `lock:${COMPANY}`,
     "company.findById",
+    "membership.findByCompanyAndUser",
     "company.update",
     `unlock:${COMPANY}`,
   ]);
   const accepted = audit.of("company.reactivated", "accepted");
   assert.equal(accepted.length, 1);
   assert.equal(accepted[0].companyId, COMPANY);
+  assert.equal(accepted[0].actorUserId, OWNER_USER);
+});
+
+test("reactivateCompany requires an actor context with permission or active ownership", async () => {
+  const missing = companyWorld("suspended");
+  await assert.rejects(reactivateCompany(missing, { actor: null }), (error) => {
+    assert.equal(error.name, "ActorContextRequiredError");
+    return true;
+  });
+  assert.equal(missing.companies.byId(COMPANY).status, "suspended");
+  assert.equal(missing.audit.of("company.reactivated", "rejected").length, 1);
+
+  const denied = companyWorld("suspended", createAuditWriter(), {
+    roleKeys: [],
+    membershipRoleIds: ["r-member"],
+  });
+  await assert.rejects(reactivateCompany(denied), (error) => {
+    assert.equal(error.name, "PermissionDeniedError");
+    return true;
+  });
+  assert.equal(denied.companies.byId(COMPANY).status, "suspended");
+  assert.equal(denied.audit.of("company.reactivated", "rejected").length, 1);
+});
+
+test("reactivateCompany allows an active owner even without the settings key", async () => {
+  const world = companyWorld("suspended", createAuditWriter(), { roleKeys: [] });
+
+  const result = await reactivateCompany(world);
+
+  assert.equal(result.company.status, "active");
+  assert.equal(world.companies.byId(COMPANY).status, "active");
+  assert.equal(world.audit.of("company.reactivated", "accepted").length, 1);
 });
 
 test("reactivateCompany refuses active and archived companies with the domain transition", async () => {

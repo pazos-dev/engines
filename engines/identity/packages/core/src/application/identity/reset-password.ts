@@ -7,7 +7,8 @@ import type {
   PasswordHasher,
   TokenGenerator,
 } from "../shared/index.js";
-import { RevokeAllSessions, type SessionRepository } from "../session/index.js";
+import type { SessionRepository } from "../session/index.js";
+import { runRevokeAllSessions } from "../session/revoke-all-sessions.js";
 import { requireChallengeToken } from "./challenge-token.js";
 import { PasswordResetError } from "./errors.js";
 import { requirePlainPassword } from "./plain-password.js";
@@ -119,7 +120,7 @@ export class ResetPassword {
             : stored.withHash(hasher.algorithm, passwordHash, now),
         );
 
-        const result = await RevokeAllSessions.execute(
+        const result = await runRevokeAllSessions(
           sessions,
           clock,
           { userId: user.id.value, correlationId: input.correlationId },

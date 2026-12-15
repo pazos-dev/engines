@@ -381,15 +381,20 @@ export class Login {
         };
       });
     } catch (error) {
+      const failure =
+        error instanceof Error && error.name === "CompanyNotLockableError"
+          ? CompanyContextError.companyNotActive("missing")
+          : error;
+
       if (
-        error instanceof AuthenticationError ||
-        error instanceof CompanyContextError ||
-        error instanceof SessionPolicyError
+        failure instanceof AuthenticationError ||
+        failure instanceof CompanyContextError ||
+        failure instanceof SessionPolicyError
       ) {
         await fail(user.id.value);
       }
 
-      throw error;
+      throw failure;
     }
   }
 

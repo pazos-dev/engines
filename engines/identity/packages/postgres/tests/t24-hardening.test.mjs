@@ -50,57 +50,85 @@ function hasherFor() {
 }
 
 integrationTest(
-  "a future-issued session is excluded from live count, list and revoke paths",
+  "a future-issued session is excluded from live reads and stays revocable with a stale clock",
   async () => {
     await withAdapterDatabase(async ({ pool }) => {
       const adapter = adapterOf(pool);
       const company = await seedCompany(pool);
       const user = await seedUser(pool, { companyId: company.id });
-      const future = sessionOf({
-        userId: user.id,
-        companyId: company.id,
-        tokenHash: "sha256:" + "f".repeat(64),
-        issuedAt: at(60_000),
-        expiresAt: at(60_000 + 12 * 60 * 60 * 1000),
-        absoluteExpiresAt: at(60_000 + 7 * 24 * 60 * 60 * 1000),
-      });
-
-      await adapter.sessions.insert(future);
+      const futureAt = (index) =>
+        sessionOf({
+          userId: user.id,
+          companyId: company.id,
+          tokenHash: "sha256:" + String(index).repeat(64),
+          issuedAt: at(60_000),
+          expiresAt: at(60_000 + 12 * 60 * 60 * 1000),
+          absoluteExpiresAt: at(60_000 + 7 * 24 * 60 * 60 * 1000),
+        });
+      const byHand = futureAt(0);
+      await adapter.sessions.insert(byHand);
 
       assert.equal(await adapter.sessions.findActiveByUser(userIdOf(user.id), T0), null);
       assert.deepEqual(await adapter.sessions.listActiveByUser(userIdOf(user.id), T0), []);
       assert.equal(await adapter.sessions.countLiveByUser(userIdOf(user.id), T0), 0);
-      assert.equal(await adapter.sessions.revoke(future.id, T0), false);
-      assert.deepEqual(
-        await adapter.sessions.revokeByCompanyAndUser(
-          new CompanyId(company.id),
-          userIdOf(user.id),
-          T0,
-        ),
-        [],
-      );
-      assert.deepEqual(await adapter.sessions.revokeByCompany(new CompanyId(company.id), T0), []);
       assert.equal(
         await adapter.sessions.moveCompany(
-          future.id,
-          future.tokenHash,
+          byHand.id,
+          byHand.tokenHash,
           new CompanyId(company.id),
           T0,
         ),
         false,
       );
+      assert.equal(await adapter.sessions.revoke(byHand.id, T0), true);
+
+      const byCompanyAndUser = futureAt(1);
+      await adapter.sessions.insert(byCompanyAndUser);
+      const revokedForUser = await adapter.sessions.revokeByCompanyAndUser(
+        new CompanyId(company.id),
+        userIdOf(user.id),
+        T0,
+      );
+      assert.deepEqual(
+        revokedForUser.map((session) => session.id.value),
+        [byCompanyAndUser.id.value],
+      );
+
+      const byCompany = futureAt(2);
+      const otherUser = await seedUser(pool, { companyId: company.id, email: "beto@example.com" });
+      const otherFuture = sessionOf({
+        userId: otherUser.id,
+        companyId: company.id,
+        tokenHash: "sha256:" + "3".repeat(64),
+        issuedAt: at(60_000),
+        expiresAt: at(60_000 + 12 * 60 * 60 * 1000),
+        absoluteExpiresAt: at(60_000 + 7 * 24 * 60 * 60 * 1000),
+      });
+      await adapter.sessions.insert(byCompany);
+      await adapter.sessions.insert(otherFuture);
+      const revokedForCompany = await adapter.sessions.revokeByCompany(
+        new CompanyId(company.id),
+        T0,
+      );
+      assert.deepEqual(
+        revokedForCompany.map((session) => session.id.value).toSorted(),
+        [byCompany.id.value, otherFuture.id.value].toSorted(),
+      );
+
+      const rotatable = futureAt(4);
+      await adapter.sessions.insert(rotatable);
       const rotatedCopy = sessionOf({
-        id: future.id.value,
-        userId: future.userId.value,
-        companyId: future.companyId.value,
-        tokenHash: future.tokenHash,
+        id: rotatable.id.value,
+        userId: rotatable.userId.value,
+        companyId: rotatable.companyId.value,
+        tokenHash: "sha256:" + "5".repeat(64),
         issuedAt: T0,
       });
-      assert.equal(await adapter.sessions.rotate(future.tokenHash, rotatedCopy), false);
+      assert.equal(await adapter.sessions.rotate(rotatable.tokenHash, rotatedCopy), true);
       const { rows } = await pool.query("select revoked_at from session where id = $1", [
-        future.id.value,
+        byHand.id.value,
       ]);
-      assert.equal(rows[0].revoked_at, null);
+      assert.ok(rows[0].revoked_at instanceof Date);
     });
   },
 );

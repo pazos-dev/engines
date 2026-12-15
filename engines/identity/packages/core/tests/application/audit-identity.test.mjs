@@ -181,6 +181,7 @@ test("requestPasswordReset audits the accepted request without email or token", 
   const users = createUserRepository([buildUser()]);
   const challenges = createIdentityChallengeRepository([]);
   const result = await RequestPasswordReset.execute(
+    createUnitOfWork(),
     users,
     challenges,
     tokens,
@@ -299,6 +300,7 @@ test("logout and session revocations audit the accepted and denied attempts", as
     clock,
     { token: raw, correlationId: "corr-logout" },
     audit,
+    createUnitOfWork(),
   );
   const loggedOut = audit.of("session.revoked", "accepted");
   assert.equal(loggedOut.length, 1);
@@ -316,6 +318,8 @@ test("logout and session revocations audit the accepted and denied attempts", as
     clock,
     { actorUserId: "user-1", sessionId: "session-own-2", correlationId: "corr-revoke" },
     audit,
+    undefined,
+    createUnitOfWork(),
   );
   assert.equal(audit.of("session.revoked", "accepted").length, 2);
 
@@ -325,6 +329,8 @@ test("logout and session revocations audit the accepted and denied attempts", as
       clock,
       { actorUserId: "user-1", sessionId: "session-foreign", correlationId: "corr-denied" },
       audit,
+      undefined,
+      createUnitOfWork(),
     ),
     (error) => error.name === "SessionNotRevocableError",
   );
@@ -343,6 +349,7 @@ test("logout and session revocations audit the accepted and denied attempts", as
     clock,
     { userId: "user-1", correlationId: "corr-all" },
     audit,
+    createUnitOfWork(),
   );
   assert.equal(audit.of("session.revoked", "accepted").length, 4);
   assertClean(audit.entries, [raw, RAW_TOKEN, own.tokenHash]);

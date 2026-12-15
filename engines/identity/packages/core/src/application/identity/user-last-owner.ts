@@ -13,30 +13,52 @@ export class OwnershipLockScopeChangedError extends Error {
   }
 }
 
-/** Las companias donde el usuario tiene una membresia activa con el rol owner, en orden estable. */
-export async function ownedCompanyIds(
+/**
+ * Las companias donde el usuario tiene una membresia vigente (activa o suspendida), en orden estable.
+ *
+ * No se filtra por rol owner: promover a un miembro a owner en una compania que no estaba bloqueada
+ * es la carrera que el lock de todas sus companias cierra.
+ */
+export async function membershipCompanyIds(
   memberships: MembershipRepository,
-  owners: CompanyOwnerRoleReader,
   userId: UserId,
 ): Promise<readonly CompanyId[]> {
-  const own = (await memberships.listByUser(userId))
-    .filter((membership) => membership.isActive)
+  const rows = (await memberships.listByUser(userId))
+    .filter((membership) => !membership.isRemoved)
     .toSorted((left, right) => left.companyId.value.localeCompare(right.companyId.value));
   const companyIds: CompanyId[] = [];
 
-  for (const membership of own) {
-    const ownerRoleId = await owners.ownerRoleId(membership.companyId);
-
-    if (!OwnershipRules.isOwner(membership, ownerRoleId)) {
-      continue;
-    }
-
+  for (const membership of rows) {
     if (!companyIds.some((known) => known.equals(membership.companyId))) {
       companyIds.push(membership.companyId);
     }
   }
 
   return companyIds;
+}
+
+/** Relee el conjunto de companias bajo los locks y falla si cambio, para reintentar el alcance. */
+export async function assertMembershipScopeUnchanged(
+  memberships: MembershipRepository,
+  userId: UserId,
+  lockedCompanyIds: readonly CompanyId[],
+): Promise<void> {
+  const current = await membershipCompanyIds(memberships, userId);
+  const locked = [...lockedCompanyIds].toSorted((left, right) =>
+    left.value.localeCompare(right.value),
+  );
+
+  if (current.length !== locked.length) {
+    throw new OwnershipLockScopeChangedError();
+  }
+
+  for (const [index, companyId] of current.entries()) {
+    const known = locked[index];
+
+    if (known === undefined || !companyId.equals(known)) {
+      throw new OwnershipLockScopeChangedError();
+    }
+  }
 }
 
 /**

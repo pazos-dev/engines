@@ -453,6 +453,7 @@ integrationTest(
           { actorUserId: user.id, sessionId: session.id.value, idempotencyKey: "revoke-key" },
           undefined,
           { store: adapter.idempotency, unitOfWork: adapter.companyWork },
+          adapter.userWork,
         );
 
       const first = await call();

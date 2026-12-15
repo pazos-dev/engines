@@ -1,4 +1,4 @@
-import type { Membership } from "../../domain/membership/index.js";
+import { OwnershipError, type Membership } from "../../domain/membership/index.js";
 import type { PermissionCatalog } from "../../domain/permission/index.js";
 import { CompanyId, MembershipId, RoleId } from "../../domain/shared/index.js";
 import type {
@@ -102,6 +102,14 @@ export class AssignRole {
 
         if (membership === null) {
           throw RoleManagementError.unknownMembership(companyId, membershipId);
+        }
+
+        if (RoleGrantRules.isOwnershipRole(roleId, ownerRoleId)) {
+          const targetUser = await users.findById(membership.userId);
+
+          if (targetUser === null || !targetUser.isActive) {
+            throw OwnershipError.transferTargetNotActive();
+          }
         }
 
         // `assignRole` no duplica: la membresia normaliza sus ids al construirse (S19).

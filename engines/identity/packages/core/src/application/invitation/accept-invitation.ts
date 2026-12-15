@@ -193,7 +193,13 @@ export class AcceptInvitation {
             );
 
             const { user, created } = await resolveUser(users, ids, current.email);
-            auditActorUserId = user.id.value;
+
+            // Un usuario creado en esta transaccion no existe si la aceptacion se revierte: la
+            // auditoria de rechazo no puede referenciarlo o su FK 23503 taparia el error original.
+            if (!created) {
+              auditActorUserId = user.id.value;
+            }
+
             const exists = await membershipExistence.existsByCompanyAndUser(
               current.companyId,
               user.id,

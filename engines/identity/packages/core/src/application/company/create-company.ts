@@ -207,16 +207,24 @@ export class CreateCompany {
 }
 
 /** T23/JD-B-008: valida al owner bajo el lock de su fila dentro de la misma transaccion. */
-function runWithOwnerLock<T>(
+async function runWithOwnerLock<T>(
   unitOfWork: CompanyUnitOfWork,
   ownerUserId: UserId,
   work: () => Promise<T>,
 ): Promise<T> {
-  if (unitOfWork.runWithLockedUser !== undefined) {
-    return unitOfWork.runWithLockedUser(ownerUserId, work);
-  }
+  try {
+    if (unitOfWork.runWithLockedUser !== undefined) {
+      return await unitOfWork.runWithLockedUser(ownerUserId, work);
+    }
 
-  return unitOfWork.run(work);
+    return await unitOfWork.run(work);
+  } catch (error) {
+    if (error instanceof Error && error.name === "UserNotLockableError") {
+      throw CompanyManagementError.ownerNotFound(ownerUserId);
+    }
+
+    throw error;
+  }
 }
 
 interface CompanyDraft {

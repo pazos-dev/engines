@@ -36,6 +36,13 @@ const SESSION_COLUMNS =
 const LIVE_SESSION = `revoked_at is null and closed_at is null and issued_at <= $2 and expires_at > $2 and absolute_expires_at > $2`;
 
 /**
+ * "Revocable en `$2`" es la vida sin el corte de emision: una sesion rotada por otro request o
+ * emitida con un reloj adelantado sigue teniendo que poder revocarse. Los plazos siguen mandando:
+ * una revocada, cerrada o vencida no se toca.
+ */
+const REVOCABLE_SESSION = `revoked_at is null and closed_at is null and expires_at > $2 and absolute_expires_at > $2`;
+
+/**
  * El repositorio de sesiones contra la tabla `session` (S2, S7, D33, D39).
  *
  * **S22/A16 vive en la politica y en la base.** El indice parcial `session_live_idx` sobre `(user_id)
@@ -120,6 +127,17 @@ export class PgSessionRepository implements SessionRepository {
     return rows.map(toSession);
   }
 
+  async listRevocableByUser(userId: UserId, now: Date): Promise<readonly Session[]> {
+    const { rows } = await this.#database.query<SessionRow>(
+      `select ${SESSION_COLUMNS} from session
+       where user_id = $1 and ${REVOCABLE_SESSION}
+       order by issued_at desc, id desc`,
+      [userId.value, now],
+    );
+
+    return rows.map(toSession);
+  }
+
   async countLiveByUser(userId: UserId, now: Date): Promise<number> {
     const { rows } = await this.#database.query<{ count: number }>(
       `select count(*)::int as count from session
@@ -156,7 +174,6 @@ export class PgSessionRepository implements SessionRepository {
         where id = $1
           and revoked_at is null
           and closed_at is null
-          and issued_at <= $2
           and expires_at > $2
           and absolute_expires_at > $2`,
       [sessionId.value, now],
@@ -177,7 +194,6 @@ export class PgSessionRepository implements SessionRepository {
           and user_id = $2
           and revoked_at is null
           and closed_at is null
-          and issued_at <= $3
           and expires_at > $3
           and absolute_expires_at > $3
         returning ${SESSION_COLUMNS}`,
@@ -194,7 +210,6 @@ export class PgSessionRepository implements SessionRepository {
         where company_id = $1
           and revoked_at is null
           and closed_at is null
-          and issued_at <= $2
           and expires_at > $2
           and absolute_expires_at > $2
         returning ${SESSION_COLUMNS}`,
@@ -236,7 +251,6 @@ export class PgSessionRepository implements SessionRepository {
           and token_hash = $2
           and revoked_at is null
           and closed_at is null
-          and issued_at <= $3
           and expires_at > $3
           and absolute_expires_at > $3`,
       [

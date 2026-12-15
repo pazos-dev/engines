@@ -179,9 +179,14 @@ test("logout returns a SessionRevoked event for the session the token identified
   const world = setup();
   await world.sessions.insert(await withSession(world, "session-1", TOKEN));
 
-  const { session, events } = await Logout.execute(world.sessions, world.tokens, world.clock, {
-    token: TOKEN,
-  });
+  const { session, events } = await Logout.execute(
+    world.sessions,
+    world.tokens,
+    world.clock,
+    { token: TOKEN },
+    undefined,
+    world.unitOfWork,
+  );
   const event = onlyEvent(events);
 
   assert.equal(event.type, "SessionRevoked");
@@ -195,10 +200,14 @@ test("revokeSession returns a SessionRevoked event for the actor's own session",
   const world = setup();
   await world.sessions.insert(await withSession(world, "session-1", TOKEN));
 
-  const { session, events } = await RevokeSession.execute(world.sessions, world.clock, {
-    actorUserId: "user-1",
-    sessionId: "session-1",
-  });
+  const { session, events } = await RevokeSession.execute(
+    world.sessions,
+    world.clock,
+    { actorUserId: "user-1", sessionId: "session-1" },
+    undefined,
+    undefined,
+    world.unitOfWork,
+  );
   const event = onlyEvent(events);
 
   assert.equal(event.type, "SessionRevoked");
@@ -214,15 +223,25 @@ test("revokeAllSessions returns one SessionRevoked per session it revoked and no
     buildSession({ id: "session-other", userId: "user-2", tokenHash: "e".repeat(64) }),
   );
 
-  const { revokedSessions, events } = await RevokeAllSessions.execute(world.sessions, world.clock, {
-    userId: "user-1",
-  });
+  const { revokedSessions, events } = await RevokeAllSessions.execute(
+    world.sessions,
+    world.clock,
+    { userId: "user-1" },
+    undefined,
+    world.unitOfWork,
+  );
 
   assert.equal(revokedSessions, 2);
   assert.deepEqual(eventTypes(events), ["SessionRevoked", "SessionRevoked"]);
   assert.deepEqual(events.map((event) => event.sessionId).toSorted(), ["session-a", "session-b"]);
 
-  const empty = await RevokeAllSessions.execute(world.sessions, world.clock, { userId: "user-9" });
+  const empty = await RevokeAllSessions.execute(
+    world.sessions,
+    world.clock,
+    { userId: "user-9" },
+    undefined,
+    world.unitOfWork,
+  );
 
   assert.equal(empty.revokedSessions, 0);
   assert.deepEqual(empty.events, []);

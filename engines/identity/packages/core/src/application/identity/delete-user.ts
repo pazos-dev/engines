@@ -1,7 +1,7 @@
 import { OwnershipError } from "../../domain/membership/index.js";
 import { UserId } from "../../domain/shared/index.js";
 import type { User } from "../../domain/user/index.js";
-import { RevokeAllSessions } from "../session/index.js";
+import { runRevokeAllSessions } from "../session/revoke-all-sessions.js";
 import type { SessionRepository } from "../session/index.js";
 import { AuditEntry } from "../shared/index.js";
 import type { AuditWriter, Clock, IdentityEvent } from "../shared/index.js";
@@ -9,8 +9,9 @@ import type { CompanyOwnerRoleReader, MembershipRepository } from "../company/in
 import { UserLifecycleError } from "./errors.js";
 import type { UserRepository, UserUnitOfWork } from "./ports.js";
 import {
+  assertMembershipScopeUnchanged,
   assertNotLastActiveOwner,
-  ownedCompanyIds,
+  membershipCompanyIds,
   OwnershipLockScopeChangedError,
 } from "./user-last-owner.js";
 import { runLockedForUser } from "./user-lock.js";
@@ -53,10 +54,11 @@ export class DeleteUser {
     const maxScopeAttempts = 5;
 
     for (let attempt = 0; ; attempt += 1) {
-      const companyIds = await ownedCompanyIds(memberships, owners, userId);
+      const companyIds = await membershipCompanyIds(memberships, userId);
 
       try {
         return await runLockedForUser(unitOfWork, userId, companyIds, async () => {
+          await assertMembershipScopeUnchanged(memberships, userId, companyIds);
           const user = await users.findById(userId);
           if (user === null) {
             throw UserLifecycleError.notFound(userId);
@@ -75,7 +77,7 @@ export class DeleteUser {
 
           await users.update(changed);
           const now = clock.now();
-          const { revokedSessions, events } = await RevokeAllSessions.execute(
+          const { revokedSessions, events } = await runRevokeAllSessions(
             sessions,
             clock,
             { userId: userId.value, correlationId: input.correlationId },

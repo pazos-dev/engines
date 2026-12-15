@@ -8,7 +8,8 @@ import {
 import { UserId } from "../../domain/shared/index.js";
 import { AuditEntry } from "../shared/index.js";
 import type { AuditWriter, Clock, IdentityEvent, PasswordHasher } from "../shared/index.js";
-import { RevokeAllSessions, type SessionRepository } from "../session/index.js";
+import type { SessionRepository } from "../session/index.js";
+import { runRevokeAllSessions } from "../session/revoke-all-sessions.js";
 import { AuthenticationError } from "./errors.js";
 import { requirePlainPassword } from "./plain-password.js";
 import type { CredentialRepository, UserRepository, UserUnitOfWork } from "./ports.js";
@@ -158,7 +159,7 @@ export class ChangePassword {
             .withHash(hasher.algorithm, passwordHash, now),
         );
 
-        const result = await RevokeAllSessions.execute(
+        const result = await runRevokeAllSessions(
           sessions,
           clock,
           { userId: userId.value, correlationId: input.correlationId },

@@ -542,10 +542,16 @@ export function createIdentityEngine(options: CreateIdentityEngineOptions): Iden
     reactivateCompany: (input) =>
       ReactivateCompany.execute(
         ports.companies,
+        ports.memberships,
+        ports.users,
+        ports.roles,
+        ports.companyPermissions,
+        catalog,
         ports.companyUnitOfWork,
         ports.clock,
         input,
         ports.audit,
+        ports.owners,
       ),
     archiveCompany: (input) =>
       ArchiveCompany.execute(

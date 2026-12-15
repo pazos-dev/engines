@@ -1,4 +1,4 @@
-import { Membership } from "../../domain/membership/index.js";
+import { Membership, OwnershipError } from "../../domain/membership/index.js";
 import type { PermissionCatalog } from "../../domain/permission/index.js";
 import { CompanyId, MembershipId, RoleId, UserId } from "../../domain/shared/index.js";
 import type { ActorContextPorts, ActorContextProps } from "../authorization/actor-context.js";
@@ -122,6 +122,14 @@ export class AddMember {
         const granted = await requireCompanyRoles(roles, companyId, membership.roleIds);
 
         requireGrantableRoles(granted, actor, ownerRoleId);
+
+        if (membership.hasRole(ownerRoleId)) {
+          const targetUser = await users.findById(userId);
+
+          if (targetUser === null || !targetUser.isActive) {
+            throw OwnershipError.transferTargetNotActive();
+          }
+        }
 
         const now = clock.now();
         const usage = await readCompanySeats(seats, seatUsage, invitations, companyId, now);
