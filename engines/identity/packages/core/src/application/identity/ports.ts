@@ -1,5 +1,5 @@
 import type { ChallengePurpose, IdentityChallenge } from "../../domain/challenge/index.js";
-import type { Credential } from "../../domain/credential/index.js";
+import type { Credential, LockoutPolicy, LockoutState } from "../../domain/credential/index.js";
 import type { Membership } from "../../domain/membership/index.js";
 import type { CompanyId, Email, UserId } from "../../domain/shared/index.js";
 import type { User } from "../../domain/user/index.js";
@@ -57,12 +57,45 @@ export interface UserRepository {
  * `save` crea o reemplaza esa fila unica. Es lo que necesita el cambio de contrasena de T8 y lo que
  * necesita el login cuando el hash guardado quedo atras y hay que rehacerlo (D38). El adaptador
  * guarda el string tal como lo produjo el hasher junto con el `algorithm` que lo acompana: no
- * hashea, no compara, no interpreta los parametros y no decide si hay que rehashear.
+ * hashea, no compara, no interpreta los parametros y no decide si hay que rehashear. Tampoco toca
+ * las columnas de D34: reiniciar el contador de fuerza bruta es una decision del caso de uso, no un
+ * efecto de guardar un hash.
+ *
+ * `recordFailedAttempt` y `resetLockout` son las dos escrituras de D34 sobre esa misma fila (S4, A5).
+ * Son operaciones propias y no un `save` con el estado adentro a proposito: el contador se mueve con
+ * **una sola sentencia** —`failed_attempts + 1` y `locked_until` calculado en la base—, asi que dos
+ * instancias del backend sumando a la vez no pierden incrementos. Un `save` de la copia leida en el
+ * caso de uso seria leer-modificar-escribir, que es exactamente la carrera que S4 pide cerrar.
  */
 export interface CredentialRepository {
   findByUserId(userId: UserId): Promise<Credential | null>;
 
   save(credential: Credential): Promise<void>;
+
+  /**
+   * Suma un intento fallido y devuelve el estado que quedo guardado (S4, D34).
+   *
+   * El id es el del usuario porque `user_id` es la clave primaria de `credential`: una credencial por
+   * usuario. `now` y `policy` vienen del caso de uso —el adaptador no lee el reloj ni decide la
+   * formula— y la sentencia incrementaliza el contador, fija `locked_until` cuando los intentos
+   * llegan al umbral y **no** lo extiende si ya hay un bloqueo vigente. La formula es la de
+   * `LockoutRules`; el adaptador la escribe en SQL y devuelve el instante que la base guardo, que es
+   * el que vale entre instancias.
+   *
+   * Una credencial que ya no esta es una fila que desaparecio despues de leerla: el adaptador falla
+   * en vez de inventar una fila nueva, porque un contador de fuerza bruta sobre una credencial que no
+   * existe no protege nada.
+   */
+  recordFailedAttempt(userId: UserId, now: Date, policy: LockoutPolicy): Promise<LockoutState>;
+
+  /**
+   * Borra el contador y el bloqueo de una credencial (S4, D34).
+   *
+   * Es lo que corre un login exitoso, y solo cuando la credencial tenia algo que reiniciar. No es un
+   * `delete`: la fila queda y los intentos vuelven a cero. Reiniciar algo que ya esta en cero no es
+   * un error, porque no hay ningun hecho que se haya perdido.
+   */
+  resetLockout(userId: UserId): Promise<void>;
 }
 
 /**

@@ -4,6 +4,7 @@ import test from "node:test";
 
 import {
   ApplicationError,
+  DEFAULT_LOCKOUT_POLICY,
   EmailError,
   Login,
   SESSION_MAX_LIFETIME_MS,
@@ -61,7 +62,7 @@ function setup({
   };
 }
 
-function login(world, input = {}) {
+function login(world, input = {}, policy = undefined) {
   return Login.execute(
     world.unitOfWork,
     world.users,
@@ -73,12 +74,20 @@ function login(world, input = {}) {
     world.ids,
     world.clock,
     { email: EMAIL, password: PASSWORD, companyId: "company-1", ...input },
+    policy,
   );
 }
 
 /** Envuelve los puertos para anotar a que profundidad de la unidad de trabajo corre cada llamada. */
 function recordDepths(world) {
-  const depths = { verify: [], findByUserId: [], save: [], insert: [] };
+  const depths = {
+    verify: [],
+    findByUserId: [],
+    save: [],
+    insert: [],
+    recordFailedAttempt: [],
+    resetLockout: [],
+  };
 
   return {
     depths,
@@ -99,6 +108,14 @@ function recordDepths(world) {
       save: async (credential) => {
         depths.save.push(world.unitOfWork.depth());
         return world.credentials.save(credential);
+      },
+      recordFailedAttempt: async (userId, now, policy) => {
+        depths.recordFailedAttempt.push(world.unitOfWork.depth());
+        return world.credentials.recordFailedAttempt(userId, now, policy);
+      },
+      resetLockout: async (userId) => {
+        depths.resetLockout.push(world.unitOfWork.depth());
+        return world.credentials.resetLockout(userId);
       },
     },
     sessions: {
@@ -612,4 +629,224 @@ test("login carries no hash literal of its own (S15)", () => {
   );
 
   assert.ok(!/scrypt\$/.test(built));
+});
+
+/**
+ * D34/A5: una politica corta para que las pruebas de umbral no gasten diez intentos.
+ *
+ * El host elige los tres numeros; el motor solo aplica la formula y persiste el resultado.
+ */
+const LOCKOUT = { maxFailedAttempts: 3, baseDelayMs: 60 * 1000, maxDelayMs: 10 * 60 * 1000 };
+
+const WRONG = "not the password";
+
+function lockedUntil(offsetMs = 60 * 1000) {
+  return new Date(NOW.getTime() + offsetMs);
+}
+
+function lockedWorld({ failedAttempts = 3, lockedUntil: until = lockedUntil() } = {}) {
+  const hasher = createPasswordHasher();
+
+  return setup({
+    hasher,
+    credentials: [
+      buildCredential({
+        passwordHash: hasher.encode(PASSWORD),
+        failedAttempts,
+        lockedUntil: until,
+      }),
+    ],
+  });
+}
+
+test("login records a failed attempt inside the user lock (S4, D34)", async () => {
+  const world = setup();
+  const observed = recordDepths(world);
+
+  await rejectsWith(login(observed, { password: WRONG }, LOCKOUT), "InvalidCredentialsError");
+
+  assert.equal(world.credentials.calls.recordFailedAttempt, 1);
+  assert.equal(world.unitOfWork.calls.runLocked, 1);
+  assert.deepEqual(world.unitOfWork.locked, ["user-1"]);
+  // El contador se escribe adentro del bloqueo de la persona, no afuera (S4).
+  assert.deepEqual(observed.depths.recordFailedAttempt, [1]);
+  assert.deepEqual(world.credentials.lockoutOf("user-1"), {
+    failedAttempts: 1,
+    lockedUntil: undefined,
+  });
+  assert.deepEqual(world.credentials.policies, [LOCKOUT], "la politica del host viaja al puerto");
+  assert.equal(world.sessions.calls.insert, 0);
+  assert.equal(world.sessions.size(), 0);
+});
+
+test("login applies the documented defaults when the host passes no policy (S4)", async () => {
+  const world = setup();
+
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    await rejectsWith(login(world, { password: WRONG }), "InvalidCredentialsError");
+  }
+
+  assert.equal(
+    world.credentials.lockoutOf("user-1").lockedUntil,
+    undefined,
+    "cuatro intentos todavia no bloquean con la politica por defecto",
+  );
+
+  await rejectsWith(login(world, { password: WRONG }), "InvalidCredentialsError");
+
+  assert.equal(
+    world.credentials.lockoutOf("user-1").lockedUntil.getTime(),
+    lockedUntil(60 * 1000).getTime(),
+  );
+  assert.deepEqual(world.credentials.policies[0], DEFAULT_LOCKOUT_POLICY);
+});
+
+test("login locks the credential once the threshold is reached and then refuses without paying scrypt (S4)", async () => {
+  const world = setup();
+
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await rejectsWith(login(world, { password: WRONG }, LOCKOUT), "InvalidCredentialsError");
+  }
+
+  assert.deepEqual(world.credentials.lockoutOf("user-1"), {
+    failedAttempts: 3,
+    lockedUntil: lockedUntil(),
+  });
+  assert.equal(world.hasher.calls.verify, 3);
+
+  // La contrasena correcta tampoco entra: la cuenta esta bloqueada (S4).
+  await rejectsWith(login(world, { password: PASSWORD }, LOCKOUT), "InvalidCredentialsError");
+
+  assert.equal(world.hasher.calls.verify, 3, "un bloqueo vigente no paga scrypt: DoS de hashing");
+  assert.equal(
+    world.credentials.calls.recordFailedAttempt,
+    3,
+    "un intento durante el bloqueo no toca el contador ni lo extiende",
+  );
+  assert.deepEqual(world.credentials.lockoutOf("user-1"), {
+    failedAttempts: 3,
+    lockedUntil: lockedUntil(),
+  });
+  assert.equal(
+    world.unitOfWork.calls.runLocked,
+    3,
+    "el rechazo por bloqueo no toma el bloqueo del usuario",
+  );
+  assert.equal(world.sessions.calls.insert, 0);
+});
+
+test("the locked answer is exactly the wrong-password answer (S4)", async () => {
+  const locked = await login(lockedWorld(), { password: PASSWORD }, LOCKOUT).catch(
+    (error) => error,
+  );
+  const wrong = await login(setup(), { password: WRONG }, LOCKOUT).catch((error) => error);
+
+  assert.equal(locked.name, "InvalidCredentialsError");
+  assert.equal(locked.name, wrong.name);
+  assert.equal(
+    locked.message,
+    wrong.message,
+    "nada distingue una cuenta bloqueada de una contrasena mala",
+  );
+});
+
+test("login re-checks the lock inside the user lock and drops a credential locked meanwhile (S4)", async () => {
+  const world = setup();
+  world.credentials = createCredentialRepository(
+    [buildCredential({ passwordHash: world.hasher.encode(PASSWORD) })],
+    {
+      // Otro backend bloqueo la credencial entre la lectura de afuera y la de adentro del bloqueo.
+      swapAfterFirstRead: (current) =>
+        current.withLockoutState({ failedAttempts: 3, lockedUntil: lockedUntil() }),
+    },
+  );
+
+  await rejectsWith(login(world, {}, LOCKOUT), "InvalidCredentialsError");
+
+  assert.equal(world.hasher.calls.verify, 1);
+  assert.equal(world.credentials.calls.findByUserId, 2);
+  assert.equal(world.credentials.calls.resetLockout, 0);
+  assert.equal(
+    world.memberships.calls.findByUserAndCompany,
+    0,
+    "el bloqueo se mira antes de la membresia",
+  );
+  assert.equal(world.sessions.calls.insert, 0);
+  assert.equal(world.sessions.size(), 0);
+});
+
+test("a successful login clears the counter and the lock (S4)", async () => {
+  const observed = recordDepths(lockedWorld({ lockedUntil: lockedUntil(-1) }));
+
+  await login(observed, {}, LOCKOUT);
+
+  assert.deepEqual(observed.depths.resetLockout, [1], "el reinicio corre adentro del bloqueo");
+  assert.deepEqual(observed.credentials.lockoutOf("user-1"), {
+    failedAttempts: 0,
+    lockedUntil: undefined,
+  });
+  assert.equal(observed.sessions.calls.insert, 1);
+});
+
+test("a successful login with a clean counter does not write a reset", async () => {
+  const world = setup();
+
+  await login(world, {}, LOCKOUT);
+
+  assert.equal(world.credentials.calls.resetLockout, 0);
+  assert.deepEqual(world.credentials.lockoutOf("user-1"), {
+    failedAttempts: 0,
+    lockedUntil: undefined,
+  });
+});
+
+test("login does not reset the counter when the login does not complete (S4)", async () => {
+  const hasher = createPasswordHasher();
+  const world = setup({
+    hasher,
+    memberships: [],
+    credentials: [buildCredential({ passwordHash: hasher.encode(PASSWORD), failedAttempts: 2 })],
+  });
+
+  await rejectsWith(login(world, {}, LOCKOUT), "NotAMemberOfCompanyError");
+
+  assert.equal(world.credentials.calls.resetLockout, 0);
+  assert.equal(world.credentials.lockoutOf("user-1").failedAttempts, 2);
+});
+
+test("login without an account records no failure: there is no counter to move (S4)", async () => {
+  const world = setup({ users: [buildUser({ email: "other@example.com" })] });
+
+  await rejectsWith(login(world, {}, LOCKOUT), "InvalidCredentialsError");
+
+  assert.equal(world.credentials.calls.recordFailedAttempt, 0);
+  assert.equal(world.hasher.calls.decoyHash, 1);
+  assert.equal(world.unitOfWork.calls.runLocked, 0);
+});
+
+test("login without a credential row records no failure either (S4)", async () => {
+  const world = setup({ credentials: [] });
+
+  await rejectsWith(login(world, {}, LOCKOUT), "InvalidCredentialsError");
+
+  assert.equal(world.credentials.calls.recordFailedAttempt, 0);
+  assert.equal(world.hasher.calls.decoyHash, 1);
+});
+
+test("login rejects a lockout policy the host cannot mean before asking a port (S4)", async () => {
+  const world = setup();
+
+  for (const policy of [
+    null,
+    { maxFailedAttempts: 0, baseDelayMs: 60 * 1000, maxDelayMs: 60 * 1000 },
+    { maxFailedAttempts: 5, baseDelayMs: 120 * 1000, maxDelayMs: 60 * 1000 },
+  ]) {
+    await assert.rejects(login(world, {}, policy), (error) => {
+      assert.equal(error.name, "InvalidLockoutPolicyError");
+      return true;
+    });
+  }
+
+  assert.equal(world.users.calls.findByEmail, 0);
+  assert.equal(world.hasher.calls.verify, 0);
 });

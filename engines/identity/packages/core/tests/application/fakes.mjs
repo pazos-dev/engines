@@ -2,6 +2,7 @@ import {
   CompanyId,
   Credential,
   Email,
+  LockoutRules,
   Membership,
   MembershipId,
   Session,
@@ -251,11 +252,15 @@ export function createUnitOfWork() {
  */
 export function createCredentialRepository(initial = [], { swapAfterFirstRead = null } = {}) {
   const items = new Map(initial.map((credential) => [credential.userId.value, credential]));
-  const calls = { findByUserId: 0, save: 0 };
+  const calls = { findByUserId: 0, save: 0, recordFailedAttempt: 0, resetLockout: 0 };
   const reads = new Map();
+  const policies = [];
+  const keyOf = (userId) => (typeof userId === "string" ? userId : userId.value);
+  const stored = (userId) => items.get(keyOf(userId));
 
   return {
     calls,
+    policies,
     size: () => items.size,
     async findByUserId(userId) {
       calls.findByUserId += 1;
@@ -282,7 +287,42 @@ export function createCredentialRepository(initial = [], { swapAfterFirstRead = 
       calls.save += 1;
       items.set(credential.userId.value, credential);
     },
-    forUser: (userId) => items.get(typeof userId === "string" ? userId : userId.value) ?? null,
+    /**
+     * El contador de D34 en memoria: aplica la misma regla que el dominio y guarda el estado nuevo,
+     * como el `update ... returning` del adaptador. `LockoutRules` es el unico dueno de la formula; un
+     * doble que la copiara probaria la copia.
+     */
+    async recordFailedAttempt(userId, now, policy) {
+      calls.recordFailedAttempt += 1;
+      policies.push(policy);
+      const credential = stored(userId);
+
+      if (credential === undefined) {
+        throw new Error(`the fake has no credential for ${keyOf(userId)}`);
+      }
+
+      const next = LockoutRules.nextState(policy, credential, now);
+      items.set(credential.userId.value, credential.withLockoutState(next));
+
+      return next;
+    },
+    async resetLockout(userId) {
+      calls.resetLockout += 1;
+      const credential = stored(userId);
+
+      if (credential !== undefined) {
+        items.set(credential.userId.value, credential.withLockoutState({ failedAttempts: 0 }));
+      }
+    },
+    /** El estado guardado de D34, para afirmarlo sin mirar el objeto credencial entero. */
+    lockoutOf: (userId) => {
+      const credential = stored(userId);
+
+      return credential === undefined
+        ? null
+        : { failedAttempts: credential.failedAttempts, lockedUntil: credential.lockedUntil };
+    },
+    forUser: (userId) => stored(userId) ?? null,
   };
 }
 
@@ -543,12 +583,16 @@ export function buildCredential({
   passwordHash,
   algorithm,
   updatedAt = new Date("2024-05-01T00:00:00.000Z"),
+  failedAttempts,
+  lockedUntil,
 } = {}) {
   return new Credential({
     userId: new UserId(userId),
     passwordHash,
     algorithm,
     updatedAt,
+    failedAttempts,
+    lockedUntil,
   });
 }
 

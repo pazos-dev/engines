@@ -13,4 +13,9 @@ export class CredentialRules {
   static isPasswordHash(value: unknown): value is string {
     return SecretHashRules.isSecretHash(value);
   }
+
+  /** El contador de D34: un entero que nunca baja en la fila, y por eso jamas es negativo. */
+  static isFailedAttempts(value: unknown): value is number {
+    return typeof value === "number" && Number.isInteger(value) && value >= 0;
+  }
 }

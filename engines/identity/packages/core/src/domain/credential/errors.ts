@@ -29,4 +29,25 @@ export class CredentialError extends DomainError {
       "InvalidCredentialInstantError",
     );
   }
+
+  /** Los intentos fallidos de D34 son un contador: entero y nunca negativo. */
+  static invalidFailedAttempts(value: unknown): CredentialError {
+    return new CredentialError(
+      `credential failed attempts must be a non-negative integer, got ${String(value)}`,
+      "InvalidCredentialFailedAttemptsError",
+    );
+  }
+
+  /**
+   * La politica de fuerza bruta que llego del host no se puede aplicar (S4, A5).
+   *
+   * `reason` describe la regla rota y el mensaje no lleva la politica entera: un log que la repita no
+   * aporta nada a la regla.
+   */
+  static invalidLockoutPolicy(reason: string, value: unknown): CredentialError {
+    return new CredentialError(
+      `lockout policy ${reason}, got ${String(value)}`,
+      "InvalidLockoutPolicyError",
+    );
+  }
 }
