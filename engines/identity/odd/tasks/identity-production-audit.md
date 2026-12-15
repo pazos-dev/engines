@@ -532,6 +532,7 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
 | T22 | S11, S13, S18 | P0 | T13, T17 | por asignar | Corregir el deadlock intermitente 40P01 del bench mixto PostgreSQL (login con FOR UPDATE de usuario + auditoría con FKs a compañía vs operaciones de compañía con FOR UPDATE + FKs a usuario): lock-strength/orden consistente sin debilitar exclusión escritor-escritor, test de concurrencia real que lo reproduzca sin deadlock, suites de cupos/ownership/auditoría verdes, bench postgres 1k sin errores | a0c1e7b |
 | T23 | S1, S3, S4, S9, S14, S18 | P0 | T22 | por asignar | Fixes críticos de la revisión independiente (jueces ciegos): contraseña >512 con error opaco/nombrado y sin excepción del hasher; último owner cuenta usuarios activos y se serializa con locks de compañía; Login toma lock de compañía antes del usuario y revalida membresía/compañía; RequestPasswordReset atómico (delete+insert bajo lock; índice único parcial si aplica); teardown borra idempotency_key; CreateCompany valida owner bajo lock de usuario; tests de concurrencia PG | 1ded58c |
 | T24 | S2, S3, S6, S8, S12, S18, S19 | P1 | T23 | por asignar | Resto de la revisión: LeaveCompany revoca sesiones; ActorContext valida user activo (incluye emisor de invitación); guard de compañía activa en mutaciones + ReactivateCompany/ReactivateMember; DisablePermission idempotente; ChangePassword con lockout/auditoría; atomicidad update+audit en revocaciones de sesión y auditorías de rechazo faltantes; validación de correlationId <=200; tamaño settings alineado al check jsonb; LIVE_SESSION con issued_at <= now; docs/ports FOR NO KEY UPDATE y README | 9f93a85 |
+| T25 | S1, S2, S3, S4, S6, S8, S18 | P0 | T24 | por asignar | Regresiones de la re-verificación del juez B: N1 revocación de sesión con clock stale (separar predicates live vs revocable); N2 carrera promoción owner vs SuspendUser (lock de todas las compañías del usuario + TransferOwnership valida target activo); N3 actor User activo en remove/suspend/transfer; N4 auditoría de rechazo de Accept sin FK de usuario no persistido; N5 errores de dominio en CreateCompany/Login con fila ausente; N6 ReactivateCompany con actor/permisos; JD-B-014 sin ramas autocommit (UoW requerido); overload legacy de RequestPasswordReset eliminado | — |
 
 ## Log
 
@@ -838,3 +839,17 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
   alineado al texto jsonb de PostgreSQL; `LIVE_SESSION` con `issued_at <= $2`; puertos/READMEs corregidos a
   `FOR NO KEY UPDATE` (razón T22) y ejemplo de migración válido. RED suites T24: core 0/12 + reactivación
   faltante, postgres 0/9 + exports; GREEN core 863/863, postgres 246/246, node 17/17, lint/format exit 0.
+- **L31** — Re-verificación independiente (jueces A y B sobre commits T22–T24): A declaró los 5 hallazgos
+  verificados como corregidos. B verificó como Fixed JD-B-001, 003, 004, 005, 006, 008, 009, 010, 011, 012,
+  013, 015 y 017; reportó bloqueantes/regresiones nuevos: N1 (CRÍTICO) la revocación de sesión puede saltarse con
+  un Refresh concurrente por el predicado `issued_at <= now` añadido en T24 (RevokeSession/SuspendMember/
+  SuspendCompany/RevokeAll/ChangePassword con clock stale fallan y la fila sigue viva); N2 (CRÍTICO)
+  `TransferOwnership` puede promover a un usuario suspendido porque SuspendUser/DeleteUser bloquean solo
+  compañías donde el target ya es owner; N3 (CRÍTICO) un actor con User suspendido sigue operando
+  remove/suspend/transfer (esas rutas solo chequean membership); N4 (WARNING) la auditoría de rechazo de
+  AcceptInvitation referencia un user creado en la tx revertida (FK 23503 enmascara el error original); N5
+  (WARNING) los lock helpers devuelven UserNotLockableError/CompanyNotLockableError en vez de
+  OwnerUserNotFoundError/CompanyContextError en CreateCompany/Login con fila ausente; N6 (WARNING)
+  ReactivateCompany sin actor/permisos; residuales JD-B-014 (ramas sin UoW en Logout/RevokeSession/
+  RevokeAllSessions) y JD-B-004 (overload legacy 6-arg de RequestPasswordReset). Se abre T25 (P0) y se repite la
+  verificación.
