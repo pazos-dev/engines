@@ -95,7 +95,7 @@ function endedSession({ userId, companyId, tokenHash }) {
 test("USER_LOCK_SQL is the statement that serialises two logins of the same user", () => {
   assert.equal(
     USER_LOCK_SQL.replaceAll(/\s+/g, " ").trim(),
-    'select id from "user" where id = $1 for update',
+    'select id from "user" where id = $1 for no key update',
     "el bloqueo es de la fila del usuario y de nadie mas: un `lock table` frenaria a todos",
   );
 });

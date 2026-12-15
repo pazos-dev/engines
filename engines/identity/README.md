@@ -31,7 +31,11 @@ Implementado y verificado contra PostgreSQL real (T1–T16 de
 decisiones de diseño están en [`odd/tasks/identity-engine.md`](odd/tasks/identity-engine.md); los arreglos
 previos de la pila, en [`odd/tasks/identity-stack-fixes.md`](odd/tasks/identity-stack-fixes.md); el límite
 con el plan y la cobranza, en
-[`docs/adr/0001-tenencia-plan-y-cobranza.md`](docs/adr/0001-tenencia-plan-y-cobranza.md).
+[`docs/adr/0001-tenencia-plan-y-cobranza.md`](docs/adr/0001-tenencia-plan-y-cobranza.md). El contrato de
+composición del host y la auditoría multiempresa de los otros motores están en
+[`docs/integration-saas.md`](docs/integration-saas.md); la evaluación de funcionalidades futuras (MFA,
+passkeys, OAuth/OIDC, SSO, ABAC, outbox, caché distribuida, particionado, sharding, servicio), en
+[`docs/future-features.md`](docs/future-features.md).
 
 ## Paquetes
 

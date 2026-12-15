@@ -226,6 +226,21 @@ importers:
         specifier: 5.9.3
         version: 5.9.3
 
+  engines/identity/bench:
+    dependencies:
+      '@pazos-dev/identity-core':
+        specifier: workspace:*
+        version: link:../packages/core
+      '@pazos-dev/identity-node':
+        specifier: workspace:*
+        version: link:../packages/node
+      '@pazos-dev/identity-postgres':
+        specifier: workspace:*
+        version: link:../packages/postgres
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
+
   engines/identity/packages/core:
     devDependencies:
       typescript:

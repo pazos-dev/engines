@@ -44,7 +44,8 @@ export class ConsumptionNotDecidedError extends Error {
 /**
  * `runLocked` sobre una compania que no tiene fila (D16, D24).
  *
- * `SELECT ... FOR UPDATE` sobre nada no bloquea nada, y correr el trabajo igual seria peor que fallar:
+ * `SELECT ... FOR NO KEY UPDATE` sobre nada no bloquea nada, y correr el trabajo igual seria peor que
+ * fallar:
  * el llamador creeria que serializo el cupo o el ownership cuando no lo hizo. La ausencia de la fila se
  * reporta antes de la primera lectura del trabajo, no despues de escribir.
  */
@@ -54,7 +55,7 @@ export class CompanyNotLockableError extends Error {
 
   constructor(companyId: string) {
     super(
-      `the company ${companyId} is not there, so SELECT id FROM company WHERE id = $1 FOR UPDATE ` +
+      `the company ${companyId} is not there, so SELECT id FROM company WHERE id = $1 FOR NO KEY UPDATE ` +
         "locked nothing: running the work without the lock would drop the serialization D16/D24 exist " +
         "for",
     );
@@ -66,7 +67,8 @@ export class CompanyNotLockableError extends Error {
 /**
  * `runLocked` sobre un usuario que no tiene fila (S7, L33).
  *
- * Mismo razonamiento que `CompanyNotLockableError`: un `SELECT ... FOR UPDATE` que no encontro nada no
+ * Mismo razonamiento que `CompanyNotLockableError`: un `SELECT ... FOR NO KEY UPDATE` que no encontro
+ * nada no
  * bloqueo nada, y correr el login igual dejaria la carrera de vuelta sin que nadie se entere. La ausencia
  * se reporta antes de la primera lectura del trabajo.
  */
@@ -76,7 +78,7 @@ export class UserNotLockableError extends Error {
 
   constructor(userId: string) {
     super(
-      `the user ${userId} is not there, so SELECT id FROM "user" WHERE id = $1 FOR UPDATE locked ` +
+      `the user ${userId} is not there, so SELECT id FROM "user" WHERE id = $1 FOR NO KEY UPDATE locked ` +
         "nothing: running the login without it would bring back the 23505 the lock exists to avoid (S7)",
     );
     this.name = "UserNotLockableError";

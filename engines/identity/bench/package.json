@@ -1,0 +1,20 @@
+{
+  "name": "identity-bench",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Benchmark reproducible del motor de identidad: core con fakes, adaptador PostgreSQL y la integracion completa con criptografia real",
+  "license": "MIT",
+  "scripts": {
+    "core": "node scripts/core.mjs",
+    "postgres": "node scripts/postgres.mjs",
+    "full": "node scripts/full.mjs",
+    "crypto": "node scripts/crypto.mjs"
+  },
+  "dependencies": {
+    "@pazos-dev/identity-core": "workspace:*",
+    "@pazos-dev/identity-node": "workspace:*",
+    "@pazos-dev/identity-postgres": "workspace:*",
+    "pg": "8.23.1"
+  }
+}
