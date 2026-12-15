@@ -508,7 +508,7 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
 
 | ID  | S# | Prio | Depende de | Ruta | Criterio de aceptación | Commit |
 | --- | --- | --- | --- | --- | --- | --- |
-| T1  | S1 | P0 | — | por asignar | CreateCompany crea compañía + roles iniciales (plantilla host) + rol owner + membership owner + membership_role en una tx; valida usuario activo; rollback total; test PostgreSQL real desde un solo usuario; el consumidor no pre-crea roles; README/tests actualizados | — |
+| T1  | S1 | P0 | — | por asignar | CreateCompany crea compañía + roles iniciales (plantilla host) + rol owner + membership owner + membership_role en una tx; valida usuario activo; rollback total; test PostgreSQL real desde un solo usuario; el consumidor no pre-crea roles; README/tests actualizados | 171eb28 |
 | T2  | S2 | P0 | T1 | por asignar | Contexto de actor obligatorio fail-closed; anti-escalada en AddMember, InviteMember, AcceptInvitation, CreateRole, DeleteRole, Enable/DisablePermission, UpdateRolePermissions, SuspendMember, AssignRole, RevokeRole; owner/system protegidos sin depender de claves; chequeos dentro de tx/lock; tests de escalada por camino | — |
 | T3  | S2, S3, S8 | P0 | T2 | por asignar | Login rechaza compañía no activa; ValidateCompanyContext (sesión + usuario + membresía activa + compañía activa + permisos); revocación de sesiones en SuspendMember/RemoveMember y Suspend/ArchiveCompany; use cases de suspender/eliminar usuario con anonimización D41 y revocación D33; tests core+PG concurrencia | — |
 | T4  | S3, S10 | P0 | T2 | por asignar | ChangePassword en UoW+lock (hash+revocación); VerifyEmail claim+update en una tx; ChangeActiveCompany revalida membership/company dentro del lock; retirado PgSessionRepository.update sin guard; tests concurrencia PG | — |
@@ -574,3 +574,10 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
   pc o por dispositivo" — el humano aprobó el plan y agregó el requisito S22: la política de sesiones vivas
   por usuario pasa a ser configurable (2 o 3, por ejemplo móvil y PC / por dispositivo). Reescribe el bullet
   afectado de S3, agrega A16 y la tarea T21; el resto del plan queda aprobado.
+- **L7** — T1 cerrado (commit `171eb28`). `CreateCompany` recibe `{ name, slug?, ownerUserId, roles:
+  RoleSeed[] }` con exactamente un `isOwner`; genera ids; valida owner activo (`OwnerUserNotFoundError`,
+  `OwnerUserNotActiveError`); con `SeatLimitReader` exige `maxUsers >= 1` en la misma tx; inserta compañía,
+  roles iniciales (owner `isSystem`), membership activa del owner y `membership_role` en un solo
+  `unitOfWork.run`; devuelve `CompanyCreated` + `MemberJoined`. RED: core 591 pass / 13 fail, postgres 111
+  pass / 4 fail; GREEN: core 604/604, postgres 115/115, lint y format exit 0. Desviaciones aceptadas: sin
+  evento `RoleCreated` (`events.ts` fuera de superficies); README sin referencias a `CreateCompany`.
