@@ -63,7 +63,7 @@ incluidos por la elección "Unión completa" del usuario.
 | T1 | S8, S21 | inline | 14 → PR 14 | hecho | b0d3329 + 2a6e8ea |
 | T2 | S17 (actor remove) | inline | 15 → PR 15 | hecho | 5ac1e7c + 7827734 |
 | T3 | S10 | inline | 18 → PR 18 | hecho | 1899933 |
-| T4 | S9, S16 | worker | 19 → PR 19 | pendiente | — |
+| T4 | S9, S16, S15 (dominio) | worker | 19 → PR 19 | hecho | d9bae00 |
 | T5 | S11, S12, S15 (puertos) | worker | 20 → PR 20 | pendiente | — |
 | T6 | S4, S13 (gate), S14 (core), S3 (puertos), S15 | worker | 22 → PR 22 | pendiente | — |
 | T7 | S2 (core), S13 (productor) | worker | 23 → PR 23 | pendiente | — |
@@ -111,6 +111,17 @@ incluidos por la elección "Unión completa" del usuario.
 
 - **L8** — T3 cerrado. RED: la tabla de rechazos de `company-settings.test.mjs` revienta en
   `https://cdn.example.com:99999/logo.png` (sin excepción). Fix: `HTTPS_URL` exige puerto de digitos
+
+- **L9** — T4 cerrado vía worker (gentle-ai-worker). RED: 6 fallas exactas = los tests nuevos
+  (isActiveAt antes de issuedAt activa; cap sin enforcement; open/reopenChain/rehydrate
+  inexistentes), 194 preexistentes verdes. GREEN: 200/200, typecheck/prettier/oxlint limpios;
+  verificación propia del padre: 200/200. Commit `d9bae00` en `wt/identity-19`. Desviaciones
+  aceptadas: `open` exige `id` (el agregado no acuña ids), sello `Symbol` privado para que
+  `rehydrate` sea la única puerta que salta el cap, `reopenChain` rechaza ventanas gastadas (nuevo
+  login = `open`), `isExpiredAt` sin cambio por decisión (antes de issued no murió por tiempo).
+  Riesgos trasladados: (1) `revoke`/`rotate` aceptan un `now` anterior a `issuedAt` — fuera del
+  alcance de S9, queda anotado; (2) **los slices 22 y 30 tienen que adoptar las puertas**
+  `Session.open`/`reopenChain`/`rehydrate` — exigido explícito en los specs de T6 y T13.
   unico y `SettingsRules.isHttpsUrl` valida rango 1..65535 (el `:0` y el `:port` quedan afuera); pin
   de aceptacion para `:8443`. Verde 150/150 tras corregir un `noUncheckedIndexedAccess` con `?? ""`.
   Assess: medium, budget bajo, diferido. Commit `1899933` en `wt/identity-18`. Cadena: el rebase del
