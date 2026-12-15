@@ -510,7 +510,7 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
 | --- | --- | --- | --- | --- | --- | --- |
 | T1  | S1 | P0 | — | por asignar | CreateCompany crea compañía + roles iniciales (plantilla host) + rol owner + membership owner + membership_role en una tx; valida usuario activo; rollback total; test PostgreSQL real desde un solo usuario; el consumidor no pre-crea roles; README/tests actualizados | 171eb28 |
 | T2  | S2 | P0 | T1 | por asignar | Contexto de actor obligatorio fail-closed; anti-escalada en AddMember, InviteMember, AcceptInvitation, CreateRole, DeleteRole, Enable/DisablePermission, UpdateRolePermissions, SuspendMember, AssignRole, RevokeRole; owner/system protegidos sin depender de claves; chequeos dentro de tx/lock; tests de escalada por camino | 25261a0 |
-| T3  | S2, S3, S8 | P0 | T2 | por asignar | Login rechaza compañía no activa; ValidateCompanyContext (sesión + usuario + membresía activa + compañía activa + permisos); revocación de sesiones en SuspendMember/RemoveMember y Suspend/ArchiveCompany; use cases de suspender/eliminar usuario con anonimización D41 y revocación D33; tests core+PG concurrencia | — |
+| T3  | S2, S3, S8 | P0 | T2 | por asignar | Login rechaza compañía no activa; ValidateCompanyContext (sesión + usuario + membresía activa + compañía activa + permisos); revocación de sesiones en SuspendMember/RemoveMember y Suspend/ArchiveCompany; use cases de suspender/eliminar usuario con anonimización D41 y revocación D33; tests core+PG concurrencia | 5021fb3 |
 | T4  | S3, S10 | P0 | T2 | por asignar | ChangePassword en UoW+lock (hash+revocación); VerifyEmail claim+update en una tx; ChangeActiveCompany revalida membership/company dentro del lock; retirado PgSessionRepository.update sin guard; tests concurrencia PG | — |
 | T5  | S4 | P0 | — | por asignar | D34 completo con política configurable y backoff progresivo; chequeo antes del KDF; contador atómico bajo lock; reset en éxito; error opaco; contrato rate-limit host documentado; tests unit+PG concurrencia | ccc826d |
 | T6  | S5 | P0 | — | por asignar | Paquete de referencia ScryptPasswordHasher+CryptoTokenGenerator conformes a los contratos (params, salt, formato, tiempo constante, rehash, decoy, límites, concurrencia, CSPRNG y digest); README/ejemplos; tests | 5ce3fd4 |
@@ -622,3 +622,16 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
   context) queda documentado para T16. Desviaciones: AcceptInvitation prohíbe rol owner al emitir (emisor no
   persistido hasta T11); EnablePermission compara claves crudas de roles (el set efectivo no contiene claves
   deshabilitadas, D21); Suspend/Remove/Transfer validan actor con la colección cargada e `InactiveActorError`.
+- **L12** — T3 cerrado (commit `5021fb3`). A4: `ValidateCompanyContext` (sesión viva + usuario activo +
+  `companyId` igual al de la sesión + compañía activa + membresía activa + permisos efectivos con
+  `GetEffectivePermissions`); `ValidateSession` queda sesión+usuario; `Login` rechaza compañía inactiva y
+  re-chequea usuario dentro del lock; `SuspendMember`/`RemoveMember` revocan sesiones del usuario en esa
+  compañía (`SessionRepository.revokeByCompanyAndUser`) y `SuspendCompany`/`ArchiveCompany` todas las de la
+  compañía (`revokeByCompany`) dentro del UoW; `ChangeActiveCompany` revalida compañía y membresía dentro del
+  lock destino; nuevos use cases `SuspendUser`/`ReactivateUser`/`DeleteUser` bajo
+  `UserUnitOfWork.runLocked` con anonimización D41, revocación D33 y protección de último owner vía
+  `CompanyOwnerRoleReader` (host); `MembershipRepository.listByUser` nuevo; errores nombrados de contexto y
+  ownership. RED core 579/689 (110 fallas); GREEN core 714/714, postgres 145/145, lint/format exit 0.
+  Pendientes: índice de `session(company_id)` inexistente para `revokeByCompany` (T13); eventos
+  `UserSuspended/Reactivated/Deleted` no agregados (`events.ts` fuera de superficie; devuelve
+  `SessionRevoked`); `CompanyOwnerRoleReader` debe cablearlo el host (documentar en T16).
