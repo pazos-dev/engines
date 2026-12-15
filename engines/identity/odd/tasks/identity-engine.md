@@ -486,3 +486,20 @@ Tablas (12 + auditoría): `user`, `credential`, `session`, `company`, `membershi
   - API pública: `PermissionCatalog`, `PermissionCatalogError`, `PermissionKey`, `PermissionKeyError`.
     Gate verificado: `pnpm check` (identity-core **100 pruebas**), `pnpm lint` exit 0,
     `pnpm format:check` exit 0.
+
+- **L17** (2026-12-13, T5 ejecutada en la rama `feat/identity-invitation-domain`, worker + verificación del
+  padre): agregado `Invitation` (D19, S5, S15). `pending` es el único estado no terminal; `accepted`,
+  `revoked` y `expired` no vuelven atrás (D30). `occupiesSeat` es verdadero **sólo** mientras está
+  pendiente: revocar o vencer libera el lugar, y aceptar no consume uno nuevo porque convierte el
+  reservado en membresía (D25, la regla que la gente se equivoca).
+  - El dominio guarda `tokenHash` y **nunca** el token: generarlo y hashearlo es del puerto de T8, y los
+    mensajes de error no repiten el hash. Forma: sin espacios, entre 32 y 512 caracteres (un hash más
+    corto no es un hash, es una credencial adivinable guardada por error).
+  - El dominio no lee el reloj: toda operación que depende del tiempo recibe `now`. `expiresAt` se guarda
+    como epoch en milisegundos y se expone por un getter que devuelve una copia, porque `Object.freeze`
+    no congela un `Date`.
+  - Borde del tiempo probado en `expiresAt - 1`, `expiresAt` y `expiresAt + 1`. Revocar una invitación
+    pendiente pero vencida se rechaza con `InvitationExpiredError`: T12 tiene que vencer y después
+    revocar, y así no queda un registro que diga "revocada" cuando en realidad venció.
+  - API pública: `Invitation`, `InvitationError`, `InvitationId`, `InvitationIdError`. Gate verificado:
+    `pnpm check` (identity-core **116 pruebas**), `pnpm lint` exit 0, `pnpm format:check` exit 0.
