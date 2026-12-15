@@ -515,7 +515,7 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
 | T5  | S4 | P0 | — | por asignar | D34 completo con política configurable y backoff progresivo; chequeo antes del KDF; contador atómico bajo lock; reset en éxito; error opaco; contrato rate-limit host documentado; tests unit+PG concurrencia | ccc826d |
 | T6  | S5 | P0 | — | por asignar | Paquete de referencia ScryptPasswordHasher+CryptoTokenGenerator conformes a los contratos (params, salt, formato, tiempo constante, rehash, decoy, límites, concurrencia, CSPRNG y digest); README/ejemplos; tests | 5ce3fd4 |
 | T7  | S6 | P0 | T2 | por asignar | PgAuditWriter + wiring de los eventos sensibles listados; aceptadas en tx y rechazos durables; sin secretos; correlación; retención/índices revisados; tests PG | — |
-| T8  | S14 | P0 | — | por asignar | migrateSchema con tabla de versiones y advisory lock; migraciones forward transaccionales/idempotentes; 135-session-ending como migración; compat una versión atrás; migración settings/permisos; tests de upgrade con datos; nada destructivo automático | — |
+| T8  | S14 | P0 | — | por asignar | migrateSchema con tabla de versiones y advisory lock; migraciones forward transaccionales/idempotentes; 135-session-ending como migración; compat una versión atrás; migración settings/permisos; tests de upgrade con datos; nada destructivo automático | 4805399 |
 | T9  | S7 | P1 | T8 | por asignar | Tabla+puerto idempotencia con alcance operation/company/actor, hash de payload, conflicto por datos distintos, atómica con la operación, expiración/limpieza, respuesta sin secretos; integrada en inviteMember, acceptInvitation, transferOwnership, revokeSession (+evaluar register/createCompany); tests concurrencia | — |
 | T10 | S8 | P1 | T8 | por asignar | RenameCompany, UpdateCompanySettings, UpdateUserSettings (VO cerrados, 4 KB, schemaVersion/migración, permisos, patch parcial bajo lock, persistencia jsonb); tests dominio/app/PG | — |
 | T11 | S9 | P1 | T2 | por asignar | Persistir accepted_at/revoked_at/invited_by_user_id; revalidar roles y permisos del rol al reenviar y aceptar; rechazo de rol ajeno/eliminado; anti-apropiación de cuenta existente; duplicados; tests core+PG concurrencia | — |
@@ -598,3 +598,11 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
   `maxmem` explícito) y `CryptoTokenGenerator` (32 bytes CSPRNG base64url → token; sha-256 base64url →
   digest). RED 3 fallos; GREEN node 17/17, typecheck/build/lint/format exit 0; `pnpm install` agregó solo el
   importador del paquete. Nota: `TokenGenerator` no define helper de comparación (no se agregó).
+- **L10** — T8 cerrado (commit `4805399`). Migraciones forward-only: `SCHEMA_MIGRATIONS` con checksums
+  sha-256 (v1 = baseline 010..130 + 140; v2 = delta `135-session-ending`), `migrateSchema` con advisory lock por
+  sesión, libro `schema_migration(version,name,checksum,applied_at)`, cada migración atómica con su fila,
+  re-ejecución no-op, adopción legacy (con/sin 135), fail-closed por drift/versión desconocida/ledger
+  malformado/forma parcial, sin side effects al importar; teardown incluye el ledger. RED: import sin export;
+  GREEN postgres 133/133 (10 de migraciones nuevas), typecheck/lint/format exit 0. Desviación del plan: v1
+  incluye 140 porque `140-security-audit` predata a 135; `createSchema` queda como creador legacy y
+  `migrateSchema` adopta su resultado (`createSchema` + `migrateSchema` no-op).
