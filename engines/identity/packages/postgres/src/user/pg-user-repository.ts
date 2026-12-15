@@ -2,6 +2,7 @@ import {
   Email,
   User,
   UserId,
+  UserSettings,
   type UserInsertion,
   type UserRepository,
   type UserStatus,
@@ -31,6 +32,8 @@ const USER_COLUMNS = "id, email, status, email_verified_at";
  * fila guardada, para que el caso de uso la traduzca a su propio error con nombre (L24).
  *
  * `update` reemplaza una fila ya guardada y falla si no toco ninguna: `WHERE id = $1` no crea usuarios.
+ * `findSettings` rehidrata el jsonb migrado y `updateSettings` escribe solo esa columna con el jsonb
+ * que el value object valido; el dominio `identity_settings` sigue siendo la ultima guarda (D14, D42).
  */
 export class PgUserRepository implements UserRepository {
   readonly #database: PgDatabase;
@@ -59,6 +62,21 @@ export class PgUserRepository implements UserRepository {
     const [row] = rows;
 
     return row === undefined ? null : toUser(row);
+  }
+
+  async findSettings(userId: UserId): Promise<UserSettings | null> {
+    const { rows } = await this.#database.query<{ readonly settings: unknown }>(
+      'select settings from "user" where id = $1',
+      [userId.value],
+    );
+
+    const [row] = rows;
+
+    if (row === undefined || row.settings === null || row.settings === undefined) {
+      return null;
+    }
+
+    return UserSettings.fromJSON(row.settings);
   }
 
   async insert(user: User): Promise<UserInsertion> {
@@ -94,6 +112,17 @@ export class PgUserRepository implements UserRepository {
 
     if ((rowCount ?? 0) !== 1) {
       throw new RecordVanishedError("user", user.id.value);
+    }
+  }
+
+  async updateSettings(userId: UserId, settings: UserSettings): Promise<void> {
+    const { rowCount } = await this.#database.query(
+      'update "user" set settings = $2::identity_settings where id = $1',
+      [userId.value, JSON.stringify(settings.toJSON())],
+    );
+
+    if ((rowCount ?? 0) !== 1) {
+      throw new RecordVanishedError("user", userId.value);
     }
   }
 }

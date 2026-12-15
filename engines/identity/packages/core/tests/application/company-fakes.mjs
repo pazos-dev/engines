@@ -20,9 +20,18 @@ import {
  * Companias en memoria. El slug se comporta como el unico de D35: un alta con un slug ya usado
  * responde `slugTaken` en vez de reemplazar a la compania que lo tiene.
  */
-export function createCompanyRepository(initial = [], { journal } = {}) {
+export function createCompanyRepository(initial = [], { journal, settings = new Map() } = {}) {
   const byId = new Map(initial.map((company) => [company.id.value, company]));
-  const calls = { findById: 0, findBySlug: 0, insert: 0, update: 0 };
+  const settingsById = new Map(settings);
+  const calls = {
+    findById: 0,
+    findBySlug: 0,
+    findSettings: 0,
+    insert: 0,
+    update: 0,
+    updateName: 0,
+    updateSettings: 0,
+  };
   const note = (entry) => journal?.push(entry);
 
   return {
@@ -39,6 +48,11 @@ export function createCompanyRepository(initial = [], { journal } = {}) {
       calls.findBySlug += 1;
       note("company.findBySlug");
       return [...byId.values()].find((company) => company.slug.value === slug.value) ?? null;
+    },
+    async findSettings(companyId) {
+      calls.findSettings += 1;
+      note("company.findSettings");
+      return settingsById.get(companyId.value) ?? null;
     },
     async insert(company) {
       calls.insert += 1;
@@ -63,6 +77,33 @@ export function createCompanyRepository(initial = [], { journal } = {}) {
 
       byId.set(company.id.value, company);
     },
+    /** Escribe solo el nombre, preservando slug, estado y settings como el adaptador. */
+    async updateName(companyId, name) {
+      calls.updateName += 1;
+      note("company.updateName");
+      const current = byId.get(companyId.value);
+
+      if (current === undefined) {
+        return;
+      }
+
+      byId.set(
+        companyId.value,
+        new Company({
+          id: current.id,
+          name,
+          slug: current.slug,
+          status: current.status,
+        }),
+      );
+    },
+    async updateSettings(companyId, nextSettings) {
+      calls.updateSettings += 1;
+      note("company.updateSettings");
+      settingsById.set(companyId.value, nextSettings);
+    },
+    settingsOf: (value) =>
+      settingsById.get(typeof value === "string" ? value : value.value) ?? null,
   };
 }
 

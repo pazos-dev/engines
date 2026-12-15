@@ -1,8 +1,10 @@
 export type {
+  CompanySettingsPatch,
   CompanySettingsProps,
   Mutable,
   SettingsColors,
   SettingsTheme,
+  UserSettingsPatch,
   UserSettingsProps,
 } from "./dto.js";
 export { CompanySettingsError, UserSettingsError } from "./errors.js";

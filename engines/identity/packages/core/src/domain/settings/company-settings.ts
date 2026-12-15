@@ -1,8 +1,16 @@
 import { TextRules } from "../shared/rules/text.js";
-import type { CompanySettingsProps, Mutable, SettingsColors, SettingsTheme } from "./dto.js";
+import type {
+  CompanySettingsPatch,
+  CompanySettingsProps,
+  Mutable,
+  SettingsColors,
+  SettingsTheme,
+} from "./dto.js";
 import { CompanySettingsError } from "./errors.js";
 import {
   COMPANY_SETTINGS_KEYS,
+  COMPANY_SETTINGS_PATCH_KEYS,
+  CURRENT_SETTINGS_SCHEMA_VERSION,
   MAX_SETTINGS_BYTES,
   SETTINGS_COLOR_KEYS,
   SettingsRules,
@@ -32,35 +40,72 @@ export class CompanySettings {
       throw CompanySettingsError.invalidPayload(props);
     }
 
+    // L13: `schemaVersion` es obligatoria. Ausente es un error con nombre; presente e invalida
+    // —`0`, `"1"`, `1.5`, `null`— es otro, y ninguno de los dos se reemplaza por un default.
+    const resolved = SettingsRules.resolveSchemaVersion(
+      props as unknown as Record<string, unknown>,
+    );
+
+    if (resolved.kind === "missing") {
+      throw CompanySettingsError.missingSchemaVersion();
+    }
+
+    if (resolved.kind === "invalid") {
+      throw CompanySettingsError.invalidSchemaVersion(resolved.value);
+    }
+
+    if (resolved.kind === "unsupported") {
+      throw CompanySettingsError.unsupportedSchemaVersion(resolved.value);
+    }
+
+    const source = resolved.props;
+
     // D14: una clave desconocida no se ignora ni se guarda para despues. Se rechaza aca y al
     // rehidratar, asi lo que la base devuelve nunca trae un campo que el dominio no conoce.
-    const unknownKey = SettingsRules.firstUnknownKey(props, COMPANY_SETTINGS_KEYS);
+    const unknownKey = SettingsRules.firstUnknownKey(source, COMPANY_SETTINGS_KEYS);
 
     if (unknownKey !== undefined) {
       throw CompanySettingsError.unknownKey(unknownKey);
     }
 
-    const schemaVersion: unknown = props.schemaVersion;
-
-    // L13: `schemaVersion` es obligatoria. Ausente es un error con nombre; presente e invalida
-    // —`0`, `"1"`, `1.5`, `null`— es otro, y ninguno de los dos se reemplaza por un default.
-    if (schemaVersion === undefined) {
-      throw CompanySettingsError.missingSchemaVersion();
-    }
-
-    if (!SettingsRules.isSchemaVersion(schemaVersion)) {
-      throw CompanySettingsError.invalidSchemaVersion(schemaVersion);
-    }
-
-    this.schemaVersion = schemaVersion;
-    this.theme = CompanySettings.readTheme(props.theme);
-    this.colors = CompanySettings.readColors(props.colors);
-    this.locale = CompanySettings.readLocale(props.locale);
-    this.logoUrl = CompanySettings.readLogoUrl(props.logoUrl);
+    this.schemaVersion = CURRENT_SETTINGS_SCHEMA_VERSION;
+    this.theme = CompanySettings.readTheme(source.theme);
+    this.colors = CompanySettings.readColors(source.colors);
+    this.locale = CompanySettings.readLocale(source.locale);
+    this.logoUrl = CompanySettings.readLogoUrl(source.logoUrl);
 
     this.assertWithinByteLimit();
 
     Object.freeze(this);
+  }
+
+  /** La configuracion vacia en la version vigente, base de un patch sobre una columna nula. */
+  static empty(): CompanySettings {
+    return new CompanySettings({ schemaVersion: CURRENT_SETTINGS_SCHEMA_VERSION });
+  }
+
+  /**
+   * Aplica un patch parcial sobre esta configuracion (S8, D14).
+   *
+   * Solo se tocan las claves presentes en el patch; el resto se conserva. El patch es cerrado: una
+   * clave que no sea presentacional —`name`, `schemaVersion`— se rechaza igual que en el payload
+   * completo, y el value object resultante vuelve a pasar por todas las reglas.
+   */
+  withPatch(patch: CompanySettingsPatch): CompanySettings {
+    if (!SettingsRules.isPlainObject(patch)) {
+      throw CompanySettingsError.invalidPayload(patch);
+    }
+
+    const unknownKey = SettingsRules.firstUnknownKey(patch, COMPANY_SETTINGS_PATCH_KEYS);
+
+    if (unknownKey !== undefined) {
+      throw CompanySettingsError.unknownKey(unknownKey);
+    }
+
+    return new CompanySettings({
+      ...this.toJSON(),
+      ...patch,
+    } as CompanySettingsProps);
   }
 
   /**

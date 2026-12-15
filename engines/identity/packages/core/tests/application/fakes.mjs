@@ -160,11 +160,20 @@ function replaceMap(target, source) {
   }
 }
 
-export function createUserRepository(initial = []) {
+export function createUserRepository(initial = [], { journal, settings = new Map() } = {}) {
   const byEmail = new Map(initial.map((user) => [user.email.value, user]));
   const byId = new Map(initial.map((user) => [user.id.value, user]));
-  const calls = { findByEmail: 0, findById: 0, insert: 0, update: 0 };
+  const settingsById = new Map(settings);
+  const calls = {
+    findByEmail: 0,
+    findById: 0,
+    findSettings: 0,
+    insert: 0,
+    update: 0,
+    updateSettings: 0,
+  };
   const asked = [];
+  const note = (entry) => journal?.push(entry);
 
   return {
     calls,
@@ -183,6 +192,11 @@ export function createUserRepository(initial = []) {
     async findById(userId) {
       calls.findById += 1;
       return byId.get(userId.value) ?? null;
+    },
+    async findSettings(userId) {
+      calls.findSettings += 1;
+      note("user.findSettings");
+      return settingsById.get(userId.value) ?? null;
     },
     async insert(user) {
       calls.insert += 1;
@@ -213,8 +227,15 @@ export function createUserRepository(initial = []) {
       byEmail.set(user.email.value, user);
       byId.set(user.id.value, user);
     },
+    async updateSettings(userId, nextSettings) {
+      note("user.updateSettings");
+      calls.updateSettings += 1;
+      settingsById.set(userId.value, nextSettings);
+    },
     byEmail: (value) => byEmail.get(value) ?? null,
     byId: (value) => byId.get(value) ?? null,
+    settingsOf: (value) =>
+      settingsById.get(typeof value === "string" ? value : value.value) ?? null,
   };
 }
 

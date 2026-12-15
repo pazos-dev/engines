@@ -43,3 +43,17 @@ export interface UserSettingsProps {
  * de solo lectura, pero la copia que sale hacia el adaptador se arma campo por campo.
  */
 export type Mutable<T> = { -readonly [K in keyof T]: T[K] };
+
+/** Campos presentacionales que un patch de compania puede cambiar (S8, D14). */
+export interface CompanySettingsPatch {
+  readonly theme?: SettingsTheme | undefined;
+  readonly colors?: SettingsColors | undefined;
+  readonly locale?: string | undefined;
+  readonly logoUrl?: string | undefined;
+}
+
+/** Campos presentacionales que un patch de usuario puede cambiar (S8, S12). */
+export interface UserSettingsPatch {
+  readonly theme?: SettingsTheme | undefined;
+  readonly locale?: string | undefined;
+}
