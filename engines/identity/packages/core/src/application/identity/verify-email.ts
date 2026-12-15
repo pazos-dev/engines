@@ -2,7 +2,7 @@ import type { User } from "../../domain/user/index.js";
 import type { Clock, TokenGenerator } from "../shared/index.js";
 import { requireChallengeToken } from "./challenge-token.js";
 import { EmailVerificationError } from "./errors.js";
-import type { IdentityChallengeRepository, UserRepository } from "./ports.js";
+import type { IdentityChallengeRepository, UserRepository, UserUnitOfWork } from "./ports.js";
 
 /** Lo que manda el host: el token crudo que viajo en el correo (D32). */
 export interface VerifyEmailInput {
@@ -34,16 +34,18 @@ export interface VerifyEmailResult {
  *    en el puerto y el agregado lo vuelve a exigir.
  * 3. El usuario se lee por el id del desafio y se verifica con `User.verifyEmail(now)`: un correo
  *    ya verificado y un usuario dado de baja mueren en el agregado, no en un `if` de aca.
- * 4. `consumeOnce` reclama el desafio en una sola escritura condicionada. Si devuelve `null`, el
- *    caso de uso responde el mismo rechazo opaco: el puerto no promete distinguir vencido de usado.
- *
- * La escritura del usuario ocurre despues del claim; el adaptador debe compartir la transaccion del
- *    caso de uso para que un fallo no deje el usuario verificado con el desafio sin consumir.
+ * 4. El claim y la actualizacion del usuario corren adentro de `UserUnitOfWork.runLocked(userId)`:
+ *    `consumeOnce` reclama el desafio en una sola escritura condicionada con el instante leido
+ *    adentro del lock. Si devuelve `null`, el caso de uso responde el mismo rechazo opaco: el puerto
+ *    no promete distinguir vencido de usado.
+ * 5. La escritura del usuario comparte la transaccion del claim: un fallo al guardar el usuario
+ *    revierte el desafio y no lo quema, y dos requests concurrentes no pueden consumirlo dos veces.
  */
 export class VerifyEmail {
   private constructor() {}
 
   static async execute(
+    unitOfWork: UserUnitOfWork,
     users: UserRepository,
     challenges: IdentityChallengeRepository,
     tokens: TokenGenerator,
@@ -62,20 +64,22 @@ export class VerifyEmail {
       throw EmailVerificationError.unknownChallenge();
     }
 
-    const now = clock.now();
-    const user = await users.findById(record.userId);
-    if (user === null) {
-      throw EmailVerificationError.unknownUser();
-    }
+    return unitOfWork.runLocked(record.userId, async () => {
+      const now = clock.now();
+      const user = await users.findById(record.userId);
+      if (user === null) {
+        throw EmailVerificationError.unknownUser();
+      }
 
-    const claimed = await challenges.consumeOnce(tokenHash, "verify_email", now);
-    if (claimed === null) {
-      throw EmailVerificationError.unknownChallenge();
-    }
+      const claimed = await challenges.consumeOnce(tokenHash, "verify_email", now);
+      if (claimed === null) {
+        throw EmailVerificationError.unknownChallenge();
+      }
 
-    const verified = user.verifyEmail(now);
-    await users.update(verified);
+      const verified = user.verifyEmail(now);
+      await users.update(verified);
 
-    return { user: verified };
+      return { user: verified };
+    });
   }
 }

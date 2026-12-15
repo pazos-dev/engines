@@ -39,6 +39,14 @@ export function createIdentityChallengeRepository(initial = []) {
     calls,
     asked,
     size: () => items.size,
+    snapshot: () => new Map(items),
+    restore: (saved) => {
+      items.clear();
+
+      for (const [key, value] of saved) {
+        items.set(key, value);
+      }
+    },
     forToken: (tokenHash, purpose) => items.get(`${purpose}:${tokenHash}`) ?? null,
     /** Los desafios guardados del usuario para ese proposito, sin filtrar por estado. */
     forUser: (userId, purpose) =>

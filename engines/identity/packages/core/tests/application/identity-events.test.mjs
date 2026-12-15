@@ -108,11 +108,19 @@ function login(world, password = PASSWORD) {
 }
 
 function changePassword(world, currentPassword = PASSWORD) {
-  return ChangePassword.execute(world.credentials, world.sessions, world.hasher, world.clock, {
-    userId: "user-1",
-    currentPassword,
-    newPassword: NEXT_PASSWORD,
-  });
+  return ChangePassword.execute(
+    world.unitOfWork,
+    world.users,
+    world.credentials,
+    world.sessions,
+    world.hasher,
+    world.clock,
+    {
+      userId: "user-1",
+      currentPassword,
+      newPassword: NEXT_PASSWORD,
+    },
+  );
 }
 
 test("register returns a UserRegistered event with the user id and the clock instant", async () => {

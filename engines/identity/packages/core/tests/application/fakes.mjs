@@ -152,6 +152,14 @@ export function createTokenGenerator() {
   };
 }
 
+function replaceMap(target, source) {
+  target.clear();
+
+  for (const [key, value] of source) {
+    target.set(key, value);
+  }
+}
+
 export function createUserRepository(initial = []) {
   const byEmail = new Map(initial.map((user) => [user.email.value, user]));
   const byId = new Map(initial.map((user) => [user.id.value, user]));
@@ -161,6 +169,11 @@ export function createUserRepository(initial = []) {
   return {
     calls,
     asked,
+    snapshot: () => ({ byEmail: new Map(byEmail), byId: new Map(byId) }),
+    restore: (saved) => {
+      replaceMap(byEmail, saved.byEmail);
+      replaceMap(byId, saved.byId);
+    },
     size: () => byEmail.size,
     async findByEmail(email) {
       calls.findByEmail += 1;
@@ -329,6 +342,11 @@ export function createCredentialRepository(initial = [], { swapAfterFirstRead = 
         : { failedAttempts: credential.failedAttempts, lockedUntil: credential.lockedUntil };
     },
     forUser: (userId) => stored(userId) ?? null,
+    snapshot: () => ({ items: new Map(items), reads: new Map(reads) }),
+    restore: (saved) => {
+      replaceMap(items, saved.items);
+      replaceMap(reads, saved.reads);
+    },
   };
 }
 
@@ -388,6 +406,12 @@ export function createSessionRepository(initial = [], sharedJournal) {
     size: () => items.size,
     all: () => [...items.values()],
     byId: (value) => items.get(typeof value === "string" ? value : value.value) ?? null,
+    snapshot: () => ({ items: new Map(items), closed: [...closed] }),
+    restore: (saved) => {
+      replaceMap(items, saved.items);
+      closed.length = 0;
+      closed.push(...saved.closed);
+    },
     async findByTokenHash(tokenHash) {
       calls.findByTokenHash += 1;
       asked.push(tokenHash);
@@ -664,7 +688,7 @@ export function buildSession({
  * bloqueo deja el `journal` sin el `lock:` y la prueba lo ve. La cola es FIFO y por usuario, no global:
  * dos usuarios distintos no se esperan.
  */
-export function createUserUnitOfWork({ journal } = {}) {
+export function createUserUnitOfWork({ journal, resources = [] } = {}) {
   const calls = { runLocked: 0 };
   const locks = [];
   const waiting = new Map();
@@ -703,9 +727,16 @@ export function createUserUnitOfWork({ journal } = {}) {
       locks.push(userId.value);
       await acquire(userId.value);
       journal?.push(`lock:${userId.value}`);
+      const snapshots = resources.map((resource) => resource.snapshot());
 
       try {
         return await work();
+      } catch (error) {
+        for (let index = resources.length - 1; index >= 0; index -= 1) {
+          resources[index].restore(snapshots[index]);
+        }
+
+        throw error;
       } finally {
         journal?.push(`unlock:${userId.value}`);
         release(userId.value);

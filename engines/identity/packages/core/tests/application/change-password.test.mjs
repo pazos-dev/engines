@@ -5,11 +5,14 @@ import { ApplicationError, ChangePassword, UserIdError } from "../../dist/index.
 import {
   buildCredential,
   buildSession,
+  buildUser,
   createClock,
   createCredentialRepository,
   createPasswordHasher,
   createSessionRepository,
   createTokenGenerator,
+  createUserRepository,
+  createUserUnitOfWork,
 } from "./fakes.mjs";
 
 const NOW = new Date("2024-05-01T00:00:00.000Z");
@@ -17,23 +20,35 @@ const HOUR = 60 * 60 * 1000;
 const CURRENT = "correct horse";
 const NEXT = "battery staple";
 
-async function setup({ credentials, sessions = [], clock = createClock(NOW) } = {}) {
+async function setup({
+  credentials,
+  sessions = [],
+  users = [buildUser({ id: "user-1" })],
+  clock = createClock(NOW),
+} = {}) {
   const hasher = createPasswordHasher();
   const tokens = createTokenGenerator();
+  const credentialRepository = createCredentialRepository(
+    credentials ?? [
+      buildCredential({
+        passwordHash: hasher.encode(CURRENT),
+        updatedAt: new Date(NOW.getTime()),
+      }),
+    ],
+  );
+  const sessionRepository = createSessionRepository(sessions);
+  const userRepository = createUserRepository(users);
 
   return {
     clock,
     hasher,
     tokens,
-    credentials: createCredentialRepository(
-      credentials ?? [
-        buildCredential({
-          passwordHash: hasher.encode(CURRENT),
-          updatedAt: new Date(NOW.getTime()),
-        }),
-      ],
-    ),
-    sessions: createSessionRepository(sessions),
+    users: userRepository,
+    credentials: credentialRepository,
+    sessions: sessionRepository,
+    unitOfWork: createUserUnitOfWork({
+      resources: [userRepository, credentialRepository, sessionRepository],
+    }),
   };
 }
 
@@ -55,12 +70,20 @@ async function liveSessions(world) {
 }
 
 function change(world, input = {}) {
-  return ChangePassword.execute(world.credentials, world.sessions, world.hasher, world.clock, {
-    userId: "user-1",
-    currentPassword: CURRENT,
-    newPassword: NEXT,
-    ...input,
-  });
+  return ChangePassword.execute(
+    world.unitOfWork,
+    world.users,
+    world.credentials,
+    world.sessions,
+    world.hasher,
+    world.clock,
+    {
+      userId: "user-1",
+      currentPassword: CURRENT,
+      newPassword: NEXT,
+      ...input,
+    },
+  );
 }
 
 async function rejectsWith(promise, name) {

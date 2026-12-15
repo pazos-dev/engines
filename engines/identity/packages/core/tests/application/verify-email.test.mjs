@@ -3,7 +3,13 @@ import test from "node:test";
 
 import { DomainError, User, VERIFY_EMAIL_TTL_MS, VerifyEmail } from "../../dist/index.js";
 import { buildChallenge, createIdentityChallengeRepository } from "./challenge-fakes.mjs";
-import { buildUser, createClock, createTokenGenerator, createUserRepository } from "./fakes.mjs";
+import {
+  buildUser,
+  createClock,
+  createTokenGenerator,
+  createUserRepository,
+  createUserUnitOfWork,
+} from "./fakes.mjs";
 
 const NOW = new Date("2024-05-01T00:00:00.000Z");
 const TOKEN = "verify-token-abc";
@@ -40,16 +46,29 @@ async function setup({ at = NOW, users = [buildUser()], challenges } = {}) {
     records.push(await challengeRecord(tokens, options));
   }
 
+  const userRepository = createUserRepository(users);
+  const challengeRepository = createIdentityChallengeRepository(records);
+
   return {
     tokens,
     clock: createClock(at),
-    users: createUserRepository(users),
-    challenges: createIdentityChallengeRepository(records),
+    users: userRepository,
+    challenges: challengeRepository,
+    unitOfWork: createUserUnitOfWork({
+      resources: [userRepository, challengeRepository],
+    }),
   };
 }
 
 function verify(world, token) {
-  return VerifyEmail.execute(world.users, world.challenges, world.tokens, world.clock, { token });
+  return VerifyEmail.execute(
+    world.unitOfWork,
+    world.users,
+    world.challenges,
+    world.tokens,
+    world.clock,
+    { token },
+  );
 }
 
 async function rejectsWith(promise, name) {
