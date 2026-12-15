@@ -1,6 +1,7 @@
 import type { Company } from "../../domain/company/index.js";
 import type { Membership } from "../../domain/membership/index.js";
-import type { CompanyId, Slug, UserId } from "../../domain/shared/index.js";
+import type { Role } from "../../domain/role/index.js";
+import type { CompanyId, RoleId, Slug, UserId } from "../../domain/shared/index.js";
 
 /**
  * Resultado del alta de una compania.
@@ -113,9 +114,41 @@ export interface CompanyUnitOfWork {
  * que estaba vigente cuando se tomo el bloqueo. Leerlo antes deja la puerta abierta a que el plan se
  * reduzca entre la lectura y la escritura.
  *
- * Esta mitad de T10 solo declara el puerto: las mutaciones que lo consultan (invitar, aceptar,
- * suspender, dar de baja, reactivar) son de la segunda mitad y de T12.
+ * Lo consulta el alta de un miembro, que es lo que esta mitad de T10 entrega; invitar, aceptar y
+ * reactivar son de T12 y lo van a consultar igual. Las mutaciones de ownership no lo leen: quitar,
+ * suspender o transferir no cambia el total de asientos ocupados.
  */
 export interface SeatLimitReader {
   maxUsers(companyId: CompanyId): Promise<number>;
+}
+
+/**
+ * Las invitaciones pendientes de una compania, contadas (S15, D19).
+ *
+ * Una invitacion emitida reserva un lugar desde el momento en que se emite, asi que el cupo efectivo
+ * es membresias activas + suspendidas + invitaciones pendientes. Contarlas exige leer un agregado que
+ * no es de esta carpeta, y el caso de uso no tiene por que conocer sus estados ni su forma: pregunta
+ * por un numero y nada mas.
+ *
+ * Es un conteo y no una lista de invitaciones a proposito (L11): el adaptador lo resuelve con un
+ * `COUNT` sobre las pendientes y vigentes en `now`, no trayendo filas para contarlas. El mismo puerto
+ * lo va a usar T12 al invitar, que es la otra mutacion que cambia el cupo efectivo.
+ *
+ * Como `SeatLimitReader`, se consulta adentro de `runLocked` y despues del bloqueo (D16, D24): contar
+ * antes deja que dos altas simultaneas lean el mismo numero.
+ */
+export interface PendingInvitationReader {
+  countPendingByCompany(companyId: CompanyId, now: Date): Promise<number>;
+}
+
+/**
+ * La lectura minima de roles para validar las escrituras que reciben role ids (S17, D35).
+ *
+ * `findByIds` recibe la compania y devuelve solo los roles que existen en esa compania. Una escritura
+ * de membresia o de invitacion usa este puerto para rechazar ids ajenos antes de persistir; la
+ * compania entra siempre para que el mismo id de otro inquilino no sea alcanzable (L15). El
+ * `RoleRepository` de la capa de autorizacion satisface esta forma sin adaptador extra.
+ */
+export interface CompanyRoleReader {
+  findByIds(companyId: CompanyId, roleIds: readonly RoleId[]): Promise<readonly Role[]>;
 }

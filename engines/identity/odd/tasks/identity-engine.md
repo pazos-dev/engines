@@ -651,3 +651,27 @@ Tablas (12 + auditoría): `user`, `credential`, `session`, `company`, `membershi
   - API pública: `ActiveCompanyError`, `ArchiveCompany`, `ChangeActiveCompany`, `CompanyManagementError`,
     `CreateCompany`, `SuspendCompany` y el tipo `SeatLimitReader`. Gate verificado: `pnpm check`
     (identity-core **347 pruebas**), `pnpm lint` exit 0, `pnpm format:check` exit 0.
+
+- **L25** (2026-12-13, T10 segunda mitad en la rama `feat/identity-member-usecases`, worker + verificación
+  del padre): `AddMember`, `SuspendMember`, `RemoveMember`, `LeaveCompany` y `TransferOwnership`, todas
+  **dentro** de `runLocked(companyId)` y con el cupo leído **después** del bloqueo (D16).
+  - Orden de lectura del cupo, que es la decisión y no un detalle: `SeatLimitReader.maxUsers` primero
+    —porque el bloqueo ya está tomado y es el número que vale—, después las membresías, después las
+    invitaciones pendientes por su propio puerto. Leer el límite antes del bloqueo deja entrar a alguien
+    cuando el plan se redujo en el medio.
+  - **Cupo efectivo** (D19/D26): activas **+ suspendidas** + invitaciones pendientes. `SuspendMember` no
+    lee el cupo en absoluto: suspender no libera lugar, y una lectura que no cambia nada es una lectura
+    que confunde.
+  - **Invariantes del owner delegados** a `CompanyMemberships`: cada caso de uso carga la colección
+    completa bajo el lock, aplica la operación de la colección y persiste lo que cambió. Decidir una
+    regla de owner mirando una sola fila es cómo se termina con una compañía sin dueño.
+  - `SuspendMember` reconstruye la colección y llama `assertHasActiveOwner`: el último owner activo
+    tampoco se puede **suspender**, que era el agujero que quedaba al lado del "no se puede quitar".
+  - **Concurrencia sin `sleep`** (L11): fakes con journal y barreras; el caso de los dos owners que se
+    quitan mutuamente termina con un owner activo y un rechazo con nombre, y la suite se corrió 15 veces
+    sin flake.
+  - Anotado para T14: el cupo se cuenta sobre la colección ya cargada, así que el adaptador tiene que
+    colapsar el conteo en un `COUNT` en vez de traer filas.
+  - API pública: `AddMember`, `LeaveCompany`, `MembershipManagementError`, `RemoveMember`, `SuspendMember`,
+    `TransferOwnership`, y el puerto `PendingInvitationReader`. Gate verificado: `pnpm check`
+    (identity-core **383 pruebas**, 1461 en el monorepo), `pnpm lint` exit 0, `pnpm format:check` exit 0.

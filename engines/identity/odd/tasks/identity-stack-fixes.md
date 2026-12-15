@@ -68,7 +68,7 @@ incluidos por la elección "Unión completa" del usuario.
 | T6  | S4, S14 (core), S3 (puertos), S15                                | worker                      | 22 → PR 22                    | hecho     | c2e3549 + 965748c        |
 | T7  | S2 (core), S13 (productor + gate)                                | inline after worker failure | 23 → PR 23                    | hecho     | c493c47 + docs follow-up |
 | T8  | S1 (core), S19 (puerto)                                          | inline after worker failure | 24 → PR 24                    | hecho     | 533e062                  |
-| T9  | S5, S17 (suspend), S7 (puerto), S19 (uso)                        | worker                      | 25 → PR 25                    | pendiente | —                        |
+| T9  | S5, S17 (suspend), S7 (puerto), S19 (uso)                        | inline after worker failure | 25 → PR 25                    | hecho     | 7e1373d                  |
 | T10 | S18 (contexto del guard)                                         | inline                      | 26 → PR 26                    | pendiente | —                        |
 | T11 | S18, S6                                                          | worker                      | 27 → PR 27                    | pendiente | —                        |
 | T12 | S5, S7                                                           | worker                      | 28 → PR 28                    | pendiente | —                        |
@@ -167,6 +167,11 @@ del padre)` para no repetir commits ya absorbidos, y nunca enmascarar exits con 
   consumido, por lo que esos casos conservan un rechazo opaco `UnknownChallengeError` sin inventar
   taxonomía. Commit de implementación `c493c47`; assess nativo corregido sobre el worktree: medium,
   under budget, `reviewDue: false`. La adopción SQL queda en T13.
+- **L15** — T9 se continuó inline después de que `mxnfrat2-e-rm6x` fallara antes de ejecutar herramientas.
+  El baseline heredado tenía un único pin con el error viejo de ownership; se actualizó a `InactiveActorError`.
+  `AddMember` ahora recibe `Clock`, pasa `now` al conteo de invitaciones pendientes y mapea la carrera
+  `MembershipInsertion.alreadyExists` a `MembershipAlreadyExistsError`. GREEN: 434/434; lint, format y
+  diff-check verdes. Commit `7e1373d`; assess queda pendiente. El SQL del conteo vigente queda en T13.
 - **L14** — T8 se continuó inline después de que `mxnfd0qp-d-l57y` fallara antes de ejecutar herramientas.
   El baseline del slice reveló el fallout de T6b: `ChangeActiveCompany` todavía usaba `SessionRepository.update()`.
   Se agregó `moveCompany(sessionId, expectedTokenHash, companyId, now)` para cambiar únicamente la compañía

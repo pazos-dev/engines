@@ -1,4 +1,12 @@
-import { Company, CompanyId, Membership, MembershipId, Slug, UserId } from "../../dist/index.js";
+import {
+  Company,
+  CompanyId,
+  Membership,
+  MembershipId,
+  RoleId,
+  Slug,
+  UserId,
+} from "../../dist/index.js";
 
 /**
  * Dobles funcionales de la tenencia (D9), aparte de `fakes.mjs` porque ese archivo ya esta en el
@@ -123,16 +131,65 @@ export function createMembershipRepository(initial = [], { journal } = {}) {
 }
 
 /**
+ * Barrera de partes fijas: nadie sigue hasta que llegaron todas (L11).
+ *
+ * Es lo que permite tener dos operaciones de verdad en vuelo antes de que ninguna tome el bloqueo,
+ * sin `sleep` y sin depender del reloj: la carrera se arma una vez y el resultado no cambia entre
+ * corridas.
+ */
+export function createBarrier(parties) {
+  let arrived = 0;
+  let open;
+  const gate = new Promise((resolve) => {
+    open = resolve;
+  });
+
+  return {
+    async wait() {
+      arrived += 1;
+
+      if (arrived === parties) {
+        open();
+      }
+
+      await gate;
+    },
+  };
+}
+
+/**
  * Unidad de trabajo por compania en memoria (D16, D24).
  *
- * No bloquea nada, porque no hay concurrencia que serializar: lo que si hace es anotar con que
- * compania se pidio el bloqueo y en que orden corrieron las operaciones, que es lo unico observable
- * del puerto desde el core. Un caso de uso que cuente cupo o toque al owner fuera de `runLocked`
+ * `runLocked` se serializa de verdad, con una cola FIFO por orden de llegada: es lo unico que hace
+ * observable desde el core que el bloqueo de la compania existe. Con `barrier` las dos operaciones
+ * llegan al bloqueo antes de que ninguna lo tome, asi que la cola —y no el azar del planificador—
+ * decide quien pasa primero. Un caso de uso que cuente cupo o toque al owner fuera de `runLocked`
  * deja el `journal` sin el bloqueo y la prueba lo ve.
  */
-export function createCompanyUnitOfWork({ journal } = {}) {
+export function createCompanyUnitOfWork({ journal, barrier } = {}) {
   const calls = { run: 0, runLocked: 0 };
   const locks = [];
+  const waiting = [];
+  let held = false;
+
+  const acquire = () => {
+    if (!held) {
+      held = true;
+      return Promise.resolve();
+    }
+
+    return new Promise((resolve) => waiting.push(resolve));
+  };
+
+  const release = () => {
+    const next = waiting.shift();
+
+    if (next === undefined) {
+      held = false;
+    } else {
+      next();
+    }
+  };
 
   return {
     calls,
@@ -150,12 +207,15 @@ export function createCompanyUnitOfWork({ journal } = {}) {
     async runLocked(companyId, work) {
       calls.runLocked += 1;
       locks.push(companyId.value);
+      await barrier?.wait();
+      await acquire();
       journal?.push(`lock:${companyId.value}`);
 
       try {
         return await work();
       } finally {
         journal?.push(`unlock:${companyId.value}`);
+        release();
       }
     },
   };
@@ -171,6 +231,7 @@ export function buildCompany({ id = "company-1", name = "Acme", slug, status } =
   });
 }
 
+/** Los roles entran por id opaco, nunca por nombre (D23): en las pruebas son strings y aca se envuelven. */
 export function buildMembership({
   id = "membership-1",
   companyId = "company-1",
@@ -183,6 +244,6 @@ export function buildMembership({
     companyId: new CompanyId(companyId),
     userId: new UserId(userId),
     status,
-    roleIds,
+    roleIds: roleIds?.map((roleId) => new RoleId(roleId)),
   });
 }

@@ -1,4 +1,4 @@
-import type { CompanyId, Slug } from "../../domain/shared/index.js";
+import type { CompanyId, RoleId, Slug, UserId } from "../../domain/shared/index.js";
 import { ApplicationError } from "../shared/index.js";
 
 /**
@@ -58,6 +58,61 @@ export class ActiveCompanyError extends ApplicationError {
     return new ActiveCompanyError(
       "the user has no active membership in an active company with that id",
       "ActiveCompanyNotAvailableError",
+    );
+  }
+}
+
+/**
+ * Raiz de los errores de las mutaciones de membresia (T10, segunda mitad).
+ *
+ * Cada desenlace tiene nombre propio porque el host tiene que poder responder distinto: un cupo lleno
+ * se resuelve ampliando el plan, un miembro que ya esta se resuelve mirando la compania. Los
+ * invariantes del owner **no** se reescriben aca: salen con `OwnershipError`, que es el error del
+ * dominio y el que dice cual regla se rompio (D22, D8).
+ *
+ * Ningun mensaje lleva un secreto: ni un token, ni un hash (AGENTS.md). Los ids y el numero del cupo
+ * si aparecen, porque son datos que el host ya tiene.
+ */
+export class MembershipManagementError extends ApplicationError {
+  /**
+   * La compania ya ocupa todos los asientos de su cupo (S10, S15, D16, D19, D26).
+   *
+   * El mensaje dice **el limite** y nada mas. El plan —su clave, su estado de suscripcion, el
+   * proveedor de pagos— es del host (D5, D18): el motor conoce un numero y nombra ese numero, no el
+   * acuerdo comercial del que salio.
+   */
+  static seatLimitReached(maxUsers: number): MembershipManagementError {
+    return new MembershipManagementError(
+      `the company has no free seats: the limit is ${maxUsers} users`,
+      "SeatLimitReachedError",
+    );
+  }
+
+  /**
+   * El usuario ya tiene una membresia en esa compania.
+   *
+   * No distingue estados: el unico `membership(company_id, user_id)` de D35 tampoco, y la fila de una
+   * baja sigue existiendo (el historial de membresias se conserva, D41). Insertar otra violaria la
+   * clave unica, asi que se rechaza antes de escribir. Volver a dar de alta a alguien que se fue es
+   * reactivar su membresia, no crear una segunda.
+   */
+  static alreadyMember(companyId: CompanyId, userId: UserId): MembershipManagementError {
+    return new MembershipManagementError(
+      `user ${userId.value} already has a membership in company ${companyId.value}`,
+      "MembershipAlreadyExistsError",
+    );
+  }
+
+  /**
+   * Uno de los roles pedidos no esta en la compania (S17, D35).
+   *
+   * Un rol de otro inquilino con el mismo id tampoco existe para esta compania: el mensaje nombra
+   * compania y rol, y no revela si la fila vive en otro lado (L15).
+   */
+  static roleNotFound(companyId: CompanyId, roleId: RoleId): MembershipManagementError {
+    return new MembershipManagementError(
+      `company ${companyId.value} has no role with the id ${roleId.value}`,
+      "RoleNotFoundError",
     );
   }
 }
