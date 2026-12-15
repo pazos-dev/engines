@@ -45,6 +45,7 @@ jobs:
       # cluster on 127.0.0.1:55432.
       CATALOG_PG_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
       CONTABILITY_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+      IDENTITY_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
     steps:
       - uses: actions/checkout@v7
 

@@ -14,14 +14,14 @@ name: publish
 
 on:
   push:
-    tags: ["contability-core-v*", "inventory-core-v*"]
+    tags: ["contability-core-v*", "identity-core-v*", "inventory-core-v*"]
   workflow_dispatch:
     inputs:
       package:
         description: Core to publish
         required: true
         type: choice
-        options: [contability-core, inventory-core]
+        options: [contability-core, identity-core, inventory-core]
 
 permissions:
   contents: read
@@ -41,6 +41,19 @@ jobs:
       packageName: "@pazos-dev/contability-core"
       packageDir: engines/contability/packages/core
       tagPrefix: contability-core-v
+    permissions:
+      contents: read
+      id-token: write
+
+  identity-core:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.package == 'identity-core') ||
+      startsWith(github.ref_name, 'identity-core-v')
+    uses: ./.github/workflows/publish-a-core.yml
+    with:
+      packageName: "@pazos-dev/identity-core"
+      packageDir: engines/identity/packages/core
+      tagPrefix: identity-core-v
     permissions:
       contents: read
       id-token: write
