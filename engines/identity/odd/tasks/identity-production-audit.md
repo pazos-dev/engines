@@ -530,7 +530,7 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
 | T20 | S18, S21 | cierre | T1–T19 | por asignar | Suite consolidada de concurrencia/aislamiento/regresión, revisión independiente del candidato final, informe final (problemas, cambios API, pruebas, rendimiento antes/después, riesgos, limitaciones, PRs) | — |
 | T21 | S22, S3 | P1 | T4, T8 | por asignar | SessionPolicy configurable (max 1..N, default 1, onLimit revoke-oldest/reject); Login bajo lock cuenta sesiones vivas y aplica la política; índice único parcial reemplazado por índice no único con migración; tests core+PG concurrencia (tope no superado; revoke-oldest y reject); etiqueta opcional de dispositivo en list-sessions; README | 6c83e7b |
 | T22 | S11, S13, S18 | P0 | T13, T17 | por asignar | Corregir el deadlock intermitente 40P01 del bench mixto PostgreSQL (login con FOR UPDATE de usuario + auditoría con FKs a compañía vs operaciones de compañía con FOR UPDATE + FKs a usuario): lock-strength/orden consistente sin debilitar exclusión escritor-escritor, test de concurrencia real que lo reproduzca sin deadlock, suites de cupos/ownership/auditoría verdes, bench postgres 1k sin errores | a0c1e7b |
-| T23 | S1, S3, S4, S9, S14, S18 | P0 | T22 | por asignar | Fixes críticos de la revisión independiente (jueces ciegos): contraseña >512 con error opaco/nombrado y sin excepción del hasher; último owner cuenta usuarios activos y se serializa con locks de compañía; Login toma lock de compañía antes del usuario y revalida membresía/compañía; RequestPasswordReset atómico (delete+insert bajo lock; índice único parcial si aplica); teardown borra idempotency_key; CreateCompany valida owner bajo lock de usuario; tests de concurrencia PG | — |
+| T23 | S1, S3, S4, S9, S14, S18 | P0 | T22 | por asignar | Fixes críticos de la revisión independiente (jueces ciegos): contraseña >512 con error opaco/nombrado y sin excepción del hasher; último owner cuenta usuarios activos y se serializa con locks de compañía; Login toma lock de compañía antes del usuario y revalida membresía/compañía; RequestPasswordReset atómico (delete+insert bajo lock; índice único parcial si aplica); teardown borra idempotency_key; CreateCompany valida owner bajo lock de usuario; tests de concurrencia PG | 1ded58c |
 | T24 | S2, S3, S6, S8, S12, S18, S19 | P1 | T23 | por asignar | Resto de la revisión: LeaveCompany revoca sesiones; ActorContext valida user activo (incluye emisor de invitación); guard de compañía activa en mutaciones + ReactivateCompany/ReactivateMember; DisablePermission idempotente; ChangePassword con lockout/auditoría; atomicidad update+audit en revocaciones de sesión y auditorías de rechazo faltantes; validación de correlationId <=200; tamaño settings alineado al check jsonb; LIVE_SESSION con issued_at <= now; docs/ports FOR NO KEY UPDATE y README | — |
 
 ## Log
@@ -815,3 +815,15 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
   rechazo faltantes; correlationId >200 revienta el INSERT; VO de settings mide JSON compacto vs jsonb con
   espacios; LIVE_SESSION sin issued_at <= now; docs/ports aún dicen FOR UPDATE y README con ejemplo inválido.
   Se abren T23 (críticos) y T24 (resto) antes del cierre.
+- **L29** — T23 cerrado (commit `1ded58c`). Fixes críticos de la revisión: `MAX_PLAIN_PASSWORD_LENGTH=512` y
+  `PasswordTooLongError` en Register/ChangePassword/ResetPassword, Login rechaza oversized con el mismo
+  `InvalidCredentialsError` opaco antes de tocar usuario/hasher; invariantes de owner con usuarios activos
+  (`CompanyMemberships.inactiveUserIds` + `PgMembershipRepository.inactiveUserIdsByCompany`);
+  SuspendUser/DeleteUser bloquean compañías afectadas en orden ordenado antes de la fila de usuario
+  (`runLockedWithCompanies`) y recuentan bajo locks (retry si cambió el conjunto); Login toma lock de compañía
+  `FOR NO KEY UPDATE` antes del usuario y revalida membresía+compañía dentro; RequestPasswordReset atómico bajo
+  lock + migración v9 `challenge-single-live` con índice único parcial `identity_challenge_live_uk (user_id,
+  purpose) where consumed_at is null`; teardown/dropSchema incluye `idempotency_key` (`MIGRATION_TABLES`) y
+  todas las tablas de migraciones; CreateCompany valida owner bajo `FOR NO KEY UPDATE` (`runWithLockedUser`);
+  export `MAX_PLAIN_PASSWORD_LENGTH`. RED core 835/845 (10), postgres 226/234 (8); GREEN core 845/845, postgres
+  234/234, lint/format exit 0.
