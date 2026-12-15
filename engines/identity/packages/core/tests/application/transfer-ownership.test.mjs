@@ -7,6 +7,7 @@ import {
   createCompanyUnitOfWork,
   createMembershipRepository,
 } from "./company-fakes.mjs";
+import { createClock } from "./fakes.mjs";
 
 const COMPANY = "company-1";
 const OWNER_ROLE = "r-owner";
@@ -15,12 +16,13 @@ function setup(memberships = []) {
   const journal = [];
   const world = {
     journal,
+    clock: createClock(),
     memberships: createMembershipRepository(memberships, { journal }),
     unitOfWork: createCompanyUnitOfWork({ journal }),
   };
 
   world.transfer = (input = {}) =>
-    TransferOwnership.execute(world.memberships, world.unitOfWork, {
+    TransferOwnership.execute(world.memberships, world.unitOfWork, world.clock, {
       companyId: COMPANY,
       ownerRoleId: OWNER_ROLE,
       fromMembershipId: "membership-1",

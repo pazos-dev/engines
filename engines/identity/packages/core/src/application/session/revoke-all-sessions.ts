@@ -1,5 +1,6 @@
 import { UserId } from "../../domain/shared/index.js";
-import type { Clock } from "../shared/index.js";
+import { IdentityEvents } from "../shared/index.js";
+import type { Clock, IdentityEvent } from "../shared/index.js";
 import type { SessionRepository } from "./ports.js";
 
 /** De quien se revocan todas las sesiones. */
@@ -10,6 +11,8 @@ export interface RevokeAllSessionsInput {
 /** Cuantas sesiones quedaron sin vida con esta llamada. */
 export interface RevokeAllSessionsResult {
   readonly revokedSessions: number;
+  /** Un `SessionRevoked` por cada escritura que se aplico, sin token ni hash. */
+  readonly events: readonly IdentityEvent[];
 }
 
 /**
@@ -46,14 +49,21 @@ export class RevokeAllSessions {
     const now = clock.now();
 
     const live = await sessions.listActiveByUser(userId, now);
-    let revokedSessions = 0;
+    const events: IdentityEvent[] = [];
 
     for (const session of live) {
       if (await sessions.revoke(session.id, now)) {
-        revokedSessions += 1;
+        events.push(
+          IdentityEvents.sessionRevoked({
+            sessionId: session.id.value,
+            userId: session.userId.value,
+            companyId: session.companyId.value,
+            occurredAt: now.getTime(),
+          }),
+        );
       }
     }
 
-    return { revokedSessions };
+    return { revokedSessions: events.length, events: IdentityEvents.of(...events) };
   }
 }

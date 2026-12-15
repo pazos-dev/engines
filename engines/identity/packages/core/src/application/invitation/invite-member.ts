@@ -15,7 +15,8 @@ import type {
   SeatLimitReader,
 } from "../company/index.js";
 import { requireCompanyRoles } from "../company/role-lookup.js";
-import type { Clock, IdGenerator, TokenGenerator } from "../shared/index.js";
+import { IdentityEvents } from "../shared/index.js";
+import type { Clock, IdentityEvent, IdGenerator, TokenGenerator } from "../shared/index.js";
 import type { InvitationRepository } from "./ports.js";
 
 /** Lo que pide el host: a que correo se invita y con que roles entra al aceptar. */
@@ -36,6 +37,12 @@ export interface InviteMemberInput {
 export interface InviteMemberResult {
   readonly invitation: Invitation;
   readonly token: string;
+  /**
+   * `MemberInvited`, sin el token y **sin el correo**: el correo es un dato personal y el token es el
+   * secreto que abre la membresia, y los dos viajan en la entrada y en el campo `token`, que es donde
+   * el host los necesita (D32, D36).
+   */
+  readonly events: readonly IdentityEvent[];
 }
 
 /**
@@ -105,7 +112,19 @@ export class InviteMember {
 
       await invitations.insert(invitation);
 
-      return { invitation, token: issued.token };
+      return {
+        invitation,
+        token: issued.token,
+        events: IdentityEvents.of(
+          IdentityEvents.memberInvited({
+            companyId: invitation.companyId.value,
+            invitationId: invitation.id.value,
+            roleIds: invitation.roleIds.map((roleId) => roleId.value),
+            expiresAt: invitation.expiresAt.getTime(),
+            occurredAt: now.getTime(),
+          }),
+        ),
+      };
     });
   }
 }

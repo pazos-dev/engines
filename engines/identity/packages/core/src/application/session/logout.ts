@@ -1,5 +1,6 @@
 import type { Session } from "../../domain/session/index.js";
-import type { Clock, TokenGenerator } from "../shared/index.js";
+import { IdentityEvents } from "../shared/index.js";
+import type { Clock, IdentityEvent, TokenGenerator } from "../shared/index.js";
 import { requireLiveSession } from "./live-session.js";
 import { SessionValidationError } from "./errors.js";
 import type { SessionRepository } from "./ports.js";
@@ -12,6 +13,8 @@ export interface LogoutInput {
 /** La sesion que quedo revocada, como quedo guardada. */
 export interface LogoutResult {
   readonly session: Session;
+  /** `SessionRevoked` para la sesion que este token identificaba (D36). */
+  readonly events: readonly IdentityEvent[];
 }
 
 /**
@@ -52,6 +55,16 @@ export class Logout {
       throw SessionValidationError.staleSession();
     }
 
-    return { session: revoked };
+    return {
+      session: revoked,
+      events: IdentityEvents.of(
+        IdentityEvents.sessionRevoked({
+          sessionId: revoked.id.value,
+          userId: revoked.userId.value,
+          companyId: revoked.companyId.value,
+          occurredAt: now.getTime(),
+        }),
+      ),
+    };
   }
 }

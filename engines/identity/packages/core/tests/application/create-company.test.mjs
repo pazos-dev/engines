@@ -9,7 +9,7 @@ import {
   createCompanyUnitOfWork,
   createMembershipRepository,
 } from "./company-fakes.mjs";
-import { createIdGenerator } from "./fakes.mjs";
+import { createClock, createIdGenerator } from "./fakes.mjs";
 
 const OWNER_ROLE = "r-owner";
 
@@ -19,6 +19,7 @@ function setup({ companies = [] } = {}) {
   return {
     journal,
     ids: createIdGenerator("id"),
+    clock: createClock(),
     companies: createCompanyRepository(companies, { journal }),
     memberships: createMembershipRepository([], { journal }),
     unitOfWork: createCompanyUnitOfWork({ journal }),
@@ -26,12 +27,14 @@ function setup({ companies = [] } = {}) {
 }
 
 function create(world, input = {}) {
-  return CreateCompany.execute(world.companies, world.memberships, world.unitOfWork, world.ids, {
-    name: "Ñandú & Cía.",
-    ownerUserId: "user-1",
-    ownerRoleId: OWNER_ROLE,
-    ...input,
-  });
+  return CreateCompany.execute(
+    world.companies,
+    world.memberships,
+    world.unitOfWork,
+    world.ids,
+    world.clock,
+    { name: "Ñandú & Cía.", ownerUserId: "user-1", ownerRoleId: OWNER_ROLE, ...input },
+  );
 }
 
 async function rejectsWith(promise, name) {
@@ -120,7 +123,7 @@ test("createCompany answers a result object with the company and the membership"
 
   const result = await create(world);
 
-  assert.deepEqual(Object.keys(result), ["company", "membership"]);
+  assert.deepEqual(Object.keys(result), ["company", "membership", "events"]);
 });
 
 test("membership insertion reports an existing company member without a raw duplicate error", async () => {

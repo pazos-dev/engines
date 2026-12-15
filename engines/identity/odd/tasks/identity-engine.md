@@ -763,3 +763,26 @@ Tablas (12 + auditoría): `user`, `credential`, `session`, `company`, `membershi
   - API pública: `AcceptInvitation`, `InvitationManagementError`, `InviteMember`, `ResendInvitation`,
     `RevokeInvitation`, `readCompanySeats`, `requireAvailableSeat`. Gate verificado: `pnpm check`
     (identity-core **495 pruebas**, 2140 en el monorepo), `pnpm lint` exit 0, `pnpm format:check` exit 0.
+
+- **L30** (2026-12-13, T13 ejecutada en la rama `feat/identity-events-audit`, worker + verificación del
+  padre): eventos de dominio como **dato devuelto** por el caso de uso (D36: sin bus, sin broker) y el
+  puerto `AuditWriter` con `AuditEntry` (D37).
+  - Diez variantes y quién las emite: `UserRegistered` (Register), `CompanyCreated` (CreateCompany),
+    `MemberInvited` (InviteMember, ResendInvitation), `MemberJoined` (CreateCompany, AddMember,
+    AcceptInvitation), `MemberRemoved` (RemoveMember, LeaveCompany), `RoleAssigned` (AssignRole),
+    `RolePermissionsChanged` (UpdateRolePermissions), `CompanySuspended` (SuspendCompany), `SessionRevoked`
+    (Logout, RevokeSession, RevokeAllSessions, ChangePassword, ResetPassword y el Login que revoca por S7),
+    `OwnershipTransferred` (TransferOwnership).
+  - **Sin secretos**: cada variante lleva ids opacos y el instante (`occurredAt` en epoch, no un `Date`
+    congelable). Verifiqué con grep que las únicas apariciones de `token`, `password`, `hash` y `email` en
+    el módulo de eventos son los comentarios que explican por qué no están.
+  - **Atomicidad**: una lista de eventos es todo o nada. Un caso de uso que falla devuelve **cero** eventos,
+    y hay prueba de eso en los caminos negados (compañía archivada, escalada, cupo lleno, contraseña mal).
+  - **Cambio de firma interna, explícito**: ocho casos de uso ganaron un parámetro `clock: Clock` obligatorio,
+    porque el instante del evento no puede venir del reloj del sistema (L20). Es API del paquete y merece
+    decirse: no hay consumidores todavía (versión `0.0.0`, D10) y el cambio es aditivo en los resultados.
+  - `AuditEntry` es una clase congelada y no lleva `payload` libre: la doc del puerto dice las dos reglas que
+    el adaptador tiene que cumplir —nunca un secreto, y la entrada la escribe el host, idealmente en la misma
+    transacción— y la forma cerrada es lo que impide que se cuele uno.
+  - API pública: `AuditEntry`, `IdentityEvents`. Gate verificado: `pnpm check` (identity-core **525 pruebas**,
+    2170 en el monorepo), `pnpm lint` exit 0, `pnpm format:check` exit 0.

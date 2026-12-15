@@ -18,7 +18,7 @@ import {
   createCompanyUnitOfWork,
   createMembershipRepository,
 } from "./company-fakes.mjs";
-import { createIdGenerator } from "./fakes.mjs";
+import { createClock, createIdGenerator } from "./fakes.mjs";
 
 /**
  * El mundo de la segunda mitad de T11: dos companias, un catalogo que el host registra, un owner, un
@@ -113,9 +113,11 @@ export function aWorld({
   const companyPermissions = createCompanyPermissionRepository(disabled);
   const unitOfWork = createCompanyUnitOfWork({ journal, barrier });
   const ids = createIdGenerator("role");
+  const clock = createClock();
 
   return {
     ids,
+    clock,
     journal,
     roles: roleRepository,
     memberships: membershipRepository,
@@ -134,6 +136,7 @@ export function aWorld({
         membershipRepository,
         companyPermissions,
         CATALOG,
+        clock,
         {
           companyId: COMPANY,
           roleId: ADMIN_ROLE,
@@ -151,6 +154,7 @@ export function aWorld({
         companyPermissions,
         CATALOG,
         unitOfWork,
+        clock,
         {
           companyId: COMPANY,
           membershipId: "m-2",

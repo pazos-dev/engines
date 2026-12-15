@@ -1,11 +1,21 @@
 import type { Company } from "../../domain/company/index.js";
 import type { CompanyId } from "../../domain/shared/index.js";
+import { IdentityEvents } from "../shared/index.js";
+import type { IdentityEvent } from "../shared/index.js";
 import { CompanyManagementError } from "./errors.js";
 import type { CompanyRepository, CompanyUnitOfWork } from "./ports.js";
 
-/** Lo que devuelve una transicion de estado de la compania: la compania como quedo guardada. */
+/**
+ * Lo que devuelve una transicion de estado de la compania: la compania como quedo guardada y los
+ * eventos del hecho (D36).
+ *
+ * `transitionCompany` no inventa eventos: devuelve la lista vacia y es el caso de uso que **nombra**
+ * el hecho —`SuspendCompany` con `CompanySuspended`— el que agrega el suyo. Asi archivar no arrastra
+ * un evento que el plan no define, y agregar uno manana es una linea, no un cambio de forma.
+ */
 export interface CompanyTransitionResult {
   readonly company: Company;
+  readonly events: readonly IdentityEvent[];
 }
 
 /**
@@ -41,7 +51,7 @@ export async function transitionCompany(
     return changed;
   });
 
-  return { company };
+  return { company, events: IdentityEvents.of() };
 }
 
 /**

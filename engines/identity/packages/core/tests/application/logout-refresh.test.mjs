@@ -222,7 +222,7 @@ test("logout revokes the session that owns the token", async () => {
 
   const result = await logout(world);
 
-  assert.deepEqual(Object.keys(result), ["session"]);
+  assert.deepEqual(Object.keys(result), ["session", "events"]);
   assert.equal(result.session.revokedAt.getTime(), ISSUED_AT.getTime() + HOUR);
   assert.equal(world.sessions.byId("session-1").revokedAt.getTime(), ISSUED_AT.getTime() + HOUR);
   assert.equal(world.sessions.calls.revoke, 1);

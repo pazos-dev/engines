@@ -2,7 +2,8 @@ import type { Credential } from "../../domain/credential/index.js";
 import { Session } from "../../domain/session/index.js";
 import { CompanyId, Email, SessionId } from "../../domain/shared/index.js";
 import type { User } from "../../domain/user/index.js";
-import type { Clock, IdGenerator, PasswordHasher, TokenGenerator } from "../shared/index.js";
+import { IdentityEvents } from "../shared/index.js";
+import type { Clock, IdentityEvent, IdGenerator, PasswordHasher, TokenGenerator } from "../shared/index.js";
 import type { SessionRepository } from "../session/index.js";
 import { AuthenticationError } from "./errors.js";
 import { requirePlainPassword } from "./plain-password.js";
@@ -42,6 +43,8 @@ export interface LoginInput {
 export interface LoginResult {
   readonly session: Session;
   readonly token: string;
+  /** `SessionRevoked` si el login tumbo la sesion anterior; vacio si no habia ninguna. */
+  readonly events: readonly IdentityEvent[];
 }
 
 /**
@@ -152,13 +155,16 @@ export class Login {
       await Login.rehashIfStale(credentials, hasher, credential, password, now);
 
       const previous = await sessions.findActiveByUser(user.id, now);
+      let revokedPrevious: Session | null = null;
       if (previous !== null) {
         // Revocar es una escritura estrecha (S3): viaja el id y el instante. La copia revocada del
         // agregado no se guarda —antes se guardaba y con ella se podia des-revocar una sesion— y
         // `previous` sigue haciendo falta para reabrir la cadena de la sesion nueva. Una respuesta
         // `false` aca no cambia nada: la sesion anterior ya no estaba viva, que es lo que este paso
         // buscaba, y la sesion nueva se emite igual.
-        await sessions.revoke(previous.id, now);
+        if (await sessions.revoke(previous.id, now)) {
+          revokedPrevious = previous;
+        }
       }
 
       const issued = await tokens.issue();
@@ -166,7 +172,21 @@ export class Login {
 
       await sessions.insert(session);
 
-      return { session, token: issued.token };
+      return {
+        session,
+        token: issued.token,
+        events:
+          revokedPrevious === null
+            ? IdentityEvents.of()
+            : IdentityEvents.of(
+                IdentityEvents.sessionRevoked({
+                  sessionId: revokedPrevious.id.value,
+                  userId: revokedPrevious.userId.value,
+                  companyId: revokedPrevious.companyId.value,
+                  occurredAt: now.getTime(),
+                }),
+              ),
+      };
     });
   }
 

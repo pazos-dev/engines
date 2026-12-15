@@ -1,4 +1,5 @@
 import type { CredentialAlgorithm } from "../../domain/credential/index.js";
+import type { AuditEntry } from "./audit-entry.js";
 
 /**
  * Reloj del host: la unica forma en que el core sabe que hora es.
@@ -104,4 +105,31 @@ export interface TokenGenerator {
   issue(): Promise<IssuedToken>;
 
   hash(token: string): Promise<string>;
+}
+
+/**
+ * Auditoria de seguridad del host (D37, T13).
+ *
+ * Un puerto propio de `identity` y no un mecanismo compartido con los otros motores: compartir eso es
+ * una decision de kernel aparte, y por ahora un motor no importa el paquete de otro (AGENTS.md). El
+ * core declara la forma de la entrada y **no** la escribe; el host guarda en su tabla
+ * `security_audit` —o en la que tenga— con la implementacion que le corresponda.
+ *
+ * Las dos reglas que el adaptador tiene que honrar, y que no son negociables:
+ *
+ * 1. **Nunca un secreto.** Ni la contrasena, ni el token, ni el hash de ninguno de los dos, ni el
+ *    correo en claro de un acto que tuvo un secreto en la mano. La entrada es un registro que se lee
+ *    y se exporta; un secreto adentro de ella es un secreto filtrado. Los eventos de `IdentityEvents`
+ *    ya cumplen esa regla, asi que derivar la entrada de un evento es seguro por construccion.
+ * 2. **La escribe el host, no el dominio.** El agregado no conoce este puerto, no lo importa y no lo
+ *    llama: quien escribe es la implementacion del host, y conviene que sea **en la misma transaccion
+ *    que el hecho auditado**, porque un hecho escrito y no auditado es un hecho sin historia. Por eso
+ *    la entrada no lleva un `payload` libre ni un campo `metadata`: un campo abierto es donde
+ *    terminan los secretos.
+ *
+ * `record` no devuelve nada: si el host no puede escribir la entrada, la implementacion falla con su
+ * propio error y esa falla es la del host, no una decision de negocio del motor.
+ */
+export interface AuditWriter {
+  record(entry: AuditEntry): Promise<void>;
 }

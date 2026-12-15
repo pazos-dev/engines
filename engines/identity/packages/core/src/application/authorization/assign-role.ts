@@ -2,6 +2,8 @@ import type { Membership } from "../../domain/membership/index.js";
 import type { PermissionCatalog } from "../../domain/permission/index.js";
 import { CompanyId, MembershipId, RoleId } from "../../domain/shared/index.js";
 import type { CompanyUnitOfWork, MembershipRepository } from "../company/index.js";
+import { IdentityEvents } from "../shared/index.js";
+import type { Clock, IdentityEvent } from "../shared/index.js";
 import { RoleManagementError } from "./errors.js";
 import { GetEffectivePermissions } from "./get-effective-permissions.js";
 import type { CompanyPermissionRepository, RoleRepository } from "./ports.js";
@@ -20,10 +22,15 @@ export interface AssignRoleInput {
 /** La membresia como quedo guardada, con el rol nuevo. */
 export interface AssignRoleResult {
   readonly membership: Membership;
+  /** `RoleAssigned`, armado despues de la guarda anti-escalada: negar no deja evento (D23, D36). */
+  readonly events: readonly IdentityEvent[];
 }
 
 /**
  * Asignar un rol a una membresia (S19, D23, D27).
+ *
+ * El `Clock` del host entra por parametro desde T13: el evento que este caso de uso devuelve lleva el
+ * instante del hecho, y el core no lee el reloj (L20).
  *
  * La guarda anti-escalada es la razon de existir de este caso de uso: sin ella un admin se asigna el
  * rol `owner` y la compania cambia de dueno en un paso. D23 la fija sobre **conjuntos de claves de
@@ -49,6 +56,7 @@ export class AssignRole {
     companyPermissions: CompanyPermissionRepository,
     catalog: PermissionCatalog,
     unitOfWork: CompanyUnitOfWork,
+    clock: Clock,
     input: AssignRoleInput,
   ): Promise<AssignRoleResult> {
     const companyId = new CompanyId(input.companyId);
@@ -81,7 +89,17 @@ export class AssignRole {
 
       await memberships.update(next);
 
-      return { membership: next };
+      return {
+        membership: next,
+        events: IdentityEvents.of(
+          IdentityEvents.roleAssigned({
+            companyId: next.companyId.value,
+            membershipId: next.id.value,
+            roleId: roleId.value,
+            occurredAt: clock.now().getTime(),
+          }),
+        ),
+      };
     });
   }
 }

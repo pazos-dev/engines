@@ -31,9 +31,9 @@ import { createPendingInvitationReader, createSeatLimitReader } from "./seat-fak
  * verdad y no porque un doble diga que si—.
  */
 
-const COMPANY = "company-1";
-const INVITED = "invited@example.com";
-const INVITED_TOKEN = "token-invited";
+export const COMPANY = "company-1";
+export const INVITED = "invited@example.com";
+export const INVITED_TOKEN = "token-invited";
 
 /** Una invitacion armada por el dominio, con hash que cae dentro de la forma que exige el agregado. */
 export function buildInvitation({

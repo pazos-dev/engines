@@ -1,5 +1,7 @@
 import type { Membership } from "../../domain/membership/index.js";
 import { CompanyId, MembershipId, RoleId } from "../../domain/shared/index.js";
+import { IdentityEvents } from "../shared/index.js";
+import type { Clock, IdentityEvent } from "../shared/index.js";
 import {
   loadCompanyMemberships,
   persistChangedMemberships,
@@ -18,10 +20,18 @@ export interface LeaveCompanyInput {
 /** La membresia como quedo guardada: dada de baja. */
 export interface LeaveCompanyResult {
   readonly membership: Membership;
+  /**
+   * `MemberRemoved`, el mismo evento que la baja por mano de otro: la membresia quedo dada de baja y
+   * quien la consuma no necesita distinguir el camino (D36).
+   */
+  readonly events: readonly IdentityEvent[];
 }
 
 /**
  * Baja pedida por el propio miembro (S18, D22).
+ *
+ * El `Clock` del host entra por parametro desde T13: el evento que este caso de uso devuelve lleva el
+ * instante del hecho, y el core no lee el reloj (L20).
  *
  * Es la misma baja definitiva que `RemoveMember` —libera el asiento— con una diferencia que no es de
  * forma: nadie mas decide. Por eso no hay `actorMembershipId`: la membresia que se va **es** la de
@@ -38,6 +48,7 @@ export class LeaveCompany {
   static async execute(
     memberships: MembershipRepository,
     unitOfWork: CompanyUnitOfWork,
+    clock: Clock,
     input: LeaveCompanyInput,
   ): Promise<LeaveCompanyResult> {
     const companyId = new CompanyId(input.companyId);
@@ -51,7 +62,17 @@ export class LeaveCompany {
 
       await persistChangedMemberships(memberships, collection, next);
 
-      return { membership: left };
+      return {
+        membership: left,
+        events: IdentityEvents.of(
+          IdentityEvents.memberRemoved({
+            companyId: left.companyId.value,
+            membershipId: left.id.value,
+            userId: left.userId.value,
+            occurredAt: clock.now().getTime(),
+          }),
+        ),
+      };
     });
   }
 }

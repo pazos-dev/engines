@@ -1,5 +1,5 @@
 import { Credential } from "../../domain/credential/index.js";
-import type { Clock, PasswordHasher, TokenGenerator } from "../shared/index.js";
+import type { Clock, IdentityEvent, PasswordHasher, TokenGenerator } from "../shared/index.js";
 import { RevokeAllSessions, type SessionRepository } from "../session/index.js";
 import { requireChallengeToken } from "./challenge-token.js";
 import { PasswordResetError } from "./errors.js";
@@ -20,6 +20,7 @@ export interface ResetPasswordInput {
 /** Lo que devuelve el canje: cuantas sesiones quedaron sin vida (D33). */
 export interface ResetPasswordResult {
   readonly revokedSessions: number;
+  readonly events: readonly IdentityEvent[];
 }
 
 /**

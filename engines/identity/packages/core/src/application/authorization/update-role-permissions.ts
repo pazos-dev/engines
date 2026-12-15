@@ -3,6 +3,8 @@ import type { PermissionCatalog } from "../../domain/permission/index.js";
 import { Role } from "../../domain/role/index.js";
 import { CompanyId, RoleId } from "../../domain/shared/index.js";
 import type { MembershipRepository } from "../company/index.js";
+import { IdentityEvents } from "../shared/index.js";
+import type { Clock, IdentityEvent } from "../shared/index.js";
 import { RoleManagementError } from "./errors.js";
 import { GetEffectivePermissions } from "./get-effective-permissions.js";
 import type { CompanyPermissionRepository, RoleRepository } from "./ports.js";
@@ -29,10 +31,15 @@ export interface UpdateRolePermissionsInput {
 /** El rol como quedo guardado. */
 export interface UpdateRolePermissionsResult {
   readonly role: Role;
+  /** `RolePermissionsChanged` con las claves **nuevas**, que son el cambio (D36). */
+  readonly events: readonly IdentityEvent[];
 }
 
 /**
  * Reescribir el nombre y las claves de un rol propio (S13, D17, D23).
+ *
+ * El `Clock` del host entra por parametro desde T13: el evento que este caso de uso devuelve lleva el
+ * instante del hecho, y el core no lee el reloj (L20).
  *
  * Tres negativas, en este orden, y cada una con su nombre:
  *
@@ -56,6 +63,7 @@ export class UpdateRolePermissions {
     memberships: MembershipRepository,
     companyPermissions: CompanyPermissionRepository,
     catalog: PermissionCatalog,
+    clock: Clock,
     input: UpdateRolePermissionsInput,
   ): Promise<UpdateRolePermissionsResult> {
     const companyId = new CompanyId(input.companyId);
@@ -102,6 +110,16 @@ export class UpdateRolePermissions {
 
     await roles.update(next);
 
-    return { role: next };
+    return {
+      role: next,
+      events: IdentityEvents.of(
+        IdentityEvents.rolePermissionsChanged({
+          companyId: next.companyId.value,
+          roleId: next.id.value,
+          permissionKeys: next.permissionKeys,
+          occurredAt: clock.now().getTime(),
+        }),
+      ),
+    };
   }
 }
