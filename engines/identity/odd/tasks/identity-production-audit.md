@@ -524,11 +524,12 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
 | T14 | S15 | P1 | T8, T9 | por asignar | Barridos configurables por lotes (sesiones vencidas/revocadas, invitaciones vencidas, challenges consumidos, idempotencia expirada, auditoría por antigüedad); tests; host-driven | ae7d3e5 |
 | T15 | S12 | P1 | T2, T13 | por asignar | Resolución de permisos una vez por request; proyección/consulta agregada si hace falta; caché request-scoped opcional; guía de revocación multi-instancia; sin Redis; tests de no-stale | e93c940 |
 | T16 | S19 | P1 | T1, T3, T10 | por asignar | createIdentityEngine real; DTOs de vista sin hashes; paginación; README raíz/paquetes y ejemplo; compat de versiones; public-api tests actualizados | e310c8d |
-| T17 | S17 | P2 | T13 | por asignar | bench reproducible (core/postgres/full), escenarios 1k..1M, concurrencia/multi-instancia, métricas pedidas, configs no durables etiquetadas, antes/después | — |
+| T17 | S17 | P2 | T13 | por asignar | bench reproducible (core/postgres/full), escenarios 1k..1M, concurrencia/multi-instancia, métricas pedidas, configs no durables etiquetadas, antes/después | 39ec595 |
 | T18 | S16 | P2 | — | por asignar | Documento integración SaaS y faltantes de inventory/contability/catalog (company_id, restricciones, tenant context) como features independientes; sin tocar otros motores | — |
 | T19 | S20 | P2 | — | por asignar | Documento futuras features (MFA, passkeys, OAuth/OIDC, SSO, sesiones por dispositivo, ABAC, outbox, caché distribuida, particionado, sharding, servicio) sin implementar | — |
 | T20 | S18, S21 | cierre | T1–T19 | por asignar | Suite consolidada de concurrencia/aislamiento/regresión, revisión independiente del candidato final, informe final (problemas, cambios API, pruebas, rendimiento antes/después, riesgos, limitaciones, PRs) | — |
 | T21 | S22, S3 | P1 | T4, T8 | por asignar | SessionPolicy configurable (max 1..N, default 1, onLimit revoke-oldest/reject); Login bajo lock cuenta sesiones vivas y aplica la política; índice único parcial reemplazado por índice no único con migración; tests core+PG concurrencia (tope no superado; revoke-oldest y reject); etiqueta opcional de dispositivo en list-sessions; README | 6c83e7b |
+| T22 | S11, S13, S18 | P0 | T13, T17 | por asignar | Corregir el deadlock intermitente 40P01 del bench mixto PostgreSQL (login con FOR UPDATE de usuario + auditoría con FKs a compañía vs operaciones de compañía con FOR UPDATE + FKs a usuario): lock-strength/orden consistente sin debilitar exclusión escritor-escritor, test de concurrencia real que lo reproduzca sin deadlock, suites de cupos/ownership/auditoría verdes, bench postgres 1k sin errores | — |
 
 ## Log
 
@@ -756,3 +757,20 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
   + cripto de referencia + frontera authn/authz/entitlement + `SessionPolicy` + cambios de API T1–T15; core;
   postgres sin claims viejos; node); public-api core suma `createIdentityEngine`. RED core 774/828 (54); GREEN
   core 834/834, postgres 220/220, node 17/17, lint/format exit 0.
+- **L24** — T17 cerrado (commit `39ec595`). S17: suite `engines/identity/bench` (paquete workspace
+  `identity-bench`) con runners separados core / postgres / full (core+postgres+cripto real) / crypto y métricas:
+  ops/s, p50/p95/p99, CPU, memoria, queries por operación (instrumentación por AsyncLocalStorage), conexiones,
+  lock waits muestreados, error rate, tamaño de DB y costo cripto; escenarios parametrizables (users 1k..1M,
+  companies, shape una-empresa-muchas / muchas-empresas-pocas, concurrency, instances con pools separados);
+  setup/teardown de bases descartables; README con comandos exactos y mediciones reales a 1k y 10k (core 3.846
+  ops/s @1k; postgres durable 351.7 ops/s @1k y 290.1 @10k; full 1k con scrypt real login/register p50 ~247ms;
+  crypto scrypt 4.1 ops/s, token issue 93k ops/s), 100k/1M documentados como escenarios ejecutables NO medidos
+  (sin estimaciones); configuración durable (fsync/synchronous_commit on) y etiquetado NO DURABLE si se detectara.
+- **L25** — Hallazgo de T17: deadlock intermitente SQLSTATE 40P01 en la corrida mixta PostgreSQL 1k (1 error
+  de login / 1200, 0.08%; dos corridas siguientes con 0 errores). Causa esperada: login toma `FOR UPDATE` sobre
+  la fila de usuario (`UserUnitOfWork`) y las operaciones de compañía toman `FOR UPDATE` sobre la fila de
+  compañía (`CompanyUnitOfWork`); la auditoría aceptada dentro de la transacción inserta en `security_audit`
+  con FKs a user y company (KEY SHARE en la otra fila) → ciclo user→company vs company→user. Se abre T22 (P0,
+  bloqueante de cierre) para reproducir con test de concurrencia real, corregir con lock-strength/orden
+  consistente (p.ej. `FOR NO KEY UPDATE` en locks que no cambian claves, verificado contra la matriz de locks
+  de PostgreSQL) sin debilitar exclusión escritor-escritor, y re-verificar el bench postgres 1k sin errores.
