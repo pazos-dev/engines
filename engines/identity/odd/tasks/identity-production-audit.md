@@ -513,7 +513,7 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
 | T3  | S2, S3, S8 | P0 | T2 | por asignar | Login rechaza compañía no activa; ValidateCompanyContext (sesión + usuario + membresía activa + compañía activa + permisos); revocación de sesiones en SuspendMember/RemoveMember y Suspend/ArchiveCompany; use cases de suspender/eliminar usuario con anonimización D41 y revocación D33; tests core+PG concurrencia | — |
 | T4  | S3, S10 | P0 | T2 | por asignar | ChangePassword en UoW+lock (hash+revocación); VerifyEmail claim+update en una tx; ChangeActiveCompany revalida membership/company dentro del lock; retirado PgSessionRepository.update sin guard; tests concurrencia PG | — |
 | T5  | S4 | P0 | — | por asignar | D34 completo con política configurable y backoff progresivo; chequeo antes del KDF; contador atómico bajo lock; reset en éxito; error opaco; contrato rate-limit host documentado; tests unit+PG concurrencia | ccc826d |
-| T6  | S5 | P0 | — | por asignar | Paquete de referencia ScryptPasswordHasher+CryptoTokenGenerator conformes a los contratos (params, salt, formato, tiempo constante, rehash, decoy, límites, concurrencia, CSPRNG y digest); README/ejemplos; tests | — |
+| T6  | S5 | P0 | — | por asignar | Paquete de referencia ScryptPasswordHasher+CryptoTokenGenerator conformes a los contratos (params, salt, formato, tiempo constante, rehash, decoy, límites, concurrencia, CSPRNG y digest); README/ejemplos; tests | 5ce3fd4 |
 | T7  | S6 | P0 | T2 | por asignar | PgAuditWriter + wiring de los eventos sensibles listados; aceptadas en tx y rechazos durables; sin secretos; correlación; retención/índices revisados; tests PG | — |
 | T8  | S14 | P0 | — | por asignar | migrateSchema con tabla de versiones y advisory lock; migraciones forward transaccionales/idempotentes; 135-session-ending como migración; compat una versión atrás; migración settings/permisos; tests de upgrade con datos; nada destructivo automático | — |
 | T9  | S7 | P1 | T8 | por asignar | Tabla+puerto idempotencia con alcance operation/company/actor, hash de payload, conflicto por datos distintos, atómica con la operación, expiración/limpieza, respuesta sin secretos; integrada en inviteMember, acceptInvitation, transferOwnership, revokeSession (+evaluar register/createCompany); tests concurrencia | — |
@@ -591,3 +591,10 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
   `failed_attempts` no se escriben (docs fuera de superficie; se corrige en T16/T20); sin `lockCapMs` (tipo
   de tres campos); un bloqueado no paga KDF (tradeoff anti-DoS documentado, el timing revela bloqueo; rate
   limiting es del host); ChangePassword/ResetPassword no limpian el lock (expira por cap).
+- **L9** — T6 cerrado (commit `5ce3fd4`). Nuevo paquete `@pazos-dev/identity-node`:
+  `ScryptPasswordHasher` (scrypt async de `node:crypto`, `SCRYPT_PARAMETERS` del core N=2^15 r=8 p=1,
+  salt 16 B, formato `scrypt$N$r$p$salt$hash`, `verify` con `timingSafeEqual` y params guardados,
+  `needsRehash`, `decoyHash` sin caché, `MAX_PASSWORD_LENGTH=512`, cola FIFO de concurrencia acotada,
+  `maxmem` explícito) y `CryptoTokenGenerator` (32 bytes CSPRNG base64url → token; sha-256 base64url →
+  digest). RED 3 fallos; GREEN node 17/17, typecheck/build/lint/format exit 0; `pnpm install` agregó solo el
+  importador del paquete. Nota: `TokenGenerator` no define helper de comparación (no se agregó).
