@@ -1,6 +1,7 @@
 import type { Membership } from "../../domain/membership/index.js";
 import type { CompanyId } from "../../domain/shared/index.js";
 import { MembershipManagementError } from "./errors.js";
+import { SeatRules } from "./seat-rules.js";
 import type { MembershipRepository, PendingInvitationReader, SeatLimitReader } from "./ports.js";
 
 /**
@@ -61,7 +62,7 @@ export async function readCompanySeats(
  * compania no tiene lugar para nadie y el mismo error lo dice.
  */
 export function requireAvailableSeat(seats: CompanySeats): void {
-  if (seats.occupied >= seats.maxUsers) {
+  if (!SeatRules.hasRoomForAnother(seats)) {
     throw MembershipManagementError.seatLimitReached(seats.maxUsers);
   }
 }

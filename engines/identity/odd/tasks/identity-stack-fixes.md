@@ -58,23 +58,23 @@ incluidos por la elección "Unión completa" del usuario.
 
 ## Tasks
 
-| ID  | S#                                                               | Ruta                        | Slice (wt/identity-N → PR)    | Estado    | Commit                   |
-| --- | ---------------------------------------------------------------- | --------------------------- | ----------------------------- | --------- | ------------------------ |
-| T1  | S8, S21                                                          | inline                      | 14 → PR 14                    | hecho     | b0d3329 + 2a6e8ea        |
-| T2  | S17 (actor remove)                                               | inline                      | 15 → PR 15                    | hecho     | 5ac1e7c + 7827734        |
-| T3  | S10                                                              | inline                      | 18 → PR 18                    | hecho     | 1899933                  |
-| T4  | S9, S16, S15 (dominio)                                           | worker                      | 19 → PR 19                    | hecho     | d9bae00                  |
-| T5  | S11, S12, S15 (puertos)                                          | worker                      | 20 → PR 20                    | hecho     | f6ab8d7                  |
-| T6  | S4, S14 (core), S3 (puertos), S15                                | worker                      | 22 → PR 22                    | hecho     | c2e3549 + 965748c        |
-| T7  | S2 (core), S13 (productor + gate)                                | inline after worker failure | 23 → PR 23                    | hecho     | c493c47 + docs follow-up |
-| T8  | S1 (core), S19 (puerto)                                          | inline after worker failure | 24 → PR 24                    | hecho     | 533e062                  |
-| T9  | S5, S17 (suspend), S7 (puerto), S19 (uso)                        | inline after worker failure | 25 → PR 25                    | hecho     | 7e1373d                  |
-| T10 | S18 (contexto del guard)                                         | inline                      | 26 → PR 26                    | pendiente | —                        |
-| T11 | S18, S6                                                          | worker                      | 27 → PR 27                    | pendiente | —                        |
-| T12 | S5, S7                                                           | worker                      | 28 → PR 28                    | pendiente | —                        |
-| T13 | S1 (test), S2 (SQL), S3, S6, S7 (SQL+índice), S14 (FK), S19, S20 | worker                      | 30 → PR 30                    | pendiente | —                        |
-| T14 | todos                                                            | inline                      | rebase + push por slice       | pendiente | —                        |
-| T15 | todos                                                            | inline                      | verificación final de la pila | pendiente | —                        |
+| ID  | S#                                                               | Ruta                        | Slice (wt/identity-N → PR)    | Estado    | Commit                      |
+| --- | ---------------------------------------------------------------- | --------------------------- | ----------------------------- | --------- | --------------------------- |
+| T1  | S8, S21                                                          | inline                      | 14 → PR 14                    | hecho     | b0d3329 + 2a6e8ea           |
+| T2  | S17 (actor remove)                                               | inline                      | 15 → PR 15                    | hecho     | 5ac1e7c + 7827734           |
+| T3  | S10                                                              | inline                      | 18 → PR 18                    | hecho     | 1899933                     |
+| T4  | S9, S16, S15 (dominio)                                           | worker                      | 19 → PR 19                    | hecho     | d9bae00                     |
+| T5  | S11, S12, S15 (puertos)                                          | worker                      | 20 → PR 20                    | hecho     | f6ab8d7                     |
+| T6  | S4, S14 (core), S3 (puertos), S15                                | worker                      | 22 → PR 22                    | hecho     | c2e3549 + 965748c           |
+| T7  | S2 (core), S13 (productor + gate)                                | inline after worker failure | 23 → PR 23                    | hecho     | c493c47 + docs follow-up    |
+| T8  | S1 (core), S19 (puerto)                                          | inline after worker failure | 24 → PR 24                    | hecho     | 533e062                     |
+| T9  | S5, S17 (suspend), S7 (puerto), S19 (uso)                        | inline after worker failure | 25 → PR 25                    | hecho     | 7e1373d                     |
+| T10 | S18 (contexto del guard)                                         | inline                      | 26 → PR 26                    | hecho     | cfa7391 + 5a09eba + 01fbfa4 |
+| T11 | S18, S6                                                          | worker                      | 27 → PR 27                    | pendiente | —                           |
+| T12 | S5, S7                                                           | worker                      | 28 → PR 28                    | pendiente | —                           |
+| T13 | S1 (test), S2 (SQL), S3, S6, S7 (SQL+índice), S14 (FK), S19, S20 | worker                      | 30 → PR 30                    | pendiente | —                           |
+| T14 | todos                                                            | inline                      | rebase + push por slice       | pendiente | —                           |
+| T15 | todos                                                            | inline                      | verificación final de la pila | pendiente | —                           |
 
 ## Log
 
@@ -179,3 +179,7 @@ del padre)` para no repetir commits ya absorbidos, y nunca enmascarar exits con 
   `CompanyUnitOfWork.run`; S19 quedó preparado con `MembershipInsertion` (`inserted | alreadyExists`) y
   el fake/test de contrato. Commit `533e062`; lint, format y diff-check verdes. El SQL de `moveCompany` y
   el mapeo del outcome en `AddMember` quedan para T9/T13.
+- **L16** — T10 quedó integrado en `wt/identity-26` sobre T9 mediante `cfa7391`, `5a09eba` y
+  `b2ca597`; el rebase requirió conservar el guard uniforme `InactiveActorError` de T2/T9. El único
+  pin heredado de ownership se actualizó en `01fbfa4`. La suite quedó en 481/481; diff-check, lint y
+  format raíz verdes. Pendiente: assess nativo del candidato T10.

@@ -156,6 +156,19 @@ test("a role with members is not deleted, and the refusal says how many", () => 
   );
 });
 
+test("a system role with members is refused as a system role, not as a role in use", () => {
+  const owner = aRole({ name: "owner", isSystem: true });
+
+  assert.throws(
+    () => owner.assertCanBeDeleted(3),
+    (error) => {
+      assert.ok(error instanceof RoleError);
+      assert.equal(error.name, "SystemRoleNotDeletableError");
+      return true;
+    },
+  );
+});
+
 test("a role nobody uses can be deleted", () => {
   assert.doesNotThrow(() => aRole().assertCanBeDeleted(0));
 });

@@ -2,6 +2,7 @@ import { MembershipId } from "../shared/value-objects/membership-id.js";
 import { RoleId } from "../shared/value-objects/role-id.js";
 import { Membership } from "./membership.js";
 import { OwnershipError } from "./ownership-errors.js";
+import { OwnershipRules } from "./ownership-rules.js";
 
 export interface CompanyMembershipsProps {
   readonly memberships: readonly Membership[];
@@ -38,7 +39,9 @@ export class CompanyMemberships {
   }
 
   get activeOwners(): readonly Membership[] {
-    return this.memberships.filter((membership) => this.isActiveOwner(membership));
+    return this.memberships.filter((membership) =>
+      OwnershipRules.isActiveOwner(membership, this.ownerRoleId),
+    );
   }
 
   find(membershipId: MembershipId): Membership | undefined {
@@ -55,7 +58,7 @@ export class CompanyMemberships {
   leave(membershipId: MembershipId): CompanyMemberships {
     const membership = this.require(membershipId);
 
-    if (this.isActiveOwner(membership) && this.activeOwners.length === 1) {
+    if (OwnershipRules.isLastActiveOwner(membership, this.ownerRoleId, this.activeOwners.length)) {
       throw OwnershipError.lastActiveOwnerCannotLeave();
     }
 
@@ -75,16 +78,10 @@ export class CompanyMemberships {
       throw OwnershipError.inactiveActor();
     }
 
-    if (this.isOwner(target)) {
-      if (!this.isOwner(actor)) {
-        throw OwnershipError.adminCannotChangeOwner();
-      }
+    if (OwnershipRules.isOwner(target, this.ownerRoleId)) {
+      this.assertActorGovernsOwners(actor);
 
-      if (!this.isActiveOwner(actor)) {
-        throw OwnershipError.inactiveActorCannotChangeOwner();
-      }
-
-      if (this.isActiveOwner(target) && this.activeOwners.length === 1) {
+      if (OwnershipRules.isLastActiveOwner(target, this.ownerRoleId, this.activeOwners.length)) {
         throw OwnershipError.lastActiveOwnerCannotBeRemoved();
       }
     }
@@ -97,19 +94,13 @@ export class CompanyMemberships {
     const target = this.require(membershipId);
     const actor = this.require(actorMembershipId);
 
-    if (!this.isOwner(target)) {
+    if (!OwnershipRules.isOwner(target, this.ownerRoleId)) {
       throw OwnershipError.notAnOwner(target.id);
     }
 
-    if (!this.isOwner(actor)) {
-      throw OwnershipError.adminCannotChangeOwner();
-    }
+    this.assertActorGovernsOwners(actor);
 
-    if (!this.isActiveOwner(actor)) {
-      throw OwnershipError.inactiveActorCannotChangeOwner();
-    }
-
-    if (this.isActiveOwner(target) && this.activeOwners.length === 1) {
+    if (OwnershipRules.isLastActiveOwner(target, this.ownerRoleId, this.activeOwners.length)) {
       throw OwnershipError.lastActiveOwnerCannotBeDemoted();
     }
 
@@ -128,7 +119,7 @@ export class CompanyMemberships {
     const actor = this.require(actorMembershipId);
     const target = this.require(toMembershipId);
 
-    if (!this.isActiveOwner(actor)) {
+    if (!OwnershipRules.canGovernOwners(actor, this.ownerRoleId)) {
       throw OwnershipError.transferRequiresOwner();
     }
 
@@ -136,7 +127,7 @@ export class CompanyMemberships {
       throw OwnershipError.transferTargetNotActive();
     }
 
-    if (this.isOwner(target)) {
+    if (OwnershipRules.isOwner(target, this.ownerRoleId)) {
       throw OwnershipError.transferTargetAlreadyOwner();
     }
 
@@ -145,12 +136,20 @@ export class CompanyMemberships {
     );
   }
 
-  private isOwner(membership: Membership): boolean {
-    return membership.hasRole(this.ownerRoleId);
-  }
+  /**
+   * La negativa del que no manda sobre el owner (D22): un owner suspendido conserva el rol, pero el
+   * mando exige estar activo, y un `admin` no toca al owner.
+   */
+  private assertActorGovernsOwners(actor: Membership): void {
+    if (OwnershipRules.canGovernOwners(actor, this.ownerRoleId)) {
+      return;
+    }
 
-  private isActiveOwner(membership: Membership): boolean {
-    return membership.isActive && this.isOwner(membership);
+    if (OwnershipRules.isInactiveOwner(actor, this.ownerRoleId)) {
+      throw OwnershipError.inactiveActorCannotChangeOwner();
+    }
+
+    throw OwnershipError.adminCannotChangeOwner();
   }
 
   private require(membershipId: MembershipId): Membership {

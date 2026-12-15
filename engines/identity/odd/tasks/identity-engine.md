@@ -675,3 +675,43 @@ Tablas (12 + auditoría): `user`, `credential`, `session`, `company`, `membershi
   - API pública: `AddMember`, `LeaveCompany`, `MembershipManagementError`, `RemoveMember`, `SuspendMember`,
     `TransferOwnership`, y el puerto `PendingInvitationReader`. Gate verificado: `pnpm check`
     (identity-core **383 pruebas**, 1461 en el monorepo), `pnpm lint` exit 0, `pnpm format:check` exit 0.
+
+- **L26** (2026-12-13, T11 primera mitad en la rama `feat/identity-authorization`, worker + auditoría y
+  corrección del padre): `GetEffectivePermissions`, `PermissionContext`, `Authorization.can/require` y
+  `PlanPermissionSync`.
+  - El contexto se resuelve **una vez por request** (D27/L11): unión de roles de la membresía ∩ catálogo
+    menos lo desactivado por la compañía. Una membresía no activa resuelve conjunto vacío; un contexto
+    vacío es válido y niega todo.
+  - `can` responde booleano y `require` tira `PermissionDeniedError` **nombrando sólo la clave**; una clave
+    que el catálogo no registra responde `false` en vez de tirar, así una fila vieja no rompe un request.
+  - `PlanPermissionSync` calcula el plan de D28 (insert/update/retire/reassign) y nada más: el SQL y la
+    transacción son T14.
+  - **Auditoría de `if` en el código entregado** (pedido del humano): la política estaba en ramas
+    sueltas. En esta misma tarea se corrigió antes de commitear: `PermissionRules.grants(catalog,
+    disabled, key)` reemplaza el `if (!catalog.has(...) || disabled.has(...)) continue` del contexto, y
+    `SyncRules.decidesInsert/decidesUpdate/decidesRetire` reemplazan la clasificación imperativa del plan.
+    El resto de la auditoría (cuatro sitios de dominio) va en la PR siguiente.
+  - API pública: `Authorization`, `AuthorizationError`, `GetEffectivePermissions`, `PermissionContext`,
+    `PlanPermissionSync`. Gate verificado: `pnpm check` (identity-core **428 pruebas**), `pnpm lint`
+    exit 0, `pnpm format:check` exit 0.
+
+- **L27** (2026-12-13, auditoría de política en `if` sueltos, pedida por el humano): se revisó todo lo
+  entregado buscando reglas de negocio decididas por ramas sueltas en vez de por predicados con nombre.
+  Criterio aplicado: `if (!Rules.isX(...)) throw` **está bien** (la regla decide, la entidad tira); lo que
+  está mal es la **cadena de condiciones que decide política** dentro de un agregado o un caso de uso.
+  - **Corregido en T11 antes de commitear**: `PermissionRules.grants` (contexto) y `SyncRules.decides*`
+    (plan de sincronización).
+  - **Corregido en esta PR**: `OwnershipRules` (`isOwner`, `isActiveOwner`, `isLastActiveOwner`,
+    `isInactiveOwner`, `canGovernOwners`) reemplaza diez condiciones de D22 repartidas en cuatro métodos de
+    `CompanyMemberships`; `RoleRules.deletionVerdict` reemplaza el par `isSystem`/`memberCount` de D20;
+    `PermissionRules.resolvesNoPermissions` reemplaza el `||` de "membresía inactiva o sin roles" (D27/L15);
+    `SeatRules.hasRoomForAnother` nombra el borde del cupo ("igual al límite no entra nadie").
+  - **Queda inline a propósito, con razón**: `assertHasActiveOwner` (`length === 0`, una condición sobre una
+    propiedad derivada y un solo error), `!target.isActive` en la transferencia (es un estado de la
+    membresía, no una decisión de ownership), y los chequeos de **forma** en constructores (`Number.isInteger`,
+    `Array.isArray`) que son guardas de tipo, no política.
+  - **Invitation y Session no se tocaron**: sus tres y dos ramas preguntan a `isExpiredAt` y a
+    `Rules.canTransition`, que ya son predicados con nombre; lo que había era repetición de una guarda, no
+    política anónima.
+  - Evidencia: **430/430 pruebas** antes y después (428 + 2 de precedencia de veredictos), sin tocar ninguna
+    prueba existente. Gate: `pnpm lint` exit 0, `pnpm format:check` exit 0.
