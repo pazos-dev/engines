@@ -521,7 +521,7 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
 | T11 | S9 | P1 | T2 | por asignar | Persistir accepted_at/revoked_at/invited_by_user_id; revalidar roles y permisos del rol al reenviar y aceptar; rechazo de rol ajeno/eliminado; anti-apropiación de cuenta existente; duplicados; tests core+PG concurrencia | 8ce5344 |
 | T12 | S10 | P1 | — | por asignar | Puerto COUNT especializado (active+suspended) + pending count; readCompanySeats sin hidratar; lock y maxUsers dentro del lock; índices; tests contrato+concurrencia PG; sin contadores materializados | 14228bb |
 | T13 | S11, S12, S13 | P1 | T12 | por asignar | Diffs incrementales membership_role/role_permission; batch de memberships; N+1/redundancias; paginación; statement_timeout/transacción anidada explícita/retry transitorio/orden de locks; índices; EXPLAIN ANALYZE antes/después; tests | ed491a1 |
-| T14 | S15 | P1 | T8, T9 | por asignar | Barridos configurables por lotes (sesiones vencidas/revocadas, invitaciones vencidas, challenges consumidos, idempotencia expirada, auditoría por antigüedad); tests; host-driven | — |
+| T14 | S15 | P1 | T8, T9 | por asignar | Barridos configurables por lotes (sesiones vencidas/revocadas, invitaciones vencidas, challenges consumidos, idempotencia expirada, auditoría por antigüedad); tests; host-driven | ae7d3e5 |
 | T15 | S12 | P1 | T2, T13 | por asignar | Resolución de permisos una vez por request; proyección/consulta agregada si hace falta; caché request-scoped opcional; guía de revocación multi-instancia; sin Redis; tests de no-stale | — |
 | T16 | S19 | P1 | T1, T3, T10 | por asignar | createIdentityEngine real; DTOs de vista sin hashes; paginación; README raíz/paquetes y ejemplo; compat de versiones; public-api tests actualizados | — |
 | T17 | S17 | P2 | T13 | por asignar | bench reproducible (core/postgres/full), escenarios 1k..1M, concurrencia/multi-instancia, métricas pedidas, configs no durables etiquetadas, antes/después | — |
@@ -726,3 +726,15 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
   0.140ms/Bitmap Index Scan; `revokeByCompany` 28.013ms Seq Scan (76k filtradas) → 11.998ms Bitmap Index
   Scan; listado paginado top-N 0.513ms; seat count sin cambio (índice existente). RED core 800/801, postgres
   tests nuevos; GREEN core 804/804, postgres 210/210, lint/format exit 0.
+- **L21** — T14 cerrado (commit `ae7d3e5`). S15/A14: módulo `application/maintenance` con casos de uso
+  `PurgeEndedSessions`, `PurgeExpiredInvitations`, `PurgeConsumedChallenges`, `PurgeExpiredIdempotencyKeys`,
+  `PruneSecurityAudit` y `PurgeDeletedAccountSecrets`; config validada (retención ms, batch con límites,
+  `DEFAULT_MAINTENANCE_BATCH_SIZE`, Clock → cutoff) y errores nombrados `MaintenanceError`; puerto
+  `MaintenanceStore` y resumen seguro `{ deleted }`; `PgMaintenanceStore` borra por ctid en lotes con límite
+  parametrizado y transacción por llamada; `PurgeDeletedAccountSecrets` limpia credenciales/challenges/sesiones
+  de usuarios `deleted` preservando usuario anonimizado e historial (D41); migración v8 `maintenance-indexes`
+  (`session_maintenance_idx`, `invitation_maintenance_idx`, `identity_challenge_maintenance_idx`,
+  `security_audit_occurred_at_idx`, `user_deleted_idx`). RED: exports faltantes + migración [1..7]; GREEN core
+  808/808, postgres 218/218, lint/format exit 0. Notas: `PurgeDeletedAccountSecrets` purga inmediato sin esperar
+  cutoff; `PurgeExpiredInvitations` usa `coalesce(accepted_at, revoked_at, expires_at) < cutoff` (no toca
+  pendientes válidas).
