@@ -8,12 +8,14 @@ import {
   RegistrationError,
   User,
 } from "../../dist/index.js";
+import { createIdentityChallengeRepository } from "./challenge-fakes.mjs";
 import {
   buildUser,
   createClock,
   createCredentialRepository,
   createIdGenerator,
   createPasswordHasher,
+  createTokenGenerator,
   createUnitOfWork,
   createUserRepository,
 } from "./fakes.mjs";
@@ -24,8 +26,10 @@ function setup(initialUsers = []) {
     clock: createClock(),
     ids: createIdGenerator("user"),
     hasher: createPasswordHasher(),
+    tokens: createTokenGenerator(),
     users: createUserRepository(initialUsers),
     credentials: createCredentialRepository(),
+    challenges: createIdentityChallengeRepository(),
   };
 }
 
@@ -34,8 +38,10 @@ function register(world, input) {
     world.unitOfWork,
     world.users,
     world.credentials,
+    world.challenges,
     world.hasher,
     world.ids,
+    world.tokens,
     world.clock,
     input,
   );
@@ -115,8 +121,11 @@ test("register answers a result object that carries the status, the user and no 
 
   const result = await register(world, { email: "ana@example.com", password: "correct horse" });
 
-  assert.deepEqual(Object.keys(result), ["status", "user"]);
+  assert.deepEqual(Object.keys(result), ["status", "user", "verificationToken"]);
+  assert.equal(typeof result.verificationToken, "string");
   assert.ok(!JSON.stringify(result).includes("correct horse"));
+  const challenge = world.challenges.forUser(result.user.id, "verify_email")[0];
+  assert.equal(challenge.challenge.tokenHash, await world.tokens.hash(result.verificationToken));
 });
 
 test("register does not trim the password before hashing it", async () => {
@@ -136,6 +145,8 @@ test("register answers alreadyRegistered for an email that is already registered
 
   assert.deepEqual(Object.keys(result), ["status"]);
   assert.equal(result.status, "alreadyRegistered");
+  assert.equal(world.tokens.calls.issue, 0);
+  assert.equal(world.challenges.calls.insert, 0);
 });
 
 test("register treats the same address in another case as already registered", async () => {

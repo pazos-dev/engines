@@ -1,3 +1,4 @@
+import type { ChallengePurpose, IdentityChallenge } from "../../domain/challenge/index.js";
 import type { Credential } from "../../domain/credential/index.js";
 import type { Membership } from "../../domain/membership/index.js";
 import type { CompanyId, Email, UserId } from "../../domain/shared/index.js";
@@ -28,6 +29,12 @@ export type UserInsertion =
  *
  * `insert` escribe y responde que paso. Es un alta y no un upsert: reemplazar a alguien que ya
  * existe por la misma direccion convertiria un choque de identidad en un cambio silencioso de dueno.
+ *
+ * `update` reemplaza un usuario **ya guardado** con el mismo `id`, que es la escritura de las
+ * transiciones que devuelve el agregado: hoy la verificacion de correo (T9). Tampoco es un alta, un
+ * id que no esta no se crea, porque cambiar el estado de alguien que no existe es un hecho que nunca
+ * ocurrio. El adaptador lo resuelve con un `UPDATE ... WHERE id = $1` y lo reporta como error de
+ * invariante si no toco ninguna fila.
  */
 export interface UserRepository {
   findByEmail(email: Email): Promise<User | null>;
@@ -35,6 +42,8 @@ export interface UserRepository {
   findById(userId: UserId): Promise<User | null>;
 
   insert(user: User): Promise<UserInsertion>;
+
+  update(user: User): Promise<void>;
 }
 
 /**
@@ -113,4 +122,58 @@ export interface UserUnitOfWork {
    * bloqueo no es un lugar donde esperar 232 ms.
    */
   runLocked<T>(userId: UserId, work: () => Promise<T>): Promise<T>;
+}
+
+/**
+ * Un desafio guardado junto con el usuario al que pertenece.
+ *
+ * `IdentityChallenge` no lleva `userId`: el agregado es el token, su proposito y su estado, y para
+ * quien se emitio es una relacion de la tabla. El puerto devuelve el par porque el caso de uso
+ * necesita las dos cosas —consumir el desafio y verificar o resetear al usuario— y una segunda
+ * lectura solo para averiguar el dueno seria una consulta de mas (L11).
+ */
+export interface IdentityChallengeRecord {
+  readonly userId: UserId;
+  readonly challenge: IdentityChallenge;
+}
+
+/**
+ * Los desafios de identidad (D31): un solo uso, con proposito, guardados por el hash de su token.
+ *
+ * `findByTokenHash` busca por hash **y** proposito. La misma tabla guarda verificaciones y resets, y
+ * un token de recuperacion presentado como verificacion de correo no tiene que encontrar nada: el
+ * proposito filtra en el adaptador y el agregado lo vuelve a exigir al consumir. Devuelve la fila
+ * tal como esta —consumida o vencida incluidas— porque quien decide si todavia sirve es el agregado,
+ * que es el que tiene la regla del borde del tiempo y la del consumo unico. Sin fila responde
+ * `null`, que no es un error. El token crudo no llega nunca aca: llega su hash, asi que una base
+ * filtrada no entrega enlaces usables.
+ *
+ * `insert` guarda un desafio recien emitido.
+ *
+ * `consumeOnce` reclama el desafio en una sola escritura condicionada por hash, proposito, estado y
+ * vencimiento. Devuelve el registro ya consumido si la base gano la carrera, o `null` si no existe,
+ * ya fue consumido o vencio. El adaptador hace el `UPDATE ... WHERE` y el caso de uso no reconstruye
+ * la garantia con una lectura separada.
+ *
+ * `deleteByUserAndPurpose` borra **todos** los desafios del usuario para ese proposito —consumidos o
+ * no— cuando se emite uno nuevo. Es la regla que impide acumular enlaces de recuperacion vivos: con
+ * dos vivos, el usuario que consumio uno no sabe cual de los dos sigue sirviendo, y quien tenga el
+ * otro conserva una llave. El borrado no pierde historia que sirva: un desafio consumido ya no
+ * concede nada.
+ */
+export interface IdentityChallengeRepository {
+  findByTokenHash(
+    tokenHash: string,
+    purpose: ChallengePurpose,
+  ): Promise<IdentityChallengeRecord | null>;
+
+  insert(record: IdentityChallengeRecord): Promise<void>;
+
+  consumeOnce(
+    tokenHash: string,
+    purpose: ChallengePurpose,
+    now: Date,
+  ): Promise<IdentityChallengeRecord | null>;
+
+  deleteByUserAndPurpose(userId: UserId, purpose: ChallengePurpose): Promise<void>;
 }

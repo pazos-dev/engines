@@ -1,10 +1,16 @@
 import { Credential } from "../../domain/credential/index.js";
-import { Email, UserId } from "../../domain/shared/index.js";
+import { IdentityChallenge } from "../../domain/challenge/index.js";
+import { Email, UserId, VERIFY_EMAIL_TTL_MS } from "../../domain/shared/index.js";
 import { User } from "../../domain/user/index.js";
-import type { Clock, IdGenerator, PasswordHasher } from "../shared/index.js";
+import type { Clock, IdGenerator, PasswordHasher, TokenGenerator } from "../shared/index.js";
 import { RegistrationError } from "./errors.js";
 import { requirePlainPassword } from "./plain-password.js";
-import type { CredentialRepository, UserRepository, UserUnitOfWork } from "./ports.js";
+import type {
+  CredentialRepository,
+  IdentityChallengeRepository,
+  UserRepository,
+  UserUnitOfWork,
+} from "./ports.js";
 
 /** Lo que pide el host para dar de alta a alguien: la contrasena en texto plano. */
 export interface RegisterInput {
@@ -22,10 +28,13 @@ export interface RegisterInput {
  * mismo en los dos casos (la doctrina que `RequestPasswordReset` formaliza en T9).
  *
  * `registered` lleva un objeto propio y no la entidad suelta: los eventos de dominio de T13
- * (`UserRegistered`) entran aca sin cambiar la firma del caso de uso ni la de quien lo llama.
+ * (`UserRegistered`) entran aca sin cambiar la firma del caso de uso ni la de quien lo llama. El
+ * token crudo de verificacion solo sale por este resultado para que el host lo transporte; nunca se
+ * guarda ni se envia desde el core.
  */
 export type RegistrationResult =
-  { readonly status: "registered"; readonly user: User } | { readonly status: "alreadyRegistered" };
+  | { readonly status: "registered"; readonly user: User; readonly verificationToken: string }
+  | { readonly status: "alreadyRegistered" };
 
 /**
  * Alta de un usuario: la persona, su correo normalizado y su credencial (S5, S8).
@@ -40,14 +49,10 @@ export type RegistrationResult =
  *    hashear despues dejaria que el tiempo total de la respuesta conteste la pregunta que el
  *    resultado ya no contesta, y un oraculo por reloj es tan util como uno por error. Tambien deja
  *    el costo de scrypt afuera de la transaccion (L11).
- * 4. La consulta de existencia y las dos escrituras corren adentro de **una** unidad de trabajo: el
- *    chequeo, el usuario y la credencial son una sola operacion, no tres. La consulta sigue sin ser
- *    la garantia —esa es el unico de D35— pero ahora el que decide la carrera y el que escribe ven
- *    la misma transaccion.
- * 5. El usuario y su credencial se escriben juntos. Un corte en el medio revierte la transaccion
- *    entera: no queda un usuario sin contrasena que no puede entrar y que ningun alta posterior
- *    repara (S11). El unico de D35 se sigue mapeando a `alreadyRegistered`, el mismo resultado que
- *    el chequeo previo, porque para quien llama son el mismo hecho.
+ * 4. La consulta de existencia y las tres escrituras corren adentro de **una** unidad de trabajo: el
+ *    chequeo, el usuario, la credencial y el challenge de verificacion son una sola operacion.
+ * 5. El usuario, su credencial y el challenge `verify_email` se escriben juntos. Un corte en el medio
+ *    revierte la transaccion entera; el token crudo solo se devuelve despues de insertar el hash.
  */
 export class Register {
   private constructor() {}
@@ -56,8 +61,10 @@ export class Register {
     unitOfWork: UserUnitOfWork,
     users: UserRepository,
     credentials: CredentialRepository,
+    challenges: IdentityChallengeRepository,
     hasher: PasswordHasher,
     ids: IdGenerator,
+    tokens: TokenGenerator,
     clock: Clock,
     input: RegisterInput,
   ): Promise<RegistrationResult> {
@@ -85,16 +92,26 @@ export class Register {
         return { status: "alreadyRegistered" };
       }
 
+      const issued = await tokens.issue();
+      const now = clock.now();
       await credentials.save(
         new Credential({
           userId: user.id,
           passwordHash,
           algorithm: hasher.algorithm,
-          updatedAt: clock.now(),
+          updatedAt: now,
         }),
       );
+      await challenges.insert({
+        userId: user.id,
+        challenge: new IdentityChallenge({
+          tokenHash: issued.tokenHash,
+          purpose: "verify_email",
+          expiresAt: new Date(now.getTime() + VERIFY_EMAIL_TTL_MS),
+        }),
+      });
 
-      return { status: "registered", user };
+      return { status: "registered", user, verificationToken: issued.token };
     });
   }
 }
