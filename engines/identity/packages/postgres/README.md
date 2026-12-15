@@ -146,8 +146,10 @@ con `23503`.
 
 ## Archivos del esquema
 
-Una creación por concepto y en orden de dependencia. Los números son **orden de aplicación, no
-versiones**: `010` va antes que `020` porque el segundo usa lo que crea el primero.
+Una creación por concepto y en orden de dependencia. Los números de archivo son **orden de aplicación
+del SQL**: `010` va antes que `020` porque el segundo usa lo que crea el primero. Las versiones de
+migración son otra cosa y viven en `src/migrations/`: `1` es el baseline anterior a
+`135-session-ending.sql` y `2` es ese delta.
 
 | Archivo | Qué crea |
 | --- | --- |
@@ -164,16 +166,22 @@ versiones**: `010` va antes que `020` porque el segundo usa lo que crea el prime
 | `110-invitation.sql` | `invitation`, su único de token y el índice parcial de pendientes. |
 | `120-identity-challenge.sql` | `identity_challenge`, con el par `(token_hash, purpose)` como clave. |
 | `130-session.sql` | `session`, el único de token y el único parcial de S7 (una sesión viva por usuario). |
+| `135-session-ending.sql` | `closed_at`, la restricción de final y el único parcial que mira las dos columnas; es el delta de la versión 2. |
 | `140-security-audit.sql` | `security_audit` (D37), con las dos claves foráneas que sostienen D41. |
 
 ## Creación y teardown
 
 ```ts
 import { Pool } from "pg";
-import { createSchema, dropSchema } from "@pazos-dev/identity-postgres";
+import {
+  createSchema,
+  dropSchema,
+  migrateSchema,
+} from "@pazos-dev/identity-postgres";
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
-await createSchema(pool); // devuelve los quince archivos aplicados, en orden
+await migrateSchema(pool); // aplica o adopta las versiones pendientes, en orden
+await createSchema(pool); // creación limpia para tests/fresh: devuelve los quince archivos
 await dropSchema(pool); // devuelve las trece tablas tiradas, en orden inverso
 ```
 
@@ -181,25 +189,41 @@ await dropSchema(pool); // devuelve las trece tablas tiradas, en orden inverso
   medio esquema.
 - Se niega a correr si alguna de las trece tablas ya existe (`SCHEMA_ALREADY_PRESENT`, nombrando la
   primera que encuentra). Crear un esquema sobre otro tiene que fallar en voz alta, porque un no-op en
-  silencio no se puede distinguir de una base a medio crear.
-- `dropSchema` tira las tablas en orden inverso al de creación, después la función y el dominio, también
-  en una transacción. Es idempotente: sobre una base limpia no hace nada y no falla. Sin el orden inverso
-  el primer `drop` chocaría con una clave foránea, así que el orden es la prueba de que las dependencias
-  están bien declaradas.
-- Con un `Pool` las dos toman una conexión y la devuelven, también cuando fallan. `begin` y `commit`
+  silencio no se puede distinguir de una base a medio crear. Después de `createSchema`, `migrateSchema`
+  adopta el esquema como legado y no vuelve a aplicar nada.
+- `dropSchema` tira las tablas en orden inverso al de creación, después la función, el dominio y el libro
+  mayor de migraciones, también en una transacción. Es idempotente: sobre una base limpia no hace nada y
+  no falla. Sin el orden inverso el primer `drop` chocaría con una clave foránea, así que el orden es la
+  prueba de que las dependencias están bien declaradas.
+- Con un `Pool` las tres toman una conexión y la devuelven, también cuando fallan. `begin` y `commit`
   enviados a un pool pueden caer en dos conexiones distintas.
 - Un archivo cuyo nombre no respeta `NNN-topic.sql` se rechaza antes de tocar la base, y un
   **meta-comando de psql** (`\set`, `\ir`, …) también: el cliente de node-postgres no los entiende, así
   que un archivo que los use no crearía el esquema y el error aparecería lejos de su causa. Los dos
   rechazos son `SCHEMA_FILE_INVALID`.
-- El paquete nunca crea el esquema al importarse. Si el anfitrión prefiere su propia herramienta, los
-  archivos SQL son válidos para cualquier runner que respete el orden.
+- El paquete nunca migra ni crea el esquema al importarse. Si el anfitrión prefiere su propia
+  herramienta, los archivos SQL son válidos para cualquier runner que respete el orden.
 
-### Por qué no hay registro de versiones
+### Migraciones versionadas
 
-Nada está desplegado y el esquema es una **creación**, no un historial: un registro con checksums
-resolvería un problema que todavía no existe. La primera migración nace cuando la primera versión
-publicada tenga que cambiar.
+`migrateSchema` implementa S14/A10 con dos versiones hacia adelante: la `1` es el baseline (todo lo
+anterior a `135-session-ending.sql`) y la `2` es ese delta. `SCHEMA_MIGRATIONS` expone la lista ordenada
+con `version`, `name`, `sql` y `checksum` sha-256; el SQL sigue saliendo de `src/schema/`.
+
+- Toma un **advisory lock** de sesión durante toda la corrida, así dos procesos que migran a la vez se
+  serializan y cada versión se aplica una sola vez.
+- Crea `schema_migration (version, name, checksum, applied_at)` si falta y aplica cada pendiente en su
+  propia transacción junto con su fila del libro mayor: una migración a medias no deja registro.
+- Una segunda corrida no aplica nada y devuelve `[]`.
+- Si un checksum registrado no coincide con el del binario, rechaza con `SchemaMigrationError` y código
+  `SCHEMA_MIGRATION_CHECKSUM_MISMATCH`: una migración ya aplicada no se reescribe en silencio.
+- Una base creada por el `createSchema` anterior (las trece tablas, sin `schema_migration`) se **adopta**
+  registrando las versiones cuyo estado ya tiene; si tenía el baseline sin `135`, solo se le aplica la
+  versión 2 conservando las filas. Un esquema a medias, una versión desconocida o una forma de `session`
+  que no se reconoce fallan cerrado con `SchemaMigrationError` y código
+  `SCHEMA_MIGRATION_STATE_UNKNOWN`.
+- No hay migraciones destructivas automáticas al importar ni al inicializar el paquete: el host decide
+  cuándo llamar a `migrateSchema`.
 
 ## Decisiones que un revisor va a querer discutir
 
@@ -235,10 +259,13 @@ PostgreSQL 14 o superior, sin extensiones. El disparador está en `plpgsql`, que
 
 Cuatro clases de prueba y ninguna se saltea en silencio:
 
-- **Contrato estático** (`tests/schema-files.test.mjs`, `tests/public-api.test.mjs`): que los catorce
+- **Contrato estático** (`tests/schema-files.test.mjs`, `tests/public-api.test.mjs`): que los quince
   archivos se lean en orden, que cada tabla se cree después de las que referencia, que el teardown tire
   todo en orden inverso, que no haya meta-comandos y que las claves de D35 estén declaradas en el código
   —no en un comentario—.
+- **Migraciones** (`tests/migrations.test.mjs`): libro mayor y checksums, re-ejecución sin cambios,
+  concurrencia con advisory lock, upgrade con filas sembradas, adopción de una base legada, deriva de
+  checksum y rechazo de estados parciales o desconocidos.
 - **Integración contra PostgreSQL real** (`tests/schema.test.mjs`, `tests/tenancy.test.mjs`): una base
   descartable por prueba. Se crea el esquema, se intenta **violar** D35 y se afirma que la base rechaza
   con el código correcto: una membresía de la compañía A con un rol de la compañía B, dos membresías del
