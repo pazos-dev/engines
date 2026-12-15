@@ -11,7 +11,11 @@ import {
 } from "./company-fakes.mjs";
 import { createClock, createIdGenerator, createSessionRepository } from "./fakes.mjs";
 import { createRoleReader } from "./role-reader-fakes.mjs";
-import { createPendingInvitationReader, createSeatLimitReader } from "./seat-fakes.mjs";
+import {
+  createPendingInvitationReader,
+  createSeatLimitReader,
+  createSeatUsageQueries,
+} from "./seat-fakes.mjs";
 
 const COMPANY = "company-1";
 const OWNER_ROLE = "r-owner";
@@ -42,11 +46,13 @@ function setup({ maxUsers = 10, memberships = [], pending = 0, barrier, roles, a
     userId: OWNER_USER,
     roleIds: [OWNER_ROLE],
   });
+  const membershipRepository = createMembershipRepository([owner, ...memberships], { journal });
   const world = {
     journal,
     ids: createIdGenerator("id"),
     clock: createClock(),
-    memberships: createMembershipRepository([owner, ...memberships], { journal }),
+    memberships: membershipRepository,
+    membershipExistence: membershipRepository,
     sessions: createSessionRepository(),
     roles: createRoleReader(
       roles ?? [{ id: OWNER_ROLE }, { id: "r-member" }, { id: "r-accountant" }],
@@ -55,6 +61,12 @@ function setup({ maxUsers = 10, memberships = [], pending = 0, barrier, roles, a
     catalog: CATALOG,
     unitOfWork: createCompanyUnitOfWork({ journal, barrier }),
     seats: createSeatLimitReader(maxUsers, { journal }),
+    seatUsage: createSeatUsageQueries(
+      (companyId) =>
+        membershipRepository.all().filter((m) => m.companyId.equals(companyId) && m.occupiesSeat)
+          .length,
+      { journal },
+    ),
     invitations: createPendingInvitationReader(pending, { journal }),
     actor: actor ?? { companyId: COMPANY, userId: OWNER_USER, membershipId: OWNER_MEMBERSHIP },
   };
@@ -62,8 +74,10 @@ function setup({ maxUsers = 10, memberships = [], pending = 0, barrier, roles, a
   world.add = (input = {}) =>
     AddMember.execute(
       world.memberships,
+      world.membershipExistence,
       world.roles,
       world.seats,
+      world.seatUsage,
       world.invitations,
       world.companyPermissions,
       world.catalog,
@@ -140,8 +154,9 @@ test("addMember resolves the actor and reads the seat limit inside the company l
     `lock:${COMPANY}`,
     "membership.findByCompanyAndUser",
     "seat-limit.maxUsers",
-    "membership.listByCompany",
+    "seat-usage.countOccupied",
     "invitation.countPendingByCompany",
+    "membership.existsByCompanyAndUser",
     "membership.insert",
     `unlock:${COMPANY}`,
   ]);

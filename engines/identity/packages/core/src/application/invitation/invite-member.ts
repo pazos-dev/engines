@@ -14,6 +14,7 @@ import type {
   MembershipRepository,
   PendingInvitationReader,
   SeatLimitReader,
+  SeatUsageQueries,
 } from "../company/index.js";
 import { requireCompanyRoles, requireInvitableRoles } from "../company/role-lookup.js";
 import type { ActorContextPorts, ActorContextProps } from "../authorization/actor-context.js";
@@ -88,10 +89,11 @@ export interface InviteMemberResult {
  *    la compania y su aceptacion no pasa por ninguna regla del ownership —ni la transferencia ni el
  *    ultimo owner activo—, asi que el gobierno se entrega sobre una membresia que existe (T11 persiste
  *    quien invito; hasta entonces la respuesta segura es que no).
- * 5. Se lee `maxUsers` y recien despues se cuentan los asientos: activas + suspendidas +
- *    invitaciones pendientes y vigentes en `now` (S7, D19, D26). La reserva de la que se esta emitiendo
- *    todavia no esta en el conteo, que es lo correcto: el asiento que esta invitacion va a ocupar es el
- *    que se esta preguntando si existe.
+ * 5. Se lee `maxUsers` y recien despues se cuentan los asientos con los puertos de conteo: membresias
+ *    activas y suspendidas + invitaciones pendientes y vigentes en `now` (S7, D19, D26, A9), sin
+ *    hidratar la coleccion de membresias. La reserva de la que se esta emitiendo todavia no esta en el
+ *    conteo, que es lo correcto: el asiento que esta invitacion va a ocupar es el que se esta
+ *    preguntando si existe.
  * 6. Recien entonces se emite el token, se arma la `Invitation` con `INVITATION_TTL_MS` y se escribe.
  *    El dominio recibe el **hash**; el crudo se devuelve al host y no se guarda en ningun lado.
  *
@@ -111,6 +113,7 @@ export class InviteMember {
     memberships: MembershipRepository,
     roles: CompanyRoleReader,
     seats: SeatLimitReader,
+    seatUsage: SeatUsageQueries,
     pendingInvitations: PendingInvitationReader,
     invitations: InvitationRepository,
     companyPermissions: CompanyPermissionRepository,
@@ -168,7 +171,7 @@ export class InviteMember {
 
             const usage = await readCompanySeats(
               seats,
-              memberships,
+              seatUsage,
               pendingInvitations,
               companyId,
               now,

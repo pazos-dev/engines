@@ -26,7 +26,11 @@ import {
   createUserRepository,
 } from "./fakes.mjs";
 import { createRoleReader } from "./role-reader-fakes.mjs";
-import { createPendingInvitationReader, createSeatLimitReader } from "./seat-fakes.mjs";
+import {
+  createPendingInvitationReader,
+  createSeatLimitReader,
+  createSeatUsageQueries,
+} from "./seat-fakes.mjs";
 
 /**
  * El mundo de las invitaciones (D9): dobles funcionales de los puertos, ninguno nuevo de tecnica.
@@ -191,6 +195,7 @@ export function createInvitationWorld({
     { key: "contability.entry.write" },
   ]);
 
+  const membershipRepository = createMembershipRepository([owner, ...memberships], { journal });
   const world = {
     journal,
     clock,
@@ -200,7 +205,8 @@ export function createInvitationWorld({
     tokens: createTokenGenerator(),
     catalog,
     users: createUserRepository(users),
-    memberships: createMembershipRepository([owner, ...memberships], { journal }),
+    memberships: membershipRepository,
+    membershipExistence: membershipRepository,
     roles: createRoleReader(
       roles ?? [{ id: OWNER_ROLE }, { id: "r-member" }, { id: "r-accountant" }],
     ),
@@ -209,6 +215,12 @@ export function createInvitationWorld({
     invitations: createInvitationRepository(invitations, { journal }),
     challenges: createIdentityChallengeRepository(),
     seats: createSeatLimitReader(maxUsers, { journal }),
+    seatUsage: createSeatUsageQueries(
+      (companyId) =>
+        membershipRepository.all().filter((m) => m.companyId.equals(companyId) && m.occupiesSeat)
+          .length,
+      { journal },
+    ),
     unitOfWork: createCompanyUnitOfWork({ journal, barrier }),
     actor: actor ?? { companyId: COMPANY, userId: OWNER_USER, membershipId: OWNER_MEMBERSHIP },
   };
@@ -223,6 +235,7 @@ export function createInvitationWorld({
       world.memberships,
       world.roles,
       world.seats,
+      world.seatUsage,
       world.pendingInvitations,
       world.invitations,
       world.companyPermissions,
@@ -286,6 +299,7 @@ export function createInvitationWorld({
     AcceptInvitation.execute(
       world.users,
       world.memberships,
+      world.membershipExistence,
       world.roles,
       world.owners,
       world.invitations,

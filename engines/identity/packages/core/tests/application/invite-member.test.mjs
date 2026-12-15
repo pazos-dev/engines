@@ -64,7 +64,7 @@ test("inviteMember resolves the actor and reads the seat limit inside the compan
     "membership.findByCompanyAndUser",
     "invitation.findPendingByEmail",
     "seat-limit.maxUsers",
-    "membership.listByCompany",
+    "seat-usage.countOccupied",
     "invitation.countPendingByCompany",
     "invitation.insert",
     `unlock:${COMPANY}`,

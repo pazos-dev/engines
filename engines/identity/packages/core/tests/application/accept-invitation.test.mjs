@@ -105,7 +105,7 @@ test("acceptInvitation runs inside the company lock of the invitation", async ()
     "invitation.findByTokenHash",
     `lock:${COMPANY}`,
     "invitation.findById",
-    "membership.findByCompanyAndUser",
+    "membership.existsByCompanyAndUser",
     "membership.insert",
     "invitation.update",
     `unlock:${COMPANY}`,

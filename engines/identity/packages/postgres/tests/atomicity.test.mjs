@@ -21,6 +21,7 @@ import {
   PgDatabase,
   PgIdentityChallengeRepository,
   PgInvitationRepository,
+  PgMembershipExistenceReader,
   PgMembershipRepository,
   PgRoleRepository,
   PgSessionRepository,
@@ -71,6 +72,7 @@ function adapterOf(pool) {
     sessions: new PgSessionRepository(database),
     companies: new PgCompanyRepository(database),
     memberships: new PgMembershipRepository(database),
+    membershipExistence: new PgMembershipExistenceReader(database),
     roles: new PgRoleRepository(database),
     invitations: new PgInvitationRepository(database),
     challenges: new PgIdentityChallengeRepository(database),
@@ -128,6 +130,7 @@ function accepting(adapter, tokens = adapter.tokens) {
   return AcceptInvitation.execute(
     adapter.users,
     adapter.memberships,
+    adapter.membershipExistence,
     adapter.roles,
     adapter.owners,
     adapter.invitations,

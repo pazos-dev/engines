@@ -27,7 +27,11 @@ import {
   createUserRepository,
 } from "./fakes.mjs";
 import { createRoleReader } from "./role-reader-fakes.mjs";
-import { createPendingInvitationReader, createSeatLimitReader } from "./seat-fakes.mjs";
+import {
+  createPendingInvitationReader,
+  createSeatLimitReader,
+  createSeatUsageQueries,
+} from "./seat-fakes.mjs";
 
 /**
  * Los eventos de la tenencia (T13, D36): alta de compania, suspension, y el ciclo de una membresia.
@@ -46,13 +50,15 @@ const OWNER_ACTOR = { companyId: COMPANY, userId: "user-1", membershipId: "membe
 
 function setup({ companies = [], memberships = [], maxUsers = 10 } = {}) {
   const journal = [];
+  const membershipRepository = createMembershipRepository(memberships, { journal });
 
   return {
     journal,
     clock: createClock(NOW),
     ids: createIdGenerator("id"),
     companies: createCompanyRepository(companies, { journal }),
-    memberships: createMembershipRepository(memberships, { journal }),
+    memberships: membershipRepository,
+    membershipExistence: membershipRepository,
     sessions: createSessionRepository(),
     roles: createRoleRepository(),
     users: createUserRepository([buildUser()]),
@@ -61,6 +67,12 @@ function setup({ companies = [], memberships = [], maxUsers = 10 } = {}) {
     catalog: CATALOG,
     unitOfWork: createCompanyUnitOfWork({ journal }),
     seats: createSeatLimitReader(maxUsers, { journal }),
+    seatUsage: createSeatUsageQueries(
+      (companyId) =>
+        membershipRepository.all().filter((m) => m.companyId.equals(companyId) && m.occupiesSeat)
+          .length,
+      { journal },
+    ),
     invitations: createPendingInvitationReader(0, { journal }),
   };
 }
@@ -135,8 +147,10 @@ test("addMember returns a MemberJoined event for the membership it wrote", async
 
   const { membership, events } = await AddMember.execute(
     world.memberships,
+    world.membershipExistence,
     world.roleReader,
     world.seats,
+    world.seatUsage,
     world.invitations,
     world.companyPermissions,
     world.catalog,

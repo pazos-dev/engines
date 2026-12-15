@@ -11,9 +11,11 @@ import { MembershipManagementError } from "./errors.js";
 import type {
   CompanyRoleReader,
   CompanyUnitOfWork,
+  MembershipExistenceReader,
   MembershipRepository,
   PendingInvitationReader,
   SeatLimitReader,
+  SeatUsageQueries,
 } from "./ports.js";
 import { requireCompanyRoles, requireGrantableRoles } from "./role-lookup.js";
 import { readCompanySeats, requireAvailableSeat } from "./seat-usage.js";
@@ -61,11 +63,11 @@ export interface AddMemberResult {
  * 3. Se valida que cada rol pedido exista en la compania (S17, D35) y que el actor pueda entregarlo:
  *    las claves de cada rol tienen que estar dentro de las suyas (D23) y el rol `owner` exige ser owner
  *    activo (A3). Dar de alta con un rol que el actor no alcanza es la escalada por la puerta del alta.
- * 4. Se lee `maxUsers` y recien despues se cuentan los asientos: activas + suspendidas +
- *    invitaciones pendientes (D19, D26).
+ * 4. Se lee `maxUsers` y recien despues se cuentan los asientos con los puertos de conteo: membresias
+ *    activas y suspendidas + invitaciones pendientes (D19, D26, A9).
  * 5. Se rechaza al usuario que ya tiene membresia en la compania, sin distinguir estado: el unico de
- *    D35 tampoco distingue. La pregunta se contesta con la misma lectura que ya se hizo para contar,
- *    sin una segunda consulta.
+ *    D35 tampoco distingue. La pregunta se contesta con el puerto de existencia, sin hidratar la
+ *    membresia completa.
  * 6. Se rechaza el alta si no queda asiento, con un error con nombre que dice el limite.
  * 7. Recien entonces se escribe, y se escribe una membresia `active` con los roles que el host mando.
  *
@@ -77,8 +79,10 @@ export class AddMember {
 
   static async execute(
     memberships: MembershipRepository,
+    membershipExistence: MembershipExistenceReader,
     roles: CompanyRoleReader,
     seats: SeatLimitReader,
+    seatUsage: SeatUsageQueries,
     invitations: PendingInvitationReader,
     companyPermissions: CompanyPermissionRepository,
     catalog: PermissionCatalog,
@@ -113,9 +117,9 @@ export class AddMember {
         requireGrantableRoles(granted, actor, ownerRoleId);
 
         const now = clock.now();
-        const usage = await readCompanySeats(seats, memberships, invitations, companyId, now);
+        const usage = await readCompanySeats(seats, seatUsage, invitations, companyId, now);
 
-        if (usage.memberships.some((known) => known.userId.equals(userId))) {
+        if (await membershipExistence.existsByCompanyAndUser(companyId, userId)) {
           throw MembershipManagementError.alreadyMember(companyId, userId);
         }
 

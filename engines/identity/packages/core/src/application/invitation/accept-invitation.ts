@@ -19,6 +19,7 @@ import type {
   CompanyOwnerRoleReader,
   CompanyRoleReader,
   CompanyUnitOfWork,
+  MembershipExistenceReader,
   MembershipRepository,
 } from "../company/index.js";
 import {
@@ -125,6 +126,7 @@ export class AcceptInvitation {
   static async execute(
     users: UserRepository,
     memberships: MembershipRepository,
+    membershipExistence: MembershipExistenceReader,
     roles: CompanyRoleReader,
     owners: CompanyOwnerRoleReader,
     invitations: InvitationRepository,
@@ -178,9 +180,12 @@ export class AcceptInvitation {
           );
 
           const { user, created } = await resolveUser(users, ids, current.email);
-          const known = await memberships.findByCompanyAndUser(current.companyId, user.id);
+          const exists = await membershipExistence.existsByCompanyAndUser(
+            current.companyId,
+            user.id,
+          );
 
-          if (InvitationAcceptanceRules.refusesExistingMembership(known)) {
+          if (InvitationAcceptanceRules.refusesExistingMembership(exists)) {
             throw MembershipManagementError.alreadyMember(current.companyId, user.id);
           }
 

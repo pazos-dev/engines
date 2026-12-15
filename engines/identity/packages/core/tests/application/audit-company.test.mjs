@@ -32,7 +32,11 @@ import {
 } from "./fakes.mjs";
 import { createRoleReader } from "./role-reader-fakes.mjs";
 import { assertNoForbiddenFields } from "./event-assertions.mjs";
-import { createPendingInvitationReader, createSeatLimitReader } from "./seat-fakes.mjs";
+import {
+  createPendingInvitationReader,
+  createSeatLimitReader,
+  createSeatUsageQueries,
+} from "./seat-fakes.mjs";
 
 const COMPANY = "company-1";
 const OWNER_ROLE = "r-owner";
@@ -64,11 +68,15 @@ function memberWorld({
     userId: OWNER_USER,
     roleIds: [OWNER_ROLE],
   });
+  const membershipRepository = createMembershipRepository(
+    withOwner ? [owner, ...memberships] : memberships,
+  );
   const world = {
     audit,
     ids: createIdGenerator("id"),
     clock: createClock(),
-    memberships: createMembershipRepository(withOwner ? [owner, ...memberships] : memberships),
+    memberships: membershipRepository,
+    membershipExistence: membershipRepository,
     sessions: createSessionRepository(sessions),
     roles: createRoleReader(
       roles ?? [
@@ -84,6 +92,11 @@ function memberWorld({
     ]),
     unitOfWork: createCompanyUnitOfWork(),
     seats: createSeatLimitReader(seats),
+    seatUsage: createSeatUsageQueries(
+      (companyId) =>
+        membershipRepository.all().filter((m) => m.companyId.equals(companyId) && m.occupiesSeat)
+          .length,
+    ),
     invitations: createPendingInvitationReader(0),
     actor: { companyId: COMPANY, userId: OWNER_USER, membershipId: OWNER_MEMBERSHIP },
   };
@@ -91,8 +104,10 @@ function memberWorld({
   world.add = (input = {}) =>
     AddMember.execute(
       world.memberships,
+      world.membershipExistence,
       world.roles,
       world.seats,
+      world.seatUsage,
       world.invitations,
       world.companyPermissions,
       world.catalog,

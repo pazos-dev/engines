@@ -26,9 +26,16 @@ export const COMPANY_LOCK_SQL = "select id from company where id = $1 for update
  *
  * `runLocked` es atomicidad **mas** el bloqueo de la compania, y es obligatorio para toda mutacion que
  * cambie el cupo o el ownership. Bloquea antes de la primera lectura del trabajo, asi que lo que el
- * trabajo lea ya nadie lo puede mover: `maxUsers` de `SeatLimitReader` y el conteo de membresias se leen
- * adentro, despues del bloqueo. Una compania sin fila falla con `CompanyNotLockableError` en vez de
- * correr sin lock, porque un `FOR UPDATE` que no bloqueo nada es peor que un error.
+ * trabajo lea ya nadie lo puede mover: `maxUsers` de `SeatLimitReader` y los `COUNT` de cupo
+ * (`SeatUsageQueries` y `PendingInvitationReader`) se leen adentro, despues del bloqueo. Una compania
+ * sin fila falla con `CompanyNotLockableError` en vez de correr sin lock, porque un `FOR UPDATE` que no
+ * bloqueo nada es peor que un error.
+ *
+ * Orden de bloqueos (A13): esta fila se toma antes que cualquier fila de usuario o de
+ * sesion/credencial; el flujo que necesite las dos toma primero la compania. Los cambios de plan del
+ * host que muevan `maxUsers` tienen que leer y escribir el limite bajo este mismo lock de la fila de
+ * `company` (su propia transaccion con `COMPANY_LOCK_SQL`), porque si lo hacen por fuera una mutacion
+ * de cupo puede leer el limite viejo y sobreasignar asientos.
  *
  * Las dos formas hacen `rollback` cuando el trabajo tira: lo escrito antes del error no queda, que es lo
  * que hace posibles las composiciones de `Register`, `Login` y `AcceptInvitation`.

@@ -1,31 +1,31 @@
-import type { Membership } from "../../domain/membership/index.js";
 import type { CompanyId } from "../../domain/shared/index.js";
 import { MembershipManagementError } from "./errors.js";
 import { SeatRules } from "./seat-rules.js";
-import type { MembershipRepository, PendingInvitationReader, SeatLimitReader } from "./ports.js";
+import type { PendingInvitationReader, SeatLimitReader, SeatUsageQueries } from "./ports.js";
 
 /**
  * El cuadro de cupo de una compania en el momento de la mutacion.
  *
- * Trae las membresias porque el caso de uso las necesita igual: preguntar quien ya esta y contar
- * asientos son la misma lectura, y hacerla dos veces seria dos oportunidades de leer estados
- * distintos.
+ * Solo lleva los dos numeros que la regla necesita: hidratar las membresias para contarlas en memoria
+ * era la lectura que S10 elimina. Quien necesite la coleccion completa (los invariantes del owner)
+ * la pide por su lado, porque esa regla si necesita las filas.
  */
 export interface CompanySeats {
   readonly maxUsers: number;
   readonly occupied: number;
-  readonly memberships: readonly Membership[];
 }
 
 /**
- * Leer el cupo y los asientos ocupados **adentro** del bloqueo de la compania (D16, D19, D26, L11).
+ * Leer el cupo y los asientos ocupados **adentro** del bloqueo de la compania (D16, D19, D26, A9).
  *
  * El orden de las tres lecturas es la decision, no un detalle de implementacion:
  *
  * 1. `SeatLimitReader.maxUsers`, que es el numero que vale porque el bloqueo ya esta tomado. Si se
- *    leyera antes, un plan que se reduce en el medio dejaria entrar a alguien que ya no entra.
- * 2. Las membresias de la compania.
- * 3. Las invitaciones pendientes, contadas por su puerto.
+ *    leyera antes, un plan que se reduce en el medio dejaria entrar a alguien que ya no entra. Los
+ *    cambios de plan del host tienen que leer y escribir el limite bajo el mismo bloqueo de la fila de
+ *    `company` (ver `CompanyUnitOfWork`); este caso de uso hace su parte tomandolo antes de leer.
+ * 2. `SeatUsageQueries.countOccupied`, el `COUNT` de membresias activas y suspendidas en la base.
+ * 3. `PendingInvitationReader.countPendingByCompany`, el `COUNT` de invitaciones pendientes y vigentes.
  *
  * El cupo efectivo es la suma de las membresias que ocupan asiento —activas **y** suspendidas
  * (S20/D26)— mas las invitaciones pendientes, que reservan lugar desde que se emiten (S15/D19).
@@ -37,20 +37,18 @@ export interface CompanySeats {
  */
 export async function readCompanySeats(
   seats: SeatLimitReader,
-  memberships: MembershipRepository,
+  usage: SeatUsageQueries,
   invitations: PendingInvitationReader,
   companyId: CompanyId,
   now: Date,
 ): Promise<CompanySeats> {
   const maxUsers = await seats.maxUsers(companyId);
-  const known = await memberships.listByCompany(companyId);
+  const occupiedMemberships = await usage.countOccupied(companyId);
   const pendingInvitations = await invitations.countPendingByCompany(companyId, now);
-  const occupiedSeats = known.filter((membership) => membership.occupiesSeat).length;
 
   return {
     maxUsers,
-    occupied: occupiedSeats + pendingInvitations,
-    memberships: known,
+    occupied: occupiedMemberships + pendingInvitations,
   };
 }
 

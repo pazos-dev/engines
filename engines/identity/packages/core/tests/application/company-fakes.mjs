@@ -120,6 +120,7 @@ export function createMembershipRepository(initial = [], { journal } = {}) {
     listByCompany: 0,
     listByUser: 0,
     findByCompanyAndUser: 0,
+    existsByCompanyAndUser: 0,
     findById: 0,
     insert: 0,
     update: 0,
@@ -152,6 +153,15 @@ export function createMembershipRepository(initial = [], { journal } = {}) {
             membership.companyId.value === companyId.value &&
             membership.userId.value === userId.value,
         ) ?? null
+      );
+    },
+    async existsByCompanyAndUser(companyId, userId) {
+      calls.existsByCompanyAndUser += 1;
+      note("membership.existsByCompanyAndUser");
+      return [...items.values()].some(
+        (membership) =>
+          membership.companyId.value === companyId.value &&
+          membership.userId.value === userId.value,
       );
     },
     /** Una membresia por id **y** por compania: la de otro inquilino con el mismo id no existe (D35). */

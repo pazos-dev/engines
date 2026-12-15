@@ -37,6 +37,7 @@ function claiming(adapter, actor, company, ownerRole, key, email) {
     adapter.memberships,
     adapter.roles,
     adapter.seats,
+    adapter.seatUsage,
     adapter.pendingInvitations,
     adapter.invitations,
     adapter.companyPermissions,
@@ -387,6 +388,7 @@ integrationTest(
         AcceptInvitation.execute(
           adapter.users,
           adapter.memberships,
+          adapter.membershipExistence,
           adapter.roles,
           { ownerRoleId: async () => roleIdOf(uuid()) },
           adapter.invitations,

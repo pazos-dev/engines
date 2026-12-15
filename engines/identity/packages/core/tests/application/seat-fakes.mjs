@@ -30,6 +30,26 @@ export function createSeatLimitReader(maxUsers = 0, { journal } = {}) {
 }
 
 /**
+ * Los asientos ocupados por membresias, contados en la base (S10/A9).
+ *
+ * Acepta un numero o una funcion `(companyId) => number` para que una prueba pueda contar sobre el
+ * mismo repositorio de membresias que usa el caso de uso y no inventar un numero paralelo.
+ */
+export function createSeatUsageQueries(countOccupied = 0, { journal } = {}) {
+  const calls = { countOccupied: 0 };
+
+  return {
+    calls,
+    async countOccupied(companyId) {
+      calls.countOccupied += 1;
+      journal?.push("seat-usage.countOccupied");
+
+      return typeof countOccupied === "function" ? countOccupied(companyId) : countOccupied;
+    },
+  };
+}
+
+/**
  * Las invitaciones pendientes de una compania, contadas (S15, D19).
  *
  * El caso de uso no entra al agregado `Invitation` para contar: pregunta por este puerto angosto, y

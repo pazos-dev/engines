@@ -54,6 +54,7 @@ function inviting(adapter, company, ownerRoleId, ownerMembership, email) {
     adapter.memberships,
     adapter.roles,
     adapter.seats,
+    adapter.seatUsage,
     adapter.pendingInvitations,
     adapter.invitations,
     adapter.companyPermissions,
@@ -76,6 +77,7 @@ function accepting(adapter, { token = RAW_TOKEN, owners, clock = fixedClock(T0) 
   return AcceptInvitation.execute(
     adapter.users,
     adapter.memberships,
+    adapter.membershipExistence,
     adapter.roles,
     owners,
     adapter.invitations,
