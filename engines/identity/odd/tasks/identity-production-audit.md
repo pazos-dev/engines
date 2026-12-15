@@ -529,7 +529,7 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
 | T19 | S20 | P2 | — | por asignar | Documento futuras features (MFA, passkeys, OAuth/OIDC, SSO, sesiones por dispositivo, ABAC, outbox, caché distribuida, particionado, sharding, servicio) sin implementar | — |
 | T20 | S18, S21 | cierre | T1–T19 | por asignar | Suite consolidada de concurrencia/aislamiento/regresión, revisión independiente del candidato final, informe final (problemas, cambios API, pruebas, rendimiento antes/después, riesgos, limitaciones, PRs) | — |
 | T21 | S22, S3 | P1 | T4, T8 | por asignar | SessionPolicy configurable (max 1..N, default 1, onLimit revoke-oldest/reject); Login bajo lock cuenta sesiones vivas y aplica la política; índice único parcial reemplazado por índice no único con migración; tests core+PG concurrencia (tope no superado; revoke-oldest y reject); etiqueta opcional de dispositivo en list-sessions; README | 6c83e7b |
-| T22 | S11, S13, S18 | P0 | T13, T17 | por asignar | Corregir el deadlock intermitente 40P01 del bench mixto PostgreSQL (login con FOR UPDATE de usuario + auditoría con FKs a compañía vs operaciones de compañía con FOR UPDATE + FKs a usuario): lock-strength/orden consistente sin debilitar exclusión escritor-escritor, test de concurrencia real que lo reproduzca sin deadlock, suites de cupos/ownership/auditoría verdes, bench postgres 1k sin errores | — |
+| T22 | S11, S13, S18 | P0 | T13, T17 | por asignar | Corregir el deadlock intermitente 40P01 del bench mixto PostgreSQL (login con FOR UPDATE de usuario + auditoría con FKs a compañía vs operaciones de compañía con FOR UPDATE + FKs a usuario): lock-strength/orden consistente sin debilitar exclusión escritor-escritor, test de concurrencia real que lo reproduzca sin deadlock, suites de cupos/ownership/auditoría verdes, bench postgres 1k sin errores | a0c1e7b |
 
 ## Log
 
@@ -774,3 +774,16 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
   bloqueante de cierre) para reproducir con test de concurrencia real, corregir con lock-strength/orden
   consistente (p.ej. `FOR NO KEY UPDATE` en locks que no cambian claves, verificado contra la matriz de locks
   de PostgreSQL) sin debilitar exclusión escritor-escritor, y re-verificar el bench postgres 1k sin errores.
+- **L26** — T22 cerrado (commit `a0c1e7b`). Causa confirmada con test determinístico (40P01 pre-fix): lock
+  de usuario (login) + inserción de auditoría con FK a compañía vs lock de compañía (operación de compañía) +
+  FK de auditoría a usuario. Fix: `COMPANY_LOCK_SQL` y `USER_LOCK_SQL` pasan de `FOR UPDATE` a
+  `FOR NO KEY UPDATE` (sigue serializando escritor-escritor contra `FOR NO KEY UPDATE`/`FOR UPDATE`, pero
+  `KEY SHARE` de los FK ya no cierra el ciclo); orden company → user → session/credential/challenge y fuerza
+  de locks documentados en unit-of-work/user-unit-of-work. Tests: `lock-strength.test.mjs` (ciclo determinístico,
+  regresión mixta Login+RenameCompany auditado sobre varias rondas/filas sin 40P01, serialización explícita de
+  dos runLocked sobre la misma compañía y mismo usuario, assert de las constantes); `login-concurrency`
+  actualizado. RED: 3/4 fallas (40P01 determinístico + 3x40P01 en la mixta + constante vieja); GREEN core
+  834/834, postgres 224/224, lint/format exit 0; bench postgres 1k x4 corridas limpias (0 errores, 372.7–386.2
+  ops/s); README del bench conserva la observación y registra el fix. Nota: un teardown del bench (DROP DATABASE
+  ... WITH FORCE) devolvió 57P01 una vez tras imprimir resultados 0-error (carrera de cierre de pool en
+  pg-runner, fuera de superficie; no reproducible en las 4 corridas siguientes).
