@@ -15,13 +15,11 @@ export interface SessionProps {
   /**
    * Hash del token opaco de la sesion.
    *
-   * El token crudo no entra nunca al dominio (D39): lo genera el llamador con `TokenGenerator`, lo
-   * hashea con un digest rapido de una sola via —sha-256 alcanza, porque el token ya es aleatorio de
-   * 256 bits— y solo el hash se persiste (S15).
-   *
-   * **No** se hashea con `PasswordHasher`. Ese KDF existe para la contrasena (`Credential`), donde
-   * el secreto es adivinable y hay que pagar 232 ms por hash; pagarlos en cada request de una sesion
-   * no compra seguridad y cuesta latencia.
+   * El token crudo no entra nunca al dominio (D39): lo genera el llamador con `TokenGenerator` y lo
+   * hashea con `TokenGenerator.hash` (T8), y solo el hash se persiste. **No** se hashea con
+   * `PasswordHasher`: scrypt por request convertiria cada validacion de sesion en un costo de 232 ms y
+   * 32 MB, que es un DoS de regalo. El token ya es opaco y de alta entropia; el hash caro se reserva a
+   * la contrasena, que la elige una persona.
    */
   readonly tokenHash: string;
   /** Cuando se emitio la ventana vigente. Rotar la corre hacia adelante. */
