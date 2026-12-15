@@ -342,7 +342,7 @@ test("login revokes the previous active session of the same user (S7)", async ()
   // Viva y dentro de sus plazos: se revoca, no se barre. El barrido es solo para lo que ya murio.
   assert.equal(world.sessions.calls.closeExpiredByUser, 1);
   assert.deepEqual(world.sessions.closed, []);
-  assert.deepEqual(world.sessions.journal, ["revoke", "closeExpiredByUser", "insert"]);
+  assert.deepEqual(world.sessions.journal, ["closeExpiredByUser", "revoke", "insert"]);
   assert.notEqual(session.id.value, previous.id.value);
   assert.equal(await world.sessions.findActiveByUser(session.userId, NOW), session);
 });

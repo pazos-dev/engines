@@ -516,8 +516,8 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
 | T6  | S5 | P0 | — | por asignar | Paquete de referencia ScryptPasswordHasher+CryptoTokenGenerator conformes a los contratos (params, salt, formato, tiempo constante, rehash, decoy, límites, concurrencia, CSPRNG y digest); README/ejemplos; tests | 5ce3fd4 |
 | T7  | S6 | P0 | T2 | por asignar | PgAuditWriter + wiring de los eventos sensibles listados; aceptadas en tx y rechazos durables; sin secretos; correlación; retención/índices revisados; tests PG | 8a0e369 |
 | T8  | S14 | P0 | — | por asignar | migrateSchema con tabla de versiones y advisory lock; migraciones forward transaccionales/idempotentes; 135-session-ending como migración; compat una versión atrás; migración settings/permisos; tests de upgrade con datos; nada destructivo automático | 4805399 |
-| T9  | S7 | P1 | T8 | por asignar | Tabla+puerto idempotencia con alcance operation/company/actor, hash de payload, conflicto por datos distintos, atómica con la operación, expiración/limpieza, respuesta sin secretos; integrada en inviteMember, acceptInvitation, transferOwnership, revokeSession (+evaluar register/createCompany); tests concurrencia | — |
-| T10 | S8 | P1 | T8 | por asignar | RenameCompany, UpdateCompanySettings, UpdateUserSettings (VO cerrados, 4 KB, schemaVersion/migración, permisos, patch parcial bajo lock, persistencia jsonb); tests dominio/app/PG | — |
+| T9  | S7 | P1 | T8 | por asignar | Tabla+puerto idempotencia con alcance operation/company/actor, hash de payload, conflicto por datos distintos, atómica con la operación, expiración/limpieza, respuesta sin secretos; integrada en inviteMember, acceptInvitation, transferOwnership, revokeSession (+evaluar register/createCompany); tests concurrencia | 0f2006b |
+| T10 | S8 | P1 | T8 | por asignar | RenameCompany, UpdateCompanySettings, UpdateUserSettings (VO cerrados, 4 KB, schemaVersion/migración, permisos, patch parcial bajo lock, persistencia jsonb); tests dominio/app/PG | 4118897 |
 | T11 | S9 | P1 | T2 | por asignar | Persistir accepted_at/revoked_at/invited_by_user_id; revalidar roles y permisos del rol al reenviar y aceptar; rechazo de rol ajeno/eliminado; anti-apropiación de cuenta existente; duplicados; tests core+PG concurrencia | — |
 | T12 | S10 | P1 | — | por asignar | Puerto COUNT especializado (active+suspended) + pending count; readCompanySeats sin hidratar; lock y maxUsers dentro del lock; índices; tests contrato+concurrencia PG; sin contadores materializados | — |
 | T13 | S11, S12, S13 | P1 | T12 | por asignar | Diffs incrementales membership_role/role_permission; batch de memberships; N+1/redundancias; paginación; statement_timeout/transacción anidada explícita/retry transitorio/orden de locks; índices; EXPLAIN ANALYZE antes/después; tests | — |
@@ -528,7 +528,7 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
 | T18 | S16 | P2 | — | por asignar | Documento integración SaaS y faltantes de inventory/contability/catalog (company_id, restricciones, tenant context) como features independientes; sin tocar otros motores | — |
 | T19 | S20 | P2 | — | por asignar | Documento futuras features (MFA, passkeys, OAuth/OIDC, SSO, sesiones por dispositivo, ABAC, outbox, caché distribuida, particionado, sharding, servicio) sin implementar | — |
 | T20 | S18, S21 | cierre | T1–T19 | por asignar | Suite consolidada de concurrencia/aislamiento/regresión, revisión independiente del candidato final, informe final (problemas, cambios API, pruebas, rendimiento antes/después, riesgos, limitaciones, PRs) | — |
-| T21 | S22, S3 | P1 | T4, T8 | por asignar | SessionPolicy configurable (max 1..N, default 1, onLimit revoke-oldest/reject); Login bajo lock cuenta sesiones vivas y aplica la política; índice único parcial reemplazado por índice no único con migración; tests core+PG concurrencia (tope no superado; revoke-oldest y reject); etiqueta opcional de dispositivo en list-sessions; README | — |
+| T21 | S22, S3 | P1 | T4, T8 | por asignar | SessionPolicy configurable (max 1..N, default 1, onLimit revoke-oldest/reject); Login bajo lock cuenta sesiones vivas y aplica la política; índice único parcial reemplazado por índice no único con migración; tests core+PG concurrencia (tope no superado; revoke-oldest y reject); etiqueta opcional de dispositivo en list-sessions; README | 6c83e7b |
 
 ## Log
 
@@ -653,3 +653,38 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
   uso + `clock` requerido en ReactivateUser/CreateRole/DeleteRole/RevokeRole/EnablePermission/
   DisablePermission (documentar en T16). Nota: `createSchema` solo crea v2 de `security_audit`; `migrateSchema`
   aplica v3 (los helpers de test corren `createSchema` + `migrateSchema`).
+- **L15** — T21 cerrado (commit `6c83e7b`). S22/A16: `SessionPolicy { maxActiveSessionsPerUser >= 1
+  (default 1), onLimit: "revoke-oldest" | "reject" }` con `DEFAULT_SESSION_POLICY` (1, revoke-oldest =
+  comportamiento previo), `InvalidSessionPolicyError`/`SessionLimitReachedError`/
+  `InvalidSessionDeviceLabelError`; Login (policy como argumento final opcional) barre vencidas, cuenta vivas
+  con `SessionRepository.countLiveByUser` y aplica la política bajo el lock de usuario (revoke-oldest revoca
+  las más viejas incluyendo bajar el tope; reject lanza error sin escribir); `deviceLabel` opcional en
+  Session/Login/ListSessions (columna `device_label` con check 1..100 y trim) sin hardware binding;
+  migración v4 `concurrent-sessions` (drop `session_single_live_uk`, crea `session_live_idx` no único parcial,
+  agrega `device_label`) preservando baseline v1 y adopción legacy. RED: exports nuevos + ledger v3-only +
+  índice único; GREEN core 753/753, postgres 164/164, lint/format exit 0. Pendiente menor:
+  `ChangeActiveCompany` construye una `Session` nueva y pierde `deviceLabel` en la instancia devuelta (la fila
+  persiste bien) — anotado para T16.
+- **L16** — T9 cerrado (commit `0f2006b`). S7/A7: puerto `IdempotencyStore` con claim atómico
+  (acquired/replay/conflict por `request_hash`), fingerprint SHA-256 canónico, TTL (`IDEMPOTENCY_TTL_MS`),
+  errores nombrados `IdempotencyError`; `PgIdempotencyStore` con `insert ... on conflict do nothing` +
+  `select ... for update`, re-adquisición de claves expiradas; migración v5 `idempotency_key` (unique
+  `(operation, company_id, actor_id, key_hash)`, `request_hash`, `result` jsonb seguro, created/expires,
+  índice por `expires_at`); cableado con `idempotencyKey` opcional en InviteMember (replay `token: null`),
+  AcceptInvitation (sin re-emitir token de verificación), TransferOwnership, RevokeSession
+  (`RevokeSessionOutcome` seguro) y CreateCompany (claim antes de generar ids); Register evaluado y diferido
+  (documentado en register.ts: fingerprint requeriría digest del password; duplicado ya colapsado). RED:
+  core idempotencia + public-api, postgres v5/public-api; GREEN core 765/765, postgres 175/175, lint/format
+  exit 0. Cambios de API: `InviteMemberResult.token` pasa a `string | null`, `RevokeSessionOutcome`, campos
+  opcionales `idempotencyKey`. Limpieza batch de claves expiradas queda en T14.
+- **L17** — T10 cerrado (commit `4118897`). S8/A8: nuevos casos de uso `RenameCompany` (permiso
+  `identity.company.settings.write` con `Authorization.require` dentro del lock), `UpdateCompanySettings` y
+  `UpdateUserSettings` (autoservicio self-only) con patch parcial sobre VO `CompanySettings`/`UserSettings`,
+  claves cerradas, tope 4KB, `schemaVersion` actual 2 con cadena de migración v1→v2 y rechazo nombrado de
+  versiones futuras; `Company.rename()` usa la regla de nombre existente; D15 (name columna, nunca en jsonb);
+  puertos estrechos `findSettings`/`updateName`/`updateSettings` en CompanyRepository y UserRepository con
+  persistencia jsonb (dominio `identity_settings`) en Postgres; auditoría accepted/denied cableada; acciones
+  `company.renamed`/`company.settings_updated`/`user.settings_updated`. RED: exports faltantes, migración 1→2,
+  `withPatch`, `Company.rename`, TS2420 en repos; GREEN core 782/782, postgres 184/184, lint/format exit 0. Sin
+  migración de esquema (columnas ya existían). Sin evento de dominio nuevo (events.ts fuera de superficie;
+  T16).

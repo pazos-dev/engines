@@ -1,6 +1,12 @@
-import type { Mutable, SettingsTheme, UserSettingsProps } from "./dto.js";
+import type { Mutable, SettingsTheme, UserSettingsPatch, UserSettingsProps } from "./dto.js";
 import { UserSettingsError } from "./errors.js";
-import { MAX_SETTINGS_BYTES, SettingsRules, USER_SETTINGS_KEYS } from "./rules.js";
+import {
+  CURRENT_SETTINGS_SCHEMA_VERSION,
+  MAX_SETTINGS_BYTES,
+  SettingsRules,
+  USER_SETTINGS_KEYS,
+  USER_SETTINGS_PATCH_KEYS,
+} from "./rules.js";
 
 /**
  * Configuracion propia del usuario (S12, D14).
@@ -20,30 +26,60 @@ export class UserSettings {
       throw UserSettingsError.invalidPayload(props);
     }
 
-    const unknownKey = SettingsRules.firstUnknownKey(props, USER_SETTINGS_KEYS);
+    // L13: ausente y presente-pero-invalida son errores distintos y ninguno se completa con un default.
+    const resolved = SettingsRules.resolveSchemaVersion(
+      props as unknown as Record<string, unknown>,
+    );
+
+    if (resolved.kind === "missing") {
+      throw UserSettingsError.missingSchemaVersion();
+    }
+
+    if (resolved.kind === "invalid") {
+      throw UserSettingsError.invalidSchemaVersion(resolved.value);
+    }
+
+    if (resolved.kind === "unsupported") {
+      throw UserSettingsError.unsupportedSchemaVersion(resolved.value);
+    }
+
+    const source = resolved.props;
+    const unknownKey = SettingsRules.firstUnknownKey(source, USER_SETTINGS_KEYS);
 
     if (unknownKey !== undefined) {
       throw UserSettingsError.unknownKey(unknownKey);
     }
 
-    const schemaVersion: unknown = props.schemaVersion;
-
-    // L13: ausente y presente-pero-invalida son errores distintos y ninguno se completa con un default.
-    if (schemaVersion === undefined) {
-      throw UserSettingsError.missingSchemaVersion();
-    }
-
-    if (!SettingsRules.isSchemaVersion(schemaVersion)) {
-      throw UserSettingsError.invalidSchemaVersion(schemaVersion);
-    }
-
-    this.schemaVersion = schemaVersion;
-    this.theme = UserSettings.readTheme(props.theme);
-    this.locale = UserSettings.readLocale(props.locale);
+    this.schemaVersion = CURRENT_SETTINGS_SCHEMA_VERSION;
+    this.theme = UserSettings.readTheme(source.theme);
+    this.locale = UserSettings.readLocale(source.locale);
 
     this.assertWithinByteLimit();
 
     Object.freeze(this);
+  }
+
+  /** La configuracion vacia en la version vigente, base de un patch sobre una columna nula. */
+  static empty(): UserSettings {
+    return new UserSettings({ schemaVersion: CURRENT_SETTINGS_SCHEMA_VERSION });
+  }
+
+  /** Aplica un patch parcial cerrado: conserva las claves ausentes y revalida el resultado. */
+  withPatch(patch: UserSettingsPatch): UserSettings {
+    if (!SettingsRules.isPlainObject(patch)) {
+      throw UserSettingsError.invalidPayload(patch);
+    }
+
+    const unknownKey = SettingsRules.firstUnknownKey(patch, USER_SETTINGS_PATCH_KEYS);
+
+    if (unknownKey !== undefined) {
+      throw UserSettingsError.unknownKey(unknownKey);
+    }
+
+    return new UserSettings({
+      ...this.toJSON(),
+      ...patch,
+    } as UserSettingsProps);
   }
 
   /** Rehidrata lo persistido sin completar ni descartar nada en silencio (D14, D42). */

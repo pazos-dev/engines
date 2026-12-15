@@ -1,5 +1,9 @@
 import { DomainError } from "../shared/errors/domain-error.js";
-import { MAX_SETTINGS_BYTES, MIN_SCHEMA_VERSION } from "./rules.js";
+import {
+  CURRENT_SETTINGS_SCHEMA_VERSION,
+  MAX_SETTINGS_BYTES,
+  MIN_SCHEMA_VERSION,
+} from "./rules.js";
 
 /**
  * Raiz de los errores de `CompanySettings` (D8).
@@ -41,6 +45,16 @@ export class CompanySettingsError extends DomainError {
     return new CompanySettingsError(
       `company settings schemaVersion must be an integer of ${MIN_SCHEMA_VERSION} or more, got ${String(value)}`,
       "InvalidCompanySettingsSchemaVersionError",
+    );
+  }
+
+  static unsupportedSchemaVersion(
+    value: unknown,
+    current = CURRENT_SETTINGS_SCHEMA_VERSION,
+  ): CompanySettingsError {
+    return new CompanySettingsError(
+      `company settings schemaVersion ${String(value)} is not supported; the current version is ${current}`,
+      "UnsupportedCompanySettingsSchemaVersionError",
     );
   }
 
@@ -116,6 +130,16 @@ export class UserSettingsError extends DomainError {
     return new UserSettingsError(
       `user settings schemaVersion must be an integer of ${MIN_SCHEMA_VERSION} or more, got ${String(value)}`,
       "InvalidUserSettingsSchemaVersionError",
+    );
+  }
+
+  static unsupportedSchemaVersion(
+    value: unknown,
+    current = CURRENT_SETTINGS_SCHEMA_VERSION,
+  ): UserSettingsError {
+    return new UserSettingsError(
+      `user settings schemaVersion ${String(value)} is not supported; the current version is ${current}`,
+      "UnsupportedUserSettingsSchemaVersionError",
     );
   }
 

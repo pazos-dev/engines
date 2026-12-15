@@ -126,3 +126,18 @@ export class CompanyContextError extends ApplicationError {
     );
   }
 }
+
+/**
+ * Raiz de los errores de la politica de sesiones vivas concurrentes (S22, A16).
+ *
+ * El login rechaza cuando el tope de sesiones vivas se alcanzo y la politica del host pide rechazar,
+ * sin revocar ni insertar nada.
+ */
+export class SessionPolicyError extends ApplicationError {
+  static limitReached(maxActiveSessionsPerUser: number): SessionPolicyError {
+    return new SessionPolicyError(
+      `the user already has ${maxActiveSessionsPerUser} live sessions`,
+      "SessionLimitReachedError",
+    );
+  }
+}

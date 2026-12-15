@@ -86,3 +86,28 @@ test("a status that is not one of the three is rejected instead of stored", () =
     );
   }
 });
+
+test("renaming returns a new company with the same slug and status, validated by the domain rule", () => {
+  const original = aCompany({ name: "  Mi Estudio  " });
+  const renamed = original.rename("  Nuevo Nombre  ");
+
+  assert.equal(renamed.name, "Nuevo Nombre");
+  assert.equal(original.name, "Mi Estudio");
+  assert.ok(renamed.id.equals(original.id));
+  assert.ok(renamed.slug.equals(original.slug));
+  assert.equal(renamed.status, original.status);
+
+  for (const name of ["", "   ", "a".repeat(121)]) {
+    assert.throws(
+      () => original.rename(name),
+      (error) => {
+        assert.ok(error instanceof CompanyError);
+        assert.ok(
+          ["InvalidCompanyNameError", "CompanyNameTooLongError"].includes(error.name),
+          `unexpected error name ${error.name}`,
+        );
+        return true;
+      },
+    );
+  }
+});

@@ -3,8 +3,10 @@ import test from "node:test";
 
 import { UserSettings, UserSettingsError } from "../../dist/index.js";
 
+const CURRENT_VERSION = 2;
+
 function settings(props = {}) {
-  return new UserSettings({ schemaVersion: 1, ...props });
+  return new UserSettings({ schemaVersion: CURRENT_VERSION, ...props });
 }
 
 function assertSettingsError(error, name, pattern) {
@@ -32,16 +34,24 @@ test("a user schema version is required and starts at one", () => {
   }
 
   assert.throws(() => new UserSettings({}), assertInvalid("MissingUserSettingsSchemaVersionError"));
-  assert.equal(new UserSettings({ schemaVersion: 3 }).schemaVersion, 3);
+  assert.equal(new UserSettings({ schemaVersion: CURRENT_VERSION }).schemaVersion, CURRENT_VERSION);
+  assert.throws(
+    () => new UserSettings({ schemaVersion: CURRENT_VERSION + 1 }),
+    assertInvalid("UnsupportedUserSettingsSchemaVersionError"),
+  );
 });
 
 test("a user settings value keeps its theme and its locale", () => {
   const value = settings({ theme: "light", locale: "en-US" });
 
-  assert.equal(value.schemaVersion, 1);
+  assert.equal(value.schemaVersion, CURRENT_VERSION);
   assert.equal(value.theme, "light");
   assert.equal(value.locale, "en-US");
-  assert.deepEqual(value.toJSON(), { schemaVersion: 1, theme: "light", locale: "en-US" });
+  assert.deepEqual(value.toJSON(), {
+    schemaVersion: CURRENT_VERSION,
+    theme: "light",
+    locale: "en-US",
+  });
 });
 
 test("an absent optional field stays absent instead of taking a default", () => {
@@ -49,7 +59,7 @@ test("an absent optional field stays absent instead of taking a default", () => 
 
   assert.equal(value.theme, undefined);
   assert.equal(value.locale, undefined);
-  assert.deepEqual(value.toJSON(), { schemaVersion: 1 });
+  assert.deepEqual(value.toJSON(), { schemaVersion: CURRENT_VERSION });
 });
 
 test("a present but invalid field is rejected, null included", () => {
@@ -125,9 +135,13 @@ test("toJSON returns a fresh copy that cannot be written back into the value", (
   json.schemaVersion = 9;
   json.locale = "en";
 
-  assert.equal(value.schemaVersion, 1);
+  assert.equal(value.schemaVersion, CURRENT_VERSION);
   assert.equal(value.locale, "es");
-  assert.deepEqual(value.toJSON(), { schemaVersion: 1, theme: "dark", locale: "es" });
+  assert.deepEqual(value.toJSON(), {
+    schemaVersion: CURRENT_VERSION,
+    theme: "dark",
+    locale: "es",
+  });
 });
 
 test("fromJSON rejects anything that is not a plain object", () => {
@@ -158,11 +172,57 @@ test("fromJSON rehydrates what toJSON wrote and rejects a bad persisted payload"
     assertInvalid("InvalidUserSettingsSchemaVersionError"),
   );
   assert.throws(
-    () => UserSettings.fromJSON({ schemaVersion: 1, theme: null }),
+    () => UserSettings.fromJSON({ schemaVersion: CURRENT_VERSION, theme: null }),
     assertInvalid("InvalidUserSettingsThemeError"),
   );
   assert.throws(
-    () => UserSettings.fromJSON({ schemaVersion: 1, locale: 42 }),
+    () => UserSettings.fromJSON({ schemaVersion: CURRENT_VERSION, locale: 42 }),
     assertInvalid("InvalidUserSettingsLocaleError"),
+  );
+});
+
+test("v1 user settings migrate to the current schema version and keep their fields (D42)", () => {
+  const migrated = UserSettings.fromJSON({ schemaVersion: 1, theme: "dark", locale: "PT-br" });
+
+  assert.equal(migrated.schemaVersion, CURRENT_VERSION);
+  assert.equal(migrated.theme, "dark");
+  assert.equal(migrated.locale, "pt-BR");
+  assert.equal(new UserSettings({ schemaVersion: 1, locale: "es" }).schemaVersion, CURRENT_VERSION);
+
+  assert.throws(
+    () => UserSettings.fromJSON({ schemaVersion: CURRENT_VERSION + 1, theme: "dark" }),
+    assertInvalid("UnsupportedUserSettingsSchemaVersionError"),
+  );
+});
+
+test("withPatch merges only the touched fields and rejects unknown keys", () => {
+  const current = settings({ theme: "dark", locale: "es" });
+  const patched = current.withPatch({ theme: "light" });
+
+  assert.notEqual(patched, current);
+  assert.equal(patched.schemaVersion, CURRENT_VERSION);
+  assert.equal(patched.theme, "light");
+  assert.equal(patched.locale, "es");
+  assert.equal(current.theme, "dark");
+  assert.equal(current.withPatch({ locale: undefined }).locale, undefined);
+
+  for (const patch of [{ name: "Ana" }, { colors: { primary: "#000000" } }, null, []]) {
+    assert.throws(
+      () => current.withPatch(patch),
+      (error) => {
+        assert.ok(error instanceof UserSettingsError);
+        assert.ok(
+          ["UnknownUserSettingsKeyError", "InvalidUserSettingsPayloadError"].includes(error.name),
+          `unexpected error name ${error.name}`,
+        );
+        return true;
+      },
+      JSON.stringify(patch),
+    );
+  }
+
+  assert.throws(
+    () => current.withPatch({ theme: null }),
+    assertInvalid("InvalidUserSettingsThemeError"),
   );
 });

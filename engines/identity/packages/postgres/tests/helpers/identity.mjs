@@ -97,6 +97,7 @@ export function sessionOf({
   expiresAt = at(SESSION_TTL_MS),
   absoluteExpiresAt = at(SESSION_MAX_LIFETIME_MS),
   revokedAt,
+  deviceLabel,
 }) {
   return new Session({
     id: new SessionId(id),
@@ -107,6 +108,7 @@ export function sessionOf({
     expiresAt,
     absoluteExpiresAt,
     ...(revokedAt === undefined ? {} : { revokedAt }),
+    ...(deviceLabel === undefined ? {} : { deviceLabel }),
   });
 }
 

@@ -34,13 +34,11 @@ import {
   uuidGenerator,
 } from "./helpers/identity.mjs";
 
-// S7 en la base: `session_single_live_uk` es un unico parcial sobre `(user_id) where revoked_at is null
-// and closed_at is null`. Lo que estas pruebas fijan es la relacion entre esa restriccion y el
-// repositorio: la secuencia honesta —revocar la viva y despues insertar— se puede escribir, y la
-// secuencia ingenua falla en el motor en vez de quedar tapada por un `catch`. El unico no mira las fechas,
-// asi que una sesion vencida y sin revocar ocupa el lugar igual: `closeExpiredByUser` es el barrido que la
-// cierra anotando cuando murio. Cerrar y revocar son dos finales distintos y la fila los distingue:
-// `revoked_at` es que alguien la revoco, `closed_at` es que vencio y el barrido la cerro.
+// S22/A16 en la base: el indice vivo es parcial pero no unico, asi que un usuario puede tener varias
+// sesiones vivas y la politica del host decide el tope. El repositorio cuenta las vivas con
+// `countLiveByUser` y expone la etiqueta opcional de dispositivo. Cerrar y revocar siguen siendo dos
+// finales distintos que la fila distingue: `revoked_at` es que alguien la revoco, `closed_at` es que
+// vencio y el barrido la cerro.
 
 const SESSION_A = "sha256:" + "1".repeat(64);
 const SESSION_B = "sha256:" + "2".repeat(64);
@@ -73,7 +71,7 @@ integrationTest("a session round-trips through insert and findByTokenHash", asyn
 });
 
 integrationTest(
-  "a second live session is refused, so the honest sequence revokes first",
+  "the live index is not unique, so several live sessions coexist for one user",
   async () => {
     await withAdapterDatabase(async ({ pool }) => {
       const sessions = new PgSessionRepository(new PgDatabase(pool));
@@ -84,43 +82,29 @@ integrationTest(
       const second = sessionOf({ userId: user.id, companyId: company.id, tokenHash: SESSION_B });
 
       await sessions.insert(first);
-
-      // La secuencia ingenua: dos logins simultaneos que no revocan nada. El unico parcial de la base la
-      // rechaza, y el repositorio **no** captura ese error: esconderlo convertiria S7 en una sugerencia.
-      await expectCode(
-        sessions.insert(second),
-        PG_ERROR.UNIQUE_VIOLATION,
-        "un usuario no puede tener dos sesiones vivas (S7)",
-      );
-
-      // La secuencia honesta, que es la del login: leer la viva, revocarla, insertar la nueva.
-      const live = await sessions.findActiveByUser(userId, at(60_000));
-
-      assert.ok(live !== null);
-      assert.equal(live.id.value, first.id.value);
-
-      assert.equal(await sessions.revoke(live.id, at(60_000)), true);
       await sessions.insert(second);
 
-      const alive = await sessions.listActiveByUser(userId, at(120_000));
+      const alive = await sessions.listActiveByUser(userId, at(60_000));
 
       assert.deepEqual(
-        alive.map((session) => session.id.value),
-        [second.id.value],
-        "queda una sola sesion viva, la nueva",
+        alive.map((session) => session.id.value).toSorted(),
+        [first.id.value, second.id.value].toSorted(),
+        "el indice parcial no unico acepta las dos sesiones vivas (S22)",
       );
+      assert.equal(await sessions.countLiveByUser(userId, at(60_000)), 2);
       assert.equal(await countWhere(pool, "session", "user_id = $1", [user.id]), 2);
     });
   },
 );
 
 integrationTest(
-  "an expired session that was never revoked still holds the single-live slot",
+  "an expired session is not live and does not block a new live session",
   async () => {
     await withAdapterDatabase(async ({ pool }) => {
       const sessions = new PgSessionRepository(new PgDatabase(pool));
       const company = await seedCompany(pool);
       const user = await seedUser(pool, { companyId: company.id });
+      const userId = userIdOf(user.id);
       const stale = sessionOf({
         userId: user.id,
         companyId: company.id,
@@ -129,21 +113,28 @@ integrationTest(
         expiresAt: at(-SESSION_TTL_MS),
         absoluteExpiresAt: at(SESSION_MAX_LIFETIME_MS - 2 * SESSION_TTL_MS),
       });
+      const fresh = sessionOf({ userId: user.id, companyId: company.id, tokenHash: SESSION_B });
 
       await sessions.insert(stale);
 
-      // Vencida y sin revocar: `findActiveByUser` no la devuelve porque no esta viva, y el agregado no deja
-      // revocarla (`Session.revoke` rechaza una sesion vencida). El unico parcial no mira las fechas, asi
-      // que la fila ocupa el lugar igual y el alta choca.
-      assert.equal(await sessions.findActiveByUser(userIdOf(user.id), at(0)), null);
+      assert.equal(await sessions.findActiveByUser(userId, at(0)), null);
+      assert.equal(await sessions.countLiveByUser(userId, at(0)), 0);
 
-      await expectCode(
-        sessions.insert(
-          sessionOf({ userId: user.id, companyId: company.id, tokenHash: SESSION_B }),
-        ),
-        PG_ERROR.UNIQUE_VIOLATION,
-        "una sesion vencida y sin revocar sigue ocupando el unico de S7",
+      await sessions.insert(fresh);
+
+      assert.equal(await sessions.countLiveByUser(userId, at(0)), 1);
+      assert.deepEqual(
+        (await sessions.listActiveByUser(userId, at(0))).map((session) => session.id.value),
+        [fresh.id.value],
       );
+      assert.equal(await sessions.closeExpiredByUser(userId, at(0)), 1);
+
+      const { rows } = await pool.query("select closed_at, revoked_at from session where id = $1", [
+        stale.id.value,
+      ]);
+
+      assert.ok(rows[0].closed_at instanceof Date, "el barrido cierra la vencida");
+      assert.equal(rows[0].revoked_at, null, "cerrarla no es revocarla");
 
       await assert.rejects(
         async () => stale.revoke(at(0)),
@@ -156,6 +147,89 @@ integrationTest(
     });
   },
 );
+
+integrationTest(
+  "countLiveByUser counts only live sessions of the user at the instant the core passes",
+  async () => {
+    await withAdapterDatabase(async ({ pool }) => {
+      const sessions = new PgSessionRepository(new PgDatabase(pool));
+      const company = await seedCompany(pool);
+      const user = await seedUser(pool, { companyId: company.id });
+      const other = await seedUser(pool, { companyId: company.id, email: "beto@example.com" });
+      const first = sessionOf({ userId: user.id, companyId: company.id, tokenHash: SESSION_A });
+      const second = sessionOf({ userId: user.id, companyId: company.id, tokenHash: SESSION_B });
+      const foreign = sessionOf({
+        userId: other.id,
+        companyId: company.id,
+        tokenHash: "sha256:" + "3".repeat(64),
+      });
+
+      await sessions.insert(first);
+      await sessions.insert(second);
+      await sessions.insert(foreign);
+      assert.equal(await sessions.revoke(second.id, at(1000)), true);
+
+      assert.equal(await sessions.countLiveByUser(userIdOf(user.id), at(2000)), 1);
+      assert.equal(
+        await sessions.countLiveByUser(userIdOf(user.id), at(SESSION_TTL_MS)),
+        0,
+        "en el vencimiento exacto ya no cuenta",
+      );
+      assert.equal(await sessions.countLiveByUser(userIdOf(other.id), at(2000)), 1);
+    });
+  },
+);
+
+integrationTest("the optional device label round-trips and is returned by live reads", async () => {
+  await withAdapterDatabase(async ({ pool }) => {
+    const sessions = new PgSessionRepository(new PgDatabase(pool));
+    const company = await seedCompany(pool);
+    const user = await seedUser(pool, { companyId: company.id });
+    const userId = userIdOf(user.id);
+    const phone = sessionOf({
+      userId: user.id,
+      companyId: company.id,
+      tokenHash: SESSION_A,
+      deviceLabel: "phone",
+    });
+    const laptop = sessionOf({
+      userId: user.id,
+      companyId: company.id,
+      tokenHash: SESSION_B,
+      deviceLabel: "laptop",
+    });
+
+    await sessions.insert(phone);
+    await sessions.insert(laptop);
+
+    const stored = await sessions.findByTokenHash(SESSION_A);
+
+    assert.equal(stored?.deviceLabel, "phone");
+    assert.deepEqual(
+      (await sessions.listActiveByUser(userId, at(1000)))
+        .map((session) => [session.tokenHash, session.deviceLabel])
+        .toSorted(),
+      [
+        [SESSION_A, "phone"],
+        [SESSION_B, "laptop"],
+      ].toSorted(),
+    );
+
+    await expectCode(
+      pool.query("update session set device_label = '   ' where id = $1", [phone.id.value]),
+      PG_ERROR.CHECK_VIOLATION,
+      "la etiqueta no puede ser texto vacio",
+    );
+    await expectCode(
+      pool.query("update session set device_label = $2 where id = $1", [
+        phone.id.value,
+        "x".repeat(101),
+      ]),
+      PG_ERROR.CHECK_VIOLATION,
+      "la etiqueta tiene tope de largo",
+    );
+  });
+});
 
 integrationTest(
   "closeExpiredByUser closes at the deadline, not one millisecond before",

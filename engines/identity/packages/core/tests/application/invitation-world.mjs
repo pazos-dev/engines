@@ -160,6 +160,7 @@ export function createInvitationWorld({
   barrier,
   actor,
   audit,
+  idempotencyStore,
 } = {}) {
   const journal = [];
   const clock = createClock(now);
@@ -177,6 +178,7 @@ export function createInvitationWorld({
     journal,
     clock,
     audit,
+    idempotencyStore,
     ids: createIdGenerator("id"),
     tokens: createTokenGenerator(),
     catalog,
@@ -220,6 +222,7 @@ export function createInvitationWorld({
         actor: Object.hasOwn(input, "actor") ? input.actor : world.actor,
       },
       world.audit,
+      world.idempotencyStore,
     );
 
   world.resend = (input = {}) =>
@@ -255,6 +258,7 @@ export function createInvitationWorld({
       world.clock,
       { token: INVITED_TOKEN, ...input },
       world.audit,
+      world.idempotencyStore,
     );
 
   /** Una invitacion ya emitida, con su token en claro, sin pasar por el caso de uso. */

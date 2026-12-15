@@ -1,6 +1,7 @@
 import {
   Company,
   CompanyId,
+  CompanySettings,
   Slug,
   type CompanyInsertion,
   type CompanyRepository,
@@ -25,11 +26,12 @@ const COMPANY_COLUMNS = "id, name, slug, status";
  * `insert` es un alta y no un upsert: reemplazar a la compania que ya tiene ese slug convertiria un
  * choque de identidad en un cambio silencioso de dueno. El choque lo decide el unico de la base y el
  * puerto lo informa como `slugTaken` con la fila guardada, para que el caso de uso lo traduzca a su
- * propio error. `settings` no se escribe: el core todavia no tiene un puerto de configuraciones, y
- * guardar un jsonb que nadie valido seria peor que dejarlo nulo (D14, D42).
+ * propio error. `settings` se escribe solo por `updateSettings`, con el jsonb que el value object ya
+ * valido (D14, D42).
  *
  * `update` reemplaza una fila ya guardada —es la escritura de las transiciones de D30— y falla si no
  * toco ninguna: cambiar el estado de una compania que no existe es un hecho que nunca ocurrio.
+ * `updateName` y `updateSettings` son escrituras estrechas: no pisan el resto de las columnas.
  */
 export class PgCompanyRepository implements CompanyRepository {
   readonly #database: PgDatabase;
@@ -58,6 +60,21 @@ export class PgCompanyRepository implements CompanyRepository {
     const [row] = rows;
 
     return row === undefined ? null : toCompany(row);
+  }
+
+  async findSettings(companyId: CompanyId): Promise<CompanySettings | null> {
+    const { rows } = await this.#database.query<{ readonly settings: unknown }>(
+      "select settings from company where id = $1",
+      [companyId.value],
+    );
+
+    const [row] = rows;
+
+    if (row === undefined || row.settings === null || row.settings === undefined) {
+      return null;
+    }
+
+    return CompanySettings.fromJSON(row.settings);
   }
 
   async insert(company: Company): Promise<CompanyInsertion> {
@@ -90,6 +107,28 @@ export class PgCompanyRepository implements CompanyRepository {
 
     if ((rowCount ?? 0) !== 1) {
       throw new RecordVanishedError("company", company.id.value);
+    }
+  }
+
+  async updateName(companyId: CompanyId, name: string): Promise<void> {
+    const { rowCount } = await this.#database.query("update company set name = $2 where id = $1", [
+      companyId.value,
+      name,
+    ]);
+
+    if ((rowCount ?? 0) !== 1) {
+      throw new RecordVanishedError("company", companyId.value);
+    }
+  }
+
+  async updateSettings(companyId: CompanyId, settings: CompanySettings): Promise<void> {
+    const { rowCount } = await this.#database.query(
+      "update company set settings = $2::identity_settings where id = $1",
+      [companyId.value, JSON.stringify(settings.toJSON())],
+    );
+
+    if ((rowCount ?? 0) !== 1) {
+      throw new RecordVanishedError("company", companyId.value);
     }
   }
 }

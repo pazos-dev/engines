@@ -1,7 +1,13 @@
 import { IdentityChallenge } from "../../domain/challenge/index.js";
 import type { Invitation } from "../../domain/invitation/index.js";
 import { Membership } from "../../domain/membership/index.js";
-import { MembershipId, UserId, VERIFY_EMAIL_TTL_MS } from "../../domain/shared/index.js";
+import {
+  CompanyId,
+  InvitationId,
+  MembershipId,
+  UserId,
+  VERIFY_EMAIL_TTL_MS,
+} from "../../domain/shared/index.js";
 import type { Email } from "../../domain/shared/index.js";
 import { User } from "../../domain/user/index.js";
 import { MembershipManagementError } from "../company/index.js";
@@ -16,6 +22,10 @@ import type {
   UserInsertion,
   UserRepository,
 } from "../identity/index.js";
+import { IDEMPOTENCY_TTL_MS, IdempotencyError } from "../idempotency/index.js";
+import type { IdempotencyStore } from "../idempotency/index.js";
+import { runIdempotent } from "../idempotency/run-idempotent.js";
+import { safeText } from "../idempotency/safe-result.js";
 import { AuditEntry, IdentityEvents } from "../shared/index.js";
 import type {
   AuditWriter,
@@ -32,6 +42,8 @@ import type { InvitationRepository } from "./ports.js";
 export interface AcceptInvitationInput {
   readonly token: string;
   readonly correlationId?: string | undefined;
+  /** Clave opcional del host para que un reintento no vuelva a consumir ni a exponer tokens (D43). */
+  readonly idempotencyKey?: string | undefined;
 }
 
 /**
@@ -51,6 +63,8 @@ export interface AcceptInvitationResult {
    * verificacion entran al evento: los dos son secretos y el host ya los tiene (D32, D36).
    */
   readonly events: readonly IdentityEvent[];
+  /** Presente solo cuando la respuesta vino de una clave de idempotencia ya guardada. */
+  readonly replayed?: true | undefined;
 }
 
 /**
@@ -108,6 +122,7 @@ export class AcceptInvitation {
     clock: Clock,
     input: AcceptInvitationInput,
     audit?: AuditWriter,
+    idempotencyStore?: IdempotencyStore,
   ): Promise<AcceptInvitationResult> {
     const tokenHash = await tokens.hash(input.token);
     const found = await invitations.findByTokenHash(tokenHash);
@@ -117,66 +132,113 @@ export class AcceptInvitation {
     }
 
     return unitOfWork.runLocked(found.companyId, async () => {
-      const current = await invitations.findById(found.companyId, found.id);
-
-      if (current === null) {
-        throw InvitationManagementError.unknownToken();
-      }
-
       const now = clock.now();
-      const accepted = current.accept(now);
 
-      await requireCompanyRoles(roles, current.companyId, current.roleIds);
+      return runIdempotent<AcceptInvitationResult>(
+        {
+          key: input.idempotencyKey,
+          operation: "acceptInvitation",
+          companyId: found.companyId.value,
+          request: { companyId: found.companyId.value, tokenHash },
+          now,
+          expiresAt: new Date(now.getTime() + IDEMPOTENCY_TTL_MS),
+          store: idempotencyStore,
+        },
+        async () => {
+          const current = await invitations.findById(found.companyId, found.id);
 
-      const { user, created } = await resolveUser(users, ids, current.email);
-      const known = await memberships.findByCompanyAndUser(current.companyId, user.id);
+          if (current === null) {
+            throw InvitationManagementError.unknownToken();
+          }
 
-      if (InvitationAcceptanceRules.refusesExistingMembership(known)) {
-        throw MembershipManagementError.alreadyMember(current.companyId, user.id);
-      }
+          const accepted = current.accept(now);
 
-      const membership = new Membership({
-        id: new MembershipId(ids.newId()),
-        companyId: current.companyId,
-        userId: user.id,
-        status: "active",
-        roleIds: current.roleIds,
-      });
+          await requireCompanyRoles(roles, current.companyId, current.roleIds);
 
-      await memberships.insert(membership);
+          const { user, created } = await resolveUser(users, ids, current.email);
+          const known = await memberships.findByCompanyAndUser(current.companyId, user.id);
 
-      const emailVerificationToken = created
-        ? await issueVerificationChallenge(challenges, tokens, clock, user.id)
-        : null;
+          if (InvitationAcceptanceRules.refusesExistingMembership(known)) {
+            throw MembershipManagementError.alreadyMember(current.companyId, user.id);
+          }
 
-      await invitations.update(accepted);
+          const membership = new Membership({
+            id: new MembershipId(ids.newId()),
+            companyId: current.companyId,
+            userId: user.id,
+            status: "active",
+            roleIds: current.roleIds,
+          });
 
-      await audit?.record(
-        AuditEntry.accepted({
-          action: "invitation.accepted",
-          resourceType: "invitation",
-          resourceId: accepted.id.value,
-          occurredAt: now.getTime(),
-          actorUserId: user.id.value,
-          companyId: current.companyId.value,
-          correlationId: input.correlationId,
-        }),
+          await memberships.insert(membership);
+
+          const emailVerificationToken = created
+            ? await issueVerificationChallenge(challenges, tokens, clock, user.id)
+            : null;
+
+          await invitations.update(accepted);
+
+          await audit?.record(
+            AuditEntry.accepted({
+              action: "invitation.accepted",
+              resourceType: "invitation",
+              resourceId: accepted.id.value,
+              occurredAt: now.getTime(),
+              actorUserId: user.id.value,
+              companyId: current.companyId.value,
+              correlationId: input.correlationId,
+            }),
+          );
+
+          return {
+            safe: {
+              invitationId: accepted.id.value,
+              companyId: current.companyId.value,
+              userId: user.id.value,
+              membershipId: membership.id.value,
+            },
+            result: {
+              invitation: accepted,
+              user,
+              membership,
+              emailVerificationToken,
+              events: IdentityEvents.of(
+                IdentityEvents.memberJoined({
+                  companyId: membership.companyId.value,
+                  membershipId: membership.id.value,
+                  userId: membership.userId.value,
+                  occurredAt: now.getTime(),
+                }),
+              ),
+            },
+          };
+        },
+        async (stored) => {
+          const storedCompanyId = new CompanyId(safeText(stored, "companyId"));
+          const invitation = await invitations.findById(
+            storedCompanyId,
+            new InvitationId(safeText(stored, "invitationId")),
+          );
+          const user = await users.findById(new UserId(safeText(stored, "userId")));
+          const membership = await memberships.findById(
+            storedCompanyId,
+            new MembershipId(safeText(stored, "membershipId")),
+          );
+
+          if (invitation === null || user === null || membership === null) {
+            throw IdempotencyError.replayUnavailable("acceptInvitation");
+          }
+
+          return {
+            invitation,
+            user,
+            membership,
+            emailVerificationToken: null,
+            events: [],
+            replayed: true,
+          };
+        },
       );
-
-      return {
-        invitation: accepted,
-        user,
-        membership,
-        emailVerificationToken,
-        events: IdentityEvents.of(
-          IdentityEvents.memberJoined({
-            companyId: membership.companyId.value,
-            membershipId: membership.id.value,
-            userId: membership.userId.value,
-            occurredAt: now.getTime(),
-          }),
-        ),
-      };
     });
   }
 }

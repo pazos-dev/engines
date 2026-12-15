@@ -1,6 +1,7 @@
 import type { ChallengePurpose, IdentityChallenge } from "../../domain/challenge/index.js";
 import type { Credential, LockoutPolicy, LockoutState } from "../../domain/credential/index.js";
 import type { Membership } from "../../domain/membership/index.js";
+import type { UserSettings } from "../../domain/settings/index.js";
 import type { CompanyId, Email, UserId } from "../../domain/shared/index.js";
 import type { User } from "../../domain/user/index.js";
 
@@ -41,9 +42,15 @@ export interface UserRepository {
 
   findById(userId: UserId): Promise<User | null>;
 
+  /** Las preferencias guardadas, ya migradas a la version vigente, o `null` si la columna esta nula. */
+  findSettings(userId: UserId): Promise<UserSettings | null>;
+
   insert(user: User): Promise<UserInsertion>;
 
   update(user: User): Promise<void>;
+
+  /** Persiste el jsonb validado por el value object; la base aplica sus restricciones de dominio. */
+  updateSettings(userId: UserId, settings: UserSettings): Promise<void>;
 }
 
 /**

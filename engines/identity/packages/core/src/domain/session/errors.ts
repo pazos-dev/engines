@@ -1,6 +1,7 @@
 import { DomainError } from "../shared/errors/domain-error.js";
 import { SESSION_MAX_LIFETIME_MS } from "../shared/rules/parameters.js";
 import { SECRET_HASH_MAX_LENGTH, SECRET_HASH_MIN_LENGTH } from "../shared/rules/secret-hash.js";
+import { MAX_SESSION_DEVICE_LABEL_LENGTH } from "./rules.js";
 
 /**
  * Raiz de los errores de la sesion.
@@ -51,6 +52,22 @@ export class SessionError extends DomainError {
     return new SessionError(
       `a session issued at ${issuedAt.toISOString()} cannot stay alive until ${absoluteExpiresAt.toISOString()}: the maximum lifetime is ${SESSION_MAX_LIFETIME_MS} ms`,
       "SessionLifetimeExceededError",
+    );
+  }
+
+  /** La etiqueta opcional de dispositivo no es texto valido o pasa el tope (S22). */
+  static invalidDeviceLabel(value: unknown): SessionError {
+    return new SessionError(
+      `a session device label must be non-empty text of at most ${MAX_SESSION_DEVICE_LABEL_LENGTH} characters, got ${String(value)}`,
+      "InvalidSessionDeviceLabelError",
+    );
+  }
+
+  /** La politica de sesiones vivas concurrentes que llego del host no se puede aplicar (S22, A16). */
+  static invalidSessionPolicy(reason: string, value: unknown): SessionError {
+    return new SessionError(
+      `session policy ${reason}, got ${String(value)}`,
+      "InvalidSessionPolicyError",
     );
   }
 }

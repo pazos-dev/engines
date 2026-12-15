@@ -19,6 +19,7 @@ function wrapSessions(repository, overrides = {}) {
     findByTokenHash: (tokenHash) => repository.findByTokenHash(tokenHash),
     findActiveByUser: (userId, now) => repository.findActiveByUser(userId, now),
     listActiveByUser: (userId, now) => repository.listActiveByUser(userId, now),
+    countLiveByUser: (userId, now) => repository.countLiveByUser(userId, now),
     closeExpiredByUser: (userId, now) => repository.closeExpiredByUser(userId, now),
     insert: (session) => repository.insert(session),
     revoke: (sessionId, now) => repository.revoke(sessionId, now),

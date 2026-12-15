@@ -50,6 +50,11 @@ export class Company {
     return this.status === "archived";
   }
 
+  /** Renombra la compania con la misma regla del constructor; el slug no cambia solo (D15). */
+  rename(name: string): Company {
+    return new Company({ id: this.id, name, slug: this.slug, status: this.status });
+  }
+
   suspend(): Company {
     return this.transitionTo("suspended");
   }

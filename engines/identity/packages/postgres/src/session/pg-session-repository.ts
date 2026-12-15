@@ -18,10 +18,11 @@ interface SessionRow {
   readonly absolute_expires_at: Date;
   readonly revoked_at: Date | null;
   readonly closed_at: Date | null;
+  readonly device_label: string | null;
 }
 
 const SESSION_COLUMNS =
-  "id, user_id, company_id, token_hash, issued_at, expires_at, absolute_expires_at, revoked_at, closed_at";
+  "id, user_id, company_id, token_hash, issued_at, expires_at, absolute_expires_at, revoked_at, closed_at, device_label";
 
 /**
  * "Viva en `$2`" es el predicado de `Session.isActiveAt`, y nada mas: no revocada, no cerrada por
@@ -35,18 +36,15 @@ const LIVE_SESSION = `revoked_at is null and closed_at is null and expires_at > 
 /**
  * El repositorio de sesiones contra la tabla `session` (S2, S7, D33, D39).
  *
- * **S7 vive aca y en la base.** `session_single_live_uk` —un unico parcial sobre `(user_id) where
- * revoked_at is null and closed_at is null`— hace que un usuario no pueda tener dos sesiones vivas. Este
- * repositorio no lo esconde: `insert` no captura el `23505`. La secuencia honesta es la del login y esta
- * escrita abajo: leer la viva, revocarla con `revoke` y recien despues insertar la nueva. Atrapar el error
- * del unico para "seguir" convertiria el invariante en una sugerencia, que es justo lo que la restriccion
- * existe para impedir; una sesion vencida y sin revocar tambien hay que cerrarla antes del alta, porque el
- * unico parcial no mira las fechas, y la que la cierra es `closeExpiredByUser`.
+ * **S22/A16 vive en la politica y en la base.** El indice parcial `session_live_idx` sobre `(user_id)
+ * where revoked_at is null and closed_at is null` ya no es unico: varias sesiones vivas del mismo usuario
+ * conviven. El tope lo aplica el login bajo el lock del usuario, con `countLiveByUser` y las revocaciones
+ * estrechas; la base respalda el acceso del conteo y admite las filas concurrentes.
  *
  * Los dos finales de una sesion estan separados en la fila (L33): `revoked_at` es que alguien la revoco
  * —lo escribe `revoke` con el `revokedAt` que decidio el agregado— y `closed_at` es que vencio y el barrido
- * la cerro. La restriccion `session_ending_ck` impide las dos a la vez, y el unico parcial mira las dos:
- * una sesion no ocupa el lugar de S7 por ninguna de las dos razones.
+ * la cerro. La restriccion `session_ending_ck` impide las dos a la vez, y el indice parcial mira las dos:
+ * una sesion no esta viva por ninguna de las dos razones.
  *
  * `findByTokenHash` resuelve la igualdad con `session(token_hash)`; el token crudo nunca llega aca, llega
  * su hash (D39). Las escrituras de una fila guardada son las estrechas del puerto (`revoke`, `rotate`,
@@ -101,6 +99,16 @@ export class PgSessionRepository implements SessionRepository {
     );
 
     return rows.map(toSession);
+  }
+
+  async countLiveByUser(userId: UserId, now: Date): Promise<number> {
+    const { rows } = await this.#database.query<{ count: number }>(
+      `select count(*)::int as count from session
+       where user_id = $1 and ${LIVE_SESSION}`,
+      [userId.value, now],
+    );
+
+    return rows[0]?.count ?? 0;
   }
 
   /**
@@ -223,8 +231,9 @@ export class PgSessionRepository implements SessionRepository {
   async insert(session: Session): Promise<void> {
     await this.#database.query(
       `insert into session
-         (id, user_id, company_id, token_hash, issued_at, expires_at, absolute_expires_at, revoked_at)
-       values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+         (id, user_id, company_id, token_hash, issued_at, expires_at, absolute_expires_at,
+          revoked_at, device_label)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
       [
         session.id.value,
         session.userId.value,
@@ -234,6 +243,7 @@ export class PgSessionRepository implements SessionRepository {
         session.expiresAt,
         session.absoluteExpiresAt,
         session.revokedAt ?? null,
+        session.deviceLabel ?? null,
       ],
     );
   }
@@ -256,5 +266,6 @@ function toSession(row: SessionRow): Session {
     expiresAt: row.expires_at,
     absoluteExpiresAt: row.absolute_expires_at,
     ...(revokedAt === null ? {} : { revokedAt }),
+    ...(row.device_label === null ? {} : { deviceLabel: row.device_label }),
   });
 }

@@ -514,6 +514,7 @@ integrationTest(
         findByTokenHash: (tokenHash) => adapter.sessions.findByTokenHash(tokenHash),
         findActiveByUser: (userId, now) => adapter.sessions.findActiveByUser(userId, now),
         listActiveByUser: (userId, now) => adapter.sessions.listActiveByUser(userId, now),
+        countLiveByUser: (userId, now) => adapter.sessions.countLiveByUser(userId, now),
         closeExpiredByUser: (userId, now) => adapter.sessions.closeExpiredByUser(userId, now),
         insert: (session) => adapter.sessions.insert(session),
         revoke: async () => {

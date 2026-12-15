@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { CompanyId, Login, Session, SessionId, UserId } from "@pazos-dev/identity-core";
+import { Pool } from "pg";
 
 import {
   PgCompanyRepository,
@@ -13,7 +14,13 @@ import {
   PgUserUnitOfWork,
   USER_LOCK_SQL,
 } from "../dist/index.js";
-import { PG_ERROR, expectCode, integrationTest, withAdapterDatabase } from "./helpers/database.mjs";
+import {
+  PG_ERROR,
+  connectionStringFor,
+  expectCode,
+  integrationTest,
+  withAdapterDatabase,
+} from "./helpers/database.mjs";
 import {
   SESSION_MAX_LIFETIME_MS,
   SESSION_TTL_MS,
@@ -54,7 +61,7 @@ function adapterOf(pool) {
   };
 }
 
-function loginIn(adapter, companyId, email) {
+function loginIn(adapter, companyId, email, sessionPolicy = undefined) {
   return Login.execute(
     adapter.usersWork,
     adapter.users,
@@ -67,6 +74,9 @@ function loginIn(adapter, companyId, email) {
     uuidGenerator(),
     fixedClock(T0),
     { email, password: PASSWORD, companyId },
+    undefined,
+    undefined,
+    sessionPolicy,
   );
 }
 
@@ -304,6 +314,115 @@ integrationTest(
         (await adapter.sessions.findActiveByUser(userIdOf(user.id), at(1000)))?.id.value,
         result.session.id.value,
       );
+    });
+  },
+);
+
+integrationTest(
+  "two concurrent logins from two connections with max two both succeed and keep both live",
+  async () => {
+    await withAdapterDatabase(async ({ pool, name }) => {
+      const company = await seedCompany(pool);
+      const user = await seedUser(pool, { companyId: company.id });
+      await seedCredential(pool, { userId: user.id });
+
+      const secondPool = new Pool({ connectionString: connectionStringFor(name), max: 2 });
+      const policy = { maxActiveSessionsPerUser: 2, onLimit: "revoke-oldest" };
+
+      try {
+        const first = adapterOf(pool);
+        const second = adapterOf(secondPool);
+        const results = await Promise.all([
+          loginIn(first, company.id, user.email, policy),
+          loginIn(second, company.id, user.email, policy),
+        ]);
+
+        assert.notEqual(results[0].session.id.value, results[1].session.id.value);
+        assert.notEqual(results[0].token, results[1].token);
+        assert.equal(await countRows(pool, "session"), 2);
+        assert.equal(
+          await countWhere(pool, "session", "revoked_at is null and closed_at is null", []),
+          2,
+          "con tope dos, los dos logins concurrentes quedan vivos",
+        );
+        assert.deepEqual(
+          (await first.sessions.listActiveByUser(userIdOf(user.id), at(1000)))
+            .map((session) => session.id.value)
+            .toSorted(),
+          results.map((result) => result.session.id.value).toSorted(),
+        );
+      } finally {
+        await secondPool.end();
+      }
+    });
+  },
+);
+
+integrationTest(
+  "concurrent logins at the cap never exceed it and revoke-oldest keeps the newest survivors",
+  async () => {
+    await withAdapterDatabase(async ({ pool, name }) => {
+      const company = await seedCompany(pool);
+      const user = await seedUser(pool, { companyId: company.id });
+      await seedCredential(pool, { userId: user.id });
+
+      const secondPool = new Pool({ connectionString: connectionStringFor(name), max: 2 });
+      const policy = { maxActiveSessionsPerUser: 2, onLimit: "revoke-oldest" };
+
+      try {
+        const adapters = [adapterOf(pool), adapterOf(secondPool), adapterOf(pool)];
+        const results = await Promise.all(
+          adapters.map((adapter) => loginIn(adapter, company.id, user.email, policy)),
+        );
+
+        assert.equal(results.length, 3);
+        assert.equal(await countRows(pool, "session"), 3);
+        assert.equal(
+          await countWhere(pool, "session", "revoked_at is null and closed_at is null", []),
+          2,
+          "con tope dos y tres logins concurrentes quedan exactamente dos vivas",
+        );
+        assert.equal(
+          await countWhere(pool, "session", "revoked_at is not null", []),
+          1,
+          "el mas viejo se revoca para hacer lugar",
+        );
+        assert.equal(await countWhere(pool, "session", "closed_at is not null", []), 0);
+      } finally {
+        await secondPool.end();
+      }
+    });
+  },
+);
+
+integrationTest(
+  "concurrent logins from two connections with max one keep a single survivor",
+  async () => {
+    await withAdapterDatabase(async ({ pool, name }) => {
+      const company = await seedCompany(pool);
+      const user = await seedUser(pool, { companyId: company.id });
+      await seedCredential(pool, { userId: user.id });
+
+      const secondPool = new Pool({ connectionString: connectionStringFor(name), max: 2 });
+      const policy = { maxActiveSessionsPerUser: 1, onLimit: "revoke-oldest" };
+
+      try {
+        const results = await Promise.all([
+          loginIn(adapterOf(pool), company.id, user.email, policy),
+          loginIn(adapterOf(secondPool), company.id, user.email, policy),
+        ]);
+
+        assert.equal(results.length, 2);
+        assert.equal(await countRows(pool, "session"), 2);
+        assert.equal(
+          await countWhere(pool, "session", "revoked_at is null and closed_at is null", []),
+          1,
+          "con tope uno, de dos logins concurrentes sobrevive exactamente uno",
+        );
+        assert.equal(await countWhere(pool, "session", "revoked_at is not null", []), 1);
+      } finally {
+        await secondPool.end();
+      }
     });
   },
 );

@@ -1,6 +1,7 @@
 import type { Company } from "../../domain/company/index.js";
 import type { Membership } from "../../domain/membership/index.js";
 import type { Role } from "../../domain/role/index.js";
+import type { CompanySettings } from "../../domain/settings/index.js";
 import type { CompanyId, MembershipId, RoleId, Slug, UserId } from "../../domain/shared/index.js";
 
 /**
@@ -38,9 +39,18 @@ export interface CompanyRepository {
 
   findBySlug(slug: Slug): Promise<Company | null>;
 
+  /** La configuracion guardada, ya migrada a la version vigente, o `null` si la columna esta nula. */
+  findSettings(companyId: CompanyId): Promise<CompanySettings | null>;
+
   insert(company: Company): Promise<CompanyInsertion>;
 
   update(company: Company): Promise<void>;
+
+  /** Escribe solo el nombre: el slug, el estado y las settings quedan como estaban (D15, S8). */
+  updateName(companyId: CompanyId, name: string): Promise<void>;
+
+  /** Persiste el jsonb validado por el value object; la base aplica sus restricciones de dominio. */
+  updateSettings(companyId: CompanyId, settings: CompanySettings): Promise<void>;
 }
 
 /**

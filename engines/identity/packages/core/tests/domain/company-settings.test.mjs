@@ -4,13 +4,16 @@ import test from "node:test";
 import { CompanySettings, CompanySettingsError } from "../../dist/index.js";
 
 const MAX_BYTES = 4096;
+const CURRENT_VERSION = 2;
 
 /** Lo que ocupa la forma sin logo, para armar un payload de un tamano exacto. */
-const EMPTY_LOGO_BYTES = Buffer.byteLength(JSON.stringify({ schemaVersion: 1, logoUrl: "" }));
+const EMPTY_LOGO_BYTES = Buffer.byteLength(
+  JSON.stringify({ schemaVersion: CURRENT_VERSION, logoUrl: "" }),
+);
 const LOGO_PREFIX = "https://example.com/";
 
 function settings(props = {}) {
-  return new CompanySettings({ schemaVersion: 1, ...props });
+  return new CompanySettings({ schemaVersion: CURRENT_VERSION, ...props });
 }
 
 function logoUrlOfBytes(bytes) {
@@ -45,7 +48,14 @@ test("a schema version is required and starts at one", () => {
     () => new CompanySettings({}),
     assertInvalid("MissingCompanySettingsSchemaVersionError"),
   );
-  assert.equal(new CompanySettings({ schemaVersion: 2 }).schemaVersion, 2);
+  assert.equal(
+    new CompanySettings({ schemaVersion: CURRENT_VERSION }).schemaVersion,
+    CURRENT_VERSION,
+  );
+  assert.throws(
+    () => new CompanySettings({ schemaVersion: CURRENT_VERSION + 1 }),
+    assertInvalid("UnsupportedCompanySettingsSchemaVersionError"),
+  );
 });
 
 test("a company settings value keeps the presentational fields and nothing else", () => {
@@ -56,7 +66,7 @@ test("a company settings value keeps the presentational fields and nothing else"
     logoUrl: "https://cdn.example.com/logo.png",
   });
 
-  assert.equal(value.schemaVersion, 1);
+  assert.equal(value.schemaVersion, CURRENT_VERSION);
   assert.equal(value.theme, "dark");
   assert.deepEqual(value.colors, { primary: "#0a0b0c", accent: "#ffaa00" });
   assert.equal(value.locale, "es-AR");
@@ -70,7 +80,7 @@ test("an absent optional field stays absent instead of taking a default", () => 
   assert.equal(value.colors, undefined);
   assert.equal(value.locale, undefined);
   assert.equal(value.logoUrl, undefined);
-  assert.deepEqual(value.toJSON(), { schemaVersion: 1 });
+  assert.deepEqual(value.toJSON(), { schemaVersion: CURRENT_VERSION });
   assert.deepEqual(Object.keys(value.toJSON()), ["schemaVersion"]);
 });
 
@@ -137,7 +147,7 @@ test("an empty colours object is a colour set with nothing in it, not an absent 
   const value = settings({ colors: {} });
 
   assert.deepEqual(value.colors, {});
-  assert.deepEqual(value.toJSON(), { schemaVersion: 1, colors: {} });
+  assert.deepEqual(value.toJSON(), { schemaVersion: CURRENT_VERSION, colors: {} });
   assert.ok(!value.equals(settings()));
 });
 
@@ -199,11 +209,11 @@ test("toJSON returns a fresh copy that cannot be written back into the value", (
   json.theme = "light";
   json.colors.primary = "#ffffff";
 
-  assert.equal(value.schemaVersion, 1);
+  assert.equal(value.schemaVersion, CURRENT_VERSION);
   assert.equal(value.theme, "dark");
   assert.equal(value.colors.primary, "#000000");
   assert.deepEqual(value.toJSON(), {
-    schemaVersion: 1,
+    schemaVersion: CURRENT_VERSION,
     theme: "dark",
     colors: { primary: "#000000" },
   });
@@ -219,14 +229,18 @@ test("a payload over four kilobytes is rejected at construction and at rehydrati
     assertInvalid("CompanySettingsTooLargeError", /4096/),
   );
   assert.throws(
-    () => CompanySettings.fromJSON({ schemaVersion: 1, logoUrl: logoUrlOfBytes(MAX_BYTES + 1) }),
+    () =>
+      CompanySettings.fromJSON({
+        schemaVersion: CURRENT_VERSION,
+        logoUrl: logoUrlOfBytes(MAX_BYTES + 1),
+      }),
     assertInvalid("CompanySettingsTooLargeError", /4096/),
   );
 });
 
 test("the four kilobyte cap counts utf-8 bytes, not characters", () => {
   const multiByte = `https://example.com/${"á".repeat(2040)}`;
-  const json = JSON.stringify({ schemaVersion: 1, logoUrl: multiByte });
+  const json = JSON.stringify({ schemaVersion: CURRENT_VERSION, logoUrl: multiByte });
 
   assert.ok(json.length < MAX_BYTES);
   assert.ok(Buffer.byteLength(json) > MAX_BYTES);
@@ -269,15 +283,100 @@ test("fromJSON rehydrates what toJSON wrote and rejects a bad persisted payload"
     assertInvalid("InvalidCompanySettingsSchemaVersionError"),
   );
   assert.throws(
-    () => CompanySettings.fromJSON({ schemaVersion: 1, theme: "neon" }),
+    () => CompanySettings.fromJSON({ schemaVersion: CURRENT_VERSION, theme: "neon" }),
     assertInvalid("InvalidCompanySettingsThemeError"),
   );
   assert.throws(
-    () => CompanySettings.fromJSON({ schemaVersion: 1, colors: null }),
+    () => CompanySettings.fromJSON({ schemaVersion: CURRENT_VERSION, colors: null }),
     assertInvalid("InvalidCompanySettingsColorsError"),
   );
   assert.throws(
-    () => CompanySettings.fromJSON({ schemaVersion: 1, locale: "es-ARG" }),
+    () => CompanySettings.fromJSON({ schemaVersion: CURRENT_VERSION, locale: "es-ARG" }),
     assertInvalid("InvalidCompanySettingsLocaleError"),
+  );
+});
+
+test("v1 settings migrate to the current schema version and keep their fields (D42)", () => {
+  const migrated = CompanySettings.fromJSON({
+    schemaVersion: 1,
+    theme: "dark",
+    colors: { primary: "#FFAA00" },
+    locale: "ES-ar",
+    logoUrl: "https://cdn.example.com/logo.png",
+  });
+
+  assert.equal(migrated.schemaVersion, CURRENT_VERSION);
+  assert.equal(migrated.theme, "dark");
+  assert.deepEqual(migrated.colors, { primary: "#ffaa00" });
+  assert.equal(migrated.locale, "es-AR");
+  assert.equal(migrated.logoUrl, "https://cdn.example.com/logo.png");
+  assert.equal(
+    new CompanySettings({ schemaVersion: 1, theme: "light" }).schemaVersion,
+    CURRENT_VERSION,
+  );
+
+  assert.throws(
+    () => CompanySettings.fromJSON({ schemaVersion: CURRENT_VERSION + 1, theme: "dark" }),
+    assertInvalid("UnsupportedCompanySettingsSchemaVersionError"),
+  );
+});
+
+test("withPatch merges only the touched presentational fields and keeps the rest", () => {
+  const current = settings({
+    theme: "dark",
+    colors: { primary: "#112233" },
+    locale: "es",
+    logoUrl: "https://example.com/logo.png",
+  });
+  const patched = current.withPatch({ theme: "light", colors: { accent: "#00FF00" } });
+
+  assert.notEqual(patched, current);
+  assert.equal(patched.schemaVersion, CURRENT_VERSION);
+  assert.equal(patched.theme, "light");
+  assert.deepEqual(patched.colors, { accent: "#00ff00" });
+  assert.equal(patched.locale, "es");
+  assert.equal(patched.logoUrl, "https://example.com/logo.png");
+  assert.equal(current.theme, "dark");
+
+  const cleared = current.withPatch({ theme: undefined });
+  assert.equal(cleared.theme, undefined);
+  assert.deepEqual(cleared.colors, { primary: "#112233" });
+});
+
+test("withPatch rejects unknown keys, business fields and patches over four kilobytes", () => {
+  const current = settings({ theme: "dark" });
+
+  for (const patch of [
+    { name: "Acme" },
+    { schemaVersion: 9 },
+    { colors: { secondary: "#ffffff" } },
+    null,
+    [],
+  ]) {
+    assert.throws(
+      () => current.withPatch(patch),
+      (error) => {
+        assert.ok(error instanceof CompanySettingsError);
+        assert.ok(
+          [
+            "UnknownCompanySettingsKeyError",
+            "UnknownCompanySettingsColorKeyError",
+            "InvalidCompanySettingsPayloadError",
+          ].includes(error.name),
+          `unexpected error name ${error.name}`,
+        );
+        return true;
+      },
+      JSON.stringify(patch),
+    );
+  }
+
+  assert.throws(
+    () => current.withPatch({ theme: "neon" }),
+    assertInvalid("InvalidCompanySettingsThemeError"),
+  );
+  assert.throws(
+    () => current.withPatch({ logoUrl: logoUrlOfBytes(MAX_BYTES + 1) }),
+    assertInvalid("CompanySettingsTooLargeError", /4096/),
   );
 });

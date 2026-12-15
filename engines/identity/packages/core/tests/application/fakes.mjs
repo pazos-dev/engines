@@ -160,11 +160,20 @@ function replaceMap(target, source) {
   }
 }
 
-export function createUserRepository(initial = []) {
+export function createUserRepository(initial = [], { journal, settings = new Map() } = {}) {
   const byEmail = new Map(initial.map((user) => [user.email.value, user]));
   const byId = new Map(initial.map((user) => [user.id.value, user]));
-  const calls = { findByEmail: 0, findById: 0, insert: 0, update: 0 };
+  const settingsById = new Map(settings);
+  const calls = {
+    findByEmail: 0,
+    findById: 0,
+    findSettings: 0,
+    insert: 0,
+    update: 0,
+    updateSettings: 0,
+  };
   const asked = [];
+  const note = (entry) => journal?.push(entry);
 
   return {
     calls,
@@ -183,6 +192,11 @@ export function createUserRepository(initial = []) {
     async findById(userId) {
       calls.findById += 1;
       return byId.get(userId.value) ?? null;
+    },
+    async findSettings(userId) {
+      calls.findSettings += 1;
+      note("user.findSettings");
+      return settingsById.get(userId.value) ?? null;
     },
     async insert(user) {
       calls.insert += 1;
@@ -213,8 +227,15 @@ export function createUserRepository(initial = []) {
       byEmail.set(user.email.value, user);
       byId.set(user.id.value, user);
     },
+    async updateSettings(userId, nextSettings) {
+      note("user.updateSettings");
+      calls.updateSettings += 1;
+      settingsById.set(userId.value, nextSettings);
+    },
     byEmail: (value) => byEmail.get(value) ?? null,
     byId: (value) => byId.get(value) ?? null,
+    settingsOf: (value) =>
+      settingsById.get(typeof value === "string" ? value : value.value) ?? null,
   };
 }
 
@@ -386,6 +407,7 @@ export function createSessionRepository(initial = [], sharedJournal) {
     findByTokenHash: 0,
     findActiveByUser: 0,
     listActiveByUser: 0,
+    countLiveByUser: 0,
     closeExpiredByUser: 0,
     insert: 0,
     revoke: 0,
@@ -442,6 +464,13 @@ export function createSessionRepository(initial = [], sharedJournal) {
       return [...items.values()].filter(
         (session) => session.belongsTo(userId) && session.isActiveAt(now),
       );
+    },
+    async countLiveByUser(userId, now) {
+      calls.countLiveByUser += 1;
+
+      return [...items.values()].filter(
+        (session) => session.belongsTo(userId) && session.isActiveAt(now),
+      ).length;
     },
     /**
      * Cierra las sesiones vencidas y sin revocar de un usuario y dice cuantas cerro. Cierra, no
@@ -547,6 +576,7 @@ export function createSessionRepository(initial = [], sharedJournal) {
           expiresAt: stored.expiresAt,
           absoluteExpiresAt: stored.absoluteExpiresAt,
           revokedAt: stored.revokedAt,
+          ...(stored.deviceLabel === undefined ? {} : { deviceLabel: stored.deviceLabel }),
         }),
       );
 
@@ -576,6 +606,7 @@ export function createSessionRepository(initial = [], sharedJournal) {
           expiresAt: rotated.expiresAt,
           absoluteExpiresAt: stored.absoluteExpiresAt,
           revokedAt: stored.revokedAt,
+          ...(stored.deviceLabel === undefined ? {} : { deviceLabel: stored.deviceLabel }),
         }),
       );
 
@@ -667,6 +698,7 @@ export function buildSession({
   expiresAt = new Date(issuedAt.getTime() + 12 * 60 * 60 * 1000),
   absoluteExpiresAt = new Date(issuedAt.getTime() + 7 * 24 * 60 * 60 * 1000),
   revokedAt,
+  deviceLabel,
 } = {}) {
   return new Session({
     id: new SessionId(id),
@@ -677,6 +709,7 @@ export function buildSession({
     expiresAt,
     absoluteExpiresAt,
     revokedAt,
+    ...(deviceLabel === undefined ? {} : { deviceLabel }),
   });
 }
 

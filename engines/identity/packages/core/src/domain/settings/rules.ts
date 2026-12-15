@@ -11,6 +11,43 @@ export const MAX_SETTINGS_BYTES = 4096;
 /** D42: la version arranca en uno. Un `0` no es una version, es un campo que nadie completo. */
 export const MIN_SCHEMA_VERSION = 1;
 
+/**
+ * Version vigente de la forma persistida (D42, S8).
+ *
+ * La v1 se escribio sin migracion explicita; la v2 es la forma versionada que se valida y se migra
+ * al rehidratar. Un valor mayor al vigente es de un binario mas nuevo y no se interpreta.
+ */
+export const CURRENT_SETTINGS_SCHEMA_VERSION = 2;
+
+/** Claves que un patch de compania puede tocar: `name`, `schemaVersion` y el resto no son patch. */
+export const COMPANY_SETTINGS_PATCH_KEYS: readonly string[] = [
+  "colors",
+  "locale",
+  "logoUrl",
+  "theme",
+];
+
+/** Claves que un patch de usuario puede tocar. */
+export const USER_SETTINGS_PATCH_KEYS: readonly string[] = ["locale", "theme"];
+
+type SettingsMigration = (props: Record<string, unknown>) => Record<string, unknown>;
+
+/**
+ * Migraciones de forma de las settings, de una version a la siguiente (D42, S8).
+ *
+ * La v1 tenia la misma forma presentacional que la v2; el paso solo sella la version nueva. Un
+ * cambio futuro de forma agrega su paso aca y `resolveSchemaVersion` lo aplica en cadena.
+ */
+const SETTINGS_MIGRATIONS: ReadonlyMap<number, SettingsMigration> = new Map([
+  [1, (props) => ({ ...props, schemaVersion: 2 })],
+]);
+
+export type SettingsVersionResolution =
+  | { readonly kind: "missing" }
+  | { readonly kind: "invalid"; readonly value: unknown }
+  | { readonly kind: "unsupported"; readonly value: unknown }
+  | { readonly kind: "supported"; readonly props: Record<string, unknown> };
+
 /** Las claves de la forma de compania. `name` no figura: es columna propia (D15). */
 export const COMPANY_SETTINGS_KEYS: readonly string[] = [
   "colors",
@@ -78,6 +115,46 @@ export class SettingsRules {
   /** Un entero de uno en adelante: `0`, `1.5` y `"1"` no son versiones de nada. */
   static isSchemaVersion(value: unknown): value is number {
     return typeof value === "number" && Number.isInteger(value) && value >= MIN_SCHEMA_VERSION;
+  }
+
+  /**
+   * Resuelve la version de un payload y aplica las migraciones hasta la vigente (D42, S8).
+   *
+   * Ausente, invalida, desconocida y futura son resultados distintos para que cada value object
+   * nombre su error. Una version vieja se migra en cadena; una que este por delante del binario o
+   * sin paso de migracion se rechaza en vez de adivinar.
+   */
+  static resolveSchemaVersion(props: Record<string, unknown>): SettingsVersionResolution {
+    const raw = props.schemaVersion;
+
+    if (raw === undefined) {
+      return { kind: "missing" };
+    }
+
+    if (!SettingsRules.isSchemaVersion(raw)) {
+      return { kind: "invalid", value: raw };
+    }
+
+    if (raw > CURRENT_SETTINGS_SCHEMA_VERSION) {
+      return { kind: "unsupported", value: raw };
+    }
+
+    let migrated = { ...props };
+    let version = raw;
+
+    while (version < CURRENT_SETTINGS_SCHEMA_VERSION) {
+      const step = SETTINGS_MIGRATIONS.get(version);
+
+      if (step === undefined) {
+        return { kind: "unsupported", value: raw };
+      }
+
+      migrated = step(migrated);
+      version += 1;
+      migrated = { ...migrated, schemaVersion: version };
+    }
+
+    return { kind: "supported", props: migrated };
   }
 
   static isTheme(value: unknown): value is SettingsTheme {
