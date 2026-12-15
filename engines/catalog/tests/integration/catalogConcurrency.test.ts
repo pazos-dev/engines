@@ -119,6 +119,54 @@ describe("Dos transacciones concurrentes del mismo catálogo", () => {
     }
   });
 
+  it("serializa dos reparentados que juntos cerrarían un ciclo", async () => {
+    const catalog = await openCatalog("ciclo");
+
+    try {
+      await catalog.categories().save(new Category("cat-a", "A"));
+      await catalog.categories().save(new Category("cat-b", "B"));
+
+      // Las dos transacciones se abren antes de escribir: la que llega segunda al lock
+      // de la jerarquía espera a que la primera commitee y recién entonces lee la
+      // cadena nueva, así que ve el ciclo que la otra acaba de dejar a medias (S5).
+      const ready = twoWayBarrier();
+
+      const reparent = (id: string, parentId: string): Promise<void> =>
+        catalog.transaction(async () => {
+          await ready();
+          await catalog.categories().save(new Category(id, id.toUpperCase(), [], { parentId }));
+        });
+
+      const results = await Promise.allSettled([
+        reparent("cat-a", "cat-b"),
+        reparent("cat-b", "cat-a"),
+      ]);
+
+      const rejected = results.filter((result) => result.status === "rejected");
+
+      expect(rejected.length).toBeGreaterThan(0);
+
+      for (const result of rejected) {
+        expect((result.reason as { code?: string }).code).toBe("CATEGORY_INVALID");
+      }
+
+      // El grafo guardado queda acíclico: subir por `parentId` siempre termina.
+      for (const id of ["cat-a", "cat-b"]) {
+        const seen = new Set<string>();
+        let current: string | null = id;
+
+        while (current !== null) {
+          expect(seen.has(current)).toBe(false);
+          seen.add(current);
+          current = (await catalog.categories().findById(current))?.parentId ?? null;
+        }
+      }
+    } finally {
+      await dropCatalog(catalog);
+      await catalog.close();
+    }
+  });
+
   it("devuelve las conexiones al pool después de un rechazo traducido", async () => {
     const catalog = await openCatalog("traducido");
 

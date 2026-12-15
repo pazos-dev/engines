@@ -30,11 +30,19 @@ create table attributes (
 -- la baja de un atributo que una categoría declara se rechaza en vez de dejar una
 -- declaración huérfana. \`category_id\` sí cae con su categoría: la declaración no se
 -- lee sola (S5, S13).
+--
+-- \`parent_id\` es el único padre de la categoría, nullable porque una raíz no tiene.
+-- La referencia a la propia tabla tampoco tiene cascada: la baja de una categoría con
+-- subcategorías se rechaza en vez de dejar el árbol partido (S10, S13).
+--
+-- \`category_attributes\` guarda solo lo que la categoría declara: lo heredado se
+-- resuelve al leer la cadena de \`parent_id\` (S2, S13).
 
 create table categories (
   id text primary key,
   name text not null,
-  name_folded text not null
+  name_folded text not null,
+  parent_id text references categories (id)
 );
 
 create table category_attributes (
@@ -47,6 +55,10 @@ create table category_attributes (
     `-- La misma colación que el \`ORDER BY\` de la búsqueda, por la misma razón que en
 -- \`articles_name_folded\`.
 create index categories_name_folded on categories (name_folded collate "C", id collate "C");
+
+-- Sin este índice, filtrar por hijos directos, armar el subárbol y comprobar que una
+-- categoría no tiene hijas recorren la tabla entera (S13).
+create index categories_parent on categories (parent_id);
 
 -- Sin este índice, comprobar la referencia al quitar un atributo recorre la
 -- declaración de todas las categorías (S13).
