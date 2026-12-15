@@ -1,0 +1,108 @@
+# Arreglos de la pila de identity (merge-readiness)
+
+Objetivo: arreglar la unión completa de hallazgos verificados — los 11 del usuario más los majors
+abiertos de la review del agente — en los slices de la pila encadenada 14→42. Estrategia elegida por
+el usuario: **por slice + rebase hacia arriba**, commits en cada rama de PR. Delivery: la pila ya
+existe (feature-branch-chain del propio usuario); el push por rama queda autorizado por esa elección.
+Runner core: `pnpm --filter @pazos-dev/identity-core run build && pnpm --filter @pazos-dev/identity-core run test`.
+Runner integración (slice 30): paquete postgres con PostgreSQL local en 127.0.0.1:5432 (disponible).
+Worktree: `.worktrees/identity-stack-fixes`, ramas de trabajo `wt/identity-<n>` pusheadas por refspec
+a `feat/identity-*` (nunca se tocan las ramas locales preexistentes del checkout principal).
+
+## Specs
+
+Los S1–S11 citan textual las correcciones del usuario; S12–S21 son los majors de la review del agente,
+incluidos por la elección "Unión completa" del usuario.
+
+- **S1** — "Guardar **empresa → rol de propietario → membresía** en una sola transacción. Añadir una
+  prueba que llame a `CreateCompany` sobre PostgreSQL partiendo únicamente de un usuario."
+- **S2** — "Reclamar el enlace una sola vez en la base y completar el cambio de contraseña y la
+  revocación en la misma transacción."
+- **S3** — "Actualizar solo los campos de cada operación y exigir que la sesión siga activa y conserve
+  el token esperado."
+- **S4** — "Comprobar bajo el mismo bloqueo que la credencial verificada sigue vigente antes de emitir
+  la sesión o actualizar el hash."
+- **S5** — "Aplicar la misma regla al alta directa y al emitir la invitación."
+- **S6** — "Escribir únicamente la asignación de rol o serializar ambas operaciones con el mismo
+  bloqueo."
+- **S7** — "Contar únicamente las invitaciones pendientes y vigentes."
+- **S8** — "dar de baja al usuario conserva su correo pese a que D41 exige anonimizarlo"; D41 textual:
+  "Baja de usuario = anonimización del email y conservación del historial de membresías."
+- **S9** — "`isActiveAt` acepta una sesión antes de su fecha de emisión."
+- **S10** — "la validación del logo admite URLs con puertos inválidos."
+- **S11** — "el registro necesita una transacción externa para evitar que un fallo deje al usuario
+  creado sin contraseña."
+- **S12** — `Register` no enumera usuarios: sin `EmailAlreadyRegisteredError` hacia el cliente y hash
+  antes del chequeo de existencia (misma forma anti-oráculo que `RequestPasswordReset`).
+- **S13** — `verify_email` tiene productor (`Register` emite el challenge) y `Login` rechaza cuentas
+  sin verificar con un error propio y distinguible.
+- **S14** — `Login` exige membresía activa del usuario en el `companyId` pedido antes de emitir la
+  sesión; la tabla `session` gana FK compuesta `(company_id, user_id) → membership`.
+- **S15** — Los tokens bearer (sesión, invitación, challenge) se hashean con un digest rápido (no el
+  KDF de contraseñas/scrypt); el decoy hash vive detrás del puerto, no como literal del core.
+- **S16** — `Session` gana factory (`open`/`reopenChain`) que deriva los instantes de las constantes
+  TTL, y el agregado enforcementa el tope absoluto.
+- **S17** — `CompanyMemberships.remove` valida que el actor esté activo antes de branchear;
+  `SuspendMember` no depone owners sin ser owner; los role ids se validan contra los roles de la
+  compañía en cada path de escritura (AddMember, InviteMember, AssignRole).
+- **S18** — El guard anti-escalada no es vacío: rechaza cuando el contexto del actor no tiene
+  `membershipId` o su membresía no está activa; `UpdateRolePermissions` con `permissionKeys` ausente
+  conserva las claves actuales (sólo `[]` explícito limpia).
+- **S19** — `MembershipRepository.insert` devuelve un outcome "ya existe membresía" mapeado (el
+  re-add de un miembro removido no muere en 23505 crudo).
+- **S20** — El gate de integración no salta en silencio: con `IDENTITY_TEST_DATABASE_URL` presente e
+  inalcanzable falla; el test corre contra un `dist` recién construido; el README queda sin
+  contradicciones con el código del propio PR.
+- **S21** — `Slug.fromName` trunca a 63 en frontera de palabra: todo nombre aceptado por `Company`
+  produce un slug válido.
+
+## Tasks
+
+| ID | S# | Ruta | Slice (wt/identity-N → PR) | Estado | Commit |
+|----|----|------|---------------------------|--------|--------|
+| T1 | S8, S21 | inline | 14 → PR 14 | hecho | b0d3329 + 2a6e8ea |
+| T2 | S17 (actor remove) | inline | 15 → PR 15 | pendiente | — |
+| T3 | S10 | inline | 18 → PR 18 | pendiente | — |
+| T4 | S9, S16 | worker | 19 → PR 19 | pendiente | — |
+| T5 | S11, S12, S15 (puertos) | worker | 20 → PR 20 | pendiente | — |
+| T6 | S4, S13 (gate), S14 (core), S3 (puertos), S15 | worker | 22 → PR 22 | pendiente | — |
+| T7 | S2 (core), S13 (productor) | worker | 23 → PR 23 | pendiente | — |
+| T8 | S1 (core), S19 (puerto) | worker | 24 → PR 24 | pendiente | — |
+| T9 | S5, S17 (suspend), S7 (puerto), S19 (uso) | worker | 25 → PR 25 | pendiente | — |
+| T10 | S18 (contexto del guard) | inline | 26 → PR 26 | pendiente | — |
+| T11 | S18, S6 | worker | 27 → PR 27 | pendiente | — |
+| T12 | S5, S7 | worker | 28 → PR 28 | pendiente | — |
+| T13 | S1 (test), S2 (SQL), S3, S6, S7 (SQL+índice), S14 (FK), S19, S20 | worker | 30 → PR 30 | pendiente | — |
+| T14 | todos | inline | rebase + push por slice | pendiente | — |
+| T15 | todos | inline | verificación final de la pila | pendiente | — |
+
+## Log
+
+- **L1** (2026-12-14, textual): "bien yo encontre esttos verica con lso que detectaste tu y arreglalos"
+  — el cuerpo del pedido es la tabla de 7 hallazgos + 3 detalles de PRs de base, citados textual en
+  S1–S11; las guías de orden de merge ("la #14 todavía apunta a la rama de la #13, ya integrada, y la
+  #26 ya contiene los commits de la #25") ya estaban verificadas por el agente.
+- **L2** — Verificación de los 11 hallazgos del usuario contra el código en el tip de la pila
+  (`4c6bd8e`): los 11 confirmados. Los 7 de la tabla en create-company/reset/sesión/login/
+  add-member+invite/membresía/asientos; los 3 detalles (email en baja, isActiveAt, logo) confirmados
+  en `user.ts:112-126`, `session.ts:78-89`, `settings/rules.ts:37-41`; el 11° (register sin
+  transacción) probado por el propio `atomicity.test.mjs:150-167`.
+- **L3** — Decisiones del usuario: alcance "Unión completa" (S12–S21 incluidos) y estrategia "Por
+  slice + rebase". Excludedas por decisión o por deuda declarada: minors del agente y los items ya
+  declarados en T14 (AuditWriter sin adaptador, DeleteRole en dos viajes, failed_attempts sin puerto,
+  D43 idempotencia, settings sin cablear).
+- **L4** — Setup: worktree `.worktrees/identity-stack-fixes` (skill using-git-worktrees) en
+  `wt/identity-14` = tip del PR 14 (`d346128`). Baseline verde: build + test del core exit 0.
+  PostgreSQL local aceptando conexiones en 127.0.0.1:5432 (integración del slice 30 factible).
+  Incidente: `git reset --hard` bloqueado por la política de seguridad → plan más seguro adoptado:
+  ramas de trabajo nuevas `wt/identity-*` apuntando a los tips de origin, push por refspec; las ramas
+  locales preexistentes del checkout principal quedan intactas.
+- **L5** — Próximo: T1 (S8 + S21) con tests RED primero en el slice 14.
+- **L6** — T1 cerrado. RED observado (3 fallas exactas: dos `SlugTooLongError` y el email intacto en la
+  baja) sobre el dist baseline; implementación en `user.ts` (anonimización `deleted-<id>@users.invalid`
+  en la transición a deleted, suspend/reactivate conservan el email) y `slug.ts` (truncación en la
+  última frontera de palabra dentro de la ventana de 63, corte duro sin frontera; `new Slug` sigue
+  rechazando los explícitos largos). GREEN: 33/33, build ok, `pnpm lint` ok (solo warnings max-lines
+  preexistentes de inventory/catalog), `pnpm format:check` ok tras prettier. Commits `b0d3329` y
+  `2a6e8ea` en `wt/identity-14`. RDD: primer assess `unassessable` (doc sin trackear); re-assess
+  pendiente sobre árbol limpio.

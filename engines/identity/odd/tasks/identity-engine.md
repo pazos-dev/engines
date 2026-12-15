@@ -391,3 +391,38 @@ Tablas (12 + auditoría): `user`, `credential`, `session`, `company`, `membershi
     barreras y latches.
   - Sin medición o sin una razón estructural (una query menos, una resolución menos por request), no se
     declara "optimizado".
+
+- **L12** (2026-12-12, T2 ejecutada en la rama `feat/identity-user-company-domain`): dominio de usuario
+  y compañía, con `RED` observado primero (5 archivos de prueba en rojo por `does not provide an export
+  named`, 26 → 28 pruebas después).
+  - Objetos de valor en `domain/shared/value-objects/`: `UserId` y `CompanyId` opacos y recortados;
+    `Email` (recorte + minúsculas, 254 caracteres, forma `algo@algo.algo`) y `Slug` (derivado del nombre
+    por NFD: `Ñandú & Cía.` → `nandu-cia`, 63 caracteres, minúsculas y guiones simples). Ids y email
+    comparan por valor normalizado, así que `Ana@Example.COM` y `ana@example.com` son el mismo usuario,
+    que es lo que hace usable el único `user(email_normalizado)` de D35.
+  - `User` (`active|suspended|deleted`) y `Company` (`active|suspended|archived`) con la matriz de D30 en
+    el `rules.ts` de cada agregado: suspender es reversible, `deleted` y `archived` son terminales, y una
+    transición fuera de la matriz tira `UserTransitionError`/`CompanyTransitionError` con los dos extremos
+    en el mensaje. Un estado desconocido al rehidratar —lo que puede llegar de la base— tira
+    `UnknownUserStatusError`/`UnknownCompanyStatusError` en vez de guardarse.
+  - Inmutables: cada transición devuelve una instancia nueva y el original no cambia de estado (probado).
+  - Valores fijados acá y no en D13: 120 caracteres de nombre de compañía, 63 de slug, 254 de email.
+    Ninguno es una decisión de negocio, son los límites de la forma.
+  - API pública: `Company`, `CompanyError`, `CompanyId`, `CompanyIdError`, `DomainError`, `Email`,
+    `EmailError`, `Slug`, `SlugError`, `User`, `UserError`, `UserId`, `UserIdError`. Gate verificado:
+    `pnpm check` exit 0 (identity-core 28 pruebas), `pnpm lint` exit 0, `pnpm format:check` exit 0.
+
+- **L13** (2026-12-12, revisión nativa de T2, lineage `review-10653bb5f555298d`): el candidato de T2 se
+  revisó con los lentes `risk` y `reliability` (2 reviewers + 1 refuter + 1 validador dirigido, todos
+  `pi_host_relay`). Resultado: **aprobado y acknowledgeado**, con dos hallazgos que valen la pena.
+  - **CRÍTICO, corregido (`a4fae05`)**: `props.status ?? "active"` convertía un `null` en `active` antes
+    de la guarda, así que un usuario o compañía suspendida que volvía de la base con `null` se
+    reactivaba en silencio. Ahora solo un estado *ausente* toma el valor por defecto; uno presente e
+    inválido, `null` incluido, tira `UnknownUserStatusError`/`UnknownCompanyStatusError`. Las dos pruebas
+    fallaron contra el build anterior y pasan contra este.
+  - **Advertencia, corregida (`2be0f9e`, después del cierre)**: la forma del email aceptaba
+    `ana@example..com` y `ana@.example.com`. Ningún servidor de correo los toma y habrían entrado a la
+    clave única de D35 como direcciones inutilizables. La corrección no forma parte del candidato
+    aprobado: es trabajo posterior, como pide la política de la revisión.
+  - Lección para T3 en adelante: una guarda que valida un valor opcional tiene que distinguir "no vino"
+    de "vino mal". Es el mismo patrón que van a necesitar `Invitation`, `Credential` y las settings.
