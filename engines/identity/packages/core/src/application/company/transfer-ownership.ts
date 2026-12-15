@@ -1,9 +1,11 @@
+import { OwnershipError } from "../../domain/membership/index.js";
 import type { Membership } from "../../domain/membership/index.js";
 import { CompanyId, MembershipId, RoleId } from "../../domain/shared/index.js";
 import type { ActorContextProps } from "../authorization/actor-context.js";
 import { actorReferenceOf } from "../authorization/actor-context.js";
-import { IdentityEvents } from "../shared/index.js";
-import type { Clock, IdentityEvent } from "../shared/index.js";
+import { ActorContextError } from "../authorization/errors.js";
+import { AuditEntry, IdentityEvents } from "../shared/index.js";
+import type { AuditWriter, Clock, IdentityEvent } from "../shared/index.js";
 import {
   loadCompanyMemberships,
   persistChangedMemberships,
@@ -26,6 +28,7 @@ export interface TransferOwnershipInput {
   readonly actor: ActorContextProps;
   /** La membresia activa que pasa a ser owner. */
   readonly toMembershipId: string;
+  readonly correlationId?: string | undefined;
 }
 
 /**
@@ -65,31 +68,65 @@ export class TransferOwnership {
     unitOfWork: CompanyUnitOfWork,
     clock: Clock,
     input: TransferOwnershipInput,
+    audit?: AuditWriter,
   ): Promise<TransferOwnershipResult> {
     const companyId = new CompanyId(input.companyId);
     const ownerRoleId = new RoleId(input.ownerRoleId);
     const toMembershipId = new MembershipId(input.toMembershipId);
+    let actorUserId: string | undefined;
 
-    return unitOfWork.runLocked(companyId, async () => {
-      const actor = actorReferenceOf(input.actor, companyId);
-      const collection = await loadCompanyMemberships(memberships, companyId, ownerRoleId);
+    try {
+      return await unitOfWork.runLocked(companyId, async () => {
+        const actor = actorReferenceOf(input.actor, companyId);
+        const collection = await loadCompanyMemberships(memberships, companyId, ownerRoleId);
 
-      requireActorMembership(collection, actor);
+        requireActorMembership(collection, actor);
+        actorUserId = actor.userId.value;
 
-      const next = collection.transferOwnership(toMembershipId, actor.membershipId);
-      const changed = await persistChangedMemberships(memberships, collection, next);
+        const next = collection.transferOwnership(toMembershipId, actor.membershipId);
+        const changed = await persistChangedMemberships(memberships, collection, next);
+        const now = clock.now();
 
-      return {
-        memberships: changed,
-        events: IdentityEvents.of(
-          IdentityEvents.ownershipTransferred({
+        await audit?.record(
+          AuditEntry.accepted({
+            action: "ownership.transferred",
+            resourceType: "company",
+            resourceId: companyId.value,
+            occurredAt: now.getTime(),
+            actorUserId,
             companyId: companyId.value,
-            fromMembershipId: actor.membershipId.value,
-            toMembershipId: toMembershipId.value,
-            occurredAt: clock.now().getTime(),
+            correlationId: input.correlationId,
           }),
-        ),
-      };
-    });
+        );
+
+        return {
+          memberships: changed,
+          events: IdentityEvents.of(
+            IdentityEvents.ownershipTransferred({
+              companyId: companyId.value,
+              fromMembershipId: actor.membershipId.value,
+              toMembershipId: toMembershipId.value,
+              occurredAt: now.getTime(),
+            }),
+          ),
+        };
+      });
+    } catch (error) {
+      if (error instanceof ActorContextError || error instanceof OwnershipError) {
+        await audit?.record(
+          AuditEntry.rejected({
+            action: "ownership.transferred",
+            resourceType: "company",
+            resourceId: companyId.value,
+            occurredAt: clock.now().getTime(),
+            actorUserId,
+            companyId: companyId.value,
+            correlationId: input.correlationId,
+          }),
+        );
+      }
+
+      throw error;
+    }
   }
 }

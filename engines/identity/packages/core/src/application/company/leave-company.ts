@@ -1,7 +1,8 @@
+import { OwnershipError } from "../../domain/membership/index.js";
 import type { Membership } from "../../domain/membership/index.js";
 import { CompanyId, MembershipId, RoleId } from "../../domain/shared/index.js";
-import { IdentityEvents } from "../shared/index.js";
-import type { Clock, IdentityEvent } from "../shared/index.js";
+import { AuditEntry, IdentityEvents } from "../shared/index.js";
+import type { AuditWriter, Clock, IdentityEvent } from "../shared/index.js";
 import {
   loadCompanyMemberships,
   persistChangedMemberships,
@@ -15,6 +16,7 @@ export interface LeaveCompanyInput {
   /** El rol `owner` de la compania, por id: el motor no reconoce roles por nombre (D23). */
   readonly ownerRoleId: string;
   readonly membershipId: string;
+  readonly correlationId?: string | undefined;
 }
 
 /** La membresia como quedo guardada: dada de baja. */
@@ -50,29 +52,63 @@ export class LeaveCompany {
     unitOfWork: CompanyUnitOfWork,
     clock: Clock,
     input: LeaveCompanyInput,
+    audit?: AuditWriter,
   ): Promise<LeaveCompanyResult> {
     const companyId = new CompanyId(input.companyId);
     const ownerRoleId = new RoleId(input.ownerRoleId);
     const membershipId = new MembershipId(input.membershipId);
+    let leavingUserId: string | undefined;
 
-    return unitOfWork.runLocked(companyId, async () => {
-      const collection = await loadCompanyMemberships(memberships, companyId, ownerRoleId);
-      const next = collection.leave(membershipId);
-      const left = requireMembership(next, membershipId);
+    try {
+      return await unitOfWork.runLocked(companyId, async () => {
+        const collection = await loadCompanyMemberships(memberships, companyId, ownerRoleId);
+        leavingUserId = collection.find(membershipId)?.userId.value;
+        const next = collection.leave(membershipId);
+        const left = requireMembership(next, membershipId);
 
-      await persistChangedMemberships(memberships, collection, next);
+        await persistChangedMemberships(memberships, collection, next);
 
-      return {
-        membership: left,
-        events: IdentityEvents.of(
-          IdentityEvents.memberRemoved({
-            companyId: left.companyId.value,
-            membershipId: left.id.value,
-            userId: left.userId.value,
-            occurredAt: clock.now().getTime(),
+        const now = clock.now();
+        await audit?.record(
+          AuditEntry.accepted({
+            action: "member.removed",
+            resourceType: "membership",
+            resourceId: left.id.value,
+            occurredAt: now.getTime(),
+            actorUserId: leavingUserId,
+            companyId: companyId.value,
+            correlationId: input.correlationId,
           }),
-        ),
-      };
-    });
+        );
+
+        return {
+          membership: left,
+          events: IdentityEvents.of(
+            IdentityEvents.memberRemoved({
+              companyId: left.companyId.value,
+              membershipId: left.id.value,
+              userId: left.userId.value,
+              occurredAt: now.getTime(),
+            }),
+          ),
+        };
+      });
+    } catch (error) {
+      if (error instanceof OwnershipError) {
+        await audit?.record(
+          AuditEntry.rejected({
+            action: "member.removed",
+            resourceType: "membership",
+            resourceId: membershipId.value,
+            occurredAt: clock.now().getTime(),
+            actorUserId: leavingUserId,
+            companyId: companyId.value,
+            correlationId: input.correlationId,
+          }),
+        );
+      }
+
+      throw error;
+    }
   }
 }

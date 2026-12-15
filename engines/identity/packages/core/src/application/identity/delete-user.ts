@@ -3,7 +3,8 @@ import { UserId } from "../../domain/shared/index.js";
 import type { User } from "../../domain/user/index.js";
 import { RevokeAllSessions } from "../session/index.js";
 import type { SessionRepository } from "../session/index.js";
-import type { Clock, IdentityEvent } from "../shared/index.js";
+import { AuditEntry } from "../shared/index.js";
+import type { AuditWriter, Clock, IdentityEvent } from "../shared/index.js";
 import type { CompanyOwnerRoleReader, MembershipRepository } from "../company/index.js";
 import { UserLifecycleError } from "./errors.js";
 import type { UserRepository, UserUnitOfWork } from "./ports.js";
@@ -12,6 +13,7 @@ import { assertNotLastActiveOwner } from "./user-last-owner.js";
 /** El usuario a eliminar; el host ya autorizo la administracion de plataforma. */
 export interface DeleteUserInput {
   readonly userId: string;
+  readonly correlationId?: string | undefined;
 }
 
 /** El usuario eliminado, cuantas sesiones se revocaron y los eventos del hecho. */
@@ -39,27 +41,58 @@ export class DeleteUser {
     sessions: SessionRepository,
     clock: Clock,
     input: DeleteUserInput,
+    audit?: AuditWriter,
   ): Promise<DeleteUserResult> {
     const userId = new UserId(input.userId);
 
-    return unitOfWork.runLocked(userId, async () => {
-      const user = await users.findById(userId);
-      if (user === null) {
-        throw UserLifecycleError.notFound(userId);
+    try {
+      return await unitOfWork.runLocked(userId, async () => {
+        const user = await users.findById(userId);
+        if (user === null) {
+          throw UserLifecycleError.notFound(userId);
+        }
+
+        const deleted = user.delete();
+
+        await assertNotLastActiveOwner(memberships, owners, userId, (companyId) =>
+          OwnershipError.lastActiveOwnerCannotBeDeleted(companyId),
+        );
+
+        await users.update(deleted);
+        const now = clock.now();
+        const { revokedSessions, events } = await RevokeAllSessions.execute(
+          sessions,
+          clock,
+          { userId: userId.value, correlationId: input.correlationId },
+          audit,
+        );
+
+        await audit?.record(
+          AuditEntry.accepted({
+            action: "user.deleted",
+            resourceType: "user",
+            resourceId: deleted.id.value,
+            occurredAt: now.getTime(),
+            correlationId: input.correlationId,
+          }),
+        );
+
+        return { user: deleted, revokedSessions, events };
+      });
+    } catch (error) {
+      if (error instanceof OwnershipError) {
+        await audit?.record(
+          AuditEntry.rejected({
+            action: "user.deleted",
+            resourceType: "user",
+            resourceId: userId.value,
+            occurredAt: clock.now().getTime(),
+            correlationId: input.correlationId,
+          }),
+        );
       }
 
-      const deleted = user.delete();
-
-      await assertNotLastActiveOwner(memberships, owners, userId, (companyId) =>
-        OwnershipError.lastActiveOwnerCannotBeDeleted(companyId),
-      );
-
-      await users.update(deleted);
-      const { revokedSessions, events } = await RevokeAllSessions.execute(sessions, clock, {
-        userId: userId.value,
-      });
-
-      return { user: deleted, revokedSessions, events };
-    });
+      throw error;
+    }
   }
 }

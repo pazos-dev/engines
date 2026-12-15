@@ -1,8 +1,14 @@
 import { Invitation } from "../../domain/invitation/index.js";
 import { CompanyId, INVITATION_TTL_MS, InvitationId } from "../../domain/shared/index.js";
 import type { CompanyUnitOfWork } from "../company/index.js";
-import { IdentityEvents } from "../shared/index.js";
-import type { Clock, IdGenerator, IdentityEvent, TokenGenerator } from "../shared/index.js";
+import { AuditEntry, IdentityEvents } from "../shared/index.js";
+import type {
+  AuditWriter,
+  Clock,
+  IdGenerator,
+  IdentityEvent,
+  TokenGenerator,
+} from "../shared/index.js";
 import { InvitationManagementError } from "./errors.js";
 import type { InvitationRepository } from "./ports.js";
 
@@ -10,6 +16,7 @@ import type { InvitationRepository } from "./ports.js";
 export interface ResendInvitationInput {
   readonly companyId: string;
   readonly invitationId: string;
+  readonly correlationId?: string | undefined;
 }
 
 /** La invitacion que quedo pendiente y el secreto nuevo para que el host lo mande (D32). */
@@ -53,6 +60,7 @@ export class ResendInvitation {
     ids: IdGenerator,
     clock: Clock,
     input: ResendInvitationInput,
+    audit?: AuditWriter,
   ): Promise<ResendInvitationResult> {
     const companyId = new CompanyId(input.companyId);
     const invitationId = new InvitationId(input.invitationId);
@@ -78,6 +86,24 @@ export class ResendInvitation {
 
       await invitations.update(revoked);
       await invitations.insert(replacement);
+
+      await audit?.record(
+        AuditEntry.accepted({
+          action: "invitation.resent",
+          resourceType: "invitation",
+          resourceId: replacement.id.value,
+          occurredAt: now.getTime(),
+          companyId: companyId.value,
+          changes: [
+            {
+              field: "replaces",
+              from: current.id.value,
+              to: replacement.id.value,
+            },
+          ],
+          correlationId: input.correlationId,
+        }),
+      );
 
       return {
         invitation: replacement,

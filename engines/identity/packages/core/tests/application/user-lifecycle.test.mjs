@@ -67,7 +67,7 @@ function setup({
     );
 
   world.reactivate = (userId = "user-1") =>
-    ReactivateUser.execute(world.unitOfWork, world.users, { userId });
+    ReactivateUser.execute(world.unitOfWork, world.users, world.clock, { userId });
 
   world.delete = (userId = "user-1") =>
     DeleteUser.execute(
@@ -343,7 +343,7 @@ test("user lifecycle use cases validate the user id through the domain before lo
           world.clock,
           { userId },
         ),
-      () => ReactivateUser.execute(world.unitOfWork, world.users, { userId }),
+      () => ReactivateUser.execute(world.unitOfWork, world.users, world.clock, { userId }),
       () =>
         DeleteUser.execute(
           world.unitOfWork,

@@ -9,6 +9,7 @@ test("the package exposes exactly the intended public surface", () => {
     "COMPANY_LOCK_SQL",
     "CompanyNotLockableError",
     "ConsumptionNotDecidedError",
+    "PgAuditWriter",
     "PgCompanyPermissionRepository",
     "PgCompanyRepository",
     "PgCompanyUnitOfWork",

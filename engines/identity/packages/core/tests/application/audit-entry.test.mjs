@@ -76,3 +76,41 @@ test("an audit entry without actor or company is still a valid entry", () => {
   assert.deepEqual(entry.changes, []);
   assertNoForbiddenFields(entry);
 });
+
+test("an audit entry carries the result and the correlation id when available", () => {
+  const entry = new AuditEntry({
+    action: "login.succeeded",
+    resourceType: "session",
+    resourceId: "session-1",
+    occurredAt: NOW,
+    result: "accepted",
+    correlationId: "correlation-1",
+  });
+
+  assert.equal(entry.result, "accepted");
+  assert.equal(entry.correlationId, "correlation-1");
+});
+
+test("the named factories build accepted and rejected entries and stay frozen", () => {
+  const accepted = AuditEntry.accepted({
+    action: "member.invited",
+    resourceType: "invitation",
+    resourceId: "invitation-1",
+    occurredAt: NOW,
+    correlationId: "correlation-2",
+  });
+  const rejected = AuditEntry.rejected({
+    action: "member.invited",
+    resourceType: "invitation",
+    resourceId: "invitation-2",
+    occurredAt: NOW,
+  });
+
+  assert.equal(accepted.result, "accepted");
+  assert.equal(rejected.result, "rejected");
+  assert.equal(accepted.correlationId, "correlation-2");
+  assert.ok(Object.isFrozen(accepted));
+  assert.ok(Object.isFrozen(rejected));
+  assertNoForbiddenFields(accepted);
+  assertNoForbiddenFields(rejected);
+});

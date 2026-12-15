@@ -1,11 +1,13 @@
 import { IdentityChallenge } from "../../domain/challenge/index.js";
 import { Email, RESET_PASSWORD_TTL_MS } from "../../domain/shared/index.js";
-import type { Clock, TokenGenerator } from "../shared/index.js";
+import { AuditEntry } from "../shared/index.js";
+import type { AuditWriter, Clock, TokenGenerator } from "../shared/index.js";
 import type { IdentityChallengeRepository, UserRepository } from "./ports.js";
 
 /** Lo que manda el host: el correo de quien dice haber olvidado su contrasena. */
 export interface RequestPasswordResetInput {
   readonly email: string;
+  readonly correlationId?: string | undefined;
 }
 
 /**
@@ -48,6 +50,7 @@ export class RequestPasswordReset {
     tokens: TokenGenerator,
     clock: Clock,
     input: RequestPasswordResetInput,
+    audit?: AuditWriter,
   ): Promise<PasswordResetRequestResult> {
     const email = new Email(input.email);
 
@@ -70,6 +73,17 @@ export class RequestPasswordReset {
 
     await challenges.deleteByUserAndPurpose(user.id, "reset_password");
     await challenges.insert({ userId: user.id, challenge });
+
+    await audit?.record(
+      AuditEntry.accepted({
+        action: "password.reset_requested",
+        resourceType: "user",
+        resourceId: user.id.value,
+        occurredAt: now.getTime(),
+        actorUserId: user.id.value,
+        correlationId: input.correlationId,
+      }),
+    );
 
     return { token: issued.token };
   }

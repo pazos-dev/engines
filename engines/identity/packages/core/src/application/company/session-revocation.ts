@@ -1,6 +1,6 @@
 import type { Session } from "../../domain/session/index.js";
-import { IdentityEvents } from "../shared/index.js";
-import type { IdentityEvent } from "../shared/index.js";
+import { AuditEntry, IdentityEvents } from "../shared/index.js";
+import type { AuditWriter, IdentityEvent } from "../shared/index.js";
 
 /**
  * Los `SessionRevoked` de las sesiones que una revocacion masiva tumbo (D36, T3).
@@ -22,4 +22,31 @@ export function sessionRevokedEvents(
       }),
     ),
   );
+}
+
+/** Los rastros de auditoria de las revocaciones masivas, adentro de la transaccion que las hizo (A6). */
+export async function recordSessionRevocations(
+  audit: AuditWriter | undefined,
+  revoked: readonly Session[],
+  occurredAt: number,
+  correlationId?: string,
+  actorUserId?: string,
+): Promise<void> {
+  if (audit === undefined) {
+    return;
+  }
+
+  for (const session of revoked) {
+    await audit.record(
+      AuditEntry.accepted({
+        action: "session.revoked",
+        resourceType: "session",
+        resourceId: session.id.value,
+        occurredAt,
+        companyId: session.companyId.value,
+        actorUserId,
+        correlationId,
+      }),
+    );
+  }
 }

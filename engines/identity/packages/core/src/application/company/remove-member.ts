@@ -1,9 +1,11 @@
+import { OwnershipError } from "../../domain/membership/index.js";
 import type { Membership } from "../../domain/membership/index.js";
 import { CompanyId, MembershipId, RoleId } from "../../domain/shared/index.js";
 import type { ActorContextProps } from "../authorization/actor-context.js";
 import { actorReferenceOf } from "../authorization/actor-context.js";
-import { IdentityEvents } from "../shared/index.js";
-import type { Clock, IdentityEvent } from "../shared/index.js";
+import { ActorContextError } from "../authorization/errors.js";
+import { AuditEntry, IdentityEvents } from "../shared/index.js";
+import type { AuditWriter, Clock, IdentityEvent } from "../shared/index.js";
 import type { SessionRepository } from "../session/index.js";
 import {
   loadCompanyMemberships,
@@ -12,7 +14,7 @@ import {
   requireMembership,
 } from "./membership-collection.js";
 import type { CompanyUnitOfWork, MembershipRepository } from "./ports.js";
-import { sessionRevokedEvents } from "./session-revocation.js";
+import { recordSessionRevocations, sessionRevokedEvents } from "./session-revocation.js";
 
 /** La baja: a quien se da de baja y quien la pide (A2, A3, D22). */
 export interface RemoveMemberInput {
@@ -29,6 +31,7 @@ export interface RemoveMemberInput {
    * owner lo decide el dominio (A3).
    */
   readonly actor: ActorContextProps;
+  readonly correlationId?: string | undefined;
 }
 
 /** La membresia como quedo guardada: dada de baja. */
@@ -65,38 +68,78 @@ export class RemoveMember {
     unitOfWork: CompanyUnitOfWork,
     clock: Clock,
     input: RemoveMemberInput,
+    audit?: AuditWriter,
   ): Promise<RemoveMemberResult> {
     const companyId = new CompanyId(input.companyId);
     const ownerRoleId = new RoleId(input.ownerRoleId);
     const membershipId = new MembershipId(input.membershipId);
+    let actorUserId: string | undefined;
 
-    return unitOfWork.runLocked(companyId, async () => {
-      const actor = actorReferenceOf(input.actor, companyId);
-      const collection = await loadCompanyMemberships(memberships, companyId, ownerRoleId);
+    try {
+      return await unitOfWork.runLocked(companyId, async () => {
+        const actor = actorReferenceOf(input.actor, companyId);
+        const collection = await loadCompanyMemberships(memberships, companyId, ownerRoleId);
 
-      requireActorMembership(collection, actor);
+        requireActorMembership(collection, actor);
+        actorUserId = actor.userId.value;
 
-      const next = collection.remove(membershipId, actor.membershipId);
-      const removed = requireMembership(next, membershipId);
+        const next = collection.remove(membershipId, actor.membershipId);
+        const removed = requireMembership(next, membershipId);
 
-      await persistChangedMemberships(memberships, collection, next);
+        await persistChangedMemberships(memberships, collection, next);
 
-      // S3/A4: la baja pierde el acceso de verdad en la misma transaccion del lock.
-      const now = clock.now();
-      const revoked = await sessions.revokeByCompanyAndUser(companyId, removed.userId, now);
+        // S3/A4: la baja pierde el acceso de verdad en la misma transaccion del lock.
+        const now = clock.now();
+        const revoked = await sessions.revokeByCompanyAndUser(companyId, removed.userId, now);
 
-      return {
-        membership: removed,
-        events: IdentityEvents.of(
-          IdentityEvents.memberRemoved({
-            companyId: removed.companyId.value,
-            membershipId: removed.id.value,
-            userId: removed.userId.value,
+        await recordSessionRevocations(
+          audit,
+          revoked,
+          now.getTime(),
+          input.correlationId,
+          actorUserId,
+        );
+        await audit?.record(
+          AuditEntry.accepted({
+            action: "member.removed",
+            resourceType: "membership",
+            resourceId: removed.id.value,
             occurredAt: now.getTime(),
+            actorUserId,
+            companyId: companyId.value,
+            correlationId: input.correlationId,
           }),
-          ...sessionRevokedEvents(revoked, now.getTime()),
-        ),
-      };
-    });
+        );
+
+        return {
+          membership: removed,
+          events: IdentityEvents.of(
+            IdentityEvents.memberRemoved({
+              companyId: removed.companyId.value,
+              membershipId: removed.id.value,
+              userId: removed.userId.value,
+              occurredAt: now.getTime(),
+            }),
+            ...sessionRevokedEvents(revoked, now.getTime()),
+          ),
+        };
+      });
+    } catch (error) {
+      if (error instanceof ActorContextError || error instanceof OwnershipError) {
+        await audit?.record(
+          AuditEntry.rejected({
+            action: "member.removed",
+            resourceType: "membership",
+            resourceId: membershipId.value,
+            occurredAt: clock.now().getTime(),
+            actorUserId,
+            companyId: companyId.value,
+            correlationId: input.correlationId,
+          }),
+        );
+      }
+
+      throw error;
+    }
   }
 }

@@ -3,7 +3,8 @@ import { CompanyId } from "../../domain/shared/index.js";
 import type { UserRepository } from "../identity/index.js";
 import { SessionValidationError, ValidateSession } from "../session/index.js";
 import type { SessionRepository } from "../session/index.js";
-import type { Clock, TokenGenerator } from "../shared/index.js";
+import { AuditEntry } from "../shared/index.js";
+import type { AuditWriter, Clock, TokenGenerator } from "../shared/index.js";
 import { ActiveCompanyError } from "./errors.js";
 import type { CompanyRepository, CompanyUnitOfWork, MembershipRepository } from "./ports.js";
 
@@ -11,6 +12,7 @@ import type { CompanyRepository, CompanyUnitOfWork, MembershipRepository } from 
 export interface ChangeActiveCompanyInput {
   readonly token: string;
   readonly companyId: string;
+  readonly correlationId?: string | undefined;
 }
 
 /**
@@ -66,33 +68,69 @@ export class ChangeActiveCompany {
     tokens: TokenGenerator,
     clock: Clock,
     input: ChangeActiveCompanyInput,
+    audit?: AuditWriter,
   ): Promise<ActiveCompanyChangeResult> {
     const { session } = await ValidateSession.execute(sessions, users, tokens, clock, {
       token: input.token,
     });
     const companyId = new CompanyId(input.companyId);
+    let deniedCompanyId: string | undefined;
 
-    return unitOfWork.runLocked(companyId, async () => {
-      const company = await companies.findById(companyId);
-      const membership = await memberships.findByCompanyAndUser(companyId, session.userId);
+    try {
+      return await unitOfWork.runLocked(companyId, async () => {
+        const company = await companies.findById(companyId);
+        deniedCompanyId = company?.id.value;
+        const membership = await memberships.findByCompanyAndUser(companyId, session.userId);
 
-      if (company === null || !company.isActive || membership === null || !membership.isActive) {
-        throw ActiveCompanyError.notAvailable();
+        if (company === null || !company.isActive || membership === null || !membership.isActive) {
+          throw ActiveCompanyError.notAvailable();
+        }
+
+        const moved = sessionInCompany(session, companyId);
+        const now = clock.now();
+        const applied = await sessions.moveCompany(session.id, session.tokenHash, companyId, now);
+        if (!applied) {
+          throw SessionValidationError.staleSession();
+        }
+
+        await audit?.record(
+          AuditEntry.accepted({
+            action: "company.changed",
+            resourceType: "session",
+            resourceId: session.id.value,
+            occurredAt: now.getTime(),
+            actorUserId: session.userId.value,
+            companyId: companyId.value,
+            changes: [
+              {
+                field: "companyId",
+                from: session.companyId.value,
+                to: companyId.value,
+              },
+            ],
+            correlationId: input.correlationId,
+          }),
+        );
+
+        return { session: moved };
+      });
+    } catch (error) {
+      if (error instanceof ActiveCompanyError || error instanceof SessionValidationError) {
+        await audit?.record(
+          AuditEntry.rejected({
+            action: "company.changed",
+            resourceType: "session",
+            resourceId: session.id.value,
+            occurredAt: clock.now().getTime(),
+            actorUserId: session.userId.value,
+            companyId: deniedCompanyId,
+            correlationId: input.correlationId,
+          }),
+        );
       }
 
-      const moved = sessionInCompany(session, companyId);
-      const applied = await sessions.moveCompany(
-        session.id,
-        session.tokenHash,
-        companyId,
-        clock.now(),
-      );
-      if (!applied) {
-        throw SessionValidationError.staleSession();
-      }
-
-      return { session: moved };
-    });
+      throw error;
+    }
   }
 }
 

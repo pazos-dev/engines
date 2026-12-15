@@ -2,9 +2,11 @@ import type { Role } from "../../domain/role/index.js";
 import type { PermissionCatalog } from "../../domain/permission/index.js";
 import { CompanyId, RoleId } from "../../domain/shared/index.js";
 import type { CompanyUnitOfWork, MembershipRepository } from "../company/index.js";
+import { AuditEntry } from "../shared/index.js";
+import type { AuditWriter, Clock } from "../shared/index.js";
 import type { ActorContextPorts, ActorContextProps } from "./actor-context.js";
 import { resolveActorContext } from "./actor-context.js";
-import { RoleManagementError } from "./errors.js";
+import { ActorContextError, RoleManagementError } from "./errors.js";
 import type { CompanyPermissionRepository, RoleRepository } from "./ports.js";
 import { RoleGrantRules } from "./role-grant-rules.js";
 import { requireCompanyRole } from "./role-reads.js";
@@ -17,6 +19,7 @@ export interface DeleteRoleInput {
   readonly ownerRoleId: string;
   /** Quien borra: se resuelve y se verifica adentro del bloqueo (A2). */
   readonly actor: ActorContextProps;
+  readonly correlationId?: string | undefined;
 }
 
 /**
@@ -58,31 +61,64 @@ export class DeleteRole {
     companyPermissions: CompanyPermissionRepository,
     catalog: PermissionCatalog,
     unitOfWork: CompanyUnitOfWork,
+    clock: Clock,
     input: DeleteRoleInput,
+    audit?: AuditWriter,
   ): Promise<DeleteRoleResult> {
     const companyId = new CompanyId(input.companyId);
     const roleId = new RoleId(input.roleId);
     const ownerRoleId = new RoleId(input.ownerRoleId);
     const ports: ActorContextPorts = { memberships, roles, companyPermissions, catalog };
+    let actorUserId: string | undefined;
 
-    return unitOfWork.runLocked(companyId, async () => {
-      const actor = await resolveActorContext(ports, input.actor, companyId);
-      const role = await requireCompanyRole(roles, companyId, roleId);
-      const memberCount = await roles.countMembers(companyId, roleId);
+    try {
+      return await unitOfWork.runLocked(companyId, async () => {
+        const actor = await resolveActorContext(ports, input.actor, companyId);
+        actorUserId = actor.userId.value;
+        const role = await requireCompanyRole(roles, companyId, roleId);
+        const memberCount = await roles.countMembers(companyId, roleId);
 
-      role.assertCanBeDeleted(memberCount);
+        role.assertCanBeDeleted(memberCount);
 
-      if (RoleGrantRules.isOwnershipRole(roleId, ownerRoleId)) {
-        throw RoleManagementError.ownershipRoleNotDeletable(role.name);
+        if (RoleGrantRules.isOwnershipRole(roleId, ownerRoleId)) {
+          throw RoleManagementError.ownershipRoleNotDeletable(role.name);
+        }
+
+        if (!RoleGrantRules.isWithinActorPermissions(role.permissionKeys, actor.permissions)) {
+          throw RoleManagementError.escalationDenied(role.name);
+        }
+
+        await roles.delete(companyId, roleId);
+        await audit?.record(
+          AuditEntry.accepted({
+            action: "role.deleted",
+            resourceType: "role",
+            resourceId: role.id.value,
+            occurredAt: clock.now().getTime(),
+            actorUserId,
+            companyId: companyId.value,
+            correlationId: input.correlationId,
+          }),
+        );
+
+        return { role };
+      });
+    } catch (error) {
+      if (error instanceof ActorContextError || error instanceof RoleManagementError) {
+        await audit?.record(
+          AuditEntry.rejected({
+            action: "role.deleted",
+            resourceType: "role",
+            resourceId: roleId.value,
+            occurredAt: clock.now().getTime(),
+            actorUserId,
+            companyId: companyId.value,
+            correlationId: input.correlationId,
+          }),
+        );
       }
 
-      if (!RoleGrantRules.isWithinActorPermissions(role.permissionKeys, actor.permissions)) {
-        throw RoleManagementError.escalationDenied(role.name);
-      }
-
-      await roles.delete(companyId, roleId);
-
-      return { role };
-    });
+      throw error;
+    }
   }
 }

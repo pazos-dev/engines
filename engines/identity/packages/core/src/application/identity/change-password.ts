@@ -1,5 +1,6 @@
 import { UserId } from "../../domain/shared/index.js";
-import type { Clock, IdentityEvent, PasswordHasher } from "../shared/index.js";
+import { AuditEntry } from "../shared/index.js";
+import type { AuditWriter, Clock, IdentityEvent, PasswordHasher } from "../shared/index.js";
 import { RevokeAllSessions, type SessionRepository } from "../session/index.js";
 import { AuthenticationError } from "./errors.js";
 import { requirePlainPassword } from "./plain-password.js";
@@ -15,6 +16,7 @@ export interface ChangePasswordInput {
   readonly userId: string;
   readonly currentPassword: string;
   readonly newPassword: string;
+  readonly correlationId?: string | undefined;
 }
 
 /** Lo que devuelve el cambio: cuantas sesiones quedo sin vida (D33). */
@@ -59,6 +61,7 @@ export class ChangePassword {
     hasher: PasswordHasher,
     clock: Clock,
     input: ChangePasswordInput,
+    audit?: AuditWriter,
   ): Promise<PasswordChangeResult> {
     const userId = new UserId(input.userId);
     const currentPassword = requirePlainPassword(input.currentPassword, {
@@ -104,9 +107,25 @@ export class ChangePassword {
       const now = clock.now();
       await credentials.save(currentCredential.withHash(hasher.algorithm, passwordHash, now));
 
-      return RevokeAllSessions.execute(sessions, clock, {
-        userId: userId.value,
-      });
+      const result = await RevokeAllSessions.execute(
+        sessions,
+        clock,
+        { userId: userId.value, correlationId: input.correlationId },
+        audit,
+      );
+
+      await audit?.record(
+        AuditEntry.accepted({
+          action: "password.changed",
+          resourceType: "user",
+          resourceId: userId.value,
+          occurredAt: now.getTime(),
+          actorUserId: userId.value,
+          correlationId: input.correlationId,
+        }),
+      );
+
+      return result;
     });
   }
 }

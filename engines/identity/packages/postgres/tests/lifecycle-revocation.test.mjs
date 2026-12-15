@@ -623,9 +623,14 @@ integrationTest(
       assert.equal(rows[0].email_verified_at, null);
 
       await pool.query('update "user" set status = $2 where id = $1', [target.id, "suspended"]);
-      const reactivated = await ReactivateUser.execute(adapter.userWork, adapter.users, {
-        userId: target.id,
-      });
+      const reactivated = await ReactivateUser.execute(
+        adapter.userWork,
+        adapter.users,
+        fixedClock(T0),
+        {
+          userId: target.id,
+        },
+      );
 
       assert.equal(reactivated.user.status, "active");
       assert.equal((await adapter.users.findById(userIdOf(target.id)))?.status, "active");

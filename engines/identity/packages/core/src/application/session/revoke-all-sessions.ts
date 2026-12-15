@@ -1,11 +1,12 @@
 import { UserId } from "../../domain/shared/index.js";
-import { IdentityEvents } from "../shared/index.js";
-import type { Clock, IdentityEvent } from "../shared/index.js";
+import { AuditEntry, IdentityEvents } from "../shared/index.js";
+import type { AuditWriter, Clock, IdentityEvent } from "../shared/index.js";
 import type { SessionRepository } from "./ports.js";
 
 /** De quien se revocan todas las sesiones. */
 export interface RevokeAllSessionsInput {
   readonly userId: string;
+  readonly correlationId?: string | undefined;
 }
 
 /** Cuantas sesiones quedaron sin vida con esta llamada. */
@@ -44,6 +45,7 @@ export class RevokeAllSessions {
     sessions: SessionRepository,
     clock: Clock,
     input: RevokeAllSessionsInput,
+    audit?: AuditWriter,
   ): Promise<RevokeAllSessionsResult> {
     const userId = new UserId(input.userId);
     const now = clock.now();
@@ -59,6 +61,17 @@ export class RevokeAllSessions {
             userId: session.userId.value,
             companyId: session.companyId.value,
             occurredAt: now.getTime(),
+          }),
+        );
+        await audit?.record(
+          AuditEntry.accepted({
+            action: "session.revoked",
+            resourceType: "session",
+            resourceId: session.id.value,
+            occurredAt: now.getTime(),
+            actorUserId: userId.value,
+            companyId: session.companyId.value,
+            correlationId: input.correlationId,
           }),
         );
       }

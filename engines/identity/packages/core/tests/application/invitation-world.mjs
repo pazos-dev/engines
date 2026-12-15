@@ -159,6 +159,7 @@ export function createInvitationWorld({
   now,
   barrier,
   actor,
+  audit,
 } = {}) {
   const journal = [];
   const clock = createClock(now);
@@ -175,6 +176,7 @@ export function createInvitationWorld({
   const world = {
     journal,
     clock,
+    audit,
     ids: createIdGenerator("id"),
     tokens: createTokenGenerator(),
     catalog,
@@ -217,6 +219,7 @@ export function createInvitationWorld({
         ...input,
         actor: Object.hasOwn(input, "actor") ? input.actor : world.actor,
       },
+      world.audit,
     );
 
   world.resend = (input = {}) =>
@@ -227,14 +230,17 @@ export function createInvitationWorld({
       world.ids,
       world.clock,
       { companyId: COMPANY, invitationId: "invitation-1", ...input },
+      world.audit,
     );
 
   world.revoke = (input = {}) =>
-    RevokeInvitation.execute(world.invitations, world.unitOfWork, world.clock, {
-      companyId: COMPANY,
-      invitationId: "invitation-1",
-      ...input,
-    });
+    RevokeInvitation.execute(
+      world.invitations,
+      world.unitOfWork,
+      world.clock,
+      { companyId: COMPANY, invitationId: "invitation-1", ...input },
+      world.audit,
+    );
 
   world.accept = (input = {}) =>
     AcceptInvitation.execute(
@@ -248,6 +254,7 @@ export function createInvitationWorld({
       world.ids,
       world.clock,
       { token: INVITED_TOKEN, ...input },
+      world.audit,
     );
 
   /** Una invitacion ya emitida, con su token en claro, sin pasar por el caso de uso. */

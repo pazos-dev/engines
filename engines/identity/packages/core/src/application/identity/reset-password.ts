@@ -1,5 +1,12 @@
 import { Credential } from "../../domain/credential/index.js";
-import type { Clock, IdentityEvent, PasswordHasher, TokenGenerator } from "../shared/index.js";
+import { AuditEntry } from "../shared/index.js";
+import type {
+  AuditWriter,
+  Clock,
+  IdentityEvent,
+  PasswordHasher,
+  TokenGenerator,
+} from "../shared/index.js";
 import { RevokeAllSessions, type SessionRepository } from "../session/index.js";
 import { requireChallengeToken } from "./challenge-token.js";
 import { PasswordResetError } from "./errors.js";
@@ -15,6 +22,7 @@ import type {
 export interface ResetPasswordInput {
   readonly token: string;
   readonly newPassword: string;
+  readonly correlationId?: string | undefined;
 }
 
 /** Lo que devuelve el canje: cuantas sesiones quedaron sin vida (D33). */
@@ -61,6 +69,7 @@ export class ResetPassword {
     tokens: TokenGenerator,
     clock: Clock,
     input: ResetPasswordInput,
+    audit?: AuditWriter,
   ): Promise<ResetPasswordResult> {
     const token = requireChallengeToken(input.token, {
       missing: () => PasswordResetError.missingToken(),
@@ -104,9 +113,25 @@ export class ResetPassword {
           : stored.withHash(hasher.algorithm, passwordHash, now),
       );
 
-      return RevokeAllSessions.execute(sessions, clock, {
-        userId: user.id.value,
-      });
+      const result = await RevokeAllSessions.execute(
+        sessions,
+        clock,
+        { userId: user.id.value, correlationId: input.correlationId },
+        audit,
+      );
+
+      await audit?.record(
+        AuditEntry.accepted({
+          action: "password.reset",
+          resourceType: "user",
+          resourceId: user.id.value,
+          occurredAt: now.getTime(),
+          actorUserId: user.id.value,
+          correlationId: input.correlationId,
+        }),
+      );
+
+      return result;
     });
   }
 }

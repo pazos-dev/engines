@@ -6,9 +6,10 @@ import type { Queryable, SchemaTarget } from "../schema.js";
 /**
  * Las migraciones versionadas de S14/A10.
  *
- * El SQL sigue viviendo en `src/schema/`: el baseline es todo lo anterior a `135-session-ending.sql`
- * y la version 2 es ese delta. Una base vacia aplica las dos y una base legada se adopta sin perder
- * filas. El lock y cada transaccion son del motor, no del host.
+ * El SQL de las versiones 1 y 2 sigue viviendo en `src/schema/`: el baseline es todo lo anterior a
+ * `135-session-ending.sql` y la version 2 es ese delta. La version 3 agrega a `security_audit` las
+ * columnas de resultado y correlacion (S6/A6). Una base vacia aplica las tres y una base legada se
+ * adopta sin perder filas. El lock y cada transaccion son del motor, no del host.
  */
 export interface SchemaMigration {
   readonly version: number;
@@ -34,6 +35,21 @@ export class SchemaMigrationError extends Error {
 
 const SESSION_ENDING_FILE = "135-session-ending.sql";
 const LOCK_KEY = "identity:schema_migration";
+
+/** El delta de S6/A6: resultado y correlacion de cada entrada de auditoria. */
+const AUDIT_CONTEXT_SQL = `alter table security_audit
+  add column result text,
+  add column correlation_id text;
+
+alter table security_audit
+  add constraint security_audit_result_ck check (
+    result is null or result in ('accepted', 'rejected')
+  ),
+  add constraint security_audit_correlation_ck check (
+    correlation_id is null or char_length(correlation_id) between 1 and 200
+  );
+
+create index security_audit_correlation_idx on security_audit (correlation_id);`;
 
 function checksumOf(sql: string): string {
   return createHash("sha256").update(sql).digest("hex");
@@ -68,6 +84,12 @@ function buildMigrations(): readonly SchemaMigration[] {
       sql: sessionEnding.sql,
       checksum: checksumOf(sessionEnding.sql),
     }),
+    Object.freeze({
+      version: 3,
+      name: "audit-context",
+      sql: AUDIT_CONTEXT_SQL,
+      checksum: checksumOf(AUDIT_CONTEXT_SQL),
+    }),
   ]);
 }
 
@@ -90,6 +112,7 @@ interface LedgerRow {
 }
 
 type SessionShape = "baseline" | "current";
+type AuditShape = "base" | "current";
 
 /**
  * Aplica las migraciones pendientes sobre una conexion o un pool.
@@ -152,6 +175,17 @@ async function migrateLocked(client: Queryable): Promise<readonly number[]> {
       );
     }
 
+    const expectedAudit: AuditShape = recorded.includes(3) ? "current" : "base";
+    const actualAudit = await detectAuditShape(client);
+
+    if (actualAudit !== expectedAudit) {
+      throw new SchemaMigrationError(
+        "SCHEMA_MIGRATION_STATE_UNKNOWN",
+        `schema_migration records versions up to ${recorded.at(-1)}, which expect the ` +
+          `${expectedAudit} audit shape, but the database has the ${actualAudit} shape`,
+      );
+    }
+
     await applyPending(client, migrations, recorded);
     return pendingVersions(migrations, recorded);
   }
@@ -176,7 +210,21 @@ async function migrateLocked(client: Queryable): Promise<readonly number[]> {
   }
 
   const shape = await detectSessionShape(client);
-  const adopted = shape === "current" ? migrations : migrations.slice(0, 1);
+  const auditShape = await detectAuditShape(client);
+
+  if (shape === "baseline" && auditShape === "current") {
+    throw new SchemaMigrationError(
+      "SCHEMA_MIGRATION_STATE_UNKNOWN",
+      "the legacy schema has the audit context columns without the session ending delta",
+    );
+  }
+
+  const adopted =
+    shape === "baseline"
+      ? migrations.slice(0, 1)
+      : auditShape === "current"
+        ? migrations
+        : migrations.slice(0, 2);
   const adoptedVersions = adopted.map((migration) => migration.version);
 
   await adoptLedger(client, adopted);
@@ -354,6 +402,26 @@ async function detectSessionShape(client: Queryable): Promise<SessionShape> {
   throw new SchemaMigrationError(
     "SCHEMA_MIGRATION_STATE_UNKNOWN",
     "the legacy session schema is neither the baseline nor the current ending shape",
+  );
+}
+
+async function detectAuditShape(client: Queryable): Promise<AuditShape> {
+  const result = await client.query<{ total: number }>(
+    `select count(*)::int as total
+       from information_schema.columns
+      where table_schema = current_schema()
+        and table_name = 'security_audit'
+        and column_name in ('result', 'correlation_id')`,
+  );
+
+  const total = result.rows[0]?.total ?? 0;
+
+  if (total === 2) return "current";
+  if (total === 0) return "base";
+
+  throw new SchemaMigrationError(
+    "SCHEMA_MIGRATION_STATE_UNKNOWN",
+    `security_audit has ${total} of the 2 audit context columns`,
   );
 }
 

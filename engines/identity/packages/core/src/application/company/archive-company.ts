@@ -1,15 +1,17 @@
 import type { Session } from "../../domain/session/index.js";
 import { CompanyId } from "../../domain/shared/index.js";
-import type { Clock } from "../shared/index.js";
+import { AuditEntry } from "../shared/index.js";
+import type { AuditWriter, Clock } from "../shared/index.js";
 import type { SessionRepository } from "../session/index.js";
 import { transitionCompany } from "./company-transition.js";
 import type { CompanyTransitionResult } from "./company-transition.js";
 import type { CompanyRepository, CompanyUnitOfWork } from "./ports.js";
-import { sessionRevokedEvents } from "./session-revocation.js";
+import { recordSessionRevocations, sessionRevokedEvents } from "./session-revocation.js";
 
 /** La compania a archivar. */
 export interface ArchiveCompanyInput {
   readonly companyId: string;
+  readonly correlationId?: string | undefined;
 }
 
 /**
@@ -31,6 +33,7 @@ export class ArchiveCompany {
     unitOfWork: CompanyUnitOfWork,
     clock: Clock,
     input: ArchiveCompanyInput,
+    audit?: AuditWriter,
   ): Promise<CompanyTransitionResult> {
     let revoked: readonly Session[] = [];
     let changedAt = clock.now();
@@ -43,6 +46,17 @@ export class ArchiveCompany {
       async (changed) => {
         changedAt = clock.now();
         revoked = await sessions.revokeByCompany(changed.id, changedAt);
+        await recordSessionRevocations(audit, revoked, changedAt.getTime(), input.correlationId);
+        await audit?.record(
+          AuditEntry.accepted({
+            action: "company.archived",
+            resourceType: "company",
+            resourceId: changed.id.value,
+            occurredAt: changedAt.getTime(),
+            companyId: changed.id.value,
+            correlationId: input.correlationId,
+          }),
+        );
       },
     );
 

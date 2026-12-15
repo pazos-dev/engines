@@ -3,10 +3,11 @@ import type { PermissionCatalog } from "../../domain/permission/index.js";
 import { Role } from "../../domain/role/index.js";
 import { CompanyId, RoleId } from "../../domain/shared/index.js";
 import type { CompanyUnitOfWork, MembershipRepository } from "../company/index.js";
-import type { IdGenerator } from "../shared/index.js";
+import { AuditEntry } from "../shared/index.js";
+import type { AuditWriter, Clock, IdGenerator } from "../shared/index.js";
 import type { ActorContextPorts, ActorContextProps } from "./actor-context.js";
 import { resolveActorContext } from "./actor-context.js";
-import { RoleManagementError } from "./errors.js";
+import { ActorContextError, RoleManagementError } from "./errors.js";
 import type { CompanyPermissionRepository, RoleRepository } from "./ports.js";
 import { RoleAuthoringRules } from "./role-authoring-rules.js";
 import { RoleGrantRules } from "./role-grant-rules.js";
@@ -23,6 +24,7 @@ export interface CreateRoleInput {
   readonly permissionKeys?: readonly string[];
   /** Quien crea: sus permisos efectivos deciden que claves puede declarar (A2, D23). */
   readonly actor: ActorContextProps;
+  readonly correlationId?: string | undefined;
 }
 
 /** El rol como quedo guardado. Objeto propio para que el evento de T13 entre sin cambiar la firma. */
@@ -62,7 +64,9 @@ export class CreateRole {
     catalog: PermissionCatalog,
     unitOfWork: CompanyUnitOfWork,
     ids: IdGenerator,
+    clock: Clock,
     input: CreateRoleInput,
+    audit?: AuditWriter,
   ): Promise<CreateRoleResult> {
     const companyId = new CompanyId(input.companyId);
     // Ausente es "sin permisos", que es el default del agregado; `null` no cae aca y lo rechaza `Role`
@@ -85,17 +89,49 @@ export class CreateRole {
     }
 
     const ports: ActorContextPorts = { memberships, roles, companyPermissions, catalog };
+    let actorUserId: string | undefined;
 
-    return unitOfWork.runLocked(companyId, async () => {
-      const actor = await resolveActorContext(ports, input.actor, companyId);
+    try {
+      return await unitOfWork.runLocked(companyId, async () => {
+        const actor = await resolveActorContext(ports, input.actor, companyId);
+        actorUserId = actor.userId.value;
 
-      if (!RoleGrantRules.isWithinActorPermissions(role.permissionKeys, actor.permissions)) {
-        throw RoleManagementError.escalationDenied(role.name);
+        if (!RoleGrantRules.isWithinActorPermissions(role.permissionKeys, actor.permissions)) {
+          throw RoleManagementError.escalationDenied(role.name);
+        }
+
+        await roles.insert(role);
+
+        await audit?.record(
+          AuditEntry.accepted({
+            action: "role.created",
+            resourceType: "role",
+            resourceId: role.id.value,
+            occurredAt: clock.now().getTime(),
+            actorUserId,
+            companyId: companyId.value,
+            correlationId: input.correlationId,
+          }),
+        );
+
+        return { role };
+      });
+    } catch (error) {
+      if (error instanceof ActorContextError || error instanceof RoleManagementError) {
+        await audit?.record(
+          AuditEntry.rejected({
+            action: "role.created",
+            resourceType: "role",
+            resourceId: role.id.value,
+            occurredAt: clock.now().getTime(),
+            actorUserId,
+            companyId: companyId.value,
+            correlationId: input.correlationId,
+          }),
+        );
       }
 
-      await roles.insert(role);
-
-      return { role };
-    });
+      throw error;
+    }
   }
 }

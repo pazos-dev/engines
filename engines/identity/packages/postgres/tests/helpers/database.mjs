@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import test from "node:test";
 import { Client, Pool } from "pg";
 
-import { createSchema } from "../../dist/index.js";
+import { createSchema, migrateSchema } from "../../dist/index.js";
 
 // El esquema no se puede probar contra un almacenamiento en memoria: las claves foraneas compuestas de
 // D35 y los unicos son garantias del motor, y D35 existe justamente porque el codigo no alcanza.
@@ -122,6 +122,7 @@ export async function withAdapterDatabase(work) {
 
     try {
       await createSchema(client);
+      await migrateSchema(client);
       return await work({ client, pool, name });
     } finally {
       await pool.end().catch(() => {});

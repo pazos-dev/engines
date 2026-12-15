@@ -18,9 +18,16 @@ import type {
 import { requireCompanyRoles, requireInvitableRoles } from "../company/role-lookup.js";
 import type { ActorContextPorts, ActorContextProps } from "../authorization/actor-context.js";
 import { resolveActorContext } from "../authorization/actor-context.js";
+import { ActorContextError, RoleManagementError } from "../authorization/errors.js";
 import type { CompanyPermissionRepository } from "../authorization/ports.js";
-import { IdentityEvents } from "../shared/index.js";
-import type { Clock, IdentityEvent, IdGenerator, TokenGenerator } from "../shared/index.js";
+import { AuditEntry, IdentityEvents } from "../shared/index.js";
+import type {
+  AuditWriter,
+  Clock,
+  IdentityEvent,
+  IdGenerator,
+  TokenGenerator,
+} from "../shared/index.js";
 import type { InvitationRepository } from "./ports.js";
 
 /** Lo que pide el host: a que correo se invita y con que roles entra al aceptar (A2). */
@@ -33,6 +40,7 @@ export interface InviteMemberInput {
   readonly roleIds: readonly string[];
   /** Quien invita: se resuelve y se verifica adentro del bloqueo (A2). */
   readonly actor: ActorContextProps;
+  readonly correlationId?: string | undefined;
 }
 
 /**
@@ -102,49 +110,95 @@ export class InviteMember {
     ids: IdGenerator,
     clock: Clock,
     input: InviteMemberInput,
+    audit?: AuditWriter,
   ): Promise<InviteMemberResult> {
     const companyId = new CompanyId(input.companyId);
     const ownerRoleId = new RoleId(input.ownerRoleId);
     const email = new Email(input.email);
     const roleIds = input.roleIds.map((roleId) => new RoleId(roleId));
     const ports: ActorContextPorts = { memberships, roles, companyPermissions, catalog };
+    let actorUserId: string | undefined;
 
-    return unitOfWork.runLocked(companyId, async () => {
-      const actor = await resolveActorContext(ports, input.actor, companyId);
-      const granted = await requireCompanyRoles(roles, companyId, roleIds);
+    try {
+      return await unitOfWork.runLocked(companyId, async () => {
+        const actor = await resolveActorContext(ports, input.actor, companyId);
+        actorUserId = actor.userId.value;
+        const granted = await requireCompanyRoles(roles, companyId, roleIds);
 
-      requireInvitableRoles(granted, actor, ownerRoleId);
+        requireInvitableRoles(granted, actor, ownerRoleId);
 
-      const now = clock.now();
-      const usage = await readCompanySeats(seats, memberships, pendingInvitations, companyId, now);
+        const now = clock.now();
+        const usage = await readCompanySeats(
+          seats,
+          memberships,
+          pendingInvitations,
+          companyId,
+          now,
+        );
 
-      requireAvailableSeat(usage);
+        requireAvailableSeat(usage);
 
-      const issued = await tokens.issue();
-      const invitation = new Invitation({
-        id: new InvitationId(ids.newId()),
-        companyId,
-        email,
-        roleIds,
-        expiresAt: new Date(now.getTime() + INVITATION_TTL_MS),
-        tokenHash: issued.tokenHash,
-      });
+        const issued = await tokens.issue();
+        const invitation = new Invitation({
+          id: new InvitationId(ids.newId()),
+          companyId,
+          email,
+          roleIds,
+          expiresAt: new Date(now.getTime() + INVITATION_TTL_MS),
+          tokenHash: issued.tokenHash,
+        });
 
-      await invitations.insert(invitation);
+        await invitations.insert(invitation);
 
-      return {
-        invitation,
-        token: issued.token,
-        events: IdentityEvents.of(
-          IdentityEvents.memberInvited({
-            companyId: invitation.companyId.value,
-            invitationId: invitation.id.value,
-            roleIds: invitation.roleIds.map((roleId) => roleId.value),
-            expiresAt: invitation.expiresAt.getTime(),
+        await audit?.record(
+          AuditEntry.accepted({
+            action: "member.invited",
+            resourceType: "invitation",
+            resourceId: invitation.id.value,
             occurredAt: now.getTime(),
+            actorUserId,
+            companyId: companyId.value,
+            changes: [
+              {
+                field: "roleIds",
+                from: "",
+                to: invitation.roleIds.map((roleId) => roleId.value).join(","),
+              },
+            ],
+            correlationId: input.correlationId,
           }),
-        ),
-      };
-    });
+        );
+
+        return {
+          invitation,
+          token: issued.token,
+          events: IdentityEvents.of(
+            IdentityEvents.memberInvited({
+              companyId: invitation.companyId.value,
+              invitationId: invitation.id.value,
+              roleIds: invitation.roleIds.map((roleId) => roleId.value),
+              expiresAt: invitation.expiresAt.getTime(),
+              occurredAt: now.getTime(),
+            }),
+          ),
+        };
+      });
+    } catch (error) {
+      if (error instanceof ActorContextError || error instanceof RoleManagementError) {
+        await audit?.record(
+          AuditEntry.rejected({
+            action: "member.invited",
+            resourceType: "invitation",
+            resourceId: "pending",
+            occurredAt: clock.now().getTime(),
+            actorUserId,
+            companyId: companyId.value,
+            correlationId: input.correlationId,
+          }),
+        );
+      }
+
+      throw error;
+    }
   }
 }

@@ -2,11 +2,11 @@ import type { Membership } from "../../domain/membership/index.js";
 import type { PermissionCatalog } from "../../domain/permission/index.js";
 import { CompanyId, MembershipId, RoleId } from "../../domain/shared/index.js";
 import type { CompanyUnitOfWork, MembershipRepository } from "../company/index.js";
-import { IdentityEvents } from "../shared/index.js";
-import type { Clock, IdentityEvent } from "../shared/index.js";
+import { AuditEntry, IdentityEvents } from "../shared/index.js";
+import type { AuditWriter, Clock, IdentityEvent } from "../shared/index.js";
 import type { ActorContextPorts, ActorContextProps } from "./actor-context.js";
 import { resolveActorContext } from "./actor-context.js";
-import { RoleManagementError } from "./errors.js";
+import { ActorContextError, RoleManagementError } from "./errors.js";
 import type { CompanyPermissionRepository, RoleRepository } from "./ports.js";
 import { RoleGrantRules } from "./role-grant-rules.js";
 import { requireCompanyRole } from "./role-reads.js";
@@ -20,6 +20,7 @@ export interface AssignRoleInput {
   readonly ownerRoleId: string;
   /** Quien asigna: se resuelve y se verifica adentro del bloqueo (A2). */
   readonly actor: ActorContextProps;
+  readonly correlationId?: string | undefined;
 }
 
 /** La membresia como quedo guardada, con el rol nuevo. */
@@ -61,50 +62,85 @@ export class AssignRole {
     unitOfWork: CompanyUnitOfWork,
     clock: Clock,
     input: AssignRoleInput,
+    audit?: AuditWriter,
   ): Promise<AssignRoleResult> {
     const companyId = new CompanyId(input.companyId);
     const membershipId = new MembershipId(input.membershipId);
     const roleId = new RoleId(input.roleId);
     const ownerRoleId = new RoleId(input.ownerRoleId);
     const ports: ActorContextPorts = { memberships, roles, companyPermissions, catalog };
+    let actorUserId: string | undefined;
 
-    return unitOfWork.runLocked(companyId, async () => {
-      const actor = await resolveActorContext(ports, input.actor, companyId);
-      const role = await requireCompanyRole(roles, companyId, roleId);
+    try {
+      return await unitOfWork.runLocked(companyId, async () => {
+        const actor = await resolveActorContext(ports, input.actor, companyId);
+        actorUserId = actor.userId.value;
+        const role = await requireCompanyRole(roles, companyId, roleId);
 
-      if (!RoleGrantRules.isWithinActorPermissions(role.permissionKeys, actor.permissions)) {
-        throw RoleManagementError.escalationDenied(role.name);
-      }
+        if (!RoleGrantRules.isWithinActorPermissions(role.permissionKeys, actor.permissions)) {
+          throw RoleManagementError.escalationDenied(role.name);
+        }
 
-      if (
-        RoleGrantRules.isOwnershipRole(roleId, ownerRoleId) &&
-        !actor.canGovernOwners(ownerRoleId)
-      ) {
-        throw RoleManagementError.ownershipGrantRequiresOwner(role.name);
-      }
+        if (
+          RoleGrantRules.isOwnershipRole(roleId, ownerRoleId) &&
+          !actor.canGovernOwners(ownerRoleId)
+        ) {
+          throw RoleManagementError.ownershipGrantRequiresOwner(role.name);
+        }
 
-      const membership = await memberships.findById(companyId, membershipId);
+        const membership = await memberships.findById(companyId, membershipId);
 
-      if (membership === null) {
-        throw RoleManagementError.unknownMembership(companyId, membershipId);
-      }
+        if (membership === null) {
+          throw RoleManagementError.unknownMembership(companyId, membershipId);
+        }
 
-      // `assignRole` no duplica: la membresia normaliza sus ids al construirse (S19).
-      const next = membership.assignRole(roleId);
+        // `assignRole` no duplica: la membresia normaliza sus ids al construirse (S19).
+        const next = membership.assignRole(roleId);
 
-      await memberships.update(next);
+        await memberships.update(next);
+        const now = clock.now();
 
-      return {
-        membership: next,
-        events: IdentityEvents.of(
-          IdentityEvents.roleAssigned({
+        await audit?.record(
+          AuditEntry.accepted({
+            action: "role.assigned",
+            resourceType: "membership",
+            resourceId: next.id.value,
+            occurredAt: now.getTime(),
+            actorUserId,
             companyId: next.companyId.value,
-            membershipId: next.id.value,
-            roleId: roleId.value,
-            occurredAt: clock.now().getTime(),
+            changes: [{ field: "roleId", to: roleId.value }],
+            correlationId: input.correlationId,
           }),
-        ),
-      };
-    });
+        );
+
+        return {
+          membership: next,
+          events: IdentityEvents.of(
+            IdentityEvents.roleAssigned({
+              companyId: next.companyId.value,
+              membershipId: next.id.value,
+              roleId: roleId.value,
+              occurredAt: now.getTime(),
+            }),
+          ),
+        };
+      });
+    } catch (error) {
+      if (error instanceof ActorContextError || error instanceof RoleManagementError) {
+        await audit?.record(
+          AuditEntry.rejected({
+            action: "role.assigned",
+            resourceType: "membership",
+            resourceId: membershipId.value,
+            occurredAt: clock.now().getTime(),
+            actorUserId,
+            companyId: companyId.value,
+            correlationId: input.correlationId,
+          }),
+        );
+      }
+
+      throw error;
+    }
   }
 }

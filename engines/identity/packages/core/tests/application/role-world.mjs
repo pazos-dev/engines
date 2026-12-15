@@ -127,6 +127,7 @@ export function aWorld({
   roles = standardRoles(),
   memberships = standardMemberships(),
   disabled = [],
+  audit,
 } = {}) {
   const journal = [];
   const membershipRepository = createMembershipRepository(memberships, { journal });
@@ -140,6 +141,7 @@ export function aWorld({
     ids,
     clock,
     journal,
+    audit,
     roles: roleRepository,
     memberships: membershipRepository,
     companyPermissions,
@@ -160,6 +162,7 @@ export function aWorld({
       CATALOG,
       unitOfWork,
       ids,
+      clock,
       {
         companyId,
         name: "Contador",
@@ -167,6 +170,7 @@ export function aWorld({
         ...input,
         actor: actorFor(input, actorUserId, companyId),
       },
+      world.audit,
     );
 
   world.update = async ({
@@ -190,6 +194,7 @@ export function aWorld({
         ...input,
         actor: actorFor(input, actorUserId, companyId),
       },
+      world.audit,
     );
 
   world.remove = async ({
@@ -204,6 +209,7 @@ export function aWorld({
       companyPermissions,
       CATALOG,
       unitOfWork,
+      clock,
       {
         companyId,
         roleId,
@@ -211,6 +217,7 @@ export function aWorld({
         ...input,
         actor: actorFor(input, actorUserId, companyId),
       },
+      world.audit,
     );
 
   world.assign = async ({
@@ -235,6 +242,7 @@ export function aWorld({
         ...input,
         actor: actorFor(input, actorUserId, companyId),
       },
+      world.audit,
     );
 
   world.revoke = async ({
@@ -250,6 +258,7 @@ export function aWorld({
       companyPermissions,
       CATALOG,
       unitOfWork,
+      clock,
       {
         companyId,
         membershipId,
@@ -258,6 +267,7 @@ export function aWorld({
         ...input,
         actor: actorFor(input, actorUserId, companyId),
       },
+      world.audit,
     );
 
   world.disable = async ({ actorUserId = OWNER_USER, companyId = COMPANY, ...input } = {}) =>
@@ -267,12 +277,14 @@ export function aWorld({
       roleRepository,
       CATALOG,
       unitOfWork,
+      clock,
       {
         companyId,
         permissionKey: "inventory.stock.transfer",
         ...input,
         actor: actorFor(input, actorUserId, companyId),
       },
+      world.audit,
     );
 
   world.enable = async ({ actorUserId = OWNER_USER, companyId = COMPANY, ...input } = {}) =>
@@ -282,12 +294,14 @@ export function aWorld({
       roleRepository,
       CATALOG,
       unitOfWork,
+      clock,
       {
         companyId,
         permissionKey: "inventory.stock.transfer",
         ...input,
         actor: actorFor(input, actorUserId, companyId),
       },
+      world.audit,
     );
 
   return world;

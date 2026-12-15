@@ -3,9 +3,10 @@ import type { PermissionCatalog } from "../../domain/permission/index.js";
 import { CompanyId, MembershipId, RoleId, UserId } from "../../domain/shared/index.js";
 import type { ActorContextPorts, ActorContextProps } from "../authorization/actor-context.js";
 import { resolveActorContext } from "../authorization/actor-context.js";
+import { ActorContextError, RoleManagementError } from "../authorization/errors.js";
 import type { CompanyPermissionRepository } from "../authorization/ports.js";
-import { IdentityEvents } from "../shared/index.js";
-import type { Clock, IdentityEvent, IdGenerator } from "../shared/index.js";
+import { AuditEntry, IdentityEvents } from "../shared/index.js";
+import type { AuditWriter, Clock, IdentityEvent, IdGenerator } from "../shared/index.js";
 import { MembershipManagementError } from "./errors.js";
 import type {
   CompanyRoleReader,
@@ -28,6 +29,7 @@ export interface AddMemberInput {
   readonly roleIds: readonly string[];
   /** Quien da el alta: se resuelve y se verifica adentro del bloqueo (A2). */
   readonly actor: ActorContextProps;
+  readonly correlationId?: string | undefined;
 }
 
 /**
@@ -84,6 +86,7 @@ export class AddMember {
     ids: IdGenerator,
     clock: Clock,
     input: AddMemberInput,
+    audit?: AuditWriter,
   ): Promise<AddMemberResult> {
     const companyId = new CompanyId(input.companyId);
     const ownerRoleId = new RoleId(input.ownerRoleId);
@@ -99,37 +102,69 @@ export class AddMember {
       roleIds: input.roleIds.map((roleId) => new RoleId(roleId)),
     });
     const ports: ActorContextPorts = { memberships, roles, companyPermissions, catalog };
+    let actorUserId: string | undefined;
 
-    return unitOfWork.runLocked(companyId, async () => {
-      const actor = await resolveActorContext(ports, input.actor, companyId);
-      const granted = await requireCompanyRoles(roles, companyId, membership.roleIds);
+    try {
+      return await unitOfWork.runLocked(companyId, async () => {
+        const actor = await resolveActorContext(ports, input.actor, companyId);
+        actorUserId = actor.userId.value;
+        const granted = await requireCompanyRoles(roles, companyId, membership.roleIds);
 
-      requireGrantableRoles(granted, actor, ownerRoleId);
+        requireGrantableRoles(granted, actor, ownerRoleId);
 
-      const now = clock.now();
-      const usage = await readCompanySeats(seats, memberships, invitations, companyId, now);
+        const now = clock.now();
+        const usage = await readCompanySeats(seats, memberships, invitations, companyId, now);
 
-      if (usage.memberships.some((known) => known.userId.equals(userId))) {
-        throw MembershipManagementError.alreadyMember(companyId, userId);
-      }
+        if (usage.memberships.some((known) => known.userId.equals(userId))) {
+          throw MembershipManagementError.alreadyMember(companyId, userId);
+        }
 
-      requireAvailableSeat(usage);
-      const insertion = await memberships.insert(membership);
-      if (insertion.status === "alreadyExists") {
-        throw MembershipManagementError.alreadyMember(companyId, userId);
-      }
+        requireAvailableSeat(usage);
+        const insertion = await memberships.insert(membership);
+        if (insertion.status === "alreadyExists") {
+          throw MembershipManagementError.alreadyMember(companyId, userId);
+        }
 
-      return {
-        membership,
-        events: IdentityEvents.of(
-          IdentityEvents.memberJoined({
-            companyId: membership.companyId.value,
-            membershipId: membership.id.value,
-            userId: membership.userId.value,
+        await audit?.record(
+          AuditEntry.accepted({
+            action: "member.joined",
+            resourceType: "membership",
+            resourceId: membership.id.value,
             occurredAt: now.getTime(),
+            actorUserId,
+            companyId: companyId.value,
+            correlationId: input.correlationId,
           }),
-        ),
-      };
-    });
+        );
+
+        return {
+          membership,
+          events: IdentityEvents.of(
+            IdentityEvents.memberJoined({
+              companyId: membership.companyId.value,
+              membershipId: membership.id.value,
+              userId: membership.userId.value,
+              occurredAt: now.getTime(),
+            }),
+          ),
+        };
+      });
+    } catch (error) {
+      if (error instanceof ActorContextError || error instanceof RoleManagementError) {
+        await audit?.record(
+          AuditEntry.rejected({
+            action: "member.joined",
+            resourceType: "membership",
+            resourceId: membership.id.value,
+            occurredAt: clock.now().getTime(),
+            actorUserId,
+            companyId: companyId.value,
+            correlationId: input.correlationId,
+          }),
+        );
+      }
+
+      throw error;
+    }
   }
 }

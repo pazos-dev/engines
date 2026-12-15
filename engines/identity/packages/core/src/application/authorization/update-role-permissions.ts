@@ -3,11 +3,11 @@ import type { PermissionCatalog } from "../../domain/permission/index.js";
 import { Role } from "../../domain/role/index.js";
 import { CompanyId, RoleId } from "../../domain/shared/index.js";
 import type { CompanyUnitOfWork, MembershipRepository } from "../company/index.js";
-import { IdentityEvents } from "../shared/index.js";
-import type { Clock, IdentityEvent } from "../shared/index.js";
+import { AuditEntry, IdentityEvents } from "../shared/index.js";
+import type { AuditChange, AuditWriter, Clock, IdentityEvent } from "../shared/index.js";
 import type { ActorContextPorts, ActorContextProps } from "./actor-context.js";
 import { resolveActorContext } from "./actor-context.js";
-import { RoleManagementError } from "./errors.js";
+import { ActorContextError, RoleManagementError } from "./errors.js";
 import type { CompanyPermissionRepository, RoleRepository } from "./ports.js";
 import { RoleAuthoringRules } from "./role-authoring-rules.js";
 import { RoleGrantRules } from "./role-grant-rules.js";
@@ -29,6 +29,7 @@ export interface UpdateRolePermissionsInput {
   readonly name?: string;
   /** Las claves nuevas del rol, completas. Ausente conserva las actuales (S18); `[]` explicito limpia. */
   readonly permissionKeys?: readonly string[];
+  readonly correlationId?: string | undefined;
 }
 
 /** El rol como quedo guardado. */
@@ -71,64 +72,116 @@ export class UpdateRolePermissions {
     unitOfWork: CompanyUnitOfWork,
     clock: Clock,
     input: UpdateRolePermissionsInput,
+    audit?: AuditWriter,
   ): Promise<UpdateRolePermissionsResult> {
     const companyId = new CompanyId(input.companyId);
     const roleId = new RoleId(input.roleId);
     const ownerRoleId = new RoleId(input.ownerRoleId);
     const ports: ActorContextPorts = { memberships, roles, companyPermissions, catalog };
+    let actorUserId: string | undefined;
 
-    return unitOfWork.runLocked(companyId, async () => {
-      const actor = await resolveActorContext(ports, input.actor, companyId);
-      const role = await requireCompanyRole(roles, companyId, roleId);
+    try {
+      return await unitOfWork.runLocked(companyId, async () => {
+        const actor = await resolveActorContext(ports, input.actor, companyId);
+        actorUserId = actor.userId.value;
+        const role = await requireCompanyRole(roles, companyId, roleId);
 
-      if (!RoleAuthoringRules.isTenantEditable(role)) {
-        throw RoleManagementError.systemRoleNotEditable(role.name);
-      }
+        if (!RoleAuthoringRules.isTenantEditable(role)) {
+          throw RoleManagementError.systemRoleNotEditable(role.name);
+        }
 
-      if (RoleGrantRules.isOwnershipRole(roleId, ownerRoleId)) {
-        throw RoleManagementError.ownershipRoleNotEditable(role.name);
-      }
+        if (RoleGrantRules.isOwnershipRole(roleId, ownerRoleId)) {
+          throw RoleManagementError.ownershipRoleNotEditable(role.name);
+        }
 
-      // La forma primero (L13): el agregado valida la lista y el nombre nuevo, y normaliza las claves.
-      const retitled =
-        input.name === undefined
-          ? role
-          : new Role({
-              id: role.id,
-              companyId: role.companyId,
-              name: input.name,
-              isSystem: role.isSystem,
-              permissionKeys: role.permissionKeys,
-            });
-      const permissionKeys =
-        input.permissionKeys === undefined ? role.permissionKeys : input.permissionKeys;
-      const next = retitled.withPermissions(permissionKeys);
+        // La forma primero (L13): el agregado valida la lista y el nombre nuevo, y normaliza las claves.
+        const retitled =
+          input.name === undefined
+            ? role
+            : new Role({
+                id: role.id,
+                companyId: role.companyId,
+                name: input.name,
+                isSystem: role.isSystem,
+                permissionKeys: role.permissionKeys,
+              });
+        const permissionKeys =
+          input.permissionKeys === undefined ? role.permissionKeys : input.permissionKeys;
+        const next = retitled.withPermissions(permissionKeys);
 
-      const unregistered = RoleAuthoringRules.firstUnregisteredKey(catalog, next.permissionKeys);
+        const unregistered = RoleAuthoringRules.firstUnregisteredKey(catalog, next.permissionKeys);
 
-      if (unregistered !== undefined) {
-        throw PermissionCatalogError.unknownKey(unregistered);
-      }
+        if (unregistered !== undefined) {
+          throw PermissionCatalogError.unknownKey(unregistered);
+        }
 
-      if (
-        !RoleGrantRules.canRewriteRole(role.permissionKeys, next.permissionKeys, actor.permissions)
-      ) {
-        throw RoleManagementError.escalationDenied(role.name);
-      }
+        if (
+          !RoleGrantRules.canRewriteRole(
+            role.permissionKeys,
+            next.permissionKeys,
+            actor.permissions,
+          )
+        ) {
+          throw RoleManagementError.escalationDenied(role.name);
+        }
 
-      await roles.update(next);
+        await roles.update(next);
+        const now = clock.now();
+        const changes: AuditChange[] = [];
 
-      return {
-        role: next,
-        events: IdentityEvents.of(
-          IdentityEvents.rolePermissionsChanged({
+        if (role.name !== next.name) {
+          changes.push({ field: "name", from: role.name, to: next.name });
+        }
+
+        if (role.permissionKeys.join(",") !== next.permissionKeys.join(",")) {
+          changes.push({
+            field: "permissionKeys",
+            from: role.permissionKeys.join(","),
+            to: next.permissionKeys.join(","),
+          });
+        }
+
+        await audit?.record(
+          AuditEntry.accepted({
+            action: "role.permissions_changed",
+            resourceType: "role",
+            resourceId: next.id.value,
+            occurredAt: now.getTime(),
+            actorUserId,
             companyId: next.companyId.value,
-            roleId: next.id.value,
-            permissionKeys: next.permissionKeys,
-            occurredAt: clock.now().getTime(),
+            changes,
+            correlationId: input.correlationId,
           }),
-        ),
-      };
-    });
+        );
+
+        return {
+          role: next,
+          events: IdentityEvents.of(
+            IdentityEvents.rolePermissionsChanged({
+              companyId: next.companyId.value,
+              roleId: next.id.value,
+              permissionKeys: next.permissionKeys,
+              occurredAt: now.getTime(),
+            }),
+          ),
+        };
+      });
+    } catch (error) {
+      if (error instanceof ActorContextError || error instanceof RoleManagementError) {
+        await audit?.record(
+          AuditEntry.rejected({
+            action: "role.permissions_changed",
+            resourceType: "role",
+            resourceId: roleId.value,
+            occurredAt: clock.now().getTime(),
+            actorUserId,
+            companyId: companyId.value,
+            correlationId: input.correlationId,
+          }),
+        );
+      }
+
+      throw error;
+    }
   }
 }

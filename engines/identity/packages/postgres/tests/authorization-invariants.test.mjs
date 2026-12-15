@@ -12,6 +12,7 @@ import {
 import { adapterOf } from "./helpers/adapter.mjs";
 import { PG_ERROR, expectCode, integrationTest, withAdapterDatabase } from "./helpers/database.mjs";
 import {
+  T0,
   companyIdOf,
   countWhere,
   fixedClock,
@@ -276,6 +277,7 @@ integrationTest(
         adapter.roles,
         catalog,
         adapter.companyWork,
+        fixedClock(T0),
         {
           companyId: company.id,
           permissionKey: key,
@@ -326,6 +328,7 @@ integrationTest(
         adapter.roles,
         catalog,
         adapter.companyWork,
+        fixedClock(T0),
         {
           companyId: company.id,
           permissionKey: key,

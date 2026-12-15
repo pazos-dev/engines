@@ -2,9 +2,11 @@ import { PermissionCatalogError } from "../../domain/permission/index.js";
 import type { PermissionCatalog } from "../../domain/permission/index.js";
 import { CompanyId, PermissionKey } from "../../domain/shared/index.js";
 import type { CompanyUnitOfWork, MembershipRepository } from "../company/index.js";
+import { AuditEntry } from "../shared/index.js";
+import type { AuditWriter, Clock } from "../shared/index.js";
 import type { ActorContextPorts, ActorContextProps } from "./actor-context.js";
 import { resolveActorContext } from "./actor-context.js";
-import { PermissionManagementError } from "./errors.js";
+import { ActorContextError, PermissionManagementError } from "./errors.js";
 import { PermissionToggleRules } from "./permission-toggle-rules.js";
 import type { CompanyPermissionRepository, RolePermissionReader } from "./ports.js";
 
@@ -14,6 +16,7 @@ export interface EnablePermissionInput {
   readonly permissionKey: string;
   /** Quien habilita: solo puede devolver una clave que el mismo tiene (A2, D23). */
   readonly actor: ActorContextProps;
+  readonly correlationId?: string | undefined;
 }
 
 /** La clave que volvio a conceder, ya como identificador validado. */
@@ -51,7 +54,9 @@ export class EnablePermission {
     roles: RolePermissionReader,
     catalog: PermissionCatalog,
     unitOfWork: CompanyUnitOfWork,
+    clock: Clock,
     input: EnablePermissionInput,
+    audit?: AuditWriter,
   ): Promise<EnablePermissionResult> {
     const companyId = new CompanyId(input.companyId);
 
@@ -61,17 +66,48 @@ export class EnablePermission {
 
     const permissionKey = new PermissionKey(input.permissionKey);
     const ports: ActorContextPorts = { memberships, roles, companyPermissions, catalog };
+    let actorUserId: string | undefined;
 
-    return unitOfWork.runLocked(companyId, async () => {
-      const actor = await resolveActorContext(ports, input.actor, companyId);
+    try {
+      return await unitOfWork.runLocked(companyId, async () => {
+        const actor = await resolveActorContext(ports, input.actor, companyId);
+        actorUserId = actor.userId.value;
 
-      if (!actor.hasRolePermission(permissionKey)) {
-        throw PermissionManagementError.escalationDenied(permissionKey);
+        if (!actor.hasRolePermission(permissionKey)) {
+          throw PermissionManagementError.escalationDenied(permissionKey);
+        }
+
+        await companyPermissions.enable(companyId, permissionKey);
+        await audit?.record(
+          AuditEntry.accepted({
+            action: "permission.enabled",
+            resourceType: "permission",
+            resourceId: permissionKey.value,
+            occurredAt: clock.now().getTime(),
+            actorUserId,
+            companyId: companyId.value,
+            correlationId: input.correlationId,
+          }),
+        );
+
+        return { permissionKey };
+      });
+    } catch (error) {
+      if (error instanceof ActorContextError || error instanceof PermissionManagementError) {
+        await audit?.record(
+          AuditEntry.rejected({
+            action: "permission.enabled",
+            resourceType: "permission",
+            resourceId: permissionKey.value,
+            occurredAt: clock.now().getTime(),
+            actorUserId,
+            companyId: companyId.value,
+            correlationId: input.correlationId,
+          }),
+        );
       }
 
-      await companyPermissions.enable(companyId, permissionKey);
-
-      return { permissionKey };
-    });
+      throw error;
+    }
   }
 }

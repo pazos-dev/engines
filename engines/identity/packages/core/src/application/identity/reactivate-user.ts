@@ -1,13 +1,14 @@
 import { UserId } from "../../domain/shared/index.js";
 import type { User } from "../../domain/user/index.js";
-import { IdentityEvents } from "../shared/index.js";
-import type { IdentityEvent } from "../shared/index.js";
+import { AuditEntry, IdentityEvents } from "../shared/index.js";
+import type { AuditWriter, Clock, IdentityEvent } from "../shared/index.js";
 import { UserLifecycleError } from "./errors.js";
 import type { UserRepository, UserUnitOfWork } from "./ports.js";
 
 /** El usuario a reactivar; el host ya autorizo la administracion de plataforma. */
 export interface ReactivateUserInput {
   readonly userId: string;
+  readonly correlationId?: string | undefined;
 }
 
 /** El usuario reactivado y la lista (vacia) de eventos del hecho. */
@@ -29,7 +30,9 @@ export class ReactivateUser {
   static async execute(
     unitOfWork: UserUnitOfWork,
     users: UserRepository,
+    clock: Clock,
     input: ReactivateUserInput,
+    audit?: AuditWriter,
   ): Promise<ReactivateUserResult> {
     const userId = new UserId(input.userId);
 
@@ -41,6 +44,16 @@ export class ReactivateUser {
 
       const reactivated = user.reactivate();
       await users.update(reactivated);
+
+      await audit?.record(
+        AuditEntry.accepted({
+          action: "user.reactivated",
+          resourceType: "user",
+          resourceId: reactivated.id.value,
+          occurredAt: clock.now().getTime(),
+          correlationId: input.correlationId,
+        }),
+      );
 
       return { user: reactivated, events: IdentityEvents.of() };
     });

@@ -3,12 +3,14 @@ import {
   LockoutRules,
   type Credential,
   type LockoutPolicy,
+  type LockoutState,
 } from "../../domain/credential/index.js";
 import { Session } from "../../domain/session/index.js";
 import { CompanyId, Email, SessionId, type UserId } from "../../domain/shared/index.js";
 import type { User } from "../../domain/user/index.js";
-import { IdentityEvents } from "../shared/index.js";
+import { AuditEntry, IdentityEvents } from "../shared/index.js";
 import type {
+  AuditWriter,
   Clock,
   IdentityEvent,
   IdGenerator,
@@ -44,6 +46,8 @@ export interface LoginInput {
    * sesion que cambia de compania por detras.
    */
   readonly companyId: string;
+  /** Identificador de correlacion de la request, para la auditoria (A6). */
+  readonly correlationId?: string | undefined;
 }
 
 /**
@@ -141,6 +145,7 @@ export class Login {
     clock: Clock,
     input: LoginInput,
     policy: LockoutPolicy = DEFAULT_LOCKOUT_POLICY,
+    audit?: AuditWriter,
   ): Promise<LoginResult> {
     // La politica llega del host: si no se puede aplicar, no se empieza el intento. Un cero o un
     // `NaN` aca se convertiria en un bloqueo de duracion absurda o en ninguno.
@@ -152,15 +157,29 @@ export class Login {
       invalid: () => AuthenticationError.invalidPassword(),
     });
     const companyId = new CompanyId(input.companyId);
+    const correlationId = input.correlationId;
+
+    const fail = (userId?: string) =>
+      audit?.record(
+        AuditEntry.rejected({
+          action: "login.failed",
+          resourceType: "user",
+          resourceId: userId ?? "unknown",
+          occurredAt: clock.now().getTime(),
+          correlationId,
+        }),
+      );
 
     const user = await users.findByEmail(email);
     if (user === null) {
+      await fail();
       await Login.payDecoy(hasher, password);
       throw AuthenticationError.invalidCredentials();
     }
 
     const verified = await credentials.findByUserId(user.id);
     if (verified === null) {
+      await fail(user.id.value);
       await Login.payDecoy(hasher, password);
       throw AuthenticationError.invalidCredentials();
     }
@@ -168,117 +187,173 @@ export class Login {
     // D34: el bloqueo se mira antes del KDF. La cuenta bloqueada no paga scrypt, y desde afuera el
     // rechazo es el mismo que una contrasena mala (S4).
     if (verified.isLockedAt(clock.now())) {
+      await fail(user.id.value);
       throw AuthenticationError.invalidCredentials();
     }
 
     // scrypt corre una sola vez y afuera del bloqueo (L11): la contrasena se verifica contra la
     // copia leida, y esa copia es la prueba que el bloqueo va a exigir que siga vigente (S4).
     if (!(await hasher.verify(password, verified.passwordHash))) {
-      await Login.recordFailedAttempt(unitOfWork, credentials, user.id, verified, policy, clock);
+      const lockState = await Login.recordFailedAttempt(
+        unitOfWork,
+        credentials,
+        user.id,
+        verified,
+        policy,
+        clock,
+      );
+      await fail(user.id.value);
+      if (lockState !== null && lockState.lockedUntil !== undefined) {
+        await audit?.record(
+          AuditEntry.accepted({
+            action: "credential.locked",
+            resourceType: "credential",
+            resourceId: user.id.value,
+            occurredAt: clock.now().getTime(),
+            correlationId,
+          }),
+        );
+      }
       throw AuthenticationError.invalidCredentials();
     }
 
     // Despues de verificar, nunca antes: ver el punto 5 del comentario de la clase.
     if (!user.isActive) {
+      await fail(user.id.value);
       throw AuthenticationError.invalidCredentials();
     }
 
     if (!user.isEmailVerified) {
+      await fail(user.id.value);
       throw AuthenticationError.emailNotVerified();
     }
 
     // Todo lo que decide y escribe corre bajo el bloqueo de la fila del usuario (S4): dos logins
     // simultaneos se serializan aca en vez de escribir los dos sobre lo mismo.
-    return unitOfWork.runLocked(user.id, async () => {
-      const credential = Login.assertStillCurrent(
-        await credentials.findByUserId(user.id),
-        verified,
-      );
+    try {
+      return await unitOfWork.runLocked(user.id, async () => {
+        const credential = Login.assertStillCurrent(
+          await credentials.findByUserId(user.id),
+          verified,
+        );
 
-      const now = clock.now();
+        const now = clock.now();
 
-      // D34: la lectura de afuera puede ser vieja. Si otra instancia bloqueo la credencial entre esa
-      // lectura y este bloqueo, el intento se rechaza igual y sin escribir nada (S4).
-      if (credential.isLockedAt(now)) {
-        throw AuthenticationError.invalidCredentials();
-      }
-
-      // A4/S3: el usuario se relee adentro del lock. Una suspension concurrente pudo commitear entre
-      // la lectura de afuera y este bloqueo; la copia vieja no puede emitir una sesion nueva.
-      const currentUser = await users.findById(user.id);
-      if (currentUser === null || !currentUser.isActive) {
-        throw AuthenticationError.invalidCredentials();
-      }
-
-      // S14: la pertenencia se exige despues de probar la contrasena y antes de escribir nada. Antes
-      // de probarla seria un oraculo de pertenencia; despues de rehashear o de emitir, habria una
-      // escritura que ya no corresponde.
-      const membership = await memberships.findByUserAndCompany(companyId, user.id);
-      if (membership === null || !membership.isActive) {
-        throw AuthenticationError.notAMemberOfCompany();
-      }
-
-      // A4: una compania suspendida o archivada no es un lugar donde operar; la lectura corre bajo
-      // el bloqueo del usuario y despues de la membresia, igual que el resto de las decisiones.
-      const company = await companies.findById(companyId);
-      if (company === null || !company.isActive) {
-        throw CompanyContextError.companyNotActive(company === null ? "missing" : company.status);
-      }
-
-      // D34: el exito reinicia el contador y el bloqueo. Se escribe solo si habia algo que reiniciar,
-      // y aca: mas arriba un rechazo posterior revierte la transaccion, mas abajo la sesion ya salio.
-      if (credential.hasLockoutState) {
-        await credentials.resetLockout(user.id);
-      }
-
-      await Login.rehashIfStale(credentials, hasher, credential, password, now);
-
-      const previous = await sessions.findActiveByUser(user.id, now);
-      let revokedPrevious: Session | null = null;
-      if (previous !== null) {
-        // Revocar es una escritura estrecha (S3): viaja el id y el instante. La copia revocada del
-        // agregado no se guarda —antes se guardaba y con ella se podia des-revocar una sesion— y
-        // `previous` sigue haciendo falta para reabrir la cadena de la sesion nueva. Una respuesta
-        // `false` aca no cambia nada: la sesion anterior ya no estaba viva, que es lo que este paso
-        // buscaba, y la sesion nueva se emite igual.
-        if (await sessions.revoke(previous.id, now)) {
-          revokedPrevious = previous;
+        // D34: la lectura de afuera puede ser vieja. Si otra instancia bloqueo la credencial entre esa
+        // lectura y este bloqueo, el intento se rechaza igual y sin escribir nada (S4).
+        if (credential.isLockedAt(now)) {
+          throw AuthenticationError.invalidCredentials();
         }
+
+        // A4/S3: el usuario se relee adentro del lock. Una suspension concurrente pudo commitear entre
+        // la lectura de afuera y este bloqueo; la copia vieja no puede emitir una sesion nueva.
+        const currentUser = await users.findById(user.id);
+        if (currentUser === null || !currentUser.isActive) {
+          throw AuthenticationError.invalidCredentials();
+        }
+
+        // S14: la pertenencia se exige despues de probar la contrasena y antes de escribir nada. Antes
+        // de probarla seria un oraculo de pertenencia; despues de rehashear o de emitir, habria una
+        // escritura que ya no corresponde.
+        const membership = await memberships.findByUserAndCompany(companyId, user.id);
+        if (membership === null || !membership.isActive) {
+          throw AuthenticationError.notAMemberOfCompany();
+        }
+
+        // A4: una compania suspendida o archivada no es un lugar donde operar; la lectura corre bajo
+        // el bloqueo del usuario y despues de la membresia, igual que el resto de las decisiones.
+        const company = await companies.findById(companyId);
+        if (company === null || !company.isActive) {
+          throw CompanyContextError.companyNotActive(company === null ? "missing" : company.status);
+        }
+
+        // D34: el exito reinicia el contador y el bloqueo. Se escribe solo si habia algo que reiniciar,
+        // y aca: mas arriba un rechazo posterior revierte la transaccion, mas abajo la sesion ya salio.
+        if (credential.hasLockoutState) {
+          await credentials.resetLockout(user.id);
+        }
+
+        await Login.rehashIfStale(credentials, hasher, credential, password, now);
+
+        const previous = await sessions.findActiveByUser(user.id, now);
+        let revokedPrevious: Session | null = null;
+        if (previous !== null) {
+          // Revocar es una escritura estrecha (S3): viaja el id y el instante. La copia revocada del
+          // agregado no se guarda —antes se guardaba y con ella se podia des-revocar una sesion— y
+          // `previous` sigue haciendo falta para reabrir la cadena de la sesion nueva. Una respuesta
+          // `false` aca no cambia nada: la sesion anterior ya no estaba viva, que es lo que este paso
+          // buscaba, y la sesion nueva se emite igual.
+          if (await sessions.revoke(previous.id, now)) {
+            revokedPrevious = previous;
+          }
+        }
+
+        // La que vencio sin ser revocada no la ve `findActiveByUser` y el agregado no deja revocarla,
+        // pero sigue ocupando el unico lugar de S7: se cierra antes del alta (L32). El barrido es
+        // idempotente y corre siempre, sin una lectura previa que agregue otra carrera.
+        await sessions.closeExpiredByUser(user.id, now);
+
+        const issued = await tokens.issue();
+        const session = Login.openSession(
+          previous,
+          currentUser,
+          companyId,
+          issued.tokenHash,
+          ids,
+          now,
+        );
+
+        await sessions.insert(session);
+
+        if (revokedPrevious !== null) {
+          await audit?.record(
+            AuditEntry.accepted({
+              action: "session.revoked",
+              resourceType: "session",
+              resourceId: revokedPrevious.id.value,
+              occurredAt: now.getTime(),
+              actorUserId: user.id.value,
+              companyId: revokedPrevious.companyId.value,
+              correlationId,
+            }),
+          );
+        }
+
+        await audit?.record(
+          AuditEntry.accepted({
+            action: "login.succeeded",
+            resourceType: "session",
+            resourceId: session.id.value,
+            occurredAt: now.getTime(),
+            actorUserId: user.id.value,
+            companyId: company.id.value,
+            correlationId,
+          }),
+        );
+
+        return {
+          session,
+          token: issued.token,
+          events:
+            revokedPrevious === null
+              ? IdentityEvents.of()
+              : IdentityEvents.of(
+                  IdentityEvents.sessionRevoked({
+                    sessionId: revokedPrevious.id.value,
+                    userId: revokedPrevious.userId.value,
+                    companyId: revokedPrevious.companyId.value,
+                    occurredAt: now.getTime(),
+                  }),
+                ),
+        };
+      });
+    } catch (error) {
+      if (error instanceof AuthenticationError || error instanceof CompanyContextError) {
+        await fail(user.id.value);
       }
 
-      // La que vencio sin ser revocada no la ve `findActiveByUser` y el agregado no deja revocarla,
-      // pero sigue ocupando el unico lugar de S7: se cierra antes del alta (L32). El barrido es
-      // idempotente y corre siempre, sin una lectura previa que agregue otra carrera.
-      await sessions.closeExpiredByUser(user.id, now);
-
-      const issued = await tokens.issue();
-      const session = Login.openSession(
-        previous,
-        currentUser,
-        companyId,
-        issued.tokenHash,
-        ids,
-        now,
-      );
-
-      await sessions.insert(session);
-
-      return {
-        session,
-        token: issued.token,
-        events:
-          revokedPrevious === null
-            ? IdentityEvents.of()
-            : IdentityEvents.of(
-                IdentityEvents.sessionRevoked({
-                  sessionId: revokedPrevious.id.value,
-                  userId: revokedPrevious.userId.value,
-                  companyId: revokedPrevious.companyId.value,
-                  occurredAt: now.getTime(),
-                }),
-              ),
-      };
-    });
+      throw error;
+    }
   }
 
   /**
@@ -327,15 +402,15 @@ export class Login {
     verified: Credential,
     policy: LockoutPolicy,
     clock: Clock,
-  ): Promise<void> {
-    await unitOfWork.runLocked(userId, async () => {
+  ): Promise<LockoutState | null> {
+    return unitOfWork.runLocked(userId, async () => {
       const current = await credentials.findByUserId(userId);
 
       if (current === null || current.passwordHash !== verified.passwordHash) {
-        return;
+        return null;
       }
 
-      await credentials.recordFailedAttempt(userId, clock.now(), policy);
+      return credentials.recordFailedAttempt(userId, clock.now(), policy);
     });
   }
 

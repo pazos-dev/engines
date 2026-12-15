@@ -16,8 +16,14 @@ import type {
   UserInsertion,
   UserRepository,
 } from "../identity/index.js";
-import { IdentityEvents } from "../shared/index.js";
-import type { Clock, IdGenerator, IdentityEvent, TokenGenerator } from "../shared/index.js";
+import { AuditEntry, IdentityEvents } from "../shared/index.js";
+import type {
+  AuditWriter,
+  Clock,
+  IdGenerator,
+  IdentityEvent,
+  TokenGenerator,
+} from "../shared/index.js";
 import { InvitationManagementError } from "./errors.js";
 import { InvitationAcceptanceRules } from "./invitation-acceptance-rules.js";
 import type { InvitationRepository } from "./ports.js";
@@ -25,6 +31,7 @@ import type { InvitationRepository } from "./ports.js";
 /** Lo que manda el host: el token crudo del enlace que recibio el invitado (D32). */
 export interface AcceptInvitationInput {
   readonly token: string;
+  readonly correlationId?: string | undefined;
 }
 
 /**
@@ -100,6 +107,7 @@ export class AcceptInvitation {
     ids: IdGenerator,
     clock: Clock,
     input: AcceptInvitationInput,
+    audit?: AuditWriter,
   ): Promise<AcceptInvitationResult> {
     const tokenHash = await tokens.hash(input.token);
     const found = await invitations.findByTokenHash(tokenHash);
@@ -115,7 +123,8 @@ export class AcceptInvitation {
         throw InvitationManagementError.unknownToken();
       }
 
-      const accepted = current.accept(clock.now());
+      const now = clock.now();
+      const accepted = current.accept(now);
 
       await requireCompanyRoles(roles, current.companyId, current.roleIds);
 
@@ -142,6 +151,18 @@ export class AcceptInvitation {
 
       await invitations.update(accepted);
 
+      await audit?.record(
+        AuditEntry.accepted({
+          action: "invitation.accepted",
+          resourceType: "invitation",
+          resourceId: accepted.id.value,
+          occurredAt: now.getTime(),
+          actorUserId: user.id.value,
+          companyId: current.companyId.value,
+          correlationId: input.correlationId,
+        }),
+      );
+
       return {
         invitation: accepted,
         user,
@@ -152,7 +173,7 @@ export class AcceptInvitation {
             companyId: membership.companyId.value,
             membershipId: membership.id.value,
             userId: membership.userId.value,
-            occurredAt: clock.now().getTime(),
+            occurredAt: now.getTime(),
           }),
         ),
       };

@@ -2,9 +2,11 @@ import { PermissionCatalogError } from "../../domain/permission/index.js";
 import type { PermissionCatalog } from "../../domain/permission/index.js";
 import { CompanyId, PermissionKey } from "../../domain/shared/index.js";
 import type { CompanyUnitOfWork, MembershipRepository } from "../company/index.js";
+import { AuditEntry } from "../shared/index.js";
+import type { AuditWriter, Clock } from "../shared/index.js";
 import type { ActorContextPorts, ActorContextProps } from "./actor-context.js";
 import { resolveActorContext } from "./actor-context.js";
-import { PermissionManagementError } from "./errors.js";
+import { ActorContextError, PermissionManagementError } from "./errors.js";
 import { PermissionToggleRules } from "./permission-toggle-rules.js";
 import type { CompanyPermissionRepository, RolePermissionReader } from "./ports.js";
 
@@ -14,6 +16,7 @@ export interface DisablePermissionInput {
   readonly permissionKey: string;
   /** Quien desactiva: solo puede ocultar una clave que el mismo tiene (A2, D23). */
   readonly actor: ActorContextProps;
+  readonly correlationId?: string | undefined;
 }
 
 /** La clave que quedo desactivada, ya como identificador validado. */
@@ -52,7 +55,9 @@ export class DisablePermission {
     roles: RolePermissionReader,
     catalog: PermissionCatalog,
     unitOfWork: CompanyUnitOfWork,
+    clock: Clock,
     input: DisablePermissionInput,
+    audit?: AuditWriter,
   ): Promise<DisablePermissionResult> {
     const companyId = new CompanyId(input.companyId);
 
@@ -67,17 +72,48 @@ export class DisablePermission {
     }
 
     const ports: ActorContextPorts = { memberships, roles, companyPermissions, catalog };
+    let actorUserId: string | undefined;
 
-    return unitOfWork.runLocked(companyId, async () => {
-      const actor = await resolveActorContext(ports, input.actor, companyId);
+    try {
+      return await unitOfWork.runLocked(companyId, async () => {
+        const actor = await resolveActorContext(ports, input.actor, companyId);
+        actorUserId = actor.userId.value;
 
-      if (!actor.has(permissionKey)) {
-        throw PermissionManagementError.escalationDenied(permissionKey);
+        if (!actor.has(permissionKey)) {
+          throw PermissionManagementError.escalationDenied(permissionKey);
+        }
+
+        await companyPermissions.disable(companyId, permissionKey);
+        await audit?.record(
+          AuditEntry.accepted({
+            action: "permission.disabled",
+            resourceType: "permission",
+            resourceId: permissionKey.value,
+            occurredAt: clock.now().getTime(),
+            actorUserId,
+            companyId: companyId.value,
+            correlationId: input.correlationId,
+          }),
+        );
+
+        return { permissionKey };
+      });
+    } catch (error) {
+      if (error instanceof ActorContextError || error instanceof PermissionManagementError) {
+        await audit?.record(
+          AuditEntry.rejected({
+            action: "permission.disabled",
+            resourceType: "permission",
+            resourceId: permissionKey.value,
+            occurredAt: clock.now().getTime(),
+            actorUserId,
+            companyId: companyId.value,
+            correlationId: input.correlationId,
+          }),
+        );
       }
 
-      await companyPermissions.disable(companyId, permissionKey);
-
-      return { permissionKey };
-    });
+      throw error;
+    }
   }
 }
