@@ -176,3 +176,90 @@ test("a stored credential is frozen and its updatedAt cannot be moved from outsi
   credential.updatedAt.setTime(0);
   assert.equal(credential.updatedAt.getTime(), UPDATED_AT.getTime());
 });
+
+test("a credential without lockout state starts at zero attempts and unlocked", () => {
+  const credential = aCredential();
+
+  assert.equal(credential.failedAttempts, 0);
+  assert.equal(credential.lockedUntil, undefined);
+  assert.equal(credential.hasLockoutState, false);
+  assert.equal(credential.isLockedAt(UPDATED_AT), false);
+});
+
+test("the lockout state of D34 is stored, validated and handed out as a copy", () => {
+  const credential = aCredential({ failedAttempts: 3, lockedUntil: LATER });
+
+  assert.equal(credential.failedAttempts, 3);
+  assert.equal(credential.lockedUntil.getTime(), LATER.getTime());
+  assert.equal(credential.hasLockoutState, true);
+  assert.equal(credential.isLockedAt(UPDATED_AT), true);
+
+  // El instante devuelto es una copia: tocarlo no mueve el guardado.
+  credential.lockedUntil.setTime(0);
+  assert.equal(credential.lockedUntil.getTime(), LATER.getTime());
+
+  // El borde es exclusivo, igual que la regla: llegado el instante, el bloqueo termino.
+  assert.equal(credential.isLockedAt(LATER), false);
+  assert.equal(credential.isLockedAt(new Date(LATER.getTime() + 1)), false);
+  assert.equal(credential.isLockedAt(new Date(LATER.getTime() - 1)), true);
+});
+
+test("the failed attempts must be a non-negative integer", () => {
+  for (const failedAttempts of [-1, 1.5, "3", null, true]) {
+    assert.throws(
+      () => aCredential({ failedAttempts }),
+      (error) => assertCredentialError(error, "InvalidCredentialFailedAttemptsError", /attempts/),
+    );
+  }
+});
+
+test("a stored lockedUntil must be a real date", () => {
+  for (const lockedUntil of ["2027-03-01T13:00:00.000Z", 0, new Date(Number.NaN)]) {
+    assert.throws(
+      () => aCredential({ lockedUntil }),
+      (error) => assertCredentialError(error, "InvalidCredentialInstantError", /lockedUntil/),
+    );
+  }
+});
+
+test("isLockedAt refuses an instant that is not a date instead of answering", () => {
+  for (const now of [undefined, null, "2027-03-01T12:00:00.000Z", 0, new Date(Number.NaN)]) {
+    assert.throws(
+      () => aCredential().isLockedAt(now),
+      (error) => assertCredentialError(error, "InvalidCredentialInstantError", /now/),
+    );
+  }
+});
+
+test("rehashing a stale hash keeps the lockout state it did not touch", () => {
+  // D34: rehashear es D38, y reiniciar el contador de fuerza bruta es otra decision. Si `withHash`
+  // lo borrara, un login exitoso reiniciaria por la puerta de atras.
+  const credential = aCredential({ failedAttempts: 7, lockedUntil: LATER });
+  const rehashed = credential.withHash("argon2id", ARGON_HASH, LATER);
+
+  assert.equal(rehashed.failedAttempts, 7);
+  assert.equal(rehashed.lockedUntil.getTime(), LATER.getTime());
+});
+
+test("withLockoutState moves only the counter and is validated by the constructor", () => {
+  const credential = aCredential();
+  const locked = credential.withLockoutState({ failedAttempts: 5, lockedUntil: LATER });
+
+  assert.notEqual(locked, credential);
+  assert.equal(locked.failedAttempts, 5);
+  assert.equal(locked.lockedUntil.getTime(), LATER.getTime());
+  assert.equal(locked.passwordHash, HASH);
+  assert.equal(locked.updatedAt.getTime(), UPDATED_AT.getTime());
+  assert.equal(credential.failedAttempts, 0);
+
+  const cleared = locked.withLockoutState({ failedAttempts: 0 });
+
+  assert.equal(cleared.failedAttempts, 0);
+  assert.equal(cleared.lockedUntil, undefined);
+  assert.equal(locked.failedAttempts, 5);
+
+  assert.throws(
+    () => credential.withLockoutState({ failedAttempts: -1 }),
+    (error) => assertCredentialError(error, "InvalidCredentialFailedAttemptsError"),
+  );
+});

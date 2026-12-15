@@ -9,6 +9,7 @@ import {
   SuspendCompany,
   TransferOwnership,
 } from "../../dist/index.js";
+import { createRoleRepository } from "./authorization-fakes.mjs";
 import {
   buildCompany,
   buildMembership,
@@ -17,7 +18,7 @@ import {
   createMembershipRepository,
 } from "./company-fakes.mjs";
 import { assertFrozenEvents, eventTypes, onlyEvent } from "./event-assertions.mjs";
-import { createClock, createIdGenerator } from "./fakes.mjs";
+import { buildUser, createClock, createIdGenerator, createUserRepository } from "./fakes.mjs";
 import { createRoleReader } from "./role-reader-fakes.mjs";
 import { createPendingInvitationReader, createSeatLimitReader } from "./seat-fakes.mjs";
 
@@ -41,7 +42,9 @@ function setup({ companies = [], memberships = [], maxUsers = 10 } = {}) {
     ids: createIdGenerator("id"),
     companies: createCompanyRepository(companies, { journal }),
     memberships: createMembershipRepository(memberships, { journal }),
-    roles: createRoleReader(),
+    roles: createRoleRepository(),
+    users: createUserRepository([buildUser()]),
+    roleReader: createRoleReader(),
     unitOfWork: createCompanyUnitOfWork({ journal }),
     seats: createSeatLimitReader(maxUsers, { journal }),
     invitations: createPendingInvitationReader(0, { journal }),
@@ -58,10 +61,16 @@ test("createCompany returns CompanyCreated and MemberJoined, in that order", asy
   const { company, membership, events } = await CreateCompany.execute(
     world.companies,
     world.memberships,
+    world.roles,
+    world.users,
     world.unitOfWork,
     world.ids,
     world.clock,
-    { name: "Acme", ownerUserId: "user-1", ownerRoleId: OWNER_ROLE },
+    {
+      name: "Acme",
+      ownerUserId: "user-1",
+      roles: [{ name: "Owner", isOwner: true }],
+    },
   );
 
   assert.deepEqual(eventTypes(events), ["CompanyCreated", "MemberJoined"]);
@@ -109,7 +118,7 @@ test("addMember returns a MemberJoined event for the membership it wrote", async
 
   const { membership, events } = await AddMember.execute(
     world.memberships,
-    world.roles,
+    world.roleReader,
     world.seats,
     world.invitations,
     world.unitOfWork,

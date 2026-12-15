@@ -1,6 +1,11 @@
-import type { Credential } from "../../domain/credential/index.js";
+import {
+  DEFAULT_LOCKOUT_POLICY,
+  LockoutRules,
+  type Credential,
+  type LockoutPolicy,
+} from "../../domain/credential/index.js";
 import { Session } from "../../domain/session/index.js";
-import { CompanyId, Email, SessionId } from "../../domain/shared/index.js";
+import { CompanyId, Email, SessionId, type UserId } from "../../domain/shared/index.js";
 import type { User } from "../../domain/user/index.js";
 import { IdentityEvents } from "../shared/index.js";
 import type {
@@ -65,25 +70,40 @@ export interface LoginResult {
  * 3. La compania se valida antes de leer nada: una sesion sin compania no sirve para operar. Que el
  *    usuario **pueda** entrar a esa compania se decide mas abajo, con la membresia en la mano (S14).
  * 4. Todo desenlace del intento —correo desconocido, cuenta sin credencial, contrasena equivocada,
- *    usuario suspendido o dado de baja— responde **el mismo error con el mismo mensaje**. Distinguir
- *    "esa cuenta no existe" de "la contrasena esta mal" es entregarle a quien prueba contrasenas el
- *    padron de usuarios del sistema. El relleno de S15 se paga por el puerto, no con un literal aca.
+ *    usuario suspendido o dado de baja, **cuenta bloqueada**— responde **el mismo error con el mismo
+ *    mensaje**. Distinguir "esa cuenta no existe" de "la contrasena esta mal" o de "la cuenta esta
+ *    frenada" es entregarle a quien prueba contrasenas el padron de usuarios del sistema y el estado
+ *    de cada cuenta (S4). El relleno de S15 se paga por el puerto, no con un literal aca.
  * 5. La verificacion de la contrasena corre **antes** del chequeo de estado. Una cuenta suspendida
  *    tarda lo mismo que una activa con la contrasena mal: si respondiera antes, el tiempo diria que
  *    la cuenta existe y esta frenada.
- * 6. scrypt corre **una sola vez y afuera del bloqueo** (L11): se verifica contra la credencial
+ * 6. Un bloqueo vigente de D34 se mira **antes** del KDF y desde la credencial que ya se leyo: si la
+ *    cuenta esta bloqueada no se paga scrypt. Es la resistencia a la denegacion de servicio por
+ *    hashing de S4 —un atacante no puede usar la cuenta como amortiguador de CPU— y por eso el
+ *    rechazo por bloqueo es el mismo error opaco del punto 4. El bloqueo se vuelve a mirar adentro
+ *    del bloqueo del usuario, porque la lectura de afuera puede ser vieja: la que decide es la de
+ *    adentro.
+ * 7. scrypt corre **una sola vez y afuera del bloqueo** (L11): se verifica contra la credencial
  *    leida y despues se pide `runLocked(user.id)`. Todo lo que decide y todo lo que escribe corre
  *    adentro de ese bloqueo, y lo primero que hace adentro es **releer** la credencial y exigir que
  *    siga siendo la que se verifico (S4): la copia de afuera es una copia vieja con otro estado
  *    posible, y ninguna escritura sale de ella. Si la fila cambio —otra contrasena, o la migracion
- *    de D38 de otro login— el intento se rechaza y la persona vuelve a entrar.
- * 7. La pertenencia se exige tambien adentro del bloqueo y **despues** de probar la contrasena: la
+ *    de D38 de otro login— el intento se rechaza y la persona vuelve a entrar. Una contrasena mal
+ *    tambien entra al bloqueo, pero solo para **registrar el intento fallido** (D34): el contador se
+ *    mueve en la base con una sola sentencia, y el bloqueo del usuario serializa ese contador contra
+ *    el reinicio de un login exitoso simultaneo.
+ * 8. La pertenencia se exige tambien adentro del bloqueo y **despues** de probar la contrasena: la
  *    membresia del usuario en la compania pedida tiene que existir y estar activa (S14). Antes de
  *    probarla seria un oraculo de pertenencia; despues de escribir, una escritura de mas.
- * 8. Un hash que quedo atras de los parametros de hoy se rehace aca (D38), con la contrasena que el
+ * 9. El contador de D34 se reinicia cuando el login ya paso todas las pruebas. El lugar no es
+ *    casual: mas arriba, cualquier rechazo posterior —membresia, por ejemplo— revierte la
+ *    transaccion y el reinicio se perderia igual; mas abajo, la sesion ya se emitio. Y solo se
+ *    escribe si habia algo que reiniciar (`hasLockoutState`), para no tocar la fila de mas.
+ * 10. Un hash que quedo atras de los parametros de hoy se rehace aca (D38), con la contrasena que el
  *    usuario acaba de escribir, que es la unica vez que esta disponible en claro, y sobre la copia
- *    leida adentro del bloqueo.
- * 9. La sesion anterior del usuario se revoca en la misma llamada (S7). Se revoca **antes** de
+ *    leida adentro del bloqueo. Rehashear no reinicia D34: son dos decisiones distintas y la segunda
+ *    tiene su propio metodo del puerto.
+ * 11. La sesion anterior del usuario se revoca en la misma llamada (S7). Se revoca **antes** de
  *    emitir la nueva: si la emision falla, el usuario queda sin sesion y vuelve a entrar, que es
  *    mejor que quedar con dos vivas. El bloqueo de S4 hace que las dos escrituras y la emision sean
  *    un solo paso visto desde afuera; un corte entre ellas se arregla volviendo a entrar. Esa
@@ -93,10 +113,13 @@ export interface LoginResult {
  *    (`closeExpiredByUser`). No es una revocacion —nadie decidio terminarla, se termino— pero ocupa
  *    el unico lugar de S7 igual, porque la restriccion de la base mira `revoked_at` y no las fechas
  *    (L32). Va una sola vez y sin condicional: el barrido es idempotente.
- * 10. Los instantes de la sesion nueva los deriva el agregado (S16). Sin sesion viva, `Session.open`
+ * 12. Los instantes de la sesion nueva los deriva el agregado (S16). Sin sesion viva, `Session.open`
  *    abre una cadena de 12 horas bajo un tope de 7 dias (D13). Con una sesion viva, `reopenChain`
  *    rota la ventana **bajo el tope que la cadena ya tenia**: volver a entrar no regala siete dias
  *    nuevos, y el login no hace aritmetica de plazos por su cuenta.
+ *
+ * La politica de D34 es un parametro opcional al final: el host que no la configura usa
+ * `DEFAULT_LOCKOUT_POLICY` y las llamadas que ya existian siguen funcionando igual.
  */
 export class Login {
   private constructor() {}
@@ -112,7 +135,12 @@ export class Login {
     ids: IdGenerator,
     clock: Clock,
     input: LoginInput,
+    policy: LockoutPolicy = DEFAULT_LOCKOUT_POLICY,
   ): Promise<LoginResult> {
+    // La politica llega del host: si no se puede aplicar, no se empieza el intento. Un cero o un
+    // `NaN` aca se convertiria en un bloqueo de duracion absurda o en ninguno.
+    LockoutRules.assertValid(policy);
+
     const email = new Email(input.email);
     const password = requirePlainPassword(input.password, {
       missing: () => AuthenticationError.missingPassword(),
@@ -132,9 +160,16 @@ export class Login {
       throw AuthenticationError.invalidCredentials();
     }
 
+    // D34: el bloqueo se mira antes del KDF. La cuenta bloqueada no paga scrypt, y desde afuera el
+    // rechazo es el mismo que una contrasena mala (S4).
+    if (verified.isLockedAt(clock.now())) {
+      throw AuthenticationError.invalidCredentials();
+    }
+
     // scrypt corre una sola vez y afuera del bloqueo (L11): la contrasena se verifica contra la
     // copia leida, y esa copia es la prueba que el bloqueo va a exigir que siga vigente (S4).
     if (!(await hasher.verify(password, verified.passwordHash))) {
+      await Login.recordFailedAttempt(unitOfWork, credentials, user.id, verified, policy, clock);
       throw AuthenticationError.invalidCredentials();
     }
 
@@ -155,6 +190,14 @@ export class Login {
         verified,
       );
 
+      const now = clock.now();
+
+      // D34: la lectura de afuera puede ser vieja. Si otra instancia bloqueo la credencial entre esa
+      // lectura y este bloqueo, el intento se rechaza igual y sin escribir nada (S4).
+      if (credential.isLockedAt(now)) {
+        throw AuthenticationError.invalidCredentials();
+      }
+
       // S14: la pertenencia se exige despues de probar la contrasena y antes de escribir nada. Antes
       // de probarla seria un oraculo de pertenencia; despues de rehashear o de emitir, habria una
       // escritura que ya no corresponde.
@@ -163,7 +206,12 @@ export class Login {
         throw AuthenticationError.notAMemberOfCompany();
       }
 
-      const now = clock.now();
+      // D34: el exito reinicia el contador y el bloqueo. Se escribe solo si habia algo que reiniciar,
+      // y aca: mas arriba un rechazo posterior revierte la transaccion, mas abajo la sesion ya salio.
+      if (credential.hasLockoutState) {
+        await credentials.resetLockout(user.id);
+      }
+
       await Login.rehashIfStale(credentials, hasher, credential, password, now);
 
       const previous = await sessions.findActiveByUser(user.id, now);
@@ -231,6 +279,38 @@ export class Login {
     }
 
     return credential;
+  }
+
+  /**
+   * Registrar el intento fallido de D34 bajo el bloqueo de la persona (S4).
+   *
+   * La contrasena no verifico, asi que el intento se cuenta. Se cuenta **adentro** del bloqueo del
+   * usuario porque el reinicio de un login exitoso simultaneo escribe la misma fila: sin el bloqueo,
+   * un exito podria borrar el fallo que acaba de entrar, o un fallo posterior a un exito dejaria un
+   * contador que ya no corresponde a nadie. La sentencia del adaptador es atomica igual, pero el orden
+   * entre el fallo y el exito tambien importa.
+   *
+   * La credencial se relee como en el camino exitoso: si el hash cambio entre la verificacion y el
+   * bloqueo, el fallo es de otra contrasena y no se registra. La respuesta externa no cambia: es el
+   * mismo error opaco de siempre.
+   */
+  private static async recordFailedAttempt(
+    unitOfWork: UserUnitOfWork,
+    credentials: CredentialRepository,
+    userId: UserId,
+    verified: Credential,
+    policy: LockoutPolicy,
+    clock: Clock,
+  ): Promise<void> {
+    await unitOfWork.runLocked(userId, async () => {
+      const current = await credentials.findByUserId(userId);
+
+      if (current === null || current.passwordHash !== verified.passwordHash) {
+        return;
+      }
+
+      await credentials.recordFailedAttempt(userId, clock.now(), policy);
+    });
   }
 
   /**

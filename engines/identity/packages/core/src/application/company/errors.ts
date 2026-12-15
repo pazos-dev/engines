@@ -40,6 +40,45 @@ export class CompanyManagementError extends ApplicationError {
       "CompanyNotFoundError",
     );
   }
+
+  /**
+   * El usuario que se quiere dejar como primer owner no existe.
+   *
+   * El alta no puede crear una compania sin propietario (S1): el usuario es del host y la base no
+   * puede suplirlo, asi que se rechaza antes de escribir una sola fila.
+   */
+  static ownerNotFound(userId: UserId): CompanyManagementError {
+    return new CompanyManagementError(
+      `the owner user ${userId.value} does not exist`,
+      "OwnerUserNotFoundError",
+    );
+  }
+
+  /**
+   * El usuario que se quiere dejar como primer owner esta suspendido o dado de baja (S1).
+   *
+   * Una compania sin propietario activo no tiene gobierno; el estado se nombra porque quien llama
+   * ya conoce el id del usuario.
+   */
+  static ownerNotActive(userId: UserId, status: string): CompanyManagementError {
+    return new CompanyManagementError(
+      `the owner user ${userId.value} is not active: ${status}`,
+      "OwnerUserNotActiveError",
+    );
+  }
+
+  /**
+   * La plantilla inicial no marca exactamente un rol owner.
+   *
+   * Ninguno dejaria a la compania sin el rol que sostiene el ownership (D22); mas de uno haria
+   * ambiguo cual es ese rol. La cuenta viaja en el mensaje porque es la entrada que el host controla.
+   */
+  static invalidOwnerRoleTemplate(ownerRoles: number): CompanyManagementError {
+    return new CompanyManagementError(
+      `the initial role template must mark exactly one owner role and marked ${ownerRoles}`,
+      "InvalidOwnerRoleTemplateError",
+    );
+  }
 }
 
 /**

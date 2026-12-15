@@ -50,6 +50,9 @@ export const SCHEMA_FUNCTIONS = ["identity_touch_updated_at"] as const;
 
 export const SCHEMA_DOMAINS = ["identity_settings"] as const;
 
+/** La tabla del libro mayor de migraciones versionadas (S14, A10). */
+export const SCHEMA_MIGRATION_TABLE = "schema_migration";
+
 /** Un meta-comando de psql empieza con barra invertida y no llega al cliente de node-postgres. */
 const META_COMMAND = /^\s*\\/;
 
@@ -88,9 +91,10 @@ interface ExistingTable {
 /**
  * Lee los archivos del esquema en orden de aplicacion.
  *
- * No hay checksum ni historial: estos archivos son una creacion, no una secuencia de pasos. Un
- * directorio sin archivos tira en vez de devolver una lista vacia, porque crear nada mientras se
- * informa exito deja una base que solo parece lista.
+ * Los archivos siguen siendo la fuente de verdad del SQL: el modulo de migraciones los agrupa en
+ * versiones con checksum y createSchema los aplica como creacion. Un directorio sin archivos tira
+ * en vez de devolver una lista vacia, porque crear nada mientras se informa exito deja una base que
+ * solo parece lista.
  */
 export function readSchema(directory: string = SCHEMA_DIRECTORY): readonly SchemaFile[] {
   const files = readdirSync(directory, { withFileTypes: true })
@@ -134,6 +138,7 @@ export function teardownStatements(): readonly string[] {
     ...tables,
     ...SCHEMA_FUNCTIONS.map((name) => `drop function if exists ${name}()`),
     ...SCHEMA_DOMAINS.map((name) => `drop domain if exists ${name}`),
+    `drop table if exists "${SCHEMA_MIGRATION_TABLE}"`,
   ];
 }
 
@@ -142,7 +147,8 @@ export function teardownStatements(): readonly string[] {
  *
  * Se niega a correr en una base donde ya este alguna de las trece tablas: crear un esquema sobre
  * otro no es un no-op que se pueda distinguir de una base a medio crear, asi que falla en voz alta en
- * vez de adivinar. No escribe nada mas: ni tabla de versiones, ni checksums, ni bookkeeping.
+ * vez de adivinar. No escribe nada mas: ni tabla de versiones, ni checksums, ni bookkeeping; eso lo
+ * hace `migrateSchema`, que adopta lo creado aca sin volver a aplicar el esquema.
  *
  * Acepta un `Pool` y toma una conexion para toda la corrida, porque `begin` y `commit` enviados a un
  * pool pueden caer en dos conexiones distintas y convertir la transaccion en una secuencia de

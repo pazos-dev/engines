@@ -23,7 +23,7 @@ export type {
   ChangeActiveCompanyInput,
 } from "./change-active-company.js";
 export { CreateCompany } from "./create-company.js";
-export type { CreateCompanyInput, CreateCompanyResult } from "./create-company.js";
+export type { CreateCompanyInput, CreateCompanyResult, RoleSeed } from "./create-company.js";
 export { LeaveCompany } from "./leave-company.js";
 export type { LeaveCompanyInput, LeaveCompanyResult } from "./leave-company.js";
 export { RemoveMember } from "./remove-member.js";

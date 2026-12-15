@@ -17,6 +17,7 @@ export {
   SCHEMA_DOMAINS,
   SCHEMA_FILE_PATTERN,
   SCHEMA_FUNCTIONS,
+  SCHEMA_MIGRATION_TABLE,
   SCHEMA_TABLES,
   SchemaError,
   teardownStatements,
@@ -28,6 +29,8 @@ export type {
   SchemaFile,
   SchemaTarget,
 } from "./schema.js";
+export { migrateSchema, SCHEMA_MIGRATIONS, SchemaMigrationError } from "./migrations/index.js";
+export type { SchemaMigration, SchemaMigrationErrorCode } from "./migrations/index.js";
 
 export * from "./pg/index.js";
 export * from "./user/index.js";

@@ -7,6 +7,7 @@ import {
   SCHEMA_DIRECTORY,
   SCHEMA_DOMAINS,
   SCHEMA_FUNCTIONS,
+  SCHEMA_MIGRATION_TABLE,
   SCHEMA_TABLES,
   SchemaError,
   readSchema,
@@ -145,8 +146,9 @@ test("the teardown drops every table in reverse creation order", () => {
     [
       ...SCHEMA_FUNCTIONS.map((name) => `drop function if exists ${name}()`),
       ...SCHEMA_DOMAINS.map((name) => `drop domain if exists ${name}`),
+      `drop table if exists "${SCHEMA_MIGRATION_TABLE}"`,
     ],
-    "y despues el resto de lo que crea el esquema",
+    "y despues el resto de lo que crea el esquema, incluido el libro mayor de migraciones",
   );
 
   for (const table of createdTables()) {

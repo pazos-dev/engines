@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { Company, CreateCompany, Membership } from "../../dist/index.js";
+import { createRoleRepository } from "./authorization-fakes.mjs";
 import {
   buildCompany,
   buildMembership,
@@ -9,11 +10,25 @@ import {
   createCompanyUnitOfWork,
   createMembershipRepository,
 } from "./company-fakes.mjs";
-import { createClock, createIdGenerator } from "./fakes.mjs";
+import { buildUser, createClock, createIdGenerator, createUserRepository } from "./fakes.mjs";
+import { createSeatLimitReader } from "./seat-fakes.mjs";
 
-const OWNER_ROLE = "r-owner";
+const TEMPLATE = [
+  { name: "Owner", isOwner: true },
+  { name: "Member", permissionKeys: ["ledger.entry.read"] },
+];
 
-function setup({ companies = [] } = {}) {
+function journaledUsers(users, journal) {
+  return {
+    ...users,
+    async findById(userId) {
+      journal.push("user.findById");
+      return users.findById(userId);
+    },
+  };
+}
+
+function setup({ companies = [], users = [buildUser()], maxUsers } = {}) {
   const journal = [];
 
   return {
@@ -22,7 +37,10 @@ function setup({ companies = [] } = {}) {
     clock: createClock(),
     companies: createCompanyRepository(companies, { journal }),
     memberships: createMembershipRepository([], { journal }),
+    roles: createRoleRepository([], { journal }),
+    users: journaledUsers(createUserRepository(users), journal),
     unitOfWork: createCompanyUnitOfWork({ journal }),
+    seats: maxUsers === undefined ? undefined : createSeatLimitReader(maxUsers, { journal }),
   };
 }
 
@@ -30,10 +48,13 @@ function create(world, input = {}) {
   return CreateCompany.execute(
     world.companies,
     world.memberships,
+    world.roles,
+    world.users,
     world.unitOfWork,
     world.ids,
     world.clock,
-    { name: "Ñandú & Cía.", ownerUserId: "user-1", ownerRoleId: OWNER_ROLE, ...input },
+    { name: "Ñandú & Cía.", ownerUserId: "user-1", roles: TEMPLATE, ...input },
+    world.seats,
   );
 }
 
@@ -65,13 +86,13 @@ test("createCompany keeps the slug the caller chose instead of deriving it", asy
 });
 
 test("createCompany refuses a slug present but invalid instead of deriving one", async () => {
-  // Ausente se deriva; presente y mal formado no se "arregla" con el nombre (L13). El `null` es el
-  // caso que mas importa: convertirlo en el slug del nombre seria aceptar una entrada envenenada.
   for (const slug of ["", "   ", null, "Con Espacios"]) {
     const world = setup();
 
     await rejectsWith(create(world, { slug }), "InvalidSlugError");
     assert.equal(world.companies.calls.insert, 0);
+    assert.equal(world.roles.calls.insert, 0);
+    assert.equal(world.memberships.calls.insert, 0);
   }
 });
 
@@ -80,45 +101,151 @@ test("createCompany refuses a name that cannot produce a slug", async () => {
 
   await rejectsWith(create(world, { name: "   " }), "InvalidSlugError");
   assert.equal(world.companies.calls.findBySlug, 0);
+  assert.equal(world.roles.calls.insert, 0);
   assert.equal(world.memberships.calls.insert, 0);
 });
 
-test("createCompany makes the creating user the active owner with the role id the caller supplies", async () => {
+test("createCompany creates the initial roles from the host template with generated ids", async () => {
+  const world = setup();
+
+  const { company } = await create(world, {
+    roles: [
+      { name: "Owner", isOwner: true },
+      { name: "Admin", isSystem: true },
+      { name: "Member", permissionKeys: ["ledger.entry.read"] },
+    ],
+  });
+  const stored = world.roles.all();
+
+  assert.deepEqual(
+    stored.map((role) => role.name),
+    ["Owner", "Admin", "Member"],
+  );
+  assert.deepEqual(
+    stored.map((role) => role.id.value),
+    [world.ids.issued[1], world.ids.issued[2], world.ids.issued[3]],
+  );
+  assert.deepEqual(
+    stored.map((role) => role.companyId.value),
+    [company.id.value, company.id.value, company.id.value],
+  );
+  assert.deepEqual(
+    stored.map((role) => role.isSystem),
+    [true, true, false],
+    "el rol owner siempre es de sistema; el resto respeta la plantilla",
+  );
+  assert.deepEqual(stored[2].permissionKeys, ["ledger.entry.read"]);
+});
+
+test("createCompany makes the owner the active owner with the owner role assigned", async () => {
   const world = setup();
 
   const { company, membership } = await create(world);
+  const ownerRole = world.roles.all().find((role) => role.isSystem && role.name === "Owner");
 
   assert.ok(membership instanceof Membership);
-  assert.equal(membership.id.value, world.ids.issued[1]);
+  assert.ok(ownerRole !== undefined);
+  assert.equal(membership.id.value, world.ids.issued.at(-1));
   assert.equal(membership.companyId.value, company.id.value);
   assert.equal(membership.userId.value, "user-1");
   assert.equal(membership.status, "active");
-  // D23: el rol entra por id y nunca por nombre; el dominio no reconoce "owner" como palabra.
   assert.deepEqual(
     membership.roleIds.map((roleId) => roleId.value),
-    [OWNER_ROLE],
+    [ownerRole.id.value],
+    "la membresia del owner lleva solo el rol owner de la plantilla",
   );
   assert.ok(membership.occupiesSeat);
 });
 
-test("createCompany writes the company and its first owner in one unit of work", async () => {
-  const world = setup();
+test("createCompany refuses an owner user that does not exist before writing anything", async () => {
+  const world = setup({ users: [] });
 
-  await create(world);
+  await rejectsWith(create(world), "OwnerUserNotFoundError");
 
-  assert.equal(world.unitOfWork.calls.run, 1);
-  // El alta todavia no tiene fila que bloquear: bloquea la compania el que la muta (D16, D24).
-  assert.equal(world.unitOfWork.calls.runLocked, 0);
+  assert.equal(world.companies.calls.insert, 0);
+  assert.equal(world.roles.calls.insert, 0);
+  assert.equal(world.memberships.calls.insert, 0);
   assert.deepEqual(world.journal, [
     "company.findBySlug",
     "unit-of-work:open",
-    "company.insert",
-    "membership.insert",
+    "user.findById",
     "unit-of-work:close",
   ]);
 });
 
-test("createCompany answers a result object with the company and the membership", async () => {
+test("createCompany refuses a suspended or deleted owner user", async () => {
+  for (const status of ["suspended", "deleted"]) {
+    const world = setup({ users: [buildUser({ status })] });
+
+    await rejectsWith(create(world), "OwnerUserNotActiveError");
+    assert.equal(world.companies.calls.insert, 0);
+    assert.equal(world.roles.calls.insert, 0);
+    assert.equal(world.memberships.calls.insert, 0);
+  }
+});
+
+test("createCompany refuses a role template that does not mark exactly one owner role", async () => {
+  const templates = [
+    [],
+    [{ name: "Member" }],
+    [
+      { name: "Owner", isOwner: true },
+      { name: "Second owner", isOwner: true },
+    ],
+    null,
+  ];
+
+  for (const roles of templates) {
+    const world = setup();
+
+    await rejectsWith(create(world, { roles }), "InvalidOwnerRoleTemplateError");
+    assert.equal(world.companies.calls.insert, 0);
+    assert.equal(world.roles.calls.insert, 0);
+    assert.equal(world.memberships.calls.insert, 0);
+  }
+});
+
+test("createCompany writes company, roles and owner membership in one unit of work", async () => {
+  const world = setup({ maxUsers: 1 });
+
+  const { company, membership } = await create(world);
+
+  assert.equal(world.unitOfWork.calls.run, 1);
+  assert.equal(world.unitOfWork.calls.runLocked, 0);
+  assert.deepEqual(world.journal, [
+    "company.findBySlug",
+    "unit-of-work:open",
+    "user.findById",
+    "company.insert",
+    "seat-limit.maxUsers",
+    "role.insert",
+    "role.insert",
+    "membership.insert",
+    "unit-of-work:close",
+  ]);
+  assert.equal(world.companies.byId(company.id.value), company);
+  assert.equal(world.memberships.byId(membership.id.value), membership);
+  assert.equal(world.roles.size(), 2);
+});
+
+test("createCompany fails closed when the new company's limit is below one", async () => {
+  const world = setup({ maxUsers: 0 });
+
+  await rejectsWith(create(world), "SeatLimitReachedError");
+
+  assert.deepEqual(world.journal, [
+    "company.findBySlug",
+    "unit-of-work:open",
+    "user.findById",
+    "company.insert",
+    "seat-limit.maxUsers",
+    "unit-of-work:close",
+  ]);
+  assert.equal(world.roles.calls.insert, 0);
+  assert.equal(world.memberships.calls.insert, 0);
+});
+
+test("createCompany answers a result object with the company, membership and events", async () => {
   const world = setup();
 
   const result = await create(world);
@@ -144,14 +271,12 @@ test("createCompany refuses a slug that already belongs to another company", asy
   await rejectsWith(create(world, { name: "Acme" }), "SlugAlreadyTakenError");
 
   assert.equal(world.companies.calls.insert, 0);
+  assert.equal(world.roles.calls.insert, 0);
   assert.equal(world.memberships.calls.insert, 0);
   assert.equal(world.companies.size(), 1);
 });
 
 test("createCompany refuses the second of two simultaneous companies with the same slug", async () => {
-  // La consulta previa no es la garantia —la garantia es el unico de D35, que el adaptador
-  // representa con `slugTaken`— y una carrera la saltea. El desenlace tiene que ser el mismo error
-  // con nombre y una sola compania guardada, no dos filas con el mismo slug.
   const world = setup();
 
   const outcomes = await Promise.allSettled([create(world), create(world)]);
@@ -163,4 +288,5 @@ test("createCompany refuses the second of two simultaneous companies with the sa
   assert.equal(rejected[0].reason.name, "SlugAlreadyTakenError");
   assert.equal(world.companies.size(), 1);
   assert.equal(world.memberships.size(), 1);
+  assert.equal(world.roles.size(), 2);
 });

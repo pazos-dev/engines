@@ -34,7 +34,7 @@ export function buildRole({
  * filas de `membership_role` de un rol, sin mirar el estado de la membresia (D20: una membresia dada
  * de baja sigue apuntando al rol y sigue impidiendo borrarlo).
  */
-export function createRoleRepository(initial = [], { memberships } = {}) {
+export function createRoleRepository(initial = [], { memberships, journal } = {}) {
   const items = new Map(initial.map((role) => [role.id.value, role]));
   const calls = {
     listByCompany: 0,
@@ -85,6 +85,7 @@ export function createRoleRepository(initial = [], { memberships } = {}) {
     },
     async insert(role) {
       calls.insert += 1;
+      journal?.push("role.insert");
       items.set(role.id.value, role);
     },
     async update(role) {
