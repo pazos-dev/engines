@@ -90,6 +90,12 @@ export interface MembershipRepository {
 
   listByUser(userId: UserId): Promise<readonly Membership[]>;
 
+  /**
+   * Usuarios no activos con membresia en la compania (T23). El adaptador lo resuelve con un join a
+   * `"user"`; un fake que no lo implemente se comporta como si no hubiera usuarios inactivos.
+   */
+  inactiveUserIdsByCompany?(companyId: CompanyId): Promise<readonly UserId[]>;
+
   findByCompanyAndUser(companyId: CompanyId, userId: UserId): Promise<Membership | null>;
 
   findById(companyId: CompanyId, membershipId: MembershipId): Promise<Membership | null>;
@@ -132,6 +138,12 @@ export interface CompanyUnitOfWork {
   run<T>(work: () => Promise<T>): Promise<T>;
 
   runLocked<T>(companyId: CompanyId, work: () => Promise<T>): Promise<T>;
+
+  /**
+   * Atomicidad con la fila del usuario tomada (T23): la usa `CreateCompany`, donde todavia no hay
+   * compania que bloquear y el owner tiene que validarse contra una suspension concurrente.
+   */
+  runWithLockedUser?<T>(userId: UserId, work: () => Promise<T>): Promise<T>;
 }
 
 /**

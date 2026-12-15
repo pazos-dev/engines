@@ -768,27 +768,59 @@ export function createUserUnitOfWork({ journal, resources = [] } = {}) {
     next();
   };
 
+  const companyLocks = [];
+
+  const runWork = async (userId, work) => {
+    const snapshots = resources.map((resource) => resource.snapshot());
+
+    try {
+      return await work();
+    } catch (error) {
+      for (let index = resources.length - 1; index >= 0; index -= 1) {
+        resources[index].restore(snapshots[index]);
+      }
+
+      throw error;
+    } finally {
+      journal?.push(`unlock:${userId.value}`);
+      release(userId.value);
+    }
+  };
+
   return {
     calls,
     locks,
+    companyLocks,
     async runLocked(userId, work) {
       calls.runLocked += 1;
       locks.push(userId.value);
       await acquire(userId.value);
       journal?.push(`lock:${userId.value}`);
-      const snapshots = resources.map((resource) => resource.snapshot());
+      return runWork(userId, work);
+    },
+    async runLockedWithCompanies(userId, companyIds, work) {
+      calls.runLocked += 1;
+      locks.push(userId.value);
+      const sorted = [
+        ...new Map(companyIds.map((companyId) => [companyId.value, companyId])).values(),
+      ].toSorted((left, right) => left.value.localeCompare(right.value));
+      const keys = sorted.map((companyId) => `company:${companyId.value}`);
+
+      for (const [index, key] of keys.entries()) {
+        companyLocks.push(sorted[index].value);
+        await acquire(key);
+        journal?.push(`lock:${sorted[index].value}`);
+      }
+
+      await acquire(userId.value);
+      journal?.push(`lock:${userId.value}`);
 
       try {
-        return await work();
-      } catch (error) {
-        for (let index = resources.length - 1; index >= 0; index -= 1) {
-          resources[index].restore(snapshots[index]);
-        }
-
-        throw error;
+        return await runWork(userId, work);
       } finally {
-        journal?.push(`unlock:${userId.value}`);
-        release(userId.value);
+        for (const key of keys.toReversed()) {
+          release(key);
+        }
       }
     },
   };

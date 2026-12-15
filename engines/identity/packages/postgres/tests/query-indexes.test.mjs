@@ -52,7 +52,7 @@ integrationTest("migrating to version 8 creates the query indexes", async () => 
 
     assert.deepEqual(
       [...applied],
-      [1, 2, 3, 4, 5, 6, 7, 8],
+      [1, 2, 3, 4, 5, 6, 7, 8, 9],
       "the empty database applies the new forward migrations",
     );
 
@@ -113,7 +113,7 @@ integrationTest(
 
       assert.deepEqual(
         [...applied],
-        [1, 2, 3, 4, 5, 6, 7, 8],
+        [1, 2, 3, 4, 5, 6, 7, 8, 9],
         "versions 7 and 8 are applied over the existing version 6 schema",
       );
 

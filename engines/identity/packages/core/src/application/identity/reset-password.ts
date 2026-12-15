@@ -78,6 +78,7 @@ export class ResetPassword {
     const newPassword = requirePlainPassword(input.newPassword, {
       missing: () => PasswordResetError.missingPassword(),
       invalid: () => PasswordResetError.invalidPassword(),
+      tooLong: () => PasswordResetError.passwordTooLong(),
     });
 
     const tokenHash = await tokens.hash(token);

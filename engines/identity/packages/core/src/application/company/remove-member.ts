@@ -6,6 +6,7 @@ import { actorReferenceOf } from "../authorization/actor-context.js";
 import { ActorContextError } from "../authorization/errors.js";
 import { AuditEntry, IdentityEvents } from "../shared/index.js";
 import type { AuditWriter, Clock, IdentityEvent } from "../shared/index.js";
+import type { UserRepository } from "../identity/ports.js";
 import type { SessionRepository } from "../session/index.js";
 import {
   loadCompanyMemberships,
@@ -69,6 +70,7 @@ export class RemoveMember {
     clock: Clock,
     input: RemoveMemberInput,
     audit?: AuditWriter,
+    users?: UserRepository,
   ): Promise<RemoveMemberResult> {
     const companyId = new CompanyId(input.companyId);
     const ownerRoleId = new RoleId(input.ownerRoleId);
@@ -78,7 +80,7 @@ export class RemoveMember {
     try {
       return await unitOfWork.runLocked(companyId, async () => {
         const actor = actorReferenceOf(input.actor, companyId);
-        const collection = await loadCompanyMemberships(memberships, companyId, ownerRoleId);
+        const collection = await loadCompanyMemberships(memberships, companyId, ownerRoleId, users);
 
         requireActorMembership(collection, actor);
         actorUserId = actor.userId.value;

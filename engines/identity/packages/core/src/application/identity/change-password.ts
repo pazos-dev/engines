@@ -67,10 +67,12 @@ export class ChangePassword {
     const currentPassword = requirePlainPassword(input.currentPassword, {
       missing: () => AuthenticationError.missingPassword("current"),
       invalid: () => AuthenticationError.invalidPassword("current"),
+      tooLong: () => AuthenticationError.passwordTooLong("current"),
     });
     const newPassword = requirePlainPassword(input.newPassword, {
       missing: () => AuthenticationError.missingPassword("new"),
       invalid: () => AuthenticationError.invalidPassword("new"),
+      tooLong: () => AuthenticationError.passwordTooLong("new"),
     });
 
     const credential = await credentials.findByUserId(userId);

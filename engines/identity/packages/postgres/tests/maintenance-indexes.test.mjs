@@ -106,7 +106,7 @@ integrationTest(
 
       const applied = await migrateSchema(client);
 
-      assert.deepEqual([...applied], [1, 2, 3, 4, 5, 6, 7, 8]);
+      assert.deepEqual([...applied], [1, 2, 3, 4, 5, 6, 7, 8, 9]);
 
       const indexes = await indexDefinitions(client, MAINTENANCE_INDEXES);
 

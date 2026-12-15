@@ -1,7 +1,7 @@
-import type { UserId, UserUnitOfWork } from "@pazos-dev/identity-core";
+import type { CompanyId, UserId, UserUnitOfWork } from "@pazos-dev/identity-core";
 
 import type { PgDatabase } from "./database.js";
-import { UserNotLockableError } from "./errors.js";
+import { CompanyNotLockableError, UserNotLockableError } from "./errors.js";
 
 /**
  * La sentencia que serializa dos logins de la misma persona (S7, L33), y la razon de existir de este
@@ -59,6 +59,37 @@ export class PgUserUnitOfWork implements UserUnitOfWork {
 
   runLocked<T>(userId: UserId, work: () => Promise<T>): Promise<T> {
     return this.#database.transaction(async () => {
+      const { rowCount } = await this.#database.query(USER_LOCK_SQL, [userId.value]);
+
+      if ((rowCount ?? 0) !== 1) {
+        throw new UserNotLockableError(userId.value);
+      }
+
+      return work();
+    });
+  }
+
+  runLockedWithCompanies<T>(
+    userId: UserId,
+    companyIds: readonly CompanyId[],
+    work: () => Promise<T>,
+  ): Promise<T> {
+    return this.#database.transaction(async () => {
+      const sorted = [...new Map(companyIds.map((id) => [id.value, id])).values()].toSorted(
+        (left, right) => left.value.localeCompare(right.value),
+      );
+
+      for (const companyId of sorted) {
+        const { rowCount } = await this.#database.query(
+          "select id from company where id = $1 for no key update",
+          [companyId.value],
+        );
+
+        if ((rowCount ?? 0) !== 1) {
+          throw new CompanyNotLockableError(companyId.value);
+        }
+      }
+
       const { rowCount } = await this.#database.query(USER_LOCK_SQL, [userId.value]);
 
       if ((rowCount ?? 0) !== 1) {

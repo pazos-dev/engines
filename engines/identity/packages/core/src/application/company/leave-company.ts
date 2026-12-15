@@ -3,6 +3,7 @@ import type { Membership } from "../../domain/membership/index.js";
 import { CompanyId, MembershipId, RoleId } from "../../domain/shared/index.js";
 import { AuditEntry, IdentityEvents } from "../shared/index.js";
 import type { AuditWriter, Clock, IdentityEvent } from "../shared/index.js";
+import type { UserRepository } from "../identity/ports.js";
 import {
   loadCompanyMemberships,
   persistChangedMemberships,
@@ -53,6 +54,7 @@ export class LeaveCompany {
     clock: Clock,
     input: LeaveCompanyInput,
     audit?: AuditWriter,
+    users?: UserRepository,
   ): Promise<LeaveCompanyResult> {
     const companyId = new CompanyId(input.companyId);
     const ownerRoleId = new RoleId(input.ownerRoleId);
@@ -61,7 +63,7 @@ export class LeaveCompany {
 
     try {
       return await unitOfWork.runLocked(companyId, async () => {
-        const collection = await loadCompanyMemberships(memberships, companyId, ownerRoleId);
+        const collection = await loadCompanyMemberships(memberships, companyId, ownerRoleId, users);
         leavingUserId = collection.find(membershipId)?.userId.value;
         const next = collection.leave(membershipId);
         const left = requireMembership(next, membershipId);

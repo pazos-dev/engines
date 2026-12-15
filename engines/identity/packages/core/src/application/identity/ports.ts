@@ -147,6 +147,21 @@ export interface UserUnitOfWork {
   run<T>(work: () => Promise<T>): Promise<T>;
 
   /**
+   * La misma unidad de trabajo, con las filas de compania (en orden estable de id) tomadas antes
+   * que la del usuario (T23, A13). Es el orden company -> user que evita deadlocks con las
+   * mutaciones de compania y permite que una operacion de usuario serialice contra ellas.
+   *
+   * El adaptador abre una transaccion, toma `FOR NO KEY UPDATE` sobre cada compania ordenada y
+   * recien entonces sobre el usuario. Si el puerto no ofrece esta variante, el caso de uso cae a
+   * `runLocked` y conserva su comportamiento basico.
+   */
+  runLockedWithCompanies?<T>(
+    userId: UserId,
+    companyIds: readonly CompanyId[],
+    work: () => Promise<T>,
+  ): Promise<T>;
+
+  /**
    * La misma unidad de trabajo, con la fila del usuario tomada hasta que `work` termine (S4, S6).
    *
    * El bloqueo es de la fila —`FOR UPDATE` sobre `user(id)` en el adaptador, no un mutex del

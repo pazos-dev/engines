@@ -95,6 +95,18 @@ export class PgMembershipRepository implements MembershipRepository {
   }
 
   /** Alias del puerto `MembershipReader` del login: mismo hecho, nombre de la otra lectura. */
+  async inactiveUserIdsByCompany(companyId: CompanyId): Promise<readonly UserId[]> {
+    const { rows } = await this.#database.query<{ user_id: string }>(
+      `select distinct m.user_id
+         from membership m
+         join "user" u on u.id = m.user_id
+        where m.company_id = $1 and m.status = 'active' and u.status <> 'active'`,
+      [companyId.value],
+    );
+
+    return rows.map((row) => new UserId(row.user_id));
+  }
+
   async findByUserAndCompany(companyId: CompanyId, userId: UserId): Promise<Membership | null> {
     return this.findByCompanyAndUser(companyId, userId);
   }

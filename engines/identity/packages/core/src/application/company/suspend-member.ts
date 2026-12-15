@@ -6,6 +6,7 @@ import { actorReferenceOf } from "../authorization/actor-context.js";
 import { ActorContextError } from "../authorization/errors.js";
 import { AuditEntry } from "../shared/index.js";
 import type { AuditWriter, Clock, IdentityEvent } from "../shared/index.js";
+import type { UserRepository } from "../identity/ports.js";
 import type { SessionRepository } from "../session/index.js";
 import {
   loadCompanyMemberships,
@@ -62,6 +63,7 @@ export class SuspendMember {
     clock: Clock,
     input: SuspendMemberInput,
     audit?: AuditWriter,
+    users?: UserRepository,
   ): Promise<SuspendMemberResult> {
     const companyId = new CompanyId(input.companyId);
     const ownerRoleId = new RoleId(input.ownerRoleId);
@@ -71,7 +73,7 @@ export class SuspendMember {
     try {
       return await unitOfWork.runLocked(companyId, async () => {
         const actor = actorReferenceOf(input.actor, companyId);
-        const collection = await loadCompanyMemberships(memberships, companyId, ownerRoleId);
+        const collection = await loadCompanyMemberships(memberships, companyId, ownerRoleId, users);
 
         requireActorMembership(collection, actor);
         actorUserId = actor.userId.value;

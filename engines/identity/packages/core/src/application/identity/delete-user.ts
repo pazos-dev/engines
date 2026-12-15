@@ -8,7 +8,12 @@ import type { AuditWriter, Clock, IdentityEvent } from "../shared/index.js";
 import type { CompanyOwnerRoleReader, MembershipRepository } from "../company/index.js";
 import { UserLifecycleError } from "./errors.js";
 import type { UserRepository, UserUnitOfWork } from "./ports.js";
-import { assertNotLastActiveOwner } from "./user-last-owner.js";
+import {
+  assertNotLastActiveOwner,
+  ownedCompanyIds,
+  OwnershipLockScopeChangedError,
+} from "./user-last-owner.js";
+import { runLockedForUser } from "./user-lock.js";
 
 /** El usuario a eliminar; el host ya autorizo la administracion de plataforma. */
 export interface DeleteUserInput {
@@ -45,54 +50,73 @@ export class DeleteUser {
   ): Promise<DeleteUserResult> {
     const userId = new UserId(input.userId);
 
-    try {
-      return await unitOfWork.runLocked(userId, async () => {
-        const user = await users.findById(userId);
-        if (user === null) {
-          throw UserLifecycleError.notFound(userId);
+    const maxScopeAttempts = 5;
+
+    for (let attempt = 0; ; attempt += 1) {
+      const companyIds = await ownedCompanyIds(memberships, owners, userId);
+
+      try {
+        return await runLockedForUser(unitOfWork, userId, companyIds, async () => {
+          const user = await users.findById(userId);
+          if (user === null) {
+            throw UserLifecycleError.notFound(userId);
+          }
+
+          const changed = user.delete();
+
+          await assertNotLastActiveOwner(
+            memberships,
+            users,
+            owners,
+            userId,
+            companyIds,
+            (companyId) => OwnershipError.lastActiveOwnerCannotBeDeleted(companyId),
+          );
+
+          await users.update(changed);
+          const now = clock.now();
+          const { revokedSessions, events } = await RevokeAllSessions.execute(
+            sessions,
+            clock,
+            { userId: userId.value, correlationId: input.correlationId },
+            audit,
+          );
+
+          await audit?.record(
+            AuditEntry.accepted({
+              action: "user.deleted",
+              resourceType: "user",
+              resourceId: changed.id.value,
+              occurredAt: now.getTime(),
+              correlationId: input.correlationId,
+            }),
+          );
+
+          return { user: changed, revokedSessions, events };
+        });
+      } catch (error) {
+        if (error instanceof OwnershipLockScopeChangedError) {
+          if (attempt + 1 < maxScopeAttempts) {
+            continue;
+          }
+
+          throw error;
         }
 
-        const deleted = user.delete();
+        if (error instanceof OwnershipError) {
+          await audit?.record(
+            AuditEntry.rejected({
+              action: "user.deleted",
+              resourceType: "user",
+              resourceId: userId.value,
+              occurredAt: clock.now().getTime(),
+              correlationId: input.correlationId,
+            }),
+          );
+        }
 
-        await assertNotLastActiveOwner(memberships, owners, userId, (companyId) =>
-          OwnershipError.lastActiveOwnerCannotBeDeleted(companyId),
-        );
-
-        await users.update(deleted);
-        const now = clock.now();
-        const { revokedSessions, events } = await RevokeAllSessions.execute(
-          sessions,
-          clock,
-          { userId: userId.value, correlationId: input.correlationId },
-          audit,
-        );
-
-        await audit?.record(
-          AuditEntry.accepted({
-            action: "user.deleted",
-            resourceType: "user",
-            resourceId: deleted.id.value,
-            occurredAt: now.getTime(),
-            correlationId: input.correlationId,
-          }),
-        );
-
-        return { user: deleted, revokedSessions, events };
-      });
-    } catch (error) {
-      if (error instanceof OwnershipError) {
-        await audit?.record(
-          AuditEntry.rejected({
-            action: "user.deleted",
-            resourceType: "user",
-            resourceId: userId.value,
-            occurredAt: clock.now().getTime(),
-            correlationId: input.correlationId,
-          }),
-        );
+        throw error;
       }
-
-      throw error;
     }
   }
 }

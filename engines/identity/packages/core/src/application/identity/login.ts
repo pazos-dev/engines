@@ -28,6 +28,7 @@ import { CompanyContextError, SessionPolicyError } from "../session/index.js";
 import type { SessionRepository } from "../session/index.js";
 import { AuthenticationError } from "./errors.js";
 import { requirePlainPassword } from "./plain-password.js";
+import { runLockedForUser } from "./user-lock.js";
 import type {
   CredentialRepository,
   MembershipReader,
@@ -162,9 +163,14 @@ export class Login {
     SessionPolicyRules.assertValid(sessionPolicy);
 
     const email = new Email(input.email);
+    // Un password por encima del tope del dominio se rechaza antes de cualquier puerto: no se paga
+    // KDF ni se consulta la cuenta, y la respuesta es el mismo error opaco de siempre. Asi un
+    // atacante no puede usar el login como amortiguador de CPU ni distinguir una cuenta bloqueada
+    // de una desconocida por el error del hasher (T23, anti-DoS).
     const password = requirePlainPassword(input.password, {
       missing: () => AuthenticationError.missingPassword(),
       invalid: () => AuthenticationError.invalidPassword(),
+      tooLong: () => AuthenticationError.invalidCredentials(),
     });
     const companyId = new CompanyId(input.companyId);
     const correlationId = input.correlationId;
@@ -241,7 +247,9 @@ export class Login {
     // Todo lo que decide y escribe corre bajo el bloqueo de la fila del usuario (S4): dos logins
     // simultaneos se serializan aca en vez de escribir los dos sobre lo mismo.
     try {
-      return await unitOfWork.runLocked(user.id, async () => {
+      // Orden de bloqueos company -> user (T23/A13): el lock de la compania serializa contra
+      // SuspendMember/RemoveMember/SuspendCompany/ArchiveCompany y el de usuario contra otro login.
+      return await runLockedForUser(unitOfWork, user.id, [companyId], async () => {
         const credential = Login.assertStillCurrent(
           await credentials.findByUserId(user.id),
           verified,

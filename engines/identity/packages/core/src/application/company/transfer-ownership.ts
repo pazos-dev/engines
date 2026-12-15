@@ -4,6 +4,7 @@ import { CompanyId, MembershipId, RoleId } from "../../domain/shared/index.js";
 import type { ActorContextProps } from "../authorization/actor-context.js";
 import { actorReferenceOf } from "../authorization/actor-context.js";
 import { ActorContextError } from "../authorization/errors.js";
+import type { UserRepository } from "../identity/ports.js";
 import { IDEMPOTENCY_TTL_MS, IdempotencyError } from "../idempotency/index.js";
 import type { IdempotencyStore } from "../idempotency/index.js";
 import { runIdempotent } from "../idempotency/run-idempotent.js";
@@ -78,6 +79,7 @@ export class TransferOwnership {
     input: TransferOwnershipInput,
     audit?: AuditWriter,
     idempotencyStore?: IdempotencyStore,
+    users?: UserRepository,
   ): Promise<TransferOwnershipResult> {
     const companyId = new CompanyId(input.companyId);
     const ownerRoleId = new RoleId(input.ownerRoleId);
@@ -107,7 +109,12 @@ export class TransferOwnership {
             store: idempotencyStore,
           },
           async () => {
-            const collection = await loadCompanyMemberships(memberships, companyId, ownerRoleId);
+            const collection = await loadCompanyMemberships(
+              memberships,
+              companyId,
+              ownerRoleId,
+              users,
+            );
 
             requireActorMembership(collection, actor);
             actorUserId = actor.userId.value;

@@ -320,6 +320,7 @@ export function createIdentityEngine(options: CreateIdentityEngineOptions): Iden
       ),
     requestPasswordReset: (input) =>
       RequestPasswordReset.execute(
+        ports.userUnitOfWork,
         ports.users,
         ports.challenges,
         ports.tokens,
@@ -468,6 +469,7 @@ export function createIdentityEngine(options: CreateIdentityEngineOptions): Iden
         ports.clock,
         input,
         ports.audit,
+        ports.users,
       ),
     removeMember: (input) =>
       RemoveMember.execute(
@@ -477,6 +479,7 @@ export function createIdentityEngine(options: CreateIdentityEngineOptions): Iden
         ports.clock,
         input,
         ports.audit,
+        ports.users,
       ),
     leaveCompany: (input) =>
       LeaveCompany.execute(
@@ -485,6 +488,7 @@ export function createIdentityEngine(options: CreateIdentityEngineOptions): Iden
         ports.clock,
         input,
         ports.audit,
+        ports.users,
       ),
     suspendCompany: (input) =>
       SuspendCompany.execute(
@@ -512,6 +516,7 @@ export function createIdentityEngine(options: CreateIdentityEngineOptions): Iden
         input,
         ports.audit,
         ports.idempotency,
+        ports.users,
       ),
     changeActiveCompany: (input) =>
       ChangeActiveCompany.execute(

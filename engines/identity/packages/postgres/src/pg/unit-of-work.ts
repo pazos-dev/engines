@@ -1,7 +1,7 @@
-import type { CompanyId, CompanyUnitOfWork } from "@pazos-dev/identity-core";
+import type { CompanyId, CompanyUnitOfWork, UserId } from "@pazos-dev/identity-core";
 
 import type { PgDatabase } from "./database.js";
-import { CompanyNotLockableError } from "./errors.js";
+import { CompanyNotLockableError, UserNotLockableError } from "./errors.js";
 
 /**
  * La sentencia que serializa el cupo y el ownership (D16, D24), y la razon de existir de este archivo.
@@ -72,6 +72,21 @@ export class PgCompanyUnitOfWork implements CompanyUnitOfWork {
 
       if ((rowCount ?? 0) !== 1) {
         throw new CompanyNotLockableError(companyId.value);
+      }
+
+      return work();
+    });
+  }
+
+  runWithLockedUser<T>(userId: UserId, work: () => Promise<T>): Promise<T> {
+    return this.#database.transaction(async () => {
+      const { rowCount } = await this.#database.query(
+        'select id from "user" where id = $1 for no key update',
+        [userId.value],
+      );
+
+      if ((rowCount ?? 0) !== 1) {
+        throw new UserNotLockableError(userId.value);
       }
 
       return work();

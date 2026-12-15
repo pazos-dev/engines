@@ -1,3 +1,4 @@
+import { MAX_PLAIN_PASSWORD_LENGTH } from "../../domain/credential/index.js";
 import type { UserId } from "../../domain/shared/index.js";
 import { ApplicationError } from "../shared/index.js";
 
@@ -24,6 +25,13 @@ export class RegistrationError extends ApplicationError {
     return new RegistrationError(
       "a password must be a string of text with at least one non-space character",
       "InvalidPlainPasswordError",
+    );
+  }
+
+  static passwordTooLong(maxLength = MAX_PLAIN_PASSWORD_LENGTH): RegistrationError {
+    return new RegistrationError(
+      `a password cannot be longer than ${maxLength} characters`,
+      "PasswordTooLongError",
     );
   }
 }
@@ -76,6 +84,18 @@ export class AuthenticationError extends ApplicationError {
         ? "a password must be a string of text with at least one non-space character"
         : `the ${field} password must be a string of text with at least one non-space character`,
       "InvalidPlainPasswordError",
+    );
+  }
+
+  static passwordTooLong(
+    field?: PasswordField,
+    maxLength = MAX_PLAIN_PASSWORD_LENGTH,
+  ): AuthenticationError {
+    return new AuthenticationError(
+      field === undefined
+        ? `a password cannot be longer than ${maxLength} characters`
+        : `the ${field} password cannot be longer than ${maxLength} characters`,
+      "PasswordTooLongError",
     );
   }
 
@@ -213,6 +233,13 @@ export class PasswordResetError extends ApplicationError {
     return new PasswordResetError(
       "a password must be a string of text with at least one non-space character",
       "InvalidPlainPasswordError",
+    );
+  }
+
+  static passwordTooLong(maxLength = MAX_PLAIN_PASSWORD_LENGTH): PasswordResetError {
+    return new PasswordResetError(
+      `a password cannot be longer than ${maxLength} characters`,
+      "PasswordTooLongError",
     );
   }
 }

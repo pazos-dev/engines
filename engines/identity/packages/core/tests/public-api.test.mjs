@@ -66,6 +66,7 @@ test("the package exposes exactly the intended public surface", () => {
     "Login",
     "Logout",
     "MAX_MAINTENANCE_BATCH_SIZE",
+    "MAX_PLAIN_PASSWORD_LENGTH",
     "MAX_SESSION_PAGE_LIMIT",
     "MaintenanceError",
     "Membership",

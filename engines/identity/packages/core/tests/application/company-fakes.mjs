@@ -264,18 +264,26 @@ export function createCompanyUnitOfWork({ journal, barrier } = {}) {
     }
   };
 
+  const runWork = async (work) => {
+    calls.run += 1;
+    journal?.push("unit-of-work:open");
+
+    try {
+      return await work();
+    } finally {
+      journal?.push("unit-of-work:close");
+    }
+  };
+
   return {
     calls,
     locks,
     async run(work) {
-      calls.run += 1;
-      journal?.push("unit-of-work:open");
-
-      try {
-        return await work();
-      } finally {
-        journal?.push("unit-of-work:close");
-      }
+      return runWork(work);
+    },
+    async runWithLockedUser(_userId, work) {
+      calls.withUserLock = (calls.withUserLock ?? 0) + 1;
+      return runWork(work);
     },
     async runLocked(companyId, work) {
       calls.runLocked += 1;

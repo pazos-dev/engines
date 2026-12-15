@@ -79,7 +79,7 @@ integrationTest("the teardown empties the database and a rebuild starts clean", 
 
     assert.deepEqual(
       [...dropped],
-      SCHEMA_TABLES.toReversed(),
+      [...SCHEMA_TABLES, "idempotency_key"].toReversed(),
       "el teardown devuelve las tablas tiradas en orden inverso",
     );
     assert.deepEqual(await tableNames(client), [], "no queda ninguna tabla");
