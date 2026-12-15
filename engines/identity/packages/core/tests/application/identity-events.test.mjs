@@ -19,14 +19,17 @@ import {
 } from "./event-assertions.mjs";
 import {
   buildCredential,
+  buildMembership,
   buildSession,
   buildUser,
   createClock,
   createCredentialRepository,
   createIdGenerator,
+  createMembershipReader,
   createPasswordHasher,
   createSessionRepository,
   createTokenGenerator,
+  createUnitOfWork,
   createUserRepository,
 } from "./fakes.mjs";
 
@@ -56,11 +59,13 @@ function setup({ sessions = [], users } = {}) {
     hasher,
     tokens,
     ids: createIdGenerator("user"),
-    users: createUserRepository(users ?? [buildUser({ email: EMAIL })]),
+    users: createUserRepository(users ?? [buildUser({ email: EMAIL, emailVerifiedAt: NOW })]),
     credentials: createCredentialRepository([
       buildCredential({ passwordHash: hasher.encode(PASSWORD), updatedAt: NOW }),
     ]),
     sessions: createSessionRepository(sessions),
+    memberships: createMembershipReader([buildMembership()]),
+    unitOfWork: createUnitOfWork(),
     challenges: createIdentityChallengeRepository(),
   };
 }
@@ -71,16 +76,25 @@ async function withSession(world, id, token) {
 }
 
 function register(world) {
-  return Register.execute(world.users, world.credentials, world.hasher, world.ids, world.clock, {
-    email: EMAIL,
-    password: PASSWORD,
-  });
+  return Register.execute(
+    world.unitOfWork,
+    world.users,
+    world.credentials,
+    world.challenges,
+    world.hasher,
+    world.ids,
+    world.tokens,
+    world.clock,
+    { email: EMAIL, password: PASSWORD },
+  );
 }
 
 function login(world, password = PASSWORD) {
   return Login.execute(
+    world.unitOfWork,
     world.users,
     world.credentials,
+    world.memberships,
     world.sessions,
     world.hasher,
     world.tokens,
@@ -229,6 +243,7 @@ test("resetPassword forwards the SessionRevoked events of D33 and never the toke
   );
 
   const result = await ResetPassword.execute(
+    world.unitOfWork,
     world.users,
     world.credentials,
     world.challenges,
@@ -256,6 +271,6 @@ test("a rejected case carries no events and writes nothing to undo", async () =>
 
   assert.equal(error.name, "WrongPasswordError");
   assert.ok(!("events" in error), "a rejection must not carry events");
-  assert.equal(world.sessions.calls.update, 0);
+  assert.equal(world.sessions.calls.revoke, 0);
   assert.equal(world.sessions.byId("session-a").revokedAt, undefined);
 });

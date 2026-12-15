@@ -153,3 +153,98 @@ export function createCompanyPermissionRepository(initial = []) {
     },
   };
 }
+
+/** Una fila de `permission` como la deja el adaptador: lo minimo para decidir el plan (D28). */
+export function storedPermission(key, { status = "active", disableable = true, replaces } = {}) {
+  return replaces === undefined
+    ? { key, status, disableable }
+    : { key, status, disableable, replaces };
+}
+
+/**
+ * La tabla `permission` en memoria (D28, D42).
+ *
+ * `apply` escribe el plan **entero** y de una vez, como el adaptador: inserta, actualiza, retira y migra
+ * las asignaciones. No decide nada; si una prueba necesita que el plan cambie, cambia el catalogo o la
+ * tabla, nunca el doble.
+ *
+ * `assignments` es `role_permission` en chiquito —dos roles que tienen dos claves—, y existe solo para
+ * poder afirmar que el renombre **migra** en vez de borrar: una clave retirada conserva sus asignaciones
+ * (D21).
+ */
+export function createPermissionRepository(
+  initial = [],
+  { assignments = [], journal: sharedJournal } = {},
+) {
+  const rows = new Map(initial.map((row) => [row.key, { ...row }]));
+  const roles = new Map(assignments.map(([roleId, keys]) => [roleId, new Set(keys)]));
+  const calls = { listStored: 0, apply: 0 };
+  const applied = [];
+  const journal = sharedJournal ?? [];
+
+  return {
+    calls,
+    applied,
+    journal,
+    rows: () => [...rows.values()].toSorted((left, right) => left.key.localeCompare(right.key)),
+    row: (key) => rows.get(key) ?? null,
+    keysOf: (roleId) => [...(roles.get(roleId) ?? [])].toSorted(),
+    async listStored() {
+      calls.listStored += 1;
+      journal.push("listStored");
+
+      return [...rows.values()].map((row) => ({ ...row }));
+    },
+    async apply(plan) {
+      calls.apply += 1;
+      applied.push(plan);
+      journal.push("apply");
+
+      for (const insertion of plan.insert) {
+        rows.set(insertion.key, { ...insertion, status: "active" });
+      }
+
+      for (const update of plan.update) {
+        rows.set(update.key, { ...update });
+      }
+
+      for (const { from, to } of plan.reassign) {
+        for (const keys of roles.values()) {
+          if (!keys.delete(from)) {
+            continue;
+          }
+
+          keys.add(to);
+        }
+      }
+
+      for (const key of plan.retire) {
+        rows.set(key, { ...rows.get(key), status: "retired" });
+      }
+    },
+  };
+}
+
+/**
+ * La unidad de trabajo de la sincronizacion (D28): solo abre y cierra, y anota el orden.
+ *
+ * Es lo unico que hace falta para ver si la lectura del plan y su escritura comparten transaccion: si el
+ * caso de uso leyera afuera, el `listStored` caeria antes del `open` en el `journal`.
+ */
+export function createPermissionUnitOfWork({ journal } = {}) {
+  const calls = { run: 0 };
+
+  return {
+    calls,
+    async run(work) {
+      calls.run += 1;
+      journal?.push("transaction:open");
+
+      try {
+        return await work();
+      } finally {
+        journal?.push("transaction:close");
+      }
+    },
+  };
+}

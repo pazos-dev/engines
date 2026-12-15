@@ -287,6 +287,16 @@ export function createCredentialRepository(initial = [], { swapAfterFirstRead = 
 }
 
 /**
+ * El barrido del doble, con una decision de forma que conviene leer: **no** escribe `revokedAt`.
+ *
+ * En la base, cerrar y revocar son dos columnas distintas (L33) y una sesion cerrada no esta revocada. El
+ * agregado `Session` no tiene ese estado, asi que un doble que escribiera `revokedAt` estaria contando que
+ * alguien revoco —que es justo la mentira que L33 deshace—. Lo unico que el doble necesita es dejar de
+ * reportar la fila como viva, y eso ya lo hace `isActiveAt` por fecha: la sesion vencida nunca fue una
+ * sesion viva para el dominio. Por eso el barrido solo anota el id y la prueba mira `closed`.
+ */
+
+/**
  * Sesiones en memoria. La clave es el id y no el hash: rotar cambia el hash y la sesion sigue
  * siendo la misma fila (S7), asi que el doble tiene que reemplazar por id igual que el adaptador.
  *
@@ -300,23 +310,33 @@ export function createCredentialRepository(initial = [], { swapAfterFirstRead = 
  *   `token_hash` guardado ya no es el esperado o si la fila no esta viva en el instante de la
  *   rotacion, y cuando contesta `true` mueve solo el hash, la emision y la ventana: el usuario, la
  *   compania y el tope absoluto salen de la fila, nunca de la copia del llamador.
+ *
+ * `journal` guarda las escrituras en el orden en que el caso de uso las pidio, que es lo unico que
+ * distingue "libero el lugar antes de insertar" de "inserto y despues se acordo".
+ * Se le puede pasar uno compartido (`createSessionRepository(sessions, journal)`) para ver ese orden
+ * intercalado con el bloqueo del usuario, que es como se prueba que la reescritura corre adentro (L33).
  */
-export function createSessionRepository(initial = []) {
+export function createSessionRepository(initial = [], sharedJournal) {
   const items = new Map(initial.map((session) => [session.id.value, session]));
   const calls = {
     findByTokenHash: 0,
     findActiveByUser: 0,
     listActiveByUser: 0,
+    closeExpiredByUser: 0,
     insert: 0,
     revoke: 0,
     moveCompany: 0,
     rotate: 0,
   };
   const asked = [];
+  const journal = sharedJournal ?? [];
+  const closed = [];
 
   return {
     calls,
     asked,
+    journal,
+    closed,
     size: () => items.size,
     all: () => [...items.values()],
     byId: (value) => items.get(typeof value === "string" ? value : value.value) ?? null,
@@ -351,12 +371,43 @@ export function createSessionRepository(initial = []) {
         (session) => session.belongsTo(userId) && session.isActiveAt(now),
       );
     },
+    /**
+     * Cierra las sesiones vencidas y sin revocar de un usuario y dice cuantas cerro. Cierra, no
+     * revoca: nadie decidio terminarlas, se terminaron, y por eso el instante que queda escrito es
+    /**
+     * Cierra las sesiones vencidas y sin revocar de un usuario y dice cuantas cerro. Cerrar no es
+     * revocar: la fila no se toca, porque el agregado no puede representar el cierre (ver la nota de
+     * arriba de este bloque). El instante en que de verdad terminaron en la base lo escribe el adaptador
+     * —el primero de los dos plazos— y es lo que prueban las pruebas del paquete postgres.
+     */
+    async closeExpiredByUser(userId, now) {
+      calls.closeExpiredByUser += 1;
+      journal.push("closeExpiredByUser");
+
+      let freed = 0;
+      for (const [id, session] of items) {
+        if (
+          !session.belongsTo(userId) ||
+          !session.isExpiredAt(now) ||
+          session.revokedAt !== undefined
+        ) {
+          continue;
+        }
+
+        closed.push(id);
+        freed += 1;
+      }
+
+      return freed;
+    },
     async insert(session) {
       calls.insert += 1;
+      journal.push("insert");
       items.set(session.id.value, session);
     },
     async revoke(sessionId, now) {
       calls.revoke += 1;
+      journal.push("revoke");
       const id = typeof sessionId === "string" ? sessionId : sessionId.value;
       const stored = items.get(id);
 
@@ -521,4 +572,62 @@ export function buildSession({
     absoluteExpiresAt,
     revokedAt,
   });
+}
+
+/**
+ * Unidad de trabajo por usuario (S7, L33), en memoria.
+ *
+ * Existe por la misma razon que la de compania: `FOR UPDATE` sobre la fila de `user` es lo unico que
+ * serializa dos logins simultaneos de la misma persona, y un caso de uso que escriba la sesion fuera del
+ * bloqueo deja el `journal` sin el `lock:` y la prueba lo ve. La cola es FIFO y por usuario, no global:
+ * dos usuarios distintos no se esperan.
+ */
+export function createUserUnitOfWork({ journal } = {}) {
+  const calls = { runLocked: 0 };
+  const locks = [];
+  const waiting = new Map();
+  const held = new Set();
+
+  const acquire = (userId) => {
+    if (!held.has(userId)) {
+      held.add(userId);
+      return Promise.resolve();
+    }
+
+    return new Promise((resolve) => {
+      const queue = waiting.get(userId) ?? [];
+      queue.push(resolve);
+      waiting.set(userId, queue);
+    });
+  };
+
+  const release = (userId) => {
+    const queue = waiting.get(userId) ?? [];
+    const next = queue.shift();
+
+    if (next === undefined) {
+      held.delete(userId);
+      return;
+    }
+
+    next();
+  };
+
+  return {
+    calls,
+    locks,
+    async runLocked(userId, work) {
+      calls.runLocked += 1;
+      locks.push(userId.value);
+      await acquire(userId.value);
+      journal?.push(`lock:${userId.value}`);
+
+      try {
+        return await work();
+      } finally {
+        journal?.push(`unlock:${userId.value}`);
+        release(userId.value);
+      }
+    },
+  };
 }

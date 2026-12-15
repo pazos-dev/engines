@@ -786,3 +786,126 @@ Tablas (12 + auditoría): `user`, `credential`, `session`, `company`, `membershi
     transacción— y la forma cerrada es lo que impide que se cuele uno.
   - API pública: `AuditEntry`, `IdentityEvents`. Gate verificado: `pnpm check` (identity-core **525 pruebas**,
     2170 en el monorepo), `pnpm lint` exit 0, `pnpm format:check` exit 0.
+
+- **L31** (2026-12-13, T14 primera mitad en la rama `feat/identity-postgres-schema`): nace el paquete
+  `@pazos-dev/identity-postgres` con el DDL de D11 y las garantías de D35, y `createSchema`/`dropSchema`
+  con la forma del adaptador de `contability`.
+  - **D35 en la base, no sólo en el código**: `membership_role` tiene **las dos** claves foráneas
+    compuestas —`(company_id, membership_id)` y `(company_id, role_id)`— contra pares `(company_id, id)`
+    únicos en `membership` y `role`, así que una membresía de la compañía A con un rol de B la rechaza
+    PostgreSQL, no el caso de uso. Hay prueba que lo intenta y verifica el rechazo, con su control positivo
+    al lado (el mismo par de la misma compañía entra).
+  - **S7 en la base**: índice único parcial `session (user_id) where revoked_at is null`. Una segunda
+    sesión viva no se puede insertar; la segunda mitad tiene que revocar la anterior primero, y esa
+    obligación quedó anotada.
+  - **D41**: ninguna clave de identidad lleva `ON DELETE CASCADE`; hay prueba de que la cadena no existe.
+  - Los estados son `text` + `CHECK` en vez de enums (un enum no se altera fuera de transacción y D42 pide
+    migraciones compatibles).
+  - La verificación de meta-comandos de `psql` es del runner de `inventory`, no del adaptador de
+    `contability`: el worker lo corrigió y la implementó acá.
+  - Evidencia: **34 pruebas, 34 pasan, 0 saltadas** — 15 estáticas y **19 de integración contra PostgreSQL
+    real** (18.6.1), una base descartable por test. `pnpm lint` exit 0, `pnpm format:check` exit 0,
+    `pnpm check` del monorepo exit 0.
+  - Nota de proceso: este trabajo se hizo en un **worktree propio**
+    (`engines-worktrees/identity`), porque otro agente cambió de rama en el checkout compartido mientras
+    corría. La rama y los 216 archivos de identity estaban intactos.
+  - Queda para la segunda mitad: repositorios, la unidad de trabajo con `SELECT ... FOR UPDATE`, el almacén
+    de idempotencia de D43 y `syncPermissions` idempotente.
+
+- **L32** (2026-12-13, T14 segunda mitad en la rama `feat/identity-postgres-schema`, worker + cableado del
+  padre): diez repositorios sobre el esquema, `PgDatabase` (un canal de transacción por pool) y
+  `PgCompanyUnitOfWork` con `select id from company where id = $1 for update` **antes** del callback.
+  - **El lock se prueba, no se declara**: dos `runLocked` concurrentes dejan el segundo esperando, y hay un
+    sondeo con `nowait` que demuestra que la fila está bloqueada; con el `for update` quitado, las pruebas
+    se ponen rojas.
+  - **Atomicidad probada por ausencia**: con el `begin`/`commit` quitado, `Register`, `Login` y
+    `AcceptInvitation` dejan filas a medio escribir y sus controles (los mismos caminos sin transacción)
+    pasan, así que la prueba mide la transacción y no otra cosa.
+  - El repositorio de sesiones **no atrapa** el 23505 del índice parcial: la obligación de revocar antes de
+    insertar es del código, no del `catch`.
+  - Cableado que tuve que hacer yo: `@pazos-dev/identity-core` como dependencia `workspace:*` del paquete
+    postgres (sin ella el adaptador no compila) y el `pnpm install` consecuente.
+  - **Defecto real encontrado, todavía abierto**: `session_single_live_uk` ignora las fechas y
+    `Session.revoke` se niega a revocar una vencida, así que una sesión que expiró sin ser revocada **ocupa
+    el lugar para siempre** y el siguiente login de ese usuario choca con 23505. El worker lo documentó y lo
+    fijó con una prueba en vez de taparlo. Se corrige en la tarea siguiente de esta misma rama.
+  - Evidencia: **76 pruebas, 76 pasan, 0 saltadas** (PostgreSQL 18.6, una base por test). `pnpm lint` exit 0,
+    `pnpm format:check` exit 0, `pnpm check` del monorepo exit 0.
+  - Sin escribir y anotado: `credential.failed_attempts`/`locked_until` (D34), los `settings` y
+    `security_audit` — ningún puerto los pide en esta mitad; `AuditWriter` sigue siendo el único puerto sin
+    adaptador, junto con `SeatLimitReader`, que es del host por D18.
+
+- **L33** (2026-12-13, corrección del defecto de L32, rama `feat/identity-postgres-schema`): una sesión
+  vencida sin revocar **ya no deja al usuario trabado para siempre**.
+  - El core gana un método de puerto, no de dominio: `SessionRepository.closeExpiredByUser(userId, now)`
+    **cierra** las sesiones que ya terminaron por tiempo y no fueron revocadas. Cerrar no es revocar: nada
+    decidió que esa sesión terminara, terminó; y por eso `Session.revoke` sigue negándose a revocar una
+    vencida, mientras que el índice único parcial sólo mira `revoked_at is null`.
+  - `Login` hace **un** barrido, sin condiciones, entre revocar la sesión viva e insertar la nueva.
+  - El adaptador lo resuelve en una sola sentencia y anota el instante en que la sesión **de verdad**
+    terminó —`least(expires_at, absolute_expires_at)`—, nunca `now()`: escribir `now` diría que murió más
+    tarde de lo que murió.
+  - El índice único, `Session.revoke` y cualquier `catch` del 23505 quedan **intactos**: la obligación de
+    revocar antes de insertar sigue siendo del código.
+  - Rojo observado en los dos paquetes: en el core 4 pruebas por el barrido ausente, y en el adaptador el
+    defecto mismo, `duplicate key value violates unique constraint "session_single_live_uk"`. Verde:
+    **527/527** en identity-core y **79/79** en identity-postgres, PostgreSQL real, 0 saltadas.
+  - **Queda abierto, va con decisión**: (1) dos logins simultáneos del mismo usuario pueden hacer que el que
+    pierde reciba un 23505 crudo; arreglarlo pide serializar los logins por usuario, y la tarea prohibía
+    atrapar el error; (2) `revoked_at` ahora significa dos cosas —"alguien la revocó" y "venció y se cerró"— y
+    la fila no las distingue; separarlas pide una columna, o sea un cambio de esquema.
+
+- **L34** (2026-12-13, T14 cierre en la rama `feat/identity-postgres-schema`, worker + tres decisiones del
+  humano aplicadas): T14 queda cerrada.
+  - **`revoked_at` deja de significar dos cosas**: archivo `135-session-ending.sql` con `closed_at`, un
+    `CHECK` que impide que una sesión esté revocada **y** cerrada a la vez, y el índice único parcial movido
+    a `where revoked_at is null and closed_at is null`. El barrido escribe `closed_at` y no toca
+    `revoked_at`: revocar y cerrar son dos hechos distintos y ahora se pueden auditar por separado.
+  - **Logins concurrentes serializados por usuario**: puerto `UserUnitOfWork.runLocked` y
+    `PgUserUnitOfWork` con `select id from "user" where id = $1 for update`, tomado al principio de `Login`.
+    Prueba: dos logins simultáneos del mismo usuario **los dos resuelven**, queda una sola sesión viva y el
+    sobreviviente es el que terminó último; un `nowait` desde otra conexión da `55P03`, y un usuario
+    inexistente da `USER_NOT_LOCKABLE` en vez de colgarse.
+  - **`SyncPermissions` (D28)**: `PgPermissionRepository` aplica `PlanPermissionSync` en una transacción, con
+    `insert ... on conflict do update` para que una carrera no explote. Prueba de primera corrida, de segunda
+    corrida **idempotente** (`updated_at` sin cambiar, plan vacío), de clave retirada que conserva sus
+    asignaciones y no concede nada, de reactivación, y de renombre que migra las asignaciones — incluso para
+    un rol que ya tenía la clave nueva. Una falla forzada deja la tabla vacía: la transacción hace su
+    trabajo.
+  - **D43 queda como deuda explícita**, por decisión del humano: sin tabla, sin puerto, sin parámetro.
+  - Evidencia: identity-core **539 pruebas**, identity-postgres **96 pruebas** (0 saltadas, PostgreSQL real),
+    `pnpm lint` exit 0, `pnpm format:check` exit 0, `pnpm check` del monorepo exit 0.
+  - Nota de esquema: `135-session-ending.sql` usa `alter table`, así que una base creada **antes** de este
+    archivo no se migra sola (`createSchema` se niega si ya existe). Pre-release, sin consumidores.
+
+### Deuda declarada al cerrar T14
+
+- **D43** — claves de idempotencia: necesitan una tabla que D11 no cuenta. Decisión del humano: después.
+- **D34** — `credential.failed_attempts` y `locked_until` existen en el esquema y ningún puerto los escribe.
+- **`AuditWriter`** — es el único puerto del core sin adaptador; la tabla `security_audit` está creada.
+- **`SeatLimitReader`** — es del host por D18, no del adaptador.
+- **Settings** — `Company`/`User` no llevan settings y ningún puerto los expone: las columnas quedan `NULL`.
+- **`DeleteRole`** — cuenta y después borra en dos viajes; pide `DELETE` guardado o conteo bajo el lock.
+- **Un rol sin claves** es asignable por cualquiera (no concede nada, pero conviene saberlo).
+
+- **L35** (2026-12-13, T15 en la rama `feat/identity-postgres-schema`): la prueba de fuego contra PostgreSQL
+  real. **12 pruebas de integración nuevas** (108 en el paquete, 0 saltadas):
+  - **Cupo bajo concurrencia real** (4): dos `InviteMember` por el último asiento terminan con **una**
+    invitación y un rechazo por cupo; lo mismo con `AddMember`; la suspensión **no** libera cupo y la baja sí;
+    aceptar **no** consume asiento (D25) aunque la compañía esté por encima del límite.
+  - **Dos owners quitándose a la vez** (1): uno gana, el otro es rechazado por el invariante y sobrevive un
+    owner activo.
+  - **Autorización** (3): permiso desactivado que niega aunque el rol lo tenga y la clave no aparece en el
+    contexto efectivo; escalada rechazada por la guarda D23; aislamiento: la membresía de A con el rol de B la
+    rechaza la base.
+  - **Matriz de sesión** (4): una sola viva, el segundo login revoca la primera, la vencida deja de servir, la
+    revocada deja de servir y el reset las revoca todas.
+  - El sustituto de la prueba de "borrá la línea y mirá el rojo" son los sondeos `nowait` del arnés: afirman
+    que otra transacción **no puede** tomar la fila de `company` mientras el caso de uso lee `maxUsers`. Para
+    D25 la prueba no existe por diseño: el invariante es una **ausencia** (no hay chequeo de cupo al aceptar),
+    y quitar una línea no puede hacerla fallar — lo que corresponde es que agregarla la rompa.
+  - **Incidente y lección**: el primer worker de T15 murió a mitad de camino **dejando la guarda D23
+    saboteada** en `role-grant-rules.ts` (con `dist` reconstruido desde el sabotaje). Lo detectó el segundo
+    worker, que se negó a tocar `src/` fuera de su superficie; yo restauré el archivo desde el commit, reconstruí
+    y la suite volvió a verde. La lección es mía: **no se le pide a un worker que mute código de producción para
+    probar un test en un árbol compartido**; el sondeo `nowait` prueba lo mismo sin dejar una mina.

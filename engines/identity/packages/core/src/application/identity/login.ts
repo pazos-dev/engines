@@ -3,7 +3,13 @@ import { Session } from "../../domain/session/index.js";
 import { CompanyId, Email, SessionId } from "../../domain/shared/index.js";
 import type { User } from "../../domain/user/index.js";
 import { IdentityEvents } from "../shared/index.js";
-import type { Clock, IdentityEvent, IdGenerator, PasswordHasher, TokenGenerator } from "../shared/index.js";
+import type {
+  Clock,
+  IdentityEvent,
+  IdGenerator,
+  PasswordHasher,
+  TokenGenerator,
+} from "../shared/index.js";
 import type { SessionRepository } from "../session/index.js";
 import { AuthenticationError } from "./errors.js";
 import { requirePlainPassword } from "./plain-password.js";
@@ -80,7 +86,13 @@ export interface LoginResult {
  * 9. La sesion anterior del usuario se revoca en la misma llamada (S7). Se revoca **antes** de
  *    emitir la nueva: si la emision falla, el usuario queda sin sesion y vuelve a entrar, que es
  *    mejor que quedar con dos vivas. El bloqueo de S4 hace que las dos escrituras y la emision sean
- *    un solo paso visto desde afuera; un corte entre ellas se arregla volviendo a entrar.
+ *    un solo paso visto desde afuera; un corte entre ellas se arregla volviendo a entrar. Esa
+ *    revocacion viaja como `SessionRevoked` en el resultado (T13, D36) y **sin** el token.
+ *
+ *    Despues de revocar la viva, y antes del alta, se barre la que vencio sin ser revocada
+ *    (`closeExpiredByUser`). No es una revocacion —nadie decidio terminarla, se termino— pero ocupa
+ *    el unico lugar de S7 igual, porque la restriccion de la base mira `revoked_at` y no las fechas
+ *    (L32). Va una sola vez y sin condicional: el barrido es idempotente.
  * 10. Los instantes de la sesion nueva los deriva el agregado (S16). Sin sesion viva, `Session.open`
  *    abre una cadena de 12 horas bajo un tope de 7 dias (D13). Con una sesion viva, `reopenChain`
  *    rota la ventana **bajo el tope que la cadena ya tenia**: volver a entrar no regala siete dias
@@ -166,6 +178,11 @@ export class Login {
           revokedPrevious = previous;
         }
       }
+
+      // La que vencio sin ser revocada no la ve `findActiveByUser` y el agregado no deja revocarla,
+      // pero sigue ocupando el unico lugar de S7: se cierra antes del alta (L32). El barrido es
+      // idempotente y corre siempre, sin una lectura previa que agregue otra carrera.
+      await sessions.closeExpiredByUser(user.id, now);
 
       const issued = await tokens.issue();
       const session = Login.openSession(previous, user, companyId, issued.tokenHash, ids, now);

@@ -1,5 +1,6 @@
 import type { Role } from "../../domain/role/index.js";
 import type { CompanyId, PermissionKey, RoleId } from "../../domain/shared/index.js";
+import type { PermissionSyncPlan, StoredPermissionRow } from "./sync-plan.js";
 
 /**
  * Los roles de una compania (D17, S6, S13).
@@ -65,4 +66,56 @@ export interface CompanyPermissionRepository {
   disable(companyId: CompanyId, permissionKey: PermissionKey): Promise<void>;
 
   enable(companyId: CompanyId, permissionKey: PermissionKey): Promise<void>;
+}
+
+/**
+ * La tabla `permission`: el espejo de lo que el host registro al construir el motor (D28, D42).
+ *
+ * Es una tabla global y no de una compania —el catalogo es del motor entero, no de un inquilino—, asi
+ * que ninguna lectura lleva `company_id`.
+ *
+ * `listStored` devuelve las filas tal como estan, con su estado y su `disableable`: es la entrada de
+ * `PlanPermissionSync`, que decide el plan. El adaptador no interpreta nada; una fila retirada llega con
+ * `status: "retired"` y es el plan el que sabe que eso significa que la clave volvio o que hay que
+ * dejarla como esta.
+ *
+ * `apply` escribe el plan entero y **solo** el plan: no decide que cambiar ni completa nada de lo que el
+ * plan no diga. Las cuatro partes de D28 se escriben en este orden, y el orden importa solo por una cosa:
+ * las asignaciones migran a una clave que tiene que existir, asi que el alta y la actualizacion van antes
+ * que el `reassign`. Retirar es lo ultimo porque es marcar, no mover.
+ *
+ *   - `insert`: la fila nueva, con su `disableable` y con `replaces` si la entrada renombro algo. Va como
+ *     upsert (`on conflict ... do update`) y no como alta a secas: dos procesos sincronizando a la vez al
+ *     arrancar es normal, y el segundo tiene que dejar la fila bien escrita en vez de morir en el unico.
+ *   - `update`: `status`, `disableable` y `replaces` de una fila que ya existe.
+ *   - `reassign`: las asignaciones de `role_permission` de la clave vieja pasan a la nueva. Una clave
+ *     nueva no puede romper el unico `(role_id, permission_key)` cuando el rol ya la tenia, asi que el
+ *     adaptador copia primero lo que falta y despues borra lo viejo, todo en la misma transaccion.
+ *   - `retire`: `status = 'retired'`. Nunca un `DELETE` (D21): las asignaciones se conservan, dejan de
+ *     conceder y la clave no se puede volver a asignar porque el catalogo ya no la registra.
+ *
+ * **`apply` corre en la transaccion del llamador** (`PermissionUnitOfWork`), y el adaptador ademas la abre
+ * si no hay ninguna: media sincronizacion escrita deja un catalogo que dice cosas distintas de las que el
+ * host registro, y eso es peor que no haber sincronizado.
+ */
+export interface PermissionRepository {
+  listStored(): Promise<readonly StoredPermissionRow[]>;
+
+  apply(plan: PermissionSyncPlan): Promise<void>;
+}
+
+/**
+ * La unidad de trabajo de la sincronizacion del catalogo (D28, D42), sin SQL adentro.
+ *
+ * Existe por una razon de contenido, no de rendimiento: el plan se calcula leyendo la tabla, y escribirlo
+ * en otra transaccion deja la ventana en la que otro proceso cambio `permission` entre la lectura y la
+ * escritura. Con la lectura y las escrituras en la misma transaccion, lo que se decidio es lo que se
+ * escribe.
+ *
+ * No hay `runLocked`: no hay una fila de inquilino que serializar. Dos sincronizaciones simultaneas al
+ * arrancar no se pelean por un cupo; el `insert` del adaptador es un upsert justamente para que el que
+ * pierde escriba lo mismo que el que gano.
+ */
+export interface PermissionUnitOfWork {
+  run<T>(work: () => Promise<T>): Promise<T>;
 }

@@ -58,23 +58,23 @@ incluidos por la elección "Unión completa" del usuario.
 
 ## Tasks
 
-| ID  | S#                                                               | Ruta                        | Slice (wt/identity-N → PR)    | Estado    | Commit                      |
-| --- | ---------------------------------------------------------------- | --------------------------- | ----------------------------- | --------- | --------------------------- |
-| T1  | S8, S21                                                          | inline                      | 14 → PR 14                    | hecho     | b0d3329 + 2a6e8ea           |
-| T2  | S17 (actor remove)                                               | inline                      | 15 → PR 15                    | hecho     | 5ac1e7c + 7827734           |
-| T3  | S10                                                              | inline                      | 18 → PR 18                    | hecho     | 1899933                     |
-| T4  | S9, S16, S15 (dominio)                                           | worker                      | 19 → PR 19                    | hecho     | d9bae00                     |
-| T5  | S11, S12, S15 (puertos)                                          | worker                      | 20 → PR 20                    | hecho     | f6ab8d7                     |
-| T6  | S4, S14 (core), S3 (puertos), S15                                | worker                      | 22 → PR 22                    | hecho     | c2e3549 + 965748c           |
-| T7  | S2 (core), S13 (productor + gate)                                | inline after worker failure | 23 → PR 23                    | hecho     | c493c47 + docs follow-up    |
-| T8  | S1 (core), S19 (puerto)                                          | inline after worker failure | 24 → PR 24                    | hecho     | 533e062                     |
-| T9  | S5, S17 (suspend + roles), S7 (puerto), S19 (uso)                | inline after worker failure | 25 → PR 25                    | hecho     | 7e1373d + 3e7357d           |
-| T10 | S18 (contexto del guard)                                         | inline                      | 26 → PR 26                    | hecho     | 23b10d3 + e97f98d + 5cf4a13 |
-| T11 | S18, S6                                                          | inline                      | 27 → PR 27                    | hecho     | 3af5673 + 0b20b68 + 955e036 |
-| T12 | S5, S7, S17 (roles en invitación)                                | inline                      | 28 → PR 28                    | hecho     | 5b31019 + 6f7bd29           |
-| T13 | S1 (test), S2 (SQL), S3, S6, S7 (SQL+índice), S14 (FK), S19, S20 | worker                      | 30 → PR 30                    | pendiente | —                           |
-| T14 | todos                                                            | inline                      | rebase + push por slice       | pendiente | —                           |
-| T15 | todos                                                            | inline                      | verificación final de la pila | pendiente | —                           |
+| ID  | S#                                                    | Ruta                        | Slice (wt/identity-N → PR)    | Estado    | Commit                      |
+| --- | ----------------------------------------------------- | --------------------------- | ----------------------------- | --------- | --------------------------- |
+| T1  | S8, S21                                               | inline                      | 14 → PR 14                    | hecho     | b0d3329 + 2a6e8ea           |
+| T2  | S17 (actor remove)                                    | inline                      | 15 → PR 15                    | hecho     | 5ac1e7c + 7827734           |
+| T3  | S10                                                   | inline                      | 18 → PR 18                    | hecho     | 1899933                     |
+| T4  | S9, S16, S15 (dominio)                                | worker                      | 19 → PR 19                    | hecho     | d9bae00                     |
+| T5  | S11, S12, S15 (puertos)                               | worker                      | 20 → PR 20                    | hecho     | f6ab8d7                     |
+| T6  | S4, S14 (core), S3 (puertos), S15                     | worker                      | 22 → PR 22                    | hecho     | c2e3549 + 965748c           |
+| T7  | S2 (core), S13 (productor + gate)                     | inline after worker failure | 23 → PR 23                    | hecho     | c493c47 + docs follow-up    |
+| T8  | S1 (core), S19 (puerto)                               | inline after worker failure | 24 → PR 24                    | hecho     | 533e062                     |
+| T9  | S5, S17 (suspend + roles), S7 (puerto), S19 (uso)     | inline after worker failure | 25 → PR 25                    | hecho     | 7e1373d + 3e7357d           |
+| T10 | S18 (contexto del guard)                              | inline                      | 26 → PR 26                    | hecho     | 23b10d3 + e97f98d + 5cf4a13 |
+| T11 | S18, S6                                               | inline                      | 27 → PR 27                    | hecho     | 3af5673 + 0b20b68 + 955e036 |
+| T12 | S5, S7, S17 (roles en invitación)                     | inline                      | 28 → PR 28                    | hecho     | 5b31019 + 6f7bd29           |
+| T13 | S2 (SQL), S3, S6, S7 (SQL+índice), S14 (FK), S19, S20 | inline                      | 30 → PR 30                    | hecho     | 1fe1cc1 + a996545           |
+| T14 | todos                                                 | inline                      | rebase + push por slice       | pendiente | —                           |
+| T15 | todos                                                 | inline                      | verificación final de la pila | pendiente | —                           |
 
 ## Log
 
@@ -201,3 +201,11 @@ del padre)` para no repetir commits ya absorbidos, y nunca enmascarar exits con 
   vencida contando asiento). Implementación: `InviteMember` valida roles con `requireCompanyRoles`, el
   fake de pendientes filtra por `now` y `seat-fakes` propaga el instante. GREEN 558/558; diff-check,
   lint y format raíz verdes tras renombrar un callback con `no-shadow`. Commit `6f7bd29`; assess pendiente.
+- **L20** — T13 se hizo inline sobre `wt/identity-30`, rebasando eventos, permission sync, sesión expirada y
+  PostgreSQL sobre T12. Implementación: `consumeOnce` atómico, `MembershipInsertion` con `ON CONFLICT`,
+  `UserUnitOfWork.run`, `revoke`/`moveCompany`/`rotate` estrechos, `countPendingByCompany(companyId, now)`,
+  FK compuesta `session (company_id, user_id) -> membership`, índice de invitaciones vigentes, `pretest` de
+  build y gate que falla si `IDENTITY_TEST_DATABASE_URL` está definida pero la base no responde. Core
+  599/599, PostgreSQL 111/111, lint/format/diff-check verdes. Commit `a996545`; assess pendiente. S1 literal
+  (CreateCompany desde solo un usuario) queda como decisión de diseño: el rol owner es host-resuelto y la FK
+  exige que la compañía exista antes; no se cambió la API del slice 24 en este cierre.
