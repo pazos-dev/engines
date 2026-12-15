@@ -2,6 +2,7 @@ import type Article from "../../domain/article/article.js";
 import { decodeArticleCursor, type ArticleCursor } from "../../domain/article/articleCursor.js";
 import type { ArticleCounts, ArticlePage } from "../../domain/article/articleQuery.js";
 import type ArticleRepository from "../../domain/article/articleRepository.js";
+import type CategoryRepository from "../../domain/category/categoryRepository.js";
 import type Compatibility from "../../domain/compatibility/compatibility.js";
 import type { CompatibilityValue } from "../../domain/compatibility/compatibility.js";
 import Equipment from "../../domain/compatibility/compatibilityEquipment.js";
@@ -54,6 +55,14 @@ export interface ArticleSearchInput {
   readonly page?: ArticleSearchPage;
   readonly compatibilities?: ArticleCompatibilityRequest;
   /**
+   * Categoría cuyo subárbol entra: la categoría pedida y todos sus descendientes (S12).
+   *
+   * Ausente significa sin filtro. La aplicación resuelve el subárbol una sola vez y al
+   * puerto de artículo le viaja la lista de ids: el adaptador no conoce la jerarquía. Un
+   * id inexistente no es un error, devuelve una ventana vacía con total 0.
+   */
+  readonly categoryId?: string;
+  /**
    * Conteos pedidos: `"none"` (el default) no cuenta y `"exact"` cuenta y cachea (S7).
    *
    * El default es el que no le cobra la pasada completa a una página que no muestra los
@@ -99,13 +108,18 @@ export const DEFAULT_COUNT_TTL_SECONDS = 30;
  * Consultas de artículo: solo lectura, sin mutar nada.
  *
  * Normaliza la página, llama una sola vez al puerto de artículo y devuelve la
- * ventana con el total del filtro y el del catálogo entero. No lee categorías
- * ni atributos, y devuelve entidades `Article`, sin DTO ni mapper.
+ * ventana con el total del filtro y el del catálogo entero. No lee atributos y
+ * devuelve entidades `Article`, sin DTO ni mapper.
  *
  * También recibe el puerto de compatibilidad porque el llamador pidió **una**
  * respuesta con el artículo y lo que sirve (S24): la alternativa sería una
  * lectura por artículo, que es justo el costo que la spec evita. El puerto se
  * lee una sola vez por página, y sólo si el pedido trae el equipo.
+ *
+ * Cambio de contrato (S12): recibe además el puerto de categorías y lo lee una sola
+ * vez por búsqueda, cuando el pedido trae `categoryId`, para resolver el subárbol. Al
+ * puerto de artículo le pasa `categoryIds` —pertenencia—, así los adaptadores no
+ * conocen la jerarquía y no hay una lectura por descendiente.
  *
  * La caché de conteos es un tercer puerto opcional (S8). Por omisión el motor arma una
  * en el proceso: pedir conteos no puede pagar la pasada completa en cada página.
@@ -113,15 +127,18 @@ export const DEFAULT_COUNT_TTL_SECONDS = 30;
 export default class ArticleQueries {
   private readonly _articleRepository: ArticleRepository;
   private readonly _compatibilityRepository: CompatibilityRepository;
+  private readonly _categoryRepository: CategoryRepository;
   private readonly _countCache: ArticleSearchCountCacheOptions | null;
 
   constructor(
     articleRepository: ArticleRepository,
     compatibilityRepository: CompatibilityRepository,
+    categoryRepository: CategoryRepository,
     countCache?: ArticleSearchCountCacheOptions | null,
   ) {
     this._articleRepository = articleRepository;
     this._compatibilityRepository = compatibilityRepository;
+    this._categoryRepository = categoryRepository;
     // Sin caché explícita el motor cachea en el proceso: pedir conteos no puede costar
     // la pasada completa en cada página (S8). `null` la apaga.
     this._countCache =
@@ -144,7 +161,10 @@ export default class ArticleQueries {
     const cursor = this.cursorOf(input.page?.cursor, tokens);
     const counts = input.counts ?? "none";
     const offset = this.offsetOf(page.offset, cursor);
-    const key = countCacheKeyOf(tokens);
+    // El subárbol se resuelve una sola vez por búsqueda y viaja como pertenencia (S12):
+    // los adaptadores no conocen la jerarquía ni hay una lectura por descendiente.
+    const categoryIds = await this.categoryIdsOf(input.categoryId);
+    const key = countCacheKeyOf(tokens, input.categoryId);
     // Sin conteos pedidos no hay nada que cachear; con ellos, la caché puede
     // ahorrarse la pasada completa (S7, S8).
     const cached = counts === "exact" ? await this.readCounts(key) : null;
@@ -152,6 +172,8 @@ export default class ArticleQueries {
     const found = await this._articleRepository.search({
       // `text` se omite cuando no vino: ausente es "todos", no vacío.
       ...(input.text === undefined ? {} : { text: input.text }),
+      // Sin `categoryId` la clave no viaja: ausente es "todas las categorías".
+      ...(categoryIds === undefined ? {} : { categoryIds }),
       offset,
       limit: page.limit,
       ...(cursor === null ? {} : { cursor }),
@@ -175,6 +197,25 @@ export default class ArticleQueries {
       nextCursor: found.nextCursor,
       hasMore: found.nextCursor !== null,
     };
+  }
+
+  /**
+   * Los ids del subárbol pedido, o `undefined` si la búsqueda no filtró por categoría.
+   *
+   * Una sola lectura del puerto de categorías: la categoría pedida y todos sus
+   * descendientes, sin tope de profundidad. Un id que no existe no es un error —el
+   * puerto devuelve una lista vacía—, así que la ventana queda vacía con total 0 (S12).
+   */
+  private async categoryIdsOf(
+    categoryId: string | undefined,
+  ): Promise<readonly string[] | undefined> {
+    if (categoryId === undefined) {
+      return undefined;
+    }
+
+    const subtree = await this._categoryRepository.findSubtree(categoryId);
+
+    return subtree.map((category) => category.id);
   }
 
   /**

@@ -535,3 +535,119 @@ describe("InMemoryArticleRepository: revisión por artículo (S2-S4, S6)", () =>
     expect((await repository.findByVariantSku("SKU-2"))?.id).toBe("p-2");
   });
 });
+
+/** Un artículo de la categoría pedida: el filtro por subárbol sólo mira el id. */
+const articleInCategory = (id: string, name: string, categoryId: string): Article =>
+  new Article({
+    id,
+    name,
+    category: new Category(categoryId, categoryId, []),
+    attributes: [],
+    values: [],
+    variants: varianteBase(name, `SKU-${id}`),
+  });
+
+describe("InMemoryArticleRepository: filtro por pertenencia de categoría (S12)", () => {
+  /**
+   * Un artículo por rama: la lista de categorías llega ya resuelta por la
+   * aplicación, así que el adaptador sólo compara ids y no conoce el árbol.
+   */
+  const branches = async (): Promise<InMemoryArticleRepository> =>
+    repositoryWith([
+      articleInCategory("p-disp", "Dispositivo", "cat-disp"),
+      articleInCategory("p-pant", "Pantalla", "cat-pant"),
+      articleInCategory("p-tact", "Táctil", "cat-tact"),
+      articleInCategory("p-otro", "Otro", "cat-otros"),
+    ]);
+
+  it("devuelve sólo los artículos cuya categoría está en la lista", async () => {
+    const repository = await branches();
+
+    const page = await repository.search({
+      categoryIds: ["cat-disp", "cat-pant", "cat-tact"],
+      offset: 0,
+      limit: 20,
+      counts: "exact",
+    });
+
+    expect(idsOf(page)).toEqual(["p-disp", "p-pant", "p-tact"]);
+    expect(page.total).toBe(3);
+    // El catálogo completo no es el filtro: `catalogTotal` sigue contando todo (S7).
+    expect(page.catalogTotal).toBe(4);
+  });
+
+  it("cuenta el filtro completo y no la ventana", async () => {
+    const repository = await branches();
+
+    const page = await repository.search({
+      categoryIds: ["cat-disp", "cat-pant", "cat-tact"],
+      offset: 1,
+      limit: 1,
+      counts: "exact",
+    });
+
+    expect(idsOf(page)).toEqual(["p-pant"]);
+    expect(page.total).toBe(3);
+    expect(page.catalogTotal).toBe(4);
+  });
+
+  it("un arreglo vacío no devuelve ningún artículo y deja el total en cero", async () => {
+    const repository = await branches();
+
+    const page = await repository.search({ categoryIds: [], offset: 0, limit: 20 });
+
+    expect(page.items).toEqual([]);
+    expect(page.total).toBe(0);
+    expect(page.catalogTotal).toBe(4);
+  });
+
+  it("sin categoryIds no filtra: el comportamiento de antes sigue igual", async () => {
+    const repository = await branches();
+
+    const page = await repository.search({ offset: 0, limit: 20 });
+
+    expect(idsOf(page)).toEqual(["p-disp", "p-otro", "p-pant", "p-tact"]);
+    expect(page.total).toBe(4);
+  });
+
+  it("combina la pertenencia con el texto de la búsqueda", async () => {
+    const repository = await branches();
+
+    const inside = await repository.search({
+      text: "pant",
+      categoryIds: ["cat-disp", "cat-pant", "cat-tact"],
+      offset: 0,
+      limit: 20,
+    });
+    const outside = await repository.search({
+      text: "otro",
+      categoryIds: ["cat-disp", "cat-pant", "cat-tact"],
+      offset: 0,
+      limit: 20,
+    });
+
+    expect(idsOf(inside)).toEqual(["p-pant"]);
+    expect(inside.total).toBe(1);
+    expect(outside.items).toEqual([]);
+    expect(outside.total).toBe(0);
+  });
+
+  it("pagina con el cursor sin salir de la lista de categorías", async () => {
+    const repository = await branches();
+    const categoryIds = ["cat-disp", "cat-pant", "cat-tact"];
+
+    const first = await repository.search({ categoryIds, offset: 0, limit: 2 });
+    const second = await repository.search({
+      categoryIds,
+      offset: 0,
+      limit: 2,
+      cursor: { matchScore: null, nameFolded: "pantalla", id: "p-pant" },
+    });
+
+    expect(idsOf(first)).toEqual(["p-disp", "p-pant"]);
+    expect(first.nextCursor).not.toBeNull();
+    // La posición del cursor sigue por nombre e id sobre el subconjunto filtrado.
+    expect(idsOf(second)).toEqual(["p-tact"]);
+    expect(second.nextCursor).toBeNull();
+  });
+});

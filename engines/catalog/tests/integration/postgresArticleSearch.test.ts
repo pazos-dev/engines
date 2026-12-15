@@ -266,6 +266,43 @@ describe("Búsqueda de artículos: lo que sólo PostgreSQL muestra (S1-S5, S7, S
     expect(keyset?.values).toEqual(["disco a02", "p-2", 6]);
   });
 
+  it("el filtro de categoría viaja como un arreglo de pertenencia, no como una consulta por categoría (S12)", async () => {
+    await seed(catalog);
+
+    const single = recordingArticles();
+
+    await single.articles.search({
+      categoryIds: ["cat-cel"],
+      offset: 0,
+      limit: 10,
+      counts: "exact",
+    });
+
+    const filtered = recordingArticles();
+
+    await filtered.articles.search({
+      categoryIds: ["cat-cel", "cat-pant", "cat-tact"],
+      offset: 0,
+      limit: 10,
+      counts: "exact",
+    });
+
+    // Las mismas sentencias con una categoría que con tres: no hay una consulta por
+    // cada id del subárbol.
+    expect(filtered.calls).toHaveLength(single.calls.length);
+
+    // La ventana y el conteo llevan el filtro; la lista entera viaja en un parámetro.
+    const carrying = filtered.calls.filter(
+      (call) =>
+        call.text.includes("_articles.articles") && call.text.includes("category_id = any("),
+    );
+
+    expect(carrying).toHaveLength(2);
+    for (const call of carrying) {
+      expect(call.values).toContainEqual(["cat-cel", "cat-pant", "cat-tact"]);
+    }
+  });
+
   it("instala pg_trgm y crea el índice trigram con el opclass cualificado (S9)", async () => {
     const extension = await harness.pool.query<{ schema: string }>(
       `select n.nspname as schema

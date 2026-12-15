@@ -19,6 +19,14 @@ export type ArticleCounts = "none" | "exact";
 export interface ArticleFilter {
   /** Texto a buscar en el nombre; ausente significa todos. */
   readonly text?: string;
+  /**
+   * Categorías cuyos artículos entran: la lista la resuelve la aplicación (S12).
+   *
+   * Es una pertenencia y no un árbol: el adaptador compara la categoría guardada del
+   * artículo contra estos ids y no conoce la jerarquía. Ausente significa sin filtro;
+   * una lista vacía no coincide con ningún artículo.
+   */
+  readonly categoryIds?: readonly string[];
   readonly offset: number;
   readonly limit: number;
   /** Posición desde donde seguir; con cursor, el desplazamiento no se aplica (S4). */

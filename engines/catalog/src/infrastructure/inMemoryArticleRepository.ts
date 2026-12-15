@@ -204,11 +204,16 @@ export default class InMemoryArticleRepository implements ArticleRepository {
     const tokens = searchTokens(filter.text);
     const counts = filter.counts ?? "exact";
     const cursor = filter.cursor ?? null;
+    // La pertenencia llega resuelta por la aplicación: el adaptador compara ids y no
+    // conoce la jerarquía. Ausente es sin filtro; vacía no coincide con ninguno (S12).
+    const allowed = filter.categoryIds;
 
     // Con un solo token el score no discrimina: se ordena por nombre (S3, enmendada).
     const scoreOrder = ordersByMatchScore(tokens);
     // Un solo plegado por artículo: el filtro, el score y el orden reusan la clave.
     const matched: MatchedArticle[] = [...this.stored.values()]
+      // El filtro de categoría va antes de ordenar, paginar y contar (S12).
+      .filter(({ article }) => allowed === undefined || allowed.includes(article.categoryId))
       .map(({ article }) => matchOf(article, tokens))
       // Algún token alcanza para entrar; sin tokens entran todos (S2).
       .filter((entry) => tokens.length === 0 || entry.score > 0)

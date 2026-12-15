@@ -24,10 +24,27 @@ export interface ArticleSearchCountCacheOptions {
 }
 
 /**
+ * El separador entre el filtro de categoría y los tokens de la clave.
+ *
+ * No aparece en un id ni en un token plegado, así que dos búsquedas distintas no
+ * pueden armar la misma clave por concatenación.
+ */
+const KEY_SEPARATOR = "\u0000";
+
+/**
  * La clave de una búsqueda: sus tokens ordenados alfabéticamente (S8).
  *
  * El score no depende del orden en que llegaron los tokens, así que "dis a15" y
  * "a15 dis" son la misma entrada. Tampoco dependen de la clave el cursor ni la
  * ventana: la misma entrada sirve para todas las páginas del mismo texto.
+ *
+ * El filtro de categoría sí entra en la clave (S12): dos subárboles con el mismo texto
+ * tienen totales distintos y una entrada no puede responder por la otra. Se guarda el
+ * id pedido, no la lista de descendientes, y la clave sin categoría queda igual que
+ * siempre.
  */
-export const countCacheKeyOf = (tokens: readonly string[]): string => tokens.toSorted().join(" ");
+export const countCacheKeyOf = (tokens: readonly string[], categoryId?: string): string => {
+  const text = tokens.toSorted().join(" ");
+
+  return categoryId === undefined ? text : `category:${categoryId}${KEY_SEPARATOR}${text}`;
+};

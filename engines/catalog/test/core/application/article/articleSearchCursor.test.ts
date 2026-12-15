@@ -10,6 +10,7 @@ import type ArticleRepository from "../../../../src/core/domain/article/articleR
 import type { ArticleState } from "../../../../src/core/domain/article/articleRepository.js";
 import Category from "../../../../src/core/domain/category/category.js";
 import InMemoryArticleRepository from "../../../../src/infrastructure/inMemoryArticleRepository.js";
+import InMemoryCategoryRepository from "../../../../src/infrastructure/inMemoryCategoryRepository.js";
 import InMemoryCompatibilityRepository from "../../../../src/infrastructure/inMemoryCompatibilityRepository.js";
 
 /** La categoría de los artículos de prueba: la búsqueda no la mira. */
@@ -105,7 +106,12 @@ const scenarioWith = async (seeds: readonly Article[]): Promise<Scenario> => {
 
   return {
     repository,
-    queries: new ArticleQueries(repository, new InMemoryCompatibilityRepository()),
+    // Sin `categoryId` en el pedido el puerto de categorías no se lee (S12).
+    queries: new ArticleQueries(
+      repository,
+      new InMemoryCompatibilityRepository(),
+      new InMemoryCategoryRepository(),
+    ),
   };
 };
 

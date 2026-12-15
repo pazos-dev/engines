@@ -4,6 +4,11 @@ import { InvalidPageError } from "../../../../src/core/application/shared/invali
 import ArticleQueries from "../../../../src/core/application/article/articleQueries.js";
 import type { ArticleSearchResult } from "../../../../src/core/application/article/articleQueries.js";
 import Category from "../../../../src/core/domain/category/category.js";
+import type {
+  CategoryFilter,
+  CategoryPage,
+} from "../../../../src/core/domain/category/categoryQuery.js";
+import type CategoryRepository from "../../../../src/core/domain/category/categoryRepository.js";
 import Article from "../../../../src/core/domain/article/article.js";
 import type ArticleRepository from "../../../../src/core/domain/article/articleRepository.js";
 import type { ArticleState } from "../../../../src/core/domain/article/articleRepository.js";
@@ -19,6 +24,7 @@ import Compatibility, {
 import { InvalidCompatibilityError } from "../../../../src/core/domain/compatibility/compatibilityErrors.js";
 import type CompatibilityRepository from "../../../../src/core/domain/compatibility/compatibilityRepository.js";
 import InMemoryArticleRepository from "../../../../src/infrastructure/inMemoryArticleRepository.js";
+import InMemoryCategoryRepository from "../../../../src/infrastructure/inMemoryCategoryRepository.js";
 import InMemoryCompatibilityRepository from "../../../../src/infrastructure/inMemoryCompatibilityRepository.js";
 
 /** La categoría que comparten los artículos de la consulta. */
@@ -75,8 +81,72 @@ const scenario = async (seeds: readonly Seed[]): Promise<Scenario> => {
   return {
     repository,
     compatibility,
-    queries: new ArticleQueries(repository, compatibility),
+    // Sin `categoryId` en el pedido el puerto de categorías no se lee (S12).
+    queries: new ArticleQueries(repository, compatibility, new InMemoryCategoryRepository()),
     articles,
+  };
+};
+
+/**
+ * La jerarquía del filtro por subárbol: una raíz con dos ramas y una nieta.
+ *
+ *   Dispositivos ─ Pantallas ─ Pantallas táctiles
+ *                └ Auriculares
+ *   Otros
+ *   Vacía (existe y no tiene artículos)
+ */
+const hierarchy = async (): Promise<InMemoryCategoryRepository> => {
+  const categories = new InMemoryCategoryRepository();
+
+  await categories.save(new Category("cat-disp", "Dispositivos", []));
+  await categories.save(new Category("cat-pant", "Pantallas", [], { parentId: "cat-disp" }));
+  await categories.save(
+    new Category("cat-tact", "Pantallas táctiles", [], { parentId: "cat-pant" }),
+  );
+  await categories.save(new Category("cat-auri", "Auriculares", [], { parentId: "cat-disp" }));
+  await categories.save(new Category("cat-otros", "Otros", []));
+  await categories.save(new Category("cat-vacia", "Vacía", []));
+
+  return categories;
+};
+
+/** Un artículo de la jerarquía: el filtro sólo mira la categoría que guarda. */
+interface TreeSeed extends Seed {
+  readonly categoryId: string;
+}
+
+const articleIn = (seed: TreeSeed): Article =>
+  new Article({
+    id: seed.id,
+    name: seed.name,
+    category: new Category(seed.categoryId, seed.categoryId, []),
+    attributes: [],
+    values: [],
+    variants: varianteBase(seed.name),
+  });
+
+/** El motor y el adaptador reales sobre la jerarquía de categorías. */
+interface TreeScenario {
+  categories: InMemoryCategoryRepository;
+  repository: InMemoryArticleRepository;
+  queries: ArticleQueries;
+}
+
+const treeScenario = async (
+  seeds: readonly TreeSeed[],
+  given?: InMemoryCategoryRepository,
+): Promise<TreeScenario> => {
+  const categories = given ?? (await hierarchy());
+  const repository = new InMemoryArticleRepository();
+
+  for (const seed of seeds) {
+    await repository.insert(articleIn(seed));
+  }
+
+  return {
+    categories,
+    repository,
+    queries: new ArticleQueries(repository, new InMemoryCompatibilityRepository(), categories),
   };
 };
 
@@ -434,7 +504,7 @@ describe("ArticleQueries", () => {
     const inner = new InMemoryCompatibilityRepository();
     await declare(inner, "c-1", "p-1", "include", []);
     const counting = new CountingCompatibilityRepository(inner);
-    const queries = new ArticleQueries(articles, counting);
+    const queries = new ArticleQueries(articles, counting, new InMemoryCategoryRepository());
 
     const result = await queries.search({});
 
@@ -500,7 +570,7 @@ describe("ArticleQueries", () => {
       await declare(inner, `c-${seed.id}`, seed.id, "include", []);
     }
     const counting = new CountingCompatibilityRepository(inner);
-    const queries = new ArticleQueries(articles, counting);
+    const queries = new ArticleQueries(articles, counting, new InMemoryCategoryRepository());
 
     const result = await queries.search({
       page: { limit: 5 },
@@ -516,7 +586,11 @@ describe("ArticleQueries", () => {
     await seeded(articles, [{ id: "p-1", name: "Pantalla A02" }]);
     const countingArticles = new CountingArticleRepository(articles);
     const counting = new CountingCompatibilityRepository(new InMemoryCompatibilityRepository());
-    const queries = new ArticleQueries(countingArticles, counting);
+    const queries = new ArticleQueries(
+      countingArticles,
+      counting,
+      new InMemoryCategoryRepository(),
+    );
 
     const rejection = await rejectionOf(() =>
       queries.search({
@@ -556,5 +630,190 @@ describe("ArticleQueries", () => {
     expect(result.catalogTotal).toBe(25);
     expect(result.offset).toBe(20);
     expect(result.limit).toBe(20);
+  });
+});
+
+/**
+ * Cuenta las lecturas del subárbol y delega en el adaptador real.
+ *
+ * El subárbol se resuelve una sola vez por búsqueda: una lectura por descendiente
+ * sería el N+1 que la spec evita (S12).
+ */
+class CountingCategoryRepository implements CategoryRepository {
+  private readonly _inner: InMemoryCategoryRepository;
+  private _findSubtreeCalls = 0;
+
+  constructor(inner: InMemoryCategoryRepository) {
+    this._inner = inner;
+  }
+
+  get findSubtreeCalls(): number {
+    return this._findSubtreeCalls;
+  }
+
+  async findById(id: string): Promise<Category | null> {
+    return this._inner.findById(id);
+  }
+
+  async save(category: Category): Promise<void> {
+    await this._inner.save(category);
+  }
+
+  async remove(id: string): Promise<void> {
+    await this._inner.remove(id);
+  }
+
+  async findSubtree(categoryId: string): Promise<readonly Category[]> {
+    this._findSubtreeCalls += 1;
+
+    return this._inner.findSubtree(categoryId);
+  }
+
+  async search(filter: CategoryFilter): Promise<CategoryPage> {
+    return this._inner.search(filter);
+  }
+}
+
+describe("ArticleQueries: filtro de artículos por subárbol (S12)", () => {
+  /** Un artículo en cada rama del árbol: dos raíces, una hija y una nieta. */
+  const branches = (): readonly TreeSeed[] => [
+    { id: "p-disp", name: "Dispositivo", categoryId: "cat-disp" },
+    { id: "p-pant", name: "Pantalla", categoryId: "cat-pant" },
+    { id: "p-tact", name: "Táctil", categoryId: "cat-tact" },
+    { id: "p-auri", name: "Auricular", categoryId: "cat-auri" },
+    { id: "p-otro", name: "Otro", categoryId: "cat-otros" },
+  ];
+
+  it("devuelve la categoría pedida y todos sus descendientes", async () => {
+    const { queries } = await treeScenario(branches());
+
+    const result = await queries.search({ categoryId: "cat-disp", counts: "exact" });
+
+    // Orden plegado: auricular, dispositivo, pantalla, táctil. "Otro" es otra rama.
+    expect(idsOf(result)).toEqual(["p-auri", "p-disp", "p-pant", "p-tact"]);
+    expect(result.total).toBe(4);
+    expect(result.catalogTotal).toBe(5);
+  });
+
+  it("no trae a la rama hermana ni al padre de la categoría pedida", async () => {
+    const { queries } = await treeScenario(branches());
+
+    const result = await queries.search({ categoryId: "cat-pant", counts: "exact" });
+
+    // La hija entra, la nieta también; el padre y la hermana no.
+    expect(idsOf(result)).toEqual(["p-pant", "p-tact"]);
+    expect(result.total).toBe(2);
+    expect(result.catalogTotal).toBe(5);
+  });
+
+  it("combina el subárbol con el texto de la búsqueda", async () => {
+    const { queries } = await treeScenario(branches());
+
+    const inside = await queries.search({
+      text: "tact",
+      categoryId: "cat-disp",
+      counts: "exact",
+    });
+    const outside = await queries.search({
+      text: "otro",
+      categoryId: "cat-disp",
+      counts: "exact",
+    });
+
+    expect(idsOf(inside)).toEqual(["p-tact"]);
+    expect(inside.total).toBe(1);
+    expect(inside.catalogTotal).toBe(5);
+    // El texto coincide, pero el artículo vive fuera del subárbol.
+    expect(outside.items).toEqual([]);
+    expect(outside.total).toBe(0);
+  });
+
+  it("combina el subárbol con la ventana y conserva el total del filtro", async () => {
+    const { queries } = await treeScenario(branches());
+
+    const result = await queries.search({
+      categoryId: "cat-disp",
+      page: { offset: 1, limit: 2 },
+      counts: "exact",
+    });
+
+    expect(idsOf(result)).toEqual(["p-disp", "p-pant"]);
+    expect(result.offset).toBe(1);
+    expect(result.limit).toBe(2);
+    // El total es el del filtro completo, no el de la ventana (S7).
+    expect(result.total).toBe(4);
+    expect(result.catalogTotal).toBe(5);
+  });
+
+  it("sigue paginando con el cursor sin salir del subárbol", async () => {
+    const { queries } = await treeScenario(branches());
+
+    const first = await queries.search({ categoryId: "cat-disp", page: { limit: 2 } });
+    const second = await queries.search({
+      categoryId: "cat-disp",
+      page: { limit: 2, cursor: first.nextCursor ?? "" },
+    });
+
+    expect(idsOf(first)).toEqual(["p-auri", "p-disp"]);
+    expect(first.hasMore).toBe(true);
+    expect(idsOf(second)).toEqual(["p-pant", "p-tact"]);
+    expect(second.hasMore).toBe(false);
+    expect(second.nextCursor).toBeNull();
+  });
+
+  it("un categoryId inexistente devuelve ventana vacía con total 0 y sin error", async () => {
+    const { queries } = await treeScenario(branches());
+
+    const result = await queries.search({ categoryId: "cat-fantasma", counts: "exact" });
+
+    expect(result.items).toEqual([]);
+    expect(result.total).toBe(0);
+    // El total del catálogo no es el del filtro: sigue contando todo (S7).
+    expect(result.catalogTotal).toBe(5);
+    expect(result.hasMore).toBe(false);
+    expect(result.nextCursor).toBeNull();
+  });
+
+  it("una categoría sin artículos devuelve la ventana vacía con total 0", async () => {
+    const { queries } = await treeScenario(branches());
+
+    const result = await queries.search({ categoryId: "cat-vacia", counts: "exact" });
+
+    expect(result.items).toEqual([]);
+    expect(result.total).toBe(0);
+    expect(result.catalogTotal).toBe(5);
+  });
+
+  it("sin categoryId devuelve todos los artículos, como antes del filtro", async () => {
+    const { queries } = await treeScenario(branches());
+
+    const result = await queries.search({ counts: "exact" });
+
+    expect(idsOf(result)).toEqual(["p-auri", "p-disp", "p-otro", "p-pant", "p-tact"]);
+    expect(result.total).toBe(5);
+  });
+
+  it("resuelve el subárbol una sola vez por búsqueda, sin una lectura por descendiente", async () => {
+    const categories = new CountingCategoryRepository(await hierarchy());
+    const repository = new InMemoryArticleRepository();
+
+    for (const seed of branches()) {
+      await repository.insert(articleIn(seed));
+    }
+
+    const queries = new ArticleQueries(
+      repository,
+      new InMemoryCompatibilityRepository(),
+      categories,
+    );
+
+    await queries.search({ categoryId: "cat-disp", page: { limit: 1 } });
+
+    expect(categories.findSubtreeCalls).toBe(1);
+
+    // Un pedido sin filtro de categoría no lee el puerto de categorías (S12).
+    await queries.search({});
+
+    expect(categories.findSubtreeCalls).toBe(1);
   });
 });

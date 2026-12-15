@@ -168,7 +168,7 @@ export default class PostgresArticleQueries {
       const last = delivered[delivered.length - 1];
       // Los estados salen de la misma foto que la ventana.
       const states = await this.statesOf(delivered.map((row) => row.id));
-      const counted = counts === "exact" ? await this.countOf(tokens) : null;
+      const counted = counts === "exact" ? await this.countOf(tokens, filter) : null;
 
       return {
         // La ventana conserva el orden de la consulta, no el del mapa.
@@ -194,17 +194,21 @@ export default class PostgresArticleQueries {
   }
 
   /**
-   * El SQL de la ventana: tokens, orden por coincidencias y cursor keyset (S2-S5).
+   * El SQL de la ventana: tokens, pertenencia, orden por coincidencias y cursor keyset
+   * (S2-S5, S12).
    *
-   * Los patrones de `LIKE` ocupan los primeros parámetros; después van los del cursor
-   * y al final el límite —y el desplazamiento, cuando no hay cursor—. La comparación
-   * keyset lleva `collate "C"` en los parámetros porque es la colación del índice:
-   * sin ella el planificador no lo usa como rango (S4, L7).
+   * Los patrones de `LIKE` ocupan los primeros parámetros; después va el arreglo de
+   * categorías —si el filtro lo trae—, luego los del cursor y al final el límite —y el
+   * desplazamiento, cuando no hay cursor—. La comparación keyset lleva `collate "C"` en
+   * los parámetros porque es la colación del índice: sin ella el planificador no lo usa
+   * como rango (S4, L7).
    */
   private windowOf(tokens: readonly string[], filter: ArticleFilter): WindowQuery {
     const patterns = tokens.map(likePatternOf);
     const scored = ordersByMatchScore(tokens);
     const params: unknown[] = [...patterns];
+    // Un solo arreglo para todo el subárbol: no hay una consulta por categoría (S12).
+    const categoryAt = this.categoryParamOf(filter, params);
     const keyset =
       filter.cursor === undefined ? [] : [this.keysetOf(filter.cursor, scored, params)];
     const limitAt = params.length + 1;
@@ -218,7 +222,7 @@ export default class PostgresArticleQueries {
 
     const text = [
       `select id, name_folded, match_score`,
-      `  from (${this.matchedOf(patterns)}) matched`,
+      `  from (${this.matchedOf(patterns, categoryAt)}) matched`,
       ...(keyset.length === 0 ? [] : [` where ${keyset[0]}`]),
       ` order by ${scored ? "match_score desc, " : ""}name_folded collate "C", id collate "C"`,
       ` limit $${limitAt}${offsetAt === null ? "" : ` offset $${offsetAt}`}`,
@@ -228,23 +232,51 @@ export default class PostgresArticleQueries {
   }
 
   /**
-   * La subconsulta que filtra por tokens y calcula `match_score` (S2, S3).
+   * El parámetro del filtro de pertenencia, si el filtro lo trae (S12).
    *
-   * Sin tokens no hay subconsulta que valga: el score es cero y entran todos. Con
-   * tokens, el `or` de los `LIKE` es la semántica de la búsqueda y el índice trigram
-   * la acelera; el score cuenta cuántos de esos `or` coincidieron.
+   * La lista de categorías viaja entera en un solo `text[]`: el adaptador no conoce el
+   * árbol, así que no expande el subárbol en consultas. Devuelve la posición del
+   * parámetro para poder nombrarlo en cada sentencia, o `null` si no hay filtro.
    */
-  private matchedOf(patterns: readonly string[]): string {
+  private categoryParamOf(filter: ArticleFilter, params: unknown[]): number | null {
+    if (filter.categoryIds === undefined) {
+      return null;
+    }
+
+    params.push(filter.categoryIds);
+
+    return params.length;
+  }
+
+  /**
+   * La subconsulta que filtra por tokens, pertenencia y calcula `match_score` (S2, S3,
+   * S12).
+   *
+   * Sin tokens no hay subconsulta que valga: el score es cero y entran todos los que
+   * pasen la pertenencia. Con tokens, el `or` de los `LIKE` es la semántica de la
+   * búsqueda y el índice trigram la acelera; el score cuenta cuántos de esos `or`
+   * coincidieron. Sin filtro de categoría la sentencia es la de siempre, sin paréntesis
+   * extra.
+   */
+  private matchedOf(patterns: readonly string[], categoryAt: number | null): string {
+    const membership = categoryAt === null ? [] : [`category_id = any($${categoryAt}::text[])`];
+
     if (patterns.length === 0) {
-      return `select id, name_folded, 0::int as match_score from ${this.own}.articles`;
+      return [
+        `select id, name_folded, 0::int as match_score from ${this.own}.articles`,
+        ...(membership.length === 0 ? [] : [`       where ${membership[0]}`]),
+      ].join("\n");
     }
 
     const score = patterns.map((_, index) => `(name_folded like $${index + 1})::int`).join(" + ");
     const any = patterns.map((_, index) => `name_folded like $${index + 1}`).join(" or ");
+    // El `or` de los tokens se agrupa antes de sumar la pertenencia: sin paréntesis el
+    // `and` se comería sólo el último `like`.
+    const condition = membership.length === 0 ? any : `(${any}) and ${membership[0]}`;
 
     return [
       `select id, name_folded, (${score})::int as match_score from ${this.own}.articles`,
-      `       where ${any}`,
+      `       where ${condition}`,
     ].join("\n");
   }
 
@@ -272,23 +304,35 @@ export default class PostgresArticleQueries {
   }
 
   /**
-   * Los dos conteos en una sola pasada, sin la ventana (S7).
+   * Los dos conteos en una sola pasada, sin la ventana (S7, S12).
    *
-   * Sin filtro los dos totales valen lo mismo; con filtro, el del catálogo es el total
-   * de la misma pasada. Esta consulta es justo la que `counts: "none"` evita.
+   * Sin filtro de categoría los dos totales valen lo mismo; con texto o con subárbol,
+   * el del catálogo sigue siendo el total de todas las filas. Esta consulta es justo la
+   * que `counts: "none"` evita. La pertenencia viaja en un solo arreglo, igual que en la
+   * ventana: no hay una pasada por categoría.
    */
-  private async countOf(tokens: readonly string[]): Promise<CountRow> {
+  private async countOf(tokens: readonly string[], filter: ArticleFilter): Promise<CountRow> {
     const patterns = tokens.map(likePatternOf);
     const any = patterns.map((_, index) => `name_folded like $${index + 1}`).join(" or ");
+    const params: unknown[] = [...patterns];
+    const categoryAt = this.categoryParamOf(filter, params);
+    // El `or` de los tokens se agrupa antes de sumar la pertenencia (S12).
+    const condition =
+      categoryAt === null
+        ? any
+        : [
+            ...(patterns.length === 0 ? [] : [`(${any})`]),
+            `category_id = any($${categoryAt}::text[])`,
+          ].join(" and ");
 
     const { rows } = await this.session.query<CountRow>(
       `select count(*)::int as catalog_total,${
-        patterns.length === 0
+        condition === ""
           ? " count(*)::int as total"
-          : ` count(*) filter (where ${any})::int as total`
+          : ` count(*) filter (where ${condition})::int as total`
       }
          from ${this.own}.articles`,
-      patterns,
+      params,
     );
 
     return rows[0] ?? { total: 0, catalog_total: 0 };
