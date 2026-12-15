@@ -3,6 +3,18 @@ import type { CompanyId, PermissionKey, RoleId } from "../../domain/shared/index
 import type { PermissionSyncPlan, StoredPermissionRow } from "./sync-plan.js";
 
 /**
+ * Los roles de una membresia, leidos por compania (D27, D35).
+ *
+ * Es lo unico que la resolucion de permisos necesita de un repositorio de roles, y por eso es un puerto
+ * aparte: los casos de uso que entregan roles —el alta de un miembro, una invitacion— ya tienen su
+ * propia lectura minima (`CompanyRoleReader`), y resolver los permisos del actor no deberia obligarlos a
+ * cargar un `RoleRepository` entero. `RoleRepository` lo satisface sin adaptador extra.
+ */
+export interface RolePermissionReader {
+  findByIds(companyId: CompanyId, roleIds: readonly RoleId[]): Promise<readonly Role[]>;
+}
+
+/**
  * Los roles de una compania (D17, S6, S13).
  *
  * Un rol pertenece siempre a una compania, asi que **toda** lectura dice de que compania esta
@@ -25,7 +37,7 @@ import type { PermissionSyncPlan, StoredPermissionRow } from "./sync-plan.js";
  * baja sigue apuntando al rol y la clave foranea compuesta de D35 sigue ahi: borrar el rol romperia esa
  * fila. El adaptador lo resuelve con un `COUNT` (T14), no trayendo filas para contarlas (L11).
  */
-export interface RoleRepository {
+export interface RoleRepository extends RolePermissionReader {
   listByCompany(companyId: CompanyId): Promise<readonly Role[]>;
 
   findById(companyId: CompanyId, roleId: RoleId): Promise<Role | null>;

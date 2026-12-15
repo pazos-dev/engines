@@ -4,6 +4,8 @@ import {
   OwnershipError,
 } from "../../domain/membership/index.js";
 import type { CompanyId, MembershipId, RoleId } from "../../domain/shared/index.js";
+import type { ActorReference } from "../authorization/actor-context.js";
+import { ActorContextError } from "../authorization/errors.js";
 import type { MembershipRepository } from "./ports.js";
 
 /**
@@ -47,6 +49,31 @@ export function requireMembership(
 
   if (membership === undefined) {
     throw OwnershipError.unknownMembership(membershipId);
+  }
+
+  return membership;
+}
+
+/**
+ * La membresia que el actor declaro, adentro de la coleccion de la compania (A2).
+ *
+ * Es la contracara de `resolveActorContext` para los caminos que no leen permisos: suspender, dar de
+ * baja y transferir solo necesitan saber **quien** actua y que esa membresia sea suya. La coleccion se
+ * cargo con el bloqueo tomado, asi que lo que se valida es el estado de hoy y no el de la request.
+ *
+ * El `userId` se compara a proposito: sin eso, un host con un bug de identificadores daria de baja o
+ * transferiria en nombre de otra persona con solo pasar su id de membresia. Que la membresia este
+ * activa lo deciden las reglas del ownership, que son las que ya tenian el desenlace con nombre
+ * (`InactiveActorError`); repetirlo aca seria una segunda definicion de lo mismo.
+ */
+export function requireActorMembership(
+  collection: CompanyMemberships,
+  actor: ActorReference,
+): Membership {
+  const membership = requireMembership(collection, actor.membershipId);
+
+  if (!membership.userId.equals(actor.userId)) {
+    throw ActorContextError.membershipMismatch();
   }
 
   return membership;

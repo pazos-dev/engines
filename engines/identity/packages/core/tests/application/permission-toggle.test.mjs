@@ -2,7 +2,18 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { GetEffectivePermissions, PermissionManagementError } from "../../dist/index.js";
-import { ADMIN_USER, aWorld, CATALOG, COMPANY, OTHER_COMPANY, READER_ROLE } from "./role-world.mjs";
+import { buildMembership } from "./company-fakes.mjs";
+import { buildRole } from "./authorization-fakes.mjs";
+import {
+  ADMIN_USER,
+  aWorld,
+  CATALOG,
+  COMPANY,
+  OTHER_COMPANY,
+  READER_ROLE,
+  standardMemberships,
+  standardRoles,
+} from "./role-world.mjs";
 
 async function rejectsWith(promise, name) {
   await assert.rejects(promise, (error) => {
@@ -105,9 +116,32 @@ test("enablePermission refuses a key the catalog does not register", async () =>
 });
 
 test("a disabled key in one company does not reach another one", async () => {
-  const world = aWorld();
+  const world = aWorld({
+    roles: [
+      ...standardRoles(),
+      buildRole({
+        id: "r-other",
+        companyId: OTHER_COMPANY,
+        name: "owner",
+        permissionKeys: ["inventory.stock.read"],
+      }),
+    ],
+    memberships: [
+      ...standardMemberships(),
+      buildMembership({
+        id: "m-9",
+        companyId: OTHER_COMPANY,
+        userId: "user-9",
+        roleIds: ["r-other"],
+      }),
+    ],
+  });
 
-  await world.disable({ permissionKey: "inventory.stock.read", companyId: OTHER_COMPANY });
+  await world.disable({
+    permissionKey: "inventory.stock.read",
+    companyId: OTHER_COMPANY,
+    actorUserId: "user-9",
+  });
 
   assert.deepEqual(world.companyPermissions.disabled({ value: COMPANY }), []);
   assert.equal((await resolve(world)).permissions.has("inventory.stock.read"), true);

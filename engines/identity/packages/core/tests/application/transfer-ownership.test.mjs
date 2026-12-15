@@ -25,8 +25,8 @@ function setup(memberships = []) {
     TransferOwnership.execute(world.memberships, world.unitOfWork, world.clock, {
       companyId: COMPANY,
       ownerRoleId: OWNER_ROLE,
-      fromMembershipId: "membership-1",
       toMembershipId: "membership-2",
+      actor: { companyId: COMPANY, userId: "user-1", membershipId: "membership-1" },
       ...input,
     });
 
@@ -135,7 +135,10 @@ test("transferOwnership refuses an actor who is not an active owner", async () =
   ]);
 
   await rejectsWith(
-    world.transfer({ fromMembershipId: "membership-1", toMembershipId: "membership-3" }),
+    world.transfer({
+      toMembershipId: "membership-3",
+      actor: { companyId: COMPANY, userId: "user-1", membershipId: "membership-1" },
+    }),
     "OwnershipTransferRequiresOwnerError",
   );
   assert.equal(world.memberships.calls.update, 0);

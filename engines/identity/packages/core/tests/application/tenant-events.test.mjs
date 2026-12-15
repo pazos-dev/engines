@@ -5,11 +5,12 @@ import {
   AddMember,
   CreateCompany,
   LeaveCompany,
+  PermissionCatalog,
   RemoveMember,
   SuspendCompany,
   TransferOwnership,
 } from "../../dist/index.js";
-import { createRoleRepository } from "./authorization-fakes.mjs";
+import { createCompanyPermissionRepository, createRoleRepository } from "./authorization-fakes.mjs";
 import {
   buildCompany,
   buildMembership,
@@ -32,6 +33,10 @@ import { createPendingInvitationReader, createSeatLimitReader } from "./seat-fak
 const COMPANY = "company-1";
 const OWNER_ROLE = "r-owner";
 const NOW = new Date("2024-05-01T00:00:00.000Z");
+const CATALOG = new PermissionCatalog([{ key: "inventory.stock.read" }]);
+
+/** El actor de estas pruebas: el owner de la compania, con su membresia y su usuario (A2). */
+const OWNER_ACTOR = { companyId: COMPANY, userId: "user-1", membershipId: "membership-1" };
 
 function setup({ companies = [], memberships = [], maxUsers = 10 } = {}) {
   const journal = [];
@@ -45,6 +50,8 @@ function setup({ companies = [], memberships = [], maxUsers = 10 } = {}) {
     roles: createRoleRepository(),
     users: createUserRepository([buildUser()]),
     roleReader: createRoleReader(),
+    companyPermissions: createCompanyPermissionRepository(),
+    catalog: CATALOG,
     unitOfWork: createCompanyUnitOfWork({ journal }),
     seats: createSeatLimitReader(maxUsers, { journal }),
     invitations: createPendingInvitationReader(0, { journal }),
@@ -121,10 +128,18 @@ test("addMember returns a MemberJoined event for the membership it wrote", async
     world.roleReader,
     world.seats,
     world.invitations,
+    world.companyPermissions,
+    world.catalog,
     world.unitOfWork,
     world.ids,
     world.clock,
-    { companyId: COMPANY, userId: "user-new", roleIds: ["r-member"] },
+    {
+      companyId: COMPANY,
+      ownerRoleId: OWNER_ROLE,
+      userId: "user-new",
+      roleIds: ["r-member"],
+      actor: OWNER_ACTOR,
+    },
   );
   const event = onlyEvent(events);
 
@@ -147,7 +162,7 @@ test("removeMember returns a MemberRemoved event for the membership it removed",
       companyId: COMPANY,
       ownerRoleId: OWNER_ROLE,
       membershipId: "membership-2",
-      actorMembershipId: "membership-1",
+      actor: OWNER_ACTOR,
     },
   );
   const event = onlyEvent(events);
@@ -189,8 +204,8 @@ test("transferOwnership returns OwnershipTransferred with both ends of the hando
     {
       companyId: COMPANY,
       ownerRoleId: OWNER_ROLE,
-      fromMembershipId: "membership-1",
       toMembershipId: "membership-2",
+      actor: OWNER_ACTOR,
     },
   );
   const event = onlyEvent(events);

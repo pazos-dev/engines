@@ -1,4 +1,5 @@
 import { Invitation } from "../../domain/invitation/index.js";
+import type { PermissionCatalog } from "../../domain/permission/index.js";
 import {
   CompanyId,
   Email,
@@ -14,17 +15,24 @@ import type {
   PendingInvitationReader,
   SeatLimitReader,
 } from "../company/index.js";
-import { requireCompanyRoles } from "../company/role-lookup.js";
+import { requireCompanyRoles, requireInvitableRoles } from "../company/role-lookup.js";
+import type { ActorContextPorts, ActorContextProps } from "../authorization/actor-context.js";
+import { resolveActorContext } from "../authorization/actor-context.js";
+import type { CompanyPermissionRepository } from "../authorization/ports.js";
 import { IdentityEvents } from "../shared/index.js";
 import type { Clock, IdentityEvent, IdGenerator, TokenGenerator } from "../shared/index.js";
 import type { InvitationRepository } from "./ports.js";
 
-/** Lo que pide el host: a que correo se invita y con que roles entra al aceptar. */
+/** Lo que pide el host: a que correo se invita y con que roles entra al aceptar (A2). */
 export interface InviteMemberInput {
   readonly companyId: string;
+  /** El rol `owner` de la compania, por id: una invitacion no entrega el gobierno (A3, S9). */
+  readonly ownerRoleId: string;
   readonly email: string;
   /** Los roles que recibe la membresia al aceptar (S19, D27). El motor no agrega ninguno (D23). */
   readonly roleIds: readonly string[];
+  /** Quien invita: se resuelve y se verifica adentro del bloqueo (A2). */
+  readonly actor: ActorContextProps;
 }
 
 /**
@@ -46,7 +54,7 @@ export interface InviteMemberResult {
 }
 
 /**
- * Invitar a una compania existente (S5, S15, D16, D19, D40).
+ * Invitar a una compania existente (S5, S15, A2, A3, D16, D19, D40).
  *
  * Es la mutacion que **reserva** un asiento, asi que obedece D16 al pie de la letra:
  *
@@ -55,13 +63,18 @@ export interface InviteMemberResult {
  * 2. Se abre la unidad de trabajo bloqueada por la compania (`runLocked`). Contar afuera —aunque sea
  *    adentro de una transaccion— deja que dos invitaciones simultaneas lean el mismo numero y entren
  *    las dos.
- * 3. Adentro se valida que cada rol pedido exista en la compania (S17, D35), con la misma regla del
- *    alta directa (S5), antes de reservar asientos o emitir un token.
- * 4. Se lee `maxUsers` y recien despues se cuentan los asientos: activas + suspendidas +
+ * 3. Adentro se resuelve el actor (A2) y se valida que cada rol pedido exista en la compania (S17,
+ *    D35), con la misma regla del alta directa (S5), antes de reservar asientos o emitir un token.
+ * 4. **A2/A3/D23**: el actor no invita con roles que no alcanza. Las claves de cada rol tienen que
+ *    estar dentro de las suyas, y el rol `owner` no se invita nunca: el invitado todavia no es nadie en
+ *    la compania y su aceptacion no pasa por ninguna regla del ownership —ni la transferencia ni el
+ *    ultimo owner activo—, asi que el gobierno se entrega sobre una membresia que existe (T11 persiste
+ *    quien invito; hasta entonces la respuesta segura es que no).
+ * 5. Se lee `maxUsers` y recien despues se cuentan los asientos: activas + suspendidas +
  *    invitaciones pendientes y vigentes en `now` (S7, D19, D26). La reserva de la que se esta emitiendo
  *    todavia no esta en el conteo, que es lo correcto: el asiento que esta invitacion va a ocupar es el
  *    que se esta preguntando si existe.
- * 5. Recien entonces se emite el token, se arma la `Invitation` con `INVITATION_TTL_MS` y se escribe.
+ * 6. Recien entonces se emite el token, se arma la `Invitation` con `INVITATION_TTL_MS` y se escribe.
  *    El dominio recibe el **hash**; el crudo se devuelve al host y no se guarda en ningun lado.
  *
  * Lo que **no** hace, a proposito:
@@ -69,7 +82,6 @@ export interface InviteMemberResult {
  * - No manda el correo: D32, el transporte es del host.
  * - No resuelve el correo invitado ni busca al usuario. D40 lo resuelve **al aceptar**: si la persona
  *   ya existe, la invitacion le creara una membresia; si no, se creara el usuario sin verificar.
- * - No decide si quien invita tiene permiso: eso es `require` de T11, y el actor lo resuelve el host.
  * - No rechaza un correo que ya es miembro de la compania. Su membresia ya ocupa su asiento y la
  *   aceptacion lo rechazara con `MembershipAlreadyExistsError`; reservar un lugar para quien no puede
  *   entrar lo libera revocando, que es la operacion que existe para eso.
@@ -83,6 +95,8 @@ export class InviteMember {
     seats: SeatLimitReader,
     pendingInvitations: PendingInvitationReader,
     invitations: InvitationRepository,
+    companyPermissions: CompanyPermissionRepository,
+    catalog: PermissionCatalog,
     unitOfWork: CompanyUnitOfWork,
     tokens: TokenGenerator,
     ids: IdGenerator,
@@ -90,12 +104,18 @@ export class InviteMember {
     input: InviteMemberInput,
   ): Promise<InviteMemberResult> {
     const companyId = new CompanyId(input.companyId);
+    const ownerRoleId = new RoleId(input.ownerRoleId);
     const email = new Email(input.email);
     const roleIds = input.roleIds.map((roleId) => new RoleId(roleId));
+    const ports: ActorContextPorts = { memberships, roles, companyPermissions, catalog };
 
     return unitOfWork.runLocked(companyId, async () => {
+      const actor = await resolveActorContext(ports, input.actor, companyId);
+      const granted = await requireCompanyRoles(roles, companyId, roleIds);
+
+      requireInvitableRoles(granted, actor, ownerRoleId);
+
       const now = clock.now();
-      await requireCompanyRoles(roles, companyId, roleIds);
       const usage = await readCompanySeats(seats, memberships, pendingInvitations, companyId, now);
 
       requireAvailableSeat(usage);

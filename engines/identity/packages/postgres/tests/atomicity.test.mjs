@@ -4,6 +4,7 @@ import {
   AcceptInvitation,
   CompanyId,
   Email,
+  IdentityChallenge,
   Invitation,
   InvitationId,
   Login,
@@ -116,14 +117,15 @@ async function awaiting(adapter, { companyId, email, roleIds }) {
   });
 }
 
-function accepting(adapter) {
+function accepting(adapter, tokens = adapter.tokens) {
   return AcceptInvitation.execute(
     adapter.users,
     adapter.memberships,
+    adapter.roles,
     adapter.invitations,
     adapter.challenges,
     adapter.unitOfWork,
-    adapter.tokens,
+    tokens,
     adapter.ids,
     fixedClock(T0),
     { token: RAW_INVITATION_TOKEN },
@@ -289,7 +291,7 @@ integrationTest(
 );
 
 integrationTest(
-  "AcceptInvitation inside runLocked undoes the user and the membership it wrote",
+  "AcceptInvitation refuses a role of another company before writing anything",
   async () => {
     await withAdapterDatabase(async ({ pool }) => {
       const adapter = adapterOf(pool);
@@ -304,12 +306,12 @@ integrationTest(
 
       await adapter.invitations.insert(invitation);
 
-      // El fallo esta en la membresia: el rol invitado es de otra compania y la clave foranea compuesta de
-      // D35 lo rechaza. Para entonces el usuario y su desafio ya se habian escrito.
+      // S2/A2: el rol se revalida contra la compania adentro del bloqueo, asi que la aceptacion muere
+      // con un error con nombre en vez de llegar a la clave foranea compuesta de D35 al final.
       await assert.rejects(
         () => accepting(adapter),
         (error) => {
-          assert.equal(error.code, PG_ERROR.FOREIGN_KEY_VIOLATION);
+          assert.equal(error.name, "RoleNotFoundError");
           return true;
         },
       );
@@ -319,6 +321,72 @@ integrationTest(
       assert.equal(await countRows(pool, "membership"), 0);
       assert.equal(await countRows(pool, "membership_role"), 0);
       assert.equal(await countRows(pool, "identity_challenge"), 0);
+
+      const stored = await adapter.invitations.findById(new CompanyId(company.id), invitation.id);
+
+      assert.equal(
+        stored?.status,
+        "pending",
+        "la invitacion sigue sirviendo: el enlace no se quemo",
+      );
+    });
+  },
+);
+
+integrationTest(
+  "AcceptInvitation inside runLocked undoes the user and the membership it wrote",
+  async () => {
+    await withAdapterDatabase(async ({ pool }) => {
+      const adapter = adapterOf(pool);
+      const company = await seedCompany(pool);
+      const role = await seedRole(pool, { companyId: company.id, name: "Member" });
+      const invitation = await awaiting(adapter, {
+        companyId: company.id,
+        email: "invitee@example.com",
+        roleIds: [roleIdOf(role.id)],
+      });
+
+      await adapter.invitations.insert(invitation);
+
+      // El fallo esta al final: el desafio de verificacion que la aceptacion emite choca contra el que ya
+      // tiene otro usuario. Para entonces el usuario, su membresia y su rol ya se habian escrito, y el
+      // rollback tiene que deshacer las tres escrituras.
+      const takenHash = await adapter.tokens.hash("taken-verification-token");
+      const otherUser = await seedUser(pool, { email: "other@example.com" });
+      await adapter.challenges.insert({
+        userId: userIdOf(otherUser.id),
+        challenge: new IdentityChallenge({
+          tokenHash: takenHash,
+          purpose: "verify_email",
+          expiresAt: at(60 * 60 * 1000),
+        }),
+      });
+      const collidingTokens = {
+        hash: adapter.tokens.hash,
+        issue: async () => ({ token: "colliding-verification-token", tokenHash: takenHash }),
+      };
+
+      await assert.rejects(
+        () => accepting(adapter, collidingTokens),
+        (error) => {
+          assert.equal(error.code, PG_ERROR.UNIQUE_VIOLATION);
+          return true;
+        },
+      );
+
+      assert.equal(await adapter.users.findByEmail(emailOf("invitee@example.com")), null);
+      assert.equal(
+        await countRows(pool, "user"),
+        1,
+        "solo queda el usuario que ya existia: el que la aceptacion creo no quedo",
+      );
+      assert.equal(await countRows(pool, "membership"), 0);
+      assert.equal(await countRows(pool, "membership_role"), 0);
+      assert.equal(
+        await countRows(pool, "identity_challenge"),
+        1,
+        "el desafio del otro usuario es el unico que queda",
+      );
 
       const stored = await adapter.invitations.findById(new CompanyId(company.id), invitation.id);
 

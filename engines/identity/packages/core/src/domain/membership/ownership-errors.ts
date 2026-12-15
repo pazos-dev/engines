@@ -39,19 +39,19 @@ export class OwnershipError extends DomainError {
 
   static adminCannotChangeOwner(): OwnershipError {
     return new OwnershipError(
-      "an admin cannot remove or demote an owner",
+      "an admin cannot remove, suspend or demote an owner",
       "AdminCannotChangeOwnerError",
     );
   }
 
   /**
-   * Una baja la autoriza alguien activo, sea quien sea el objetivo. La comprobacion corre antes de
-   * mirar al objetivo: si dependiera de quien le toca, un actor suspendido o removido podria
-   * remover a los miembros que no son owners.
+   * Una baja o una suspension la autoriza alguien activo, sea quien sea el objetivo. La comprobacion
+   * corre antes de mirar al objetivo: si dependiera de quien le toca, un actor suspendido o removido
+   * podria disponer de los miembros que no son owners (A2, A3).
    */
   static inactiveActor(): OwnershipError {
     return new OwnershipError(
-      "a member who is not active cannot remove another member",
+      "a member who is not active cannot remove or suspend another member",
       "InactiveActorError",
     );
   }
@@ -62,7 +62,7 @@ export class OwnershipError extends DomainError {
    */
   static inactiveActorCannotChangeOwner(): OwnershipError {
     return new OwnershipError(
-      "an owner who is not active cannot remove or demote another owner",
+      "an owner who is not active cannot remove, suspend or demote another owner",
       "InactiveActorCannotChangeOwnerError",
     );
   }

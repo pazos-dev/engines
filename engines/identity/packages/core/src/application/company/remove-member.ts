@@ -1,27 +1,32 @@
 import type { Membership } from "../../domain/membership/index.js";
 import { CompanyId, MembershipId, RoleId } from "../../domain/shared/index.js";
+import type { ActorContextProps } from "../authorization/actor-context.js";
+import { actorReferenceOf } from "../authorization/actor-context.js";
 import { IdentityEvents } from "../shared/index.js";
 import type { Clock, IdentityEvent } from "../shared/index.js";
 import {
   loadCompanyMemberships,
   persistChangedMemberships,
+  requireActorMembership,
   requireMembership,
 } from "./membership-collection.js";
 import type { CompanyUnitOfWork, MembershipRepository } from "./ports.js";
 
-/** La baja: a quien se da de baja y quien la pide. */
+/** La baja: a quien se da de baja y quien la pide (A2, A3, D22). */
 export interface RemoveMemberInput {
   readonly companyId: string;
   /** El rol `owner` de la compania, por id: el motor no reconoce roles por nombre (D23). */
   readonly ownerRoleId: string;
   readonly membershipId: string;
   /**
-   * La membresia de quien ejecuta la baja, **dentro de la misma compania**.
+   * Quien ejecuta la baja, **dentro de la misma compania** (A2).
    *
-   * Es un hecho de tenencia, no una credencial: el host ya autentico al actor y sabe que membresia
-   * tiene ahi. Que el actor tenga permiso para administrar miembros es autorizacion, y es T11.
+   * Es un hecho de tenencia y de estado, no una credencial: la membresia del actor sale de la coleccion
+   * de la compania, con el bloqueo tomado. Que el actor tenga permiso para administrar miembros es
+   * autorizacion y es del host (`Authorization.require`); que sea un owner activo si el objetivo es un
+   * owner lo decide el dominio (A3).
    */
-  readonly actorMembershipId: string;
+  readonly actor: ActorContextProps;
 }
 
 /** La membresia como quedo guardada: dada de baja. */
@@ -32,7 +37,7 @@ export interface RemoveMemberResult {
 }
 
 /**
- * Dar de baja a otro miembro de la compania (D22, S18).
+ * Dar de baja a otro miembro de la compania (A2, A3, D22, S18).
  *
  * El `Clock` del host entra por parametro desde T13: el evento que este caso de uso devuelve lleva el
  * instante del hecho, y el core no lee el reloj (L20).
@@ -41,9 +46,9 @@ export interface RemoveMemberResult {
  * falso). No la precede ningun chequeo de cupo: dar de baja nunca puede pasarse del limite.
  *
  * Los invariantes del owner no se reescriben aca. Se carga la coleccion completa adentro del bloqueo
- * de la compania y se delega en `CompanyMemberships.remove`, que es quien sabe que un `admin` no toca
- * a un owner, que un owner inactivo no gobierna y que el ultimo owner activo no se va. El caso de uso
- * solo persiste lo que cambio.
+ * de la compania, el actor se valida contra ella (A2) y se delega en `CompanyMemberships.remove`, que es
+ * quien sabe que un `admin` no toca a un owner, que un owner inactivo no gobierna y que el ultimo owner
+ * activo no se va. El caso de uso solo persiste lo que cambio.
  *
  * Sin el bloqueo, dos owners dandose de baja mutuamente podrian leer los dos la misma coleccion con
  * dos owners activos y dejar la compania en cero: es el mismo problema que el cupo y la misma
@@ -61,11 +66,14 @@ export class RemoveMember {
     const companyId = new CompanyId(input.companyId);
     const ownerRoleId = new RoleId(input.ownerRoleId);
     const membershipId = new MembershipId(input.membershipId);
-    const actorMembershipId = new MembershipId(input.actorMembershipId);
 
     return unitOfWork.runLocked(companyId, async () => {
+      const actor = actorReferenceOf(input.actor, companyId);
       const collection = await loadCompanyMemberships(memberships, companyId, ownerRoleId);
-      const next = collection.remove(membershipId, actorMembershipId);
+
+      requireActorMembership(collection, actor);
+
+      const next = collection.remove(membershipId, actor.membershipId);
       const removed = requireMembership(next, membershipId);
 
       await persistChangedMemberships(memberships, collection, next);

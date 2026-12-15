@@ -92,9 +92,9 @@ test("resendInvitation refuses an invitation outside the company", async () => {
 });
 
 test("revokeInvitation frees the seat so the company can invite again", async () => {
-  // S15/D19: mientras la invitacion esta pendiente, el unico asiento esta reservado y nadie mas
-  // entra. Revocarla lo libera, y el mismo cupo admite la siguiente.
-  const world = createInvitationWorld({ maxUsers: 1 });
+  // S15/D19: mientras la invitacion esta pendiente, el unico asiento libre esta reservado y nadie mas
+  // entra. Revocarla lo libera, y el mismo cupo admite la siguiente. El owner ocupa el otro asiento.
+  const world = createInvitationWorld({ maxUsers: 2 });
   await world.seedInvitation({ email: "first@example.com" });
 
   await rejectsWith(world.invite({ email: "second@example.com" }), "SeatLimitReachedError");
@@ -112,9 +112,10 @@ test("revokeInvitation frees the seat so the company can invite again", async ()
 });
 
 test("revokeInvitation also frees the seat a membership was waiting for", async () => {
-  // El mismo efecto sobre el borde del cupo: 1 membresia + 1 pendiente con limite 2 es el limite.
+  // El mismo efecto sobre el borde del cupo: el owner + 1 membresia + 1 pendiente con limite 3 es el
+  // limite exacto.
   const world = createInvitationWorld({
-    maxUsers: 2,
+    maxUsers: 3,
     memberships: [buildMembership({ id: "membership-1", userId: "user-1" })],
   });
   await world.seedInvitation();

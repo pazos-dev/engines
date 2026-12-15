@@ -1,29 +1,24 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { AddMember, Membership, OwnershipError, SuspendMember } from "../../dist/index.js";
+import { OwnershipError, SuspendMember } from "../../dist/index.js";
 import {
   buildMembership,
   createCompanyUnitOfWork,
   createMembershipRepository,
 } from "./company-fakes.mjs";
-import { createClock, createIdGenerator } from "./fakes.mjs";
-import { createRoleReader } from "./role-reader-fakes.mjs";
-import { createPendingInvitationReader, createSeatLimitReader } from "./seat-fakes.mjs";
+import { createClock } from "./fakes.mjs";
 
 const COMPANY = "company-1";
 const OWNER_ROLE = "r-owner";
 
-function setup(memberships = [], { maxUsers = 10 } = {}) {
+function setup(memberships = []) {
   const journal = [];
   const world = {
     journal,
     clock: createClock(),
     memberships: createMembershipRepository(memberships, { journal }),
-    roles: createRoleReader(),
     unitOfWork: createCompanyUnitOfWork({ journal }),
-    seats: createSeatLimitReader(maxUsers, { journal }),
-    invitations: createPendingInvitationReader(0, { journal }),
   };
 
   world.suspend = (input = {}) =>
@@ -31,24 +26,9 @@ function setup(memberships = [], { maxUsers = 10 } = {}) {
       companyId: COMPANY,
       ownerRoleId: OWNER_ROLE,
       membershipId: "membership-2",
+      actor: { companyId: COMPANY, userId: "user-1", membershipId: "membership-1" },
       ...input,
     });
-
-  world.add = (input = {}) =>
-    AddMember.execute(
-      world.memberships,
-      world.roles,
-      world.seats,
-      world.invitations,
-      world.unitOfWork,
-      createIdGenerator("added"),
-      world.clock,
-      { companyId: COMPANY, userId: "user-new", roleIds: ["r-member"], ...input },
-    );
-
-  /** Los asientos ocupados hoy: activas + suspendidas, que es lo mismo que dice D19/D26. */
-  world.seatsInUse = () =>
-    world.memberships.all().filter((membership) => membership.occupiesSeat).length;
 
   return world;
 }
@@ -73,30 +53,25 @@ test("suspendMember suspends an active membership", async () => {
 
   const { membership } = await world.suspend();
 
-  assert.ok(membership instanceof Membership);
   assert.equal(membership.status, "suspended");
   assert.equal(world.memberships.byId("membership-2").status, "suspended");
   assert.equal(world.memberships.calls.update, 1);
 });
 
 test("suspendMember does not free a seat and therefore never reads the seat limit", async () => {
-  // S20/D26: suspender es reversible y sigue ocupando cupo; solo la baja definitiva lo libera. Si
-  // hubiera chequeo de cupo, suspender seria la forma de esquivar el limite del plan.
-  const world = setup([anOwner("membership-1", "user-1"), aMember("membership-2", "user-2")], {
-    maxUsers: 2,
-  });
-  const before = world.seatsInUse();
+  // S20/D26: suspender es reversible y sigue ocupando cupo; solo la baja definitiva lo libera. Que el
+  // caso de uso no reciba siquiera el puerto del cupo es la forma mas fuerte de afirmarlo.
+  const world = setup([anOwner("membership-1", "user-1"), aMember("membership-2", "user-2")]);
 
   await world.suspend();
 
-  assert.equal(world.seatsInUse(), before);
-  assert.equal(world.seatsInUse(), 2);
-  assert.equal(world.seats.calls.maxUsers, 0);
-  assert.equal(world.invitations.calls.countPendingByCompany, 0);
-  assert.ok(!world.journal.includes("seat-limit.maxUsers"));
-
-  // Y la plaza sigue tomada: con el limite lleno, un alta nueva se rechaza igual.
-  await rejectsWith(world.add(), "SeatLimitReachedError");
+  assert.equal(world.memberships.byId("membership-2").occupiesSeat, true);
+  assert.deepEqual(world.journal, [
+    `lock:${COMPANY}`,
+    "membership.listByCompany",
+    "membership.update",
+    `unlock:${COMPANY}`,
+  ]);
 });
 
 test("suspendMember loads every membership of the company under the lock", async () => {
@@ -105,12 +80,6 @@ test("suspendMember loads every membership of the company under the lock", async
   await world.suspend();
 
   // El invariante del owner se decide sobre la coleccion entera, nunca sobre una fila.
-  assert.deepEqual(world.journal, [
-    `lock:${COMPANY}`,
-    "membership.listByCompany",
-    "membership.update",
-    `unlock:${COMPANY}`,
-  ]);
   assert.equal(world.memberships.calls.listByCompany, 1);
   assert.deepEqual(world.unitOfWork.locks, [COMPANY]);
   assert.equal(world.unitOfWork.calls.runLocked, 1);
@@ -142,6 +111,43 @@ test("suspendMember refuses to suspend the last active owner", async () => {
   assert.equal(world.memberships.byId("membership-1").status, "active");
 });
 
+test("suspendMember refuses a non-owner suspending an owner even with another active owner", async () => {
+  // A3: la proteccion del owner no depende del conjunto de permisos ni del ultimo owner activo. Un
+  // admin no suspende a un owner aunque la compania conserve otro owner activo.
+  const world = setup([
+    buildMembership({ id: "membership-1", userId: "user-1", roleIds: ["r-admin"] }),
+    anOwner("membership-2", "user-2"),
+    anOwner("membership-3", "user-3"),
+  ]);
+
+  await rejectsWith(world.suspend(), "AdminCannotChangeOwnerError");
+  assert.equal(world.memberships.byId("membership-2").status, "active");
+  assert.equal(world.memberships.calls.update, 0);
+});
+
+test("suspendMember refuses an actor whose own membership is suspended", async () => {
+  // A2/L15: un owner suspendido conserva el rol pero no gobierna, ni siquiera sobre un miembro comun.
+  const world = setup([
+    buildMembership({
+      id: "membership-1",
+      userId: "user-1",
+      roleIds: [OWNER_ROLE],
+      status: "suspended",
+    }),
+    anOwner("membership-2", "user-2"),
+    aMember("membership-3", "user-3"),
+  ]);
+
+  await rejectsWith(
+    world.suspend({
+      membershipId: "membership-3",
+      actor: { companyId: COMPANY, userId: "user-1", membershipId: "membership-1" },
+    }),
+    "InactiveActorError",
+  );
+  assert.equal(world.memberships.calls.update, 0);
+});
+
 test("suspendMember refuses a membership that is not active any more", async () => {
   const world = setup([
     anOwner("membership-1", "user-1"),
@@ -161,5 +167,30 @@ test("suspendMember refuses a membership that does not belong to the company", a
   ]);
 
   await rejectsWith(world.suspend({ membershipId: "membership-other" }), "UnknownMembershipError");
+  assert.equal(world.memberships.calls.update, 0);
+});
+
+test("suspendMember refuses an actor of another company", async () => {
+  const world = setup([anOwner("membership-1", "user-1"), aMember("membership-2", "user-2")]);
+
+  await rejectsWith(
+    world.suspend({
+      actor: { companyId: "company-2", userId: "user-1", membershipId: "membership-1" },
+    }),
+    "ActorCompanyMismatchError",
+  );
+  assert.equal(world.memberships.calls.update, 0);
+});
+
+test("suspendMember refuses a membership id that belongs to another user", async () => {
+  const world = setup([anOwner("membership-1", "user-1"), aMember("membership-2", "user-2")]);
+
+  // El contexto dice ser `user-1` con la membresia del `user-2`: el actor no es quien dice (A2).
+  await rejectsWith(
+    world.suspend({
+      actor: { companyId: COMPANY, userId: "user-1", membershipId: "membership-2" },
+    }),
+    "ActorMembershipMismatchError",
+  );
   assert.equal(world.memberships.calls.update, 0);
 });

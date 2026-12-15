@@ -1,17 +1,29 @@
 import type { Membership } from "../../domain/membership/index.js";
 import { CompanyId, MembershipId, RoleId } from "../../domain/shared/index.js";
+import type { ActorContextProps } from "../authorization/actor-context.js";
+import { actorReferenceOf } from "../authorization/actor-context.js";
 import { IdentityEvents } from "../shared/index.js";
 import type { Clock, IdentityEvent } from "../shared/index.js";
-import { loadCompanyMemberships, persistChangedMemberships } from "./membership-collection.js";
+import {
+  loadCompanyMemberships,
+  persistChangedMemberships,
+  requireActorMembership,
+} from "./membership-collection.js";
 import type { CompanyUnitOfWork, MembershipRepository } from "./ports.js";
 
-/** La transferencia: quien la cede y quien la recibe, por membresia. */
+/** La transferencia: quien la cede, y quien la recibe, por membresia (A2, A3, S18). */
 export interface TransferOwnershipInput {
   readonly companyId: string;
   /** El rol `owner` de la compania, por id: el motor no reconoce roles por nombre (D23). */
   readonly ownerRoleId: string;
-  /** La membresia del owner activo que transfiere. Es tambien quien autoriza el cambio. */
-  readonly fromMembershipId: string;
+  /**
+   * El owner activo que transfiere. **Es** el actor: la membresia que cede el gobierno es la que
+   * autoriza el cambio (A2).
+   *
+   * No hay un `fromMembershipId` aparte a proposito: recibir los dos permitiria que un owner transfiera
+   * a otro owner sin su consentimiento, que es justo la operacion que el contexto de actor evita.
+   */
+  readonly actor: ActorContextProps;
   /** La membresia activa que pasa a ser owner. */
   readonly toMembershipId: string;
 }
@@ -29,7 +41,7 @@ export interface TransferOwnershipResult {
 }
 
 /**
- * Transferencia explicita del ownership (S18, D22).
+ * Transferencia explicita del ownership (A2, A3, S18, D22).
  *
  * El `Clock` del host entra por parametro desde T13: el evento que este caso de uso devuelve lleva el
  * instante del hecho, y el core no lee el reloj (L20).
@@ -38,11 +50,12 @@ export interface TransferOwnershipResult {
  * misma operacion. Asignar el rol `owner` a alguien mas sin que el anterior se baje es otra
  * operacion, y no existe todavia a proposito.
  *
- * Las tres condiciones —el que transfiere es owner **activo**, el que recibe esta **activo** y no es
- * owner todavia— las decide `CompanyMemberships.transferOwnership` sobre la coleccion completa. Aca
- * solo se carga bajo el bloqueo de la compania (D24: la misma carrera que el cupo) y se persisten las
- * dos membresias que cambiaron. Decidir cualquiera de esas reglas con una sola fila dejaria la
- * compania sin owner activo en cuanto dos transferencias se cruzaran.
+ * Las cuatro condiciones —el actor esta en la compania y es su membresia (A2), el que transfiere es
+ * owner **activo**, el que recibe esta **activo** y no es owner todavia— las decide el dominio sobre la
+ * coleccion completa: el caso de uso valida el contexto contra la coleccion y `transferOwnership` aplica
+ * las reglas del ownership. Aca solo se carga bajo el bloqueo de la compania (D24: la misma carrera que
+ * el cupo) y se persisten las dos membresias que cambiaron. Decidir cualquiera de esas reglas con una
+ * sola fila dejaria la compania sin owner activo en cuanto dos transferencias se cruzaran.
  */
 export class TransferOwnership {
   private constructor() {}
@@ -55,12 +68,15 @@ export class TransferOwnership {
   ): Promise<TransferOwnershipResult> {
     const companyId = new CompanyId(input.companyId);
     const ownerRoleId = new RoleId(input.ownerRoleId);
-    const fromMembershipId = new MembershipId(input.fromMembershipId);
     const toMembershipId = new MembershipId(input.toMembershipId);
 
     return unitOfWork.runLocked(companyId, async () => {
+      const actor = actorReferenceOf(input.actor, companyId);
       const collection = await loadCompanyMemberships(memberships, companyId, ownerRoleId);
-      const next = collection.transferOwnership(toMembershipId, fromMembershipId);
+
+      requireActorMembership(collection, actor);
+
+      const next = collection.transferOwnership(toMembershipId, actor.membershipId);
       const changed = await persistChangedMemberships(memberships, collection, next);
 
       return {
@@ -68,7 +84,7 @@ export class TransferOwnership {
         events: IdentityEvents.of(
           IdentityEvents.ownershipTransferred({
             companyId: companyId.value,
-            fromMembershipId: fromMembershipId.value,
+            fromMembershipId: actor.membershipId.value,
             toMembershipId: toMembershipId.value,
             occurredAt: clock.now().getTime(),
           }),

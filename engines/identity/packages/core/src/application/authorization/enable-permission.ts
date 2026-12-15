@@ -1,13 +1,19 @@
 import { PermissionCatalogError } from "../../domain/permission/index.js";
 import type { PermissionCatalog } from "../../domain/permission/index.js";
 import { CompanyId, PermissionKey } from "../../domain/shared/index.js";
+import type { CompanyUnitOfWork, MembershipRepository } from "../company/index.js";
+import type { ActorContextPorts, ActorContextProps } from "./actor-context.js";
+import { resolveActorContext } from "./actor-context.js";
+import { PermissionManagementError } from "./errors.js";
 import { PermissionToggleRules } from "./permission-toggle-rules.js";
-import type { CompanyPermissionRepository } from "./ports.js";
+import type { CompanyPermissionRepository, RolePermissionReader } from "./ports.js";
 
-/** Que clave de que compania (S17, D21). */
+/** Que clave de que compania, y quien lo pide (S17, A2, D21). */
 export interface EnablePermissionInput {
   readonly companyId: string;
   readonly permissionKey: string;
+  /** Quien habilita: solo puede devolver una clave que el mismo tiene (A2, D23). */
+  readonly actor: ActorContextProps;
 }
 
 /** La clave que volvio a conceder, ya como identificador validado. */
@@ -16,7 +22,7 @@ export interface EnablePermissionResult {
 }
 
 /**
- * Volver a habilitar un permiso que la compania habia desactivado (S17, D21).
+ * Volver a habilitar un permiso que la compania habia desactivado (S17, A2, D21, D23).
  *
  * Habilitar **restaura sin perder asignaciones**: la fila de `company_disabled_permission` se va y los
  * roles que nombraban la clave la vuelven a conceder tal como estaban. Es la contracara exacta de
@@ -28,13 +34,23 @@ export interface EnablePermissionResult {
  * despues. Habilitar una clave que no estaba desactivada es un no-op.
  *
  * No pide la guarda de D21 (`disableable`): esa protege la desactivacion, no la vuelta atras.
+ *
+ * **A2/D23**: habilitar una clave que los roles del actor no nombran es conceder un privilegio que su
+ * conjunto de roles no define, por la puerta del catalogo de la compania. La comparacion es contra el
+ * conjunto **crudo** de sus roles y no contra el efectivo: con la clave desactivada nadie la tiene, y
+ * exigirla en el efectivo volveria imposible la unica operacion que la revierte (D21). Un actor sin
+ * roles no habilita nada. La comprobacion y la escritura comparten la transaccion bloqueada de la
+ * compania (S2, D24).
  */
 export class EnablePermission {
   private constructor() {}
 
   static async execute(
     companyPermissions: CompanyPermissionRepository,
+    memberships: MembershipRepository,
+    roles: RolePermissionReader,
     catalog: PermissionCatalog,
+    unitOfWork: CompanyUnitOfWork,
     input: EnablePermissionInput,
   ): Promise<EnablePermissionResult> {
     const companyId = new CompanyId(input.companyId);
@@ -44,9 +60,18 @@ export class EnablePermission {
     }
 
     const permissionKey = new PermissionKey(input.permissionKey);
+    const ports: ActorContextPorts = { memberships, roles, companyPermissions, catalog };
 
-    await companyPermissions.enable(companyId, permissionKey);
+    return unitOfWork.runLocked(companyId, async () => {
+      const actor = await resolveActorContext(ports, input.actor, companyId);
 
-    return { permissionKey };
+      if (!actor.hasRolePermission(permissionKey)) {
+        throw PermissionManagementError.escalationDenied(permissionKey);
+      }
+
+      await companyPermissions.enable(companyId, permissionKey);
+
+      return { permissionKey };
+    });
   }
 }

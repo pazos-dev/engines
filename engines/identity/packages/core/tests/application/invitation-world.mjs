@@ -5,14 +5,20 @@ import {
   Invitation,
   InvitationId,
   InviteMember,
+  PermissionCatalog,
   ResendInvitation,
   RevokeInvitation,
   RoleId,
   User,
   UserId,
 } from "../../dist/index.js";
+import { createCompanyPermissionRepository } from "./authorization-fakes.mjs";
 import { createIdentityChallengeRepository } from "./challenge-fakes.mjs";
-import { createCompanyUnitOfWork, createMembershipRepository } from "./company-fakes.mjs";
+import {
+  buildMembership,
+  createCompanyUnitOfWork,
+  createMembershipRepository,
+} from "./company-fakes.mjs";
 import {
   createClock,
   createIdGenerator,
@@ -29,11 +35,18 @@ import { createPendingInvitationReader, createSeatLimitReader } from "./seat-fak
  * mira el linter. Lo que si agrega es el cableado que hace observable D19/S15 —el conteo de
  * pendientes sale del **mismo** repositorio de invitaciones, asi que revocar libera el lugar de
  * verdad y no porque un doble diga que si—.
+ *
+ * La compania arranca con su owner activo porque invitar pide un actor resuelto (A2): el actor de
+ * estas pruebas es ese owner. La membresia ocupa su asiento como cualquier otra, y por eso los
+ * numeros de cupo la cuentan.
  */
 
 export const COMPANY = "company-1";
 export const INVITED = "invited@example.com";
 export const INVITED_TOKEN = "token-invited";
+export const OWNER_ROLE = "r-owner";
+export const OWNER_USER = "user-owner";
+export const OWNER_MEMBERSHIP = "membership-owner";
 
 /** Una invitacion armada por el dominio, con hash que cae dentro de la forma que exige el agregado. */
 export function buildInvitation({
@@ -145,22 +158,37 @@ export function createInvitationWorld({
   roles,
   now,
   barrier,
+  actor,
 } = {}) {
   const journal = [];
   const clock = createClock(now);
+  const owner = buildMembership({
+    id: OWNER_MEMBERSHIP,
+    userId: OWNER_USER,
+    roleIds: [OWNER_ROLE],
+  });
+  const catalog = new PermissionCatalog([
+    { key: "inventory.stock.read" },
+    { key: "contability.entry.write" },
+  ]);
 
   const world = {
     journal,
     clock,
     ids: createIdGenerator("id"),
     tokens: createTokenGenerator(),
+    catalog,
     users: createUserRepository(users),
-    memberships: createMembershipRepository(memberships, { journal }),
-    roles: createRoleReader(roles),
+    memberships: createMembershipRepository([owner, ...memberships], { journal }),
+    roles: createRoleReader(
+      roles ?? [{ id: OWNER_ROLE }, { id: "r-member" }, { id: "r-accountant" }],
+    ),
+    companyPermissions: createCompanyPermissionRepository(),
     invitations: createInvitationRepository(invitations, { journal }),
     challenges: createIdentityChallengeRepository(),
     seats: createSeatLimitReader(maxUsers, { journal }),
     unitOfWork: createCompanyUnitOfWork({ journal, barrier }),
+    actor: actor ?? { companyId: COMPANY, userId: OWNER_USER, membershipId: OWNER_MEMBERSHIP },
   };
 
   world.pendingInvitations = createPendingInvitationReader(
@@ -175,11 +203,20 @@ export function createInvitationWorld({
       world.seats,
       world.pendingInvitations,
       world.invitations,
+      world.companyPermissions,
+      world.catalog,
       world.unitOfWork,
       world.tokens,
       world.ids,
       world.clock,
-      { companyId: COMPANY, email: INVITED, roleIds: ["r-member"], ...input },
+      {
+        companyId: COMPANY,
+        ownerRoleId: OWNER_ROLE,
+        email: INVITED,
+        roleIds: ["r-member"],
+        ...input,
+        actor: Object.hasOwn(input, "actor") ? input.actor : world.actor,
+      },
     );
 
   world.resend = (input = {}) =>
@@ -203,6 +240,7 @@ export function createInvitationWorld({
     AcceptInvitation.execute(
       world.users,
       world.memberships,
+      world.roles,
       world.invitations,
       world.challenges,
       world.unitOfWork,

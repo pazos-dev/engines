@@ -27,12 +27,17 @@ import {
 // entra sin problema. Sin ese control la prueba no distinguiria "la regla del owner nego" de "quitar
 // miembros esta roto".
 
+/** A2: el actor viaja como contexto —usuario y membresia— y el caso de uso lo valida contra la coleccion. */
+function actorOf(companyId, membership) {
+  return { companyId, userId: membership.userId.value, membershipId: membership.id.value };
+}
+
 function removing(adapter, companyId, ownerRoleId, target, actor) {
   return RemoveMember.execute(adapter.memberships, adapter.companyWork, fixedClock(T0), {
     companyId,
     ownerRoleId,
-    membershipId: target,
-    actorMembershipId: actor,
+    membershipId: target.id.value,
+    actor: actorOf(companyId, actor),
   });
 }
 
@@ -90,11 +95,11 @@ integrationTest(
       const results = await Promise.all([
         outcomeOf(
           "first-removes-second",
-          removing(adapter, company.id, ownerRole.id, ownerTwo.id.value, ownerOne.id.value),
+          removing(adapter, company.id, ownerRole.id, ownerTwo, ownerOne),
         ),
         outcomeOf(
           "second-removes-first",
-          removing(adapter, company.id, ownerRole.id, ownerOne.id.value, ownerTwo.id.value),
+          removing(adapter, company.id, ownerRole.id, ownerOne, ownerTwo),
         ),
       ]);
       const removed = results.filter((result) => result.value !== undefined);
@@ -134,13 +139,7 @@ integrationTest(
 
       assert.ok(plainAfter !== undefined);
 
-      const removal = await removing(
-        adapter,
-        company.id,
-        ownerRole.id,
-        plainAfter.id.value,
-        survivor.id.value,
-      );
+      const removal = await removing(adapter, company.id, ownerRole.id, plainAfter, survivor);
 
       assert.equal(removal.membership.status, "removed", "un owner activo si puede dar de baja");
       assert.equal(await countWhere(pool, "membership", "status = 'active'", []), 1);

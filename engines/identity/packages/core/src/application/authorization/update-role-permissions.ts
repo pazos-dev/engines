@@ -2,22 +2,25 @@ import { PermissionCatalogError } from "../../domain/permission/index.js";
 import type { PermissionCatalog } from "../../domain/permission/index.js";
 import { Role } from "../../domain/role/index.js";
 import { CompanyId, RoleId } from "../../domain/shared/index.js";
-import type { MembershipRepository } from "../company/index.js";
+import type { CompanyUnitOfWork, MembershipRepository } from "../company/index.js";
 import { IdentityEvents } from "../shared/index.js";
 import type { Clock, IdentityEvent } from "../shared/index.js";
+import type { ActorContextPorts, ActorContextProps } from "./actor-context.js";
+import { resolveActorContext } from "./actor-context.js";
 import { RoleManagementError } from "./errors.js";
-import { GetEffectivePermissions } from "./get-effective-permissions.js";
 import type { CompanyPermissionRepository, RoleRepository } from "./ports.js";
 import { RoleAuthoringRules } from "./role-authoring-rules.js";
 import { RoleGrantRules } from "./role-grant-rules.js";
 import { requireCompanyRole } from "./role-reads.js";
 
-/** La edicion de un rol: el rol, el actor que la pide y el estado al que queda (S13, D17, D23). */
+/** La edicion de un rol: el rol, el actor que la pide y el estado al que queda (S13, A2, D17, D23). */
 export interface UpdateRolePermissionsInput {
   readonly companyId: string;
   readonly roleId: string;
-  /** Quien edita: sus permisos efectivos deciden si el rol excede los propios (D23). */
-  readonly actorUserId: string;
+  /** El rol `owner` de la compania, por id: su conjunto no se reescribe desde el inquilino (A3). */
+  readonly ownerRoleId: string;
+  /** Quien edita: se resuelve y se verifica adentro del bloqueo (A2). */
+  readonly actor: ActorContextProps;
   /**
    * El nombre nuevo. Ausente conserva el que el rol tiene; presente pero invalido (`null` incluido) lo
    * rechaza el agregado (L13). El unico por compania de D35 y el adaptador son los que deciden si el
@@ -36,24 +39,26 @@ export interface UpdateRolePermissionsResult {
 }
 
 /**
- * Reescribir el nombre y las claves de un rol propio (S13, D17, D23).
+ * Reescribir el nombre y las claves de un rol propio (S13, A2, A3, D17, D23).
  *
  * El `Clock` del host entra por parametro desde T13: el evento que este caso de uso devuelve lleva el
  * instante del hecho, y el core no lee el reloj (L20).
  *
- * Tres negativas, en este orden, y cada una con su nombre:
+ * Cuatro negativas, en este orden, y cada una con su nombre:
  *
  * 1. **D17**: un rol de sistema no se edita. Ni el nombre ni las claves. Es la mitad que evita que un
  *    admin reescriba el rol `owner` y se conceda lo que la guarda anti-escalada le niega.
- * 2. **D17**: cada clave nueva tiene que estar en el catalogo. El error es el del catalogo y nombra la
+ * 2. **A3**: el rol `owner` tampoco se edita cuando la marca de sistema no esta puesta. Su conjunto es
+ *    la plantilla que el host sembro: cambiarlo es cambiar el alcance del gobierno sin pasar por las
+ *    reglas del ownership, ni siquiera para el owner.
+ * 3. **D17**: cada clave nueva tiene que estar en el catalogo. El error es el del catalogo y nombra la
  *    clave; nada se escribe a medias.
- * 3. **D23**: el conjunto de claves del rol de hoy **y** el de despues tienen que estar dentro del
+ * 4. **D23**: el conjunto de claves del rol de hoy **y** el de despues tienen que estar dentro del
  *    conjunto efectivo del actor. Sin esto, un admin se auto-promueve escribiendo las claves en su
  *    propio rol, sin asignar nada y sin pasar por ningun otro control.
  *
- * El actor resuelve sus permisos **una vez** por request (D27, L11): `GetEffectivePermissions` lee la
- * membresia, sus roles y lo que la compania desactivo, y la guarda compara contra ese conjunto ya
- * armado. Nunca una query por clave.
+ * El actor se resuelve **adentro** de `runLocked(companyId)` (A2, S2): la guarda se evalua con la
+ * compania bloqueada y con los permisos de hoy, no con los que el host resolvio antes de la request.
  */
 export class UpdateRolePermissions {
   private constructor() {}
@@ -63,63 +68,67 @@ export class UpdateRolePermissions {
     memberships: MembershipRepository,
     companyPermissions: CompanyPermissionRepository,
     catalog: PermissionCatalog,
+    unitOfWork: CompanyUnitOfWork,
     clock: Clock,
     input: UpdateRolePermissionsInput,
   ): Promise<UpdateRolePermissionsResult> {
     const companyId = new CompanyId(input.companyId);
     const roleId = new RoleId(input.roleId);
+    const ownerRoleId = new RoleId(input.ownerRoleId);
+    const ports: ActorContextPorts = { memberships, roles, companyPermissions, catalog };
 
-    const role = await requireCompanyRole(roles, companyId, roleId);
+    return unitOfWork.runLocked(companyId, async () => {
+      const actor = await resolveActorContext(ports, input.actor, companyId);
+      const role = await requireCompanyRole(roles, companyId, roleId);
 
-    if (!RoleAuthoringRules.isTenantEditable(role)) {
-      throw RoleManagementError.systemRoleNotEditable(role.name);
-    }
+      if (!RoleAuthoringRules.isTenantEditable(role)) {
+        throw RoleManagementError.systemRoleNotEditable(role.name);
+      }
 
-    // La forma primero (L13): el agregado valida la lista y el nombre nuevo, y normaliza las claves.
-    const retitled =
-      input.name === undefined
-        ? role
-        : new Role({
-            id: role.id,
-            companyId: role.companyId,
-            name: input.name,
-            isSystem: role.isSystem,
-            permissionKeys: role.permissionKeys,
-          });
-    const permissionKeys =
-      input.permissionKeys === undefined ? role.permissionKeys : input.permissionKeys;
-    const next = retitled.withPermissions(permissionKeys);
+      if (RoleGrantRules.isOwnershipRole(roleId, ownerRoleId)) {
+        throw RoleManagementError.ownershipRoleNotEditable(role.name);
+      }
 
-    const unregistered = RoleAuthoringRules.firstUnregisteredKey(catalog, next.permissionKeys);
+      // La forma primero (L13): el agregado valida la lista y el nombre nuevo, y normaliza las claves.
+      const retitled =
+        input.name === undefined
+          ? role
+          : new Role({
+              id: role.id,
+              companyId: role.companyId,
+              name: input.name,
+              isSystem: role.isSystem,
+              permissionKeys: role.permissionKeys,
+            });
+      const permissionKeys =
+        input.permissionKeys === undefined ? role.permissionKeys : input.permissionKeys;
+      const next = retitled.withPermissions(permissionKeys);
 
-    if (unregistered !== undefined) {
-      throw PermissionCatalogError.unknownKey(unregistered);
-    }
+      const unregistered = RoleAuthoringRules.firstUnregisteredKey(catalog, next.permissionKeys);
 
-    const { permissions } = await GetEffectivePermissions.execute(
-      memberships,
-      roles,
-      companyPermissions,
-      catalog,
-      { companyId: input.companyId, userId: input.actorUserId },
-    );
+      if (unregistered !== undefined) {
+        throw PermissionCatalogError.unknownKey(unregistered);
+      }
 
-    if (!RoleGrantRules.canRewriteRole(role.permissionKeys, next.permissionKeys, permissions)) {
-      throw RoleManagementError.escalationDenied(role.name);
-    }
+      if (
+        !RoleGrantRules.canRewriteRole(role.permissionKeys, next.permissionKeys, actor.permissions)
+      ) {
+        throw RoleManagementError.escalationDenied(role.name);
+      }
 
-    await roles.update(next);
+      await roles.update(next);
 
-    return {
-      role: next,
-      events: IdentityEvents.of(
-        IdentityEvents.rolePermissionsChanged({
-          companyId: next.companyId.value,
-          roleId: next.id.value,
-          permissionKeys: next.permissionKeys,
-          occurredAt: clock.now().getTime(),
-        }),
-      ),
-    };
+      return {
+        role: next,
+        events: IdentityEvents.of(
+          IdentityEvents.rolePermissionsChanged({
+            companyId: next.companyId.value,
+            roleId: next.id.value,
+            permissionKeys: next.permissionKeys,
+            occurredAt: clock.now().getTime(),
+          }),
+        ),
+      };
+    });
   }
 }

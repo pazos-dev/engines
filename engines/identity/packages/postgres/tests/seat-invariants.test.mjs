@@ -35,31 +35,56 @@ import {
 // Ninguna prueba duerme para ordenar la carrera: las dos llamadas se lanzan juntas y el resultado lo
 // decide la base, no el orden en que el proceso las atendio.
 
-function inviting(adapter, companyId, email) {
+/** A2: el actor de estas pruebas es la membresia del owner que la compania ya tiene. */
+function actorOf(company, membership) {
+  return {
+    companyId: company.id,
+    userId: membership.userId.value,
+    membershipId: membership.id.value,
+  };
+}
+
+function inviting(adapter, company, ownerRoleId, ownerMembership, email) {
   return InviteMember.execute(
     adapter.memberships,
     adapter.roles,
     adapter.seats,
     adapter.pendingInvitations,
     adapter.invitations,
+    adapter.companyPermissions,
+    adapter.catalog,
     adapter.companyWork,
     adapter.tokens,
     adapter.ids,
     fixedClock(T0),
-    { companyId, email, roleIds: [] },
+    {
+      companyId: company.id,
+      ownerRoleId,
+      email,
+      roleIds: [],
+      actor: actorOf(company, ownerMembership),
+    },
   );
 }
 
-function adding(adapter, companyId, userId) {
+function adding(adapter, company, ownerRoleId, ownerMembership, userId) {
   return AddMember.execute(
     adapter.memberships,
     adapter.roles,
     adapter.seats,
     adapter.pendingInvitations,
+    adapter.companyPermissions,
+    adapter.catalog,
     adapter.companyWork,
     adapter.ids,
     fixedClock(T0),
-    { companyId, userId, roleIds: [] },
+    {
+      companyId: company.id,
+      ownerRoleId,
+      userId,
+      roleIds: [],
+      actor: actorOf(company, ownerMembership),
+    },
   );
 }
 
@@ -94,13 +119,23 @@ integrationTest(
       });
 
       // Un asiento ocupado de dos: queda exactamente uno libre, y lo pelean las dos invitaciones.
-      await adapter.memberships.insert(
-        membershipOf({ companyId: company.id, userId: owner.id, roleIds: [ownerRole.id] }),
-      );
+      const ownerMembership = membershipOf({
+        companyId: company.id,
+        userId: owner.id,
+        roleIds: [ownerRole.id],
+      });
+
+      await adapter.memberships.insert(ownerMembership);
 
       const results = await Promise.all([
-        outcomeOf("ana@example.com", inviting(adapter, company.id, "ana@example.com")),
-        outcomeOf("beto@example.com", inviting(adapter, company.id, "beto@example.com")),
+        outcomeOf(
+          "ana@example.com",
+          inviting(adapter, company, ownerRole.id, ownerMembership, "ana@example.com"),
+        ),
+        outcomeOf(
+          "beto@example.com",
+          inviting(adapter, company, ownerRole.id, ownerMembership, "beto@example.com"),
+        ),
       ]);
 
       assert.equal(
@@ -133,7 +168,13 @@ integrationTest(
         invitationId: entered(results)[0].value.invitation.id.value,
       });
 
-      const invited = await inviting(adapter, company.id, refused(results)[0].label);
+      const invited = await inviting(
+        adapter,
+        company,
+        ownerRole.id,
+        ownerMembership,
+        refused(results)[0].label,
+      );
 
       assert.equal(invited.invitation.status, "pending");
       assert.equal(
@@ -170,8 +211,8 @@ integrationTest(
       await adapter.memberships.insert(ownerMembership);
 
       const results = await Promise.all([
-        outcomeOf(first.id, adding(adapter, company.id, first.id)),
-        outcomeOf(second.id, adding(adapter, company.id, second.id)),
+        outcomeOf(first.id, adding(adapter, company, ownerRole.id, ownerMembership, first.id)),
+        outcomeOf(second.id, adding(adapter, company, ownerRole.id, ownerMembership, second.id)),
       ]);
 
       assert.equal(
@@ -190,10 +231,16 @@ integrationTest(
         companyId: company.id,
         ownerRoleId: ownerRole.id,
         membershipId: winner.value.membership.id.value,
-        actorMembershipId: ownerMembership.id.value,
+        actor: actorOf(company, ownerMembership),
       });
 
-      const joined = await adding(adapter, company.id, refused(results)[0].label);
+      const joined = await adding(
+        adapter,
+        company,
+        ownerRole.id,
+        ownerMembership,
+        refused(results)[0].label,
+      );
 
       assert.equal(joined.membership.status, "active");
       assert.equal(
@@ -215,24 +262,43 @@ integrationTest(
   async () => {
     await withAdapterDatabase(async ({ pool }) => {
       const company = await seedCompany(pool);
-      const limit = { seats: 1 };
+      const owner = await seedUser(pool);
+      const ownerRole = await seedRole(pool, {
+        companyId: company.id,
+        name: "Owner",
+        isSystem: true,
+      });
+      const limit = { seats: 2 };
       const adapter = adapterOf(pool, {
         seats: seatLimitReader(
           () => limit.seats,
           (locked) => seatProbe(pool, locked),
         ),
       });
+      const ownerMembership = membershipOf({
+        companyId: company.id,
+        userId: owner.id,
+        roleIds: [ownerRole.id],
+      });
 
-      // La invitacion se emitio cuando el plan tenia lugar para uno.
-      const issued = await inviting(adapter, company.id, "guest@example.com");
+      await adapter.memberships.insert(ownerMembership);
 
-      // El plan se reduce: la compania queda con cero asientos y una reserva viva, o sea por encima del
+      // La invitacion se emitio cuando el plan tenia lugar para uno (el owner ocupa el otro).
+      const issued = await inviting(
+        adapter,
+        company,
+        ownerRole.id,
+        ownerMembership,
+        "guest@example.com",
+      );
+
+      // El plan se reduce: la compania queda con un asiento y una reserva viva, o sea por encima del
       // cupo. Es exactamente el caso que D25 describe.
-      limit.seats = 0;
+      limit.seats = 1;
 
       // Control de que el cupo se sigue midiendo: invitar ahora se rechaza (D16).
       await assert.rejects(
-        () => inviting(adapter, company.id, "late@example.com"),
+        () => inviting(adapter, company, ownerRole.id, ownerMembership, "late@example.com"),
         (error) => {
           assert.equal(error.name, "SeatLimitReachedError");
           return true;
@@ -245,6 +311,7 @@ integrationTest(
       const accepted = await AcceptInvitation.execute(
         adapter.users,
         adapter.memberships,
+        adapter.roles,
         adapter.invitations,
         adapter.challenges,
         adapter.companyWork,
@@ -256,7 +323,11 @@ integrationTest(
 
       assert.equal(accepted.invitation.status, "accepted", "la invitacion emitida antes se canjea");
       assert.equal(accepted.membership.status, "active");
-      assert.equal(await countRows(pool, "membership"), 1, "la reserva se convirtio en membresia");
+      assert.equal(
+        await countRows(pool, "membership"),
+        2,
+        "la reserva se convirtio en membresia, sin sumar un asiento mas",
+      );
       assert.equal(
         await adapter.pendingInvitations.countPendingByCompany(companyIdOf(company.id), at(0)),
         0,
@@ -297,7 +368,7 @@ integrationTest("suspending a member does not free a seat, removing it does", as
 
     // Control positivo: con el cupo lleno, invitar se rechaza.
     await assert.rejects(
-      () => inviting(adapter, company.id, "early@example.com"),
+      () => inviting(adapter, company, ownerRole.id, ownerMembership, "early@example.com"),
       (error) => {
         assert.equal(error.name, "SeatLimitReachedError");
         return true;
@@ -309,6 +380,7 @@ integrationTest("suspending a member does not free a seat, removing it does", as
       companyId: company.id,
       ownerRoleId: ownerRole.id,
       membershipId: memberMembership.id.value,
+      actor: actorOf(company, ownerMembership),
     });
 
     assert.equal(suspended.membership.status, "suspended");
@@ -316,7 +388,8 @@ integrationTest("suspending a member does not free a seat, removing it does", as
     // D26: la suspension no libera el lugar. Una invitacion nueva sigue sin entrar, que es lo que impide
     // usar suspensiones para esquivar el limite del plan.
     await assert.rejects(
-      () => inviting(adapter, company.id, "after-suspension@example.com"),
+      () =>
+        inviting(adapter, company, ownerRole.id, ownerMembership, "after-suspension@example.com"),
       (error) => {
         assert.equal(error.name, "SeatLimitReachedError");
         return true;
@@ -330,10 +403,16 @@ integrationTest("suspending a member does not free a seat, removing it does", as
       companyId: company.id,
       ownerRoleId: ownerRole.id,
       membershipId: memberMembership.id.value,
-      actorMembershipId: ownerMembership.id.value,
+      actor: actorOf(company, ownerMembership),
     });
 
-    const invited = await inviting(adapter, company.id, "after-suspension@example.com");
+    const invited = await inviting(
+      adapter,
+      company,
+      ownerRole.id,
+      ownerMembership,
+      "after-suspension@example.com",
+    );
 
     assert.equal(invited.invitation.status, "pending", "con el asiento libre la invitacion entra");
   });
