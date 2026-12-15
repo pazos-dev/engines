@@ -28,6 +28,11 @@ export const USER_LOCK_SQL = 'select id from "user" where id = $1 for update';
  *
  * Un usuario sin fila falla con `UserNotLockableError` en vez de correr sin lock. El rollback lo hace
  * `PgDatabase.transaction`, igual que con la compania.
+ *
+ * Orden de bloqueos (A13): el usuario va despues de la compania y antes de sesion, credencial o
+ * desafio. `ChangePassword` y `Login` toman esta fila primero y despues escriben credencial/sesiones
+ * dentro de la misma transaccion; un flujo que tambien bloquee una compania tiene que tomarla antes
+ * de llegar aca (compania -> usuario -> sesion/credencial/challenge).
  */
 export class PgUserUnitOfWork implements UserUnitOfWork {
   readonly #database: PgDatabase;

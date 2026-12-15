@@ -45,7 +45,9 @@ const PERMISSION_COLUMNS = "key, status, disableable, replaces";
  *   quedan: dejan de conceder porque el catalogo ya no registra la clave, no porque se hayan borrado.
  *
  * El `apply` abre su propia transaccion y ademas se une a la del llamador si hay una
- * (`PgDatabase.transaction` es re-entrante), asi que media sincronizacion nunca queda escrita.
+ * (`PgDatabase.transaction` es re-entrante), asi que media sincronizacion nunca queda escrita. Como
+ * el plan es idempotente y la transaccion se deshace entera antes de reintentar, habilita el
+ * reintento acotado de errores transitorios (S13/A13).
  */
 export class PgPermissionRepository implements PermissionRepository {
   readonly #database: PgDatabase;
@@ -63,23 +65,26 @@ export class PgPermissionRepository implements PermissionRepository {
   }
 
   async apply(plan: PermissionSyncPlan): Promise<void> {
-    await this.#database.transaction(async () => {
-      for (const insertion of plan.insert) {
-        await this.#insert(insertion);
-      }
+    await this.#database.transaction(
+      async () => {
+        for (const insertion of plan.insert) {
+          await this.#insert(insertion);
+        }
 
-      for (const update of plan.update) {
-        await this.#update(update);
-      }
+        for (const update of plan.update) {
+          await this.#update(update);
+        }
 
-      for (const reassignment of plan.reassign) {
-        await this.#reassign(reassignment);
-      }
+        for (const reassignment of plan.reassign) {
+          await this.#reassign(reassignment);
+        }
 
-      for (const key of plan.retire) {
-        await this.#retire(key);
-      }
-    });
+        for (const key of plan.retire) {
+          await this.#retire(key);
+        }
+      },
+      { retryTransient: { maxAttempts: 3 } },
+    );
   }
 
   async #insert(insertion: PermissionInsertion): Promise<void> {

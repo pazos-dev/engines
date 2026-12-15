@@ -5,6 +5,7 @@ import {
   LockoutRules,
   Membership,
   MembershipId,
+  resolveSessionPage,
   Session,
   SessionId,
   User,
@@ -457,13 +458,28 @@ export function createSessionRepository(initial = [], sharedJournal) {
 
       return null;
     },
-    /** Sin orden prometido: el caso de uso es el que ordena (L11 no aplica a listados chicos). */
-    async listActiveByUser(userId, now) {
+    /**
+     * Con pagina, el doble ordena y corta como el adaptador: el caso de uso no puede arreglar una
+     * seleccion de pagina que ya llego mal. Sin pagina conserva la lectura interna completa.
+     */
+    async listActiveByUser(userId, now, page) {
       calls.listActiveByUser += 1;
-
-      return [...items.values()].filter(
+      const live = [...items.values()].filter(
         (session) => session.belongsTo(userId) && session.isActiveAt(now),
       );
+
+      if (page === undefined) {
+        return live;
+      }
+
+      const ordered = live.toSorted((left, right) => {
+        const issued = right.issuedAt.getTime() - left.issuedAt.getTime();
+
+        return issued !== 0 ? issued : right.id.value.localeCompare(left.id.value);
+      });
+      const resolved = resolveSessionPage(page);
+
+      return ordered.slice(resolved.offset, resolved.offset + resolved.limit);
     },
     async countLiveByUser(userId, now) {
       calls.countLiveByUser += 1;

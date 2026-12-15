@@ -10,10 +10,11 @@ import type { Queryable, SchemaTarget } from "../schema.js";
  * `135-session-ending.sql` y la version 2 es ese delta. La version 3 agrega a `security_audit` las
  * columnas de resultado y correlacion (S6/A6), la version 4 reemplaza el indice unico parcial de
  * sesion por uno no unico y agrega la etiqueta opcional de dispositivo (S22/A16), la version 5 crea
- * la tabla de claves de idempotencia (S7/A7/D43), y la version 6 cierra las invitaciones pendientes
- * vencidas o duplicadas y crea el indice unico parcial por compania y correo (S9/T11). Una base vacia
- * aplica las seis y una base legada se adopta sin perder filas. El lock y cada transaccion son del
- * motor, no del host.
+ * la tabla de claves de idempotencia (S7/A7/D43), la version 6 cierra las invitaciones pendientes
+ * vencidas o duplicadas y crea el indice unico parcial por compania y correo (S9/T11), y la version 7
+ * agrega los indices de consulta que faltaban para la revocacion por compania y el reemplazo de
+ * permisos (S11/A13). Una base vacia aplica las siete y una base legada se adopta sin perder filas.
+ * El lock y cada transaccion son del motor, no del host.
  */
 export interface SchemaMigration {
   readonly version: number;
@@ -40,6 +41,8 @@ export class SchemaMigrationError extends Error {
 const SESSION_ENDING_FILE = "135-session-ending.sql";
 const IDEMPOTENCY_TABLE = "idempotency_key";
 const INVITATION_PENDING_EMAIL_INDEX = "invitation_pending_email_uk";
+const SESSION_COMPANY_LIVE_INDEX = "session_company_live_idx";
+const ROLE_PERMISSION_INDEX = "role_permission_permission_idx";
 const LOCK_KEY = "identity:schema_migration";
 
 /** El delta de S6/A6: resultado y correlacion de cada entrada de auditoria. */
@@ -130,6 +133,23 @@ create unique index invitation_pending_email_uk
   on invitation (company_id, email_normalized)
   where status = 'pending';`;
 
+/**
+ * El delta de S11/A13: los indices que faltaban para consultas reales del adaptador.
+ *
+ * `session_company_live_idx` respalda `revokeByCompany` y `revokeByCompanyAndUser` (S3/T3), que
+ * filtran por compania y por compania y usuario sobre las sesiones vivas; sin el, revocar una
+ * compania recorre la tabla entera. `role_permission_permission_idx` respalda la reasignacion y el
+ * retiro del catalogo en `PgPermissionRepository.apply`, que buscan y borran por `permission_key`
+ * sin un indice que empiece por esa columna; el primario empieza por `role_id`.
+ */
+const QUERY_INDEXES_SQL = `-- session_company_live_idx: revokeByCompany y revokeByCompanyAndUser buscan por company_id
+-- y, en el segundo, por company_id y user_id, solo sobre sesiones vivas.
+create index session_company_live_idx on session (company_id, user_id)
+  where revoked_at is null and closed_at is null;
+
+-- role_permission_permission_idx: la reasignacion de permisos busca y borra por permission_key.
+create index role_permission_permission_idx on role_permission (permission_key, company_id, role_id);`;
+
 function checksumOf(sql: string): string {
   return createHash("sha256").update(sql).digest("hex");
 }
@@ -186,6 +206,12 @@ function buildMigrations(): readonly SchemaMigration[] {
       name: "invitation-pending-email",
       sql: INVITATION_PENDING_EMAIL_SQL,
       checksum: checksumOf(INVITATION_PENDING_EMAIL_SQL),
+    }),
+    Object.freeze({
+      version: 7,
+      name: "query-indexes",
+      sql: QUERY_INDEXES_SQL,
+      checksum: checksumOf(QUERY_INDEXES_SQL),
     }),
   ]);
 }
@@ -308,6 +334,28 @@ async function migrateLocked(client: Queryable): Promise<readonly number[]> {
       );
     }
 
+    const expectedIndexes = recorded.includes(7);
+    const hasSessionCompanyLiveIndex = await indexExists(client, SESSION_COMPANY_LIVE_INDEX);
+    const hasRolePermissionIndex = await indexExists(client, ROLE_PERMISSION_INDEX);
+    const hasQueryIndexes = hasSessionCompanyLiveIndex && hasRolePermissionIndex;
+
+    if (hasSessionCompanyLiveIndex !== hasRolePermissionIndex) {
+      throw new SchemaMigrationError(
+        "SCHEMA_MIGRATION_STATE_UNKNOWN",
+        `schema_migration records versions up to ${recorded.at(-1)}, but only one of the query ` +
+          "indexes of version 7 is present",
+      );
+    }
+
+    if (expectedIndexes !== hasQueryIndexes) {
+      throw new SchemaMigrationError(
+        "SCHEMA_MIGRATION_STATE_UNKNOWN",
+        `schema_migration records versions up to ${recorded.at(-1)}, which expect the query ` +
+          `indexes to be ${expectedIndexes ? "present" : "absent"}, but they are ` +
+          `${hasQueryIndexes ? "present" : "absent"}`,
+      );
+    }
+
     await applyPending(client, migrations, recorded);
     return pendingVersions(migrations, recorded);
   }
@@ -366,6 +414,27 @@ async function migrateLocked(client: Queryable): Promise<readonly number[]> {
     }
 
     adopted = migrations.slice(0, 6);
+  }
+
+  const hasSessionCompanyLiveIndex = await indexExists(client, SESSION_COMPANY_LIVE_INDEX);
+  const hasRolePermissionIndex = await indexExists(client, ROLE_PERMISSION_INDEX);
+
+  if (hasSessionCompanyLiveIndex !== hasRolePermissionIndex) {
+    throw new SchemaMigrationError(
+      "SCHEMA_MIGRATION_STATE_UNKNOWN",
+      "the legacy schema has only one of the query indexes of version 7",
+    );
+  }
+
+  if (hasSessionCompanyLiveIndex && hasRolePermissionIndex) {
+    if (adopted.length !== 6) {
+      throw new SchemaMigrationError(
+        "SCHEMA_MIGRATION_STATE_UNKNOWN",
+        "the legacy schema has the query indexes without the deltas that precede them",
+      );
+    }
+
+    adopted = migrations.slice(0, 7);
   }
 
   const adoptedVersions = adopted.map((migration) => migration.version);

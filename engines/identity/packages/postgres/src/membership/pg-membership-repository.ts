@@ -33,7 +33,11 @@ const MEMBERSHIP_GROUP_BY = "group by m.id, m.company_id, m.user_id, m.status, m
 const INSERT_ROLES = `insert into membership_role (company_id, membership_id, role_id)
   select $1, $2, unnest($3::uuid[])`;
 
-const DELETE_ROLES = "delete from membership_role where company_id = $1 and membership_id = $2";
+const SELECT_ROLES =
+  "select role_id from membership_role where company_id = $1 and membership_id = $2 order by role_id";
+
+const DELETE_ROLES =
+  "delete from membership_role where company_id = $1 and membership_id = $2 and role_id = any($3::uuid[])";
 
 /**
  * El repositorio de membresias contra `membership` y `membership_role` (D3, S19, D35).
@@ -47,9 +51,11 @@ const DELETE_ROLES = "delete from membership_role where company_id = $1 and memb
  * anotado que el puerto devuelve `void` y que la carrera se reporta aca). Lo mismo vale para un rol de
  * otra compania: la clave foranea compuesta de `membership_role` la rechaza el motor.
  *
- * `update` reemplaza la fila y **reescribe** sus roles —el agregado devuelve la lista completa, no un
- * cambio incremental— y falla si no toco la membresia. El borrado y el alta de roles van juntos porque
- * `assignRole`/`revokeRole` llaman a esta escritura adentro de la unidad de trabajo de la compania.
+ * `update` escribe el estado de la fila y difea `membership_role` (A13): lee el conjunto guardado,
+ * borra solo los roles que salieron e inserta solo los que entraron, con sentencias parametrizadas.
+ * El agregado sigue devolviendo la lista completa; el adaptador la compara contra la fila para no
+ * reescribir roles intactos. Todo corre en la transaccion del llamador (la unidad de trabajo de la
+ * compania en `assignRole`/`revokeRole`) y falla si la membresia no existe.
  */
 export class PgMembershipRepository implements MembershipRepository {
   readonly #database: PgDatabase;
@@ -165,8 +171,7 @@ export class PgMembershipRepository implements MembershipRepository {
       );
     }
 
-    await this.#database.query(DELETE_ROLES, [membership.companyId.value, membership.id.value]);
-    await this.#writeRoles(membership);
+    await this.#diffRoles(membership);
   }
 
   async #writeRoles(membership: Membership): Promise<void> {
@@ -179,6 +184,33 @@ export class PgMembershipRepository implements MembershipRepository {
       membership.id.value,
       membership.roleIds.map((roleId) => roleId.value),
     ]);
+  }
+
+  async #diffRoles(membership: Membership): Promise<void> {
+    const { rows } = await this.#database.query<{ role_id: string }>(SELECT_ROLES, [
+      membership.companyId.value,
+      membership.id.value,
+    ]);
+    const current = new Set(rows.map((row) => row.role_id));
+    const next = new Set(membership.roleIds.map((roleId) => roleId.value));
+    const removed = [...current].filter((roleId) => !next.has(roleId)).toSorted();
+    const added = [...next].filter((roleId) => !current.has(roleId)).toSorted();
+
+    if (removed.length > 0) {
+      await this.#database.query(DELETE_ROLES, [
+        membership.companyId.value,
+        membership.id.value,
+        removed,
+      ]);
+    }
+
+    if (added.length > 0) {
+      await this.#database.query(INSERT_ROLES, [
+        membership.companyId.value,
+        membership.id.value,
+        added,
+      ]);
+    }
   }
 }
 

@@ -174,7 +174,7 @@ integrationTest("an accepted audit row rolls back with the business transaction"
       ...adapter.sessions,
       findByTokenHash: (hash) => adapter.sessions.findByTokenHash(hash),
       findActiveByUser: (userId, now) => adapter.sessions.findActiveByUser(userId, now),
-      listActiveByUser: (userId, now) => adapter.sessions.listActiveByUser(userId, now),
+      listActiveByUser: (userId, now, page) => adapter.sessions.listActiveByUser(userId, now, page),
       countLiveByUser: (userId, now) => adapter.sessions.countLiveByUser(userId, now),
       closeExpiredByUser: (userId, now) => adapter.sessions.closeExpiredByUser(userId, now),
       insert: (value) => adapter.sessions.insert(value),

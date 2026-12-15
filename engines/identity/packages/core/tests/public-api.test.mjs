@@ -35,6 +35,7 @@ test("the package exposes exactly the intended public surface", () => {
     "Credential",
     "CredentialError",
     "DEFAULT_LOCKOUT_POLICY",
+    "DEFAULT_SESSION_PAGE_LIMIT",
     "DEFAULT_SESSION_POLICY",
     "DeleteRole",
     "DeleteUser",
@@ -63,6 +64,7 @@ test("the package exposes exactly the intended public surface", () => {
     "LockoutRules",
     "Login",
     "Logout",
+    "MAX_SESSION_PAGE_LIMIT",
     "Membership",
     "MembershipError",
     "MembershipId",
@@ -104,6 +106,7 @@ test("the package exposes exactly the intended public surface", () => {
     "SessionError",
     "SessionId",
     "SessionIdError",
+    "SessionListingError",
     "SessionPolicyError",
     "SessionPolicyRules",
     "SessionRevocationError",
@@ -139,6 +142,7 @@ test("the package exposes exactly the intended public surface", () => {
     "requirePlainPassword",
     "resolveActorContext",
     "resolveEffectivePermissions",
+    "resolveSessionPage",
     "transitionCompany",
   ]);
 });

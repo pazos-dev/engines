@@ -105,17 +105,25 @@ export function replacingMembership(
  * La coleccion entra y sale entera —asi lo pide la regla del owner—, pero escribir las que nadie toco
  * seria trabajo de mas y, en el adaptador, filas bloqueadas de gusto. La comparacion mira el estado y
  * los roles, que es todo lo que una operacion de esta mitad cambia.
+ *
+ * Las escrituras se hacen de a una y en orden estable de id: comparten la conexion de la transaccion
+ * de la compania, asi que paralelizarlas no acelera nada y desordenaria el orden de adquisicion de
+ * bloqueos de fila; con el id como criterio, dos transacciones que cambien el mismo par de
+ * membresias toman las filas en el mismo orden. El trabajo queda acotado al conjunto cambiado y cada
+ * adaptador difea solo sus filas hijas (A13).
  */
 export async function persistChangedMemberships(
   memberships: MembershipRepository,
   before: CompanyMemberships,
   after: CompanyMemberships,
 ): Promise<readonly Membership[]> {
-  const changed = after.memberships.filter((membership) => {
-    const previous = before.find(membership.id);
+  const changed = after.memberships
+    .filter((membership) => {
+      const previous = before.find(membership.id);
 
-    return previous === undefined || !sameMembership(previous, membership);
-  });
+      return previous === undefined || !sameMembership(previous, membership);
+    })
+    .toSorted((left, right) => left.id.value.localeCompare(right.id.value));
 
   for (const membership of changed) {
     await memberships.update(membership);

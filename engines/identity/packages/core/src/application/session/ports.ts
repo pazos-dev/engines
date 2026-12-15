@@ -1,5 +1,6 @@
 import type { Session } from "../../domain/session/index.js";
 import type { CompanyId, SessionId, UserId } from "../../domain/shared/index.js";
+import type { SessionPageRequest } from "./listing.js";
 
 /**
  * Las sesiones abiertas, con estado en servidor (D39).
@@ -14,10 +15,13 @@ import type { CompanyId, SessionId, UserId } from "../../domain/shared/index.js"
  * es el unico que lee el reloj (puerto `Clock`), y el adaptador compara contra ese instante y no
  * contra el reloj del motor de la base: dos relojes distintos son dos respuestas distintas.
  *
- * `listActiveByUser` es la misma pregunta en plural: **todas** las sesiones vivas del usuario en
- * `now`, sin orden prometido. Existe porque revocar todas (D33), listar las abiertas y elegir la mas
- * antigua cuando la politica lo pide necesitan la lista, no la primera. `countLiveByUser` es el conteo
- * estrecho que decide el tope sin hidratar filas (S22, A16).
+ * `listActiveByUser` es la misma pregunta en plural: las sesiones vivas del usuario en `now`. Existe
+ * porque revocar todas (D33), listar las abiertas y elegir la mas antigua cuando la politica lo pide
+ * necesitan la lista, no la primera. Con `page` devuelve una pagina acotada en orden determinista
+ * —`issuedAt` descendente y `id` descendente— con el tope de `MAX_SESSION_PAGE_LIMIT`; la pagina
+ * ausente conserva la lectura interna completa que usan login y revocacion masiva, y el listado
+ * publico (`ListSessions`) siempre pasa una pagina con `DEFAULT_SESSION_PAGE_LIMIT` por defecto.
+ * `countLiveByUser` es el conteo estrecho que decide el tope sin hidratar filas (S22, A16).
  *
  * `closeExpiredByUser` **cierra** la sesion que vencio sin ser revocada. **Cerrar no es revocar**, y el
  * adaptador tiene que distinguirlo en la fila (L33): el instante que queda escrito es cuando de verdad
@@ -72,7 +76,11 @@ export interface SessionRepository {
 
   findActiveByUser(userId: UserId, now: Date): Promise<Session | null>;
 
-  listActiveByUser(userId: UserId, now: Date): Promise<readonly Session[]>;
+  listActiveByUser(
+    userId: UserId,
+    now: Date,
+    page?: SessionPageRequest,
+  ): Promise<readonly Session[]>;
 
   /** Cuenta las sesiones vivas del usuario en `now` sin hidratar entidades (S22, A16). */
   countLiveByUser(userId: UserId, now: Date): Promise<number>;
