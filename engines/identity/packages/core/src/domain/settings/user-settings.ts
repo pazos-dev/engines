@@ -120,7 +120,7 @@ export class UserSettings {
    * para que un campo de texto libre que se agregue en el futuro no entre sin pasar por el mismo tope.
    */
   private assertWithinByteLimit(): void {
-    const bytes = SettingsRules.utf8ByteLength(JSON.stringify(this.toJSON()));
+    const bytes = SettingsRules.jsonbTextByteLength(this.toJSON());
 
     if (bytes > MAX_SETTINGS_BYTES) {
       throw UserSettingsError.tooLarge(bytes);

@@ -6,14 +6,17 @@ import { actorReferenceOf } from "../authorization/actor-context.js";
 import { ActorContextError } from "../authorization/errors.js";
 import { AuditEntry, IdentityEvents } from "../shared/index.js";
 import type { AuditWriter, Clock, IdentityEvent } from "../shared/index.js";
+import type { UserRepository } from "../identity/ports.js";
 import type { SessionRepository } from "../session/index.js";
+import { requireActiveCompany } from "./company-guard.js";
+import { CompanyManagementError } from "./errors.js";
 import {
   loadCompanyMemberships,
   persistChangedMemberships,
   requireActorMembership,
   requireMembership,
 } from "./membership-collection.js";
-import type { CompanyUnitOfWork, MembershipRepository } from "./ports.js";
+import type { CompanyRepository, CompanyUnitOfWork, MembershipRepository } from "./ports.js";
 import { recordSessionRevocations, sessionRevokedEvents } from "./session-revocation.js";
 
 /** La baja: a quien se da de baja y quien la pide (A2, A3, D22). */
@@ -65,10 +68,12 @@ export class RemoveMember {
   static async execute(
     memberships: MembershipRepository,
     sessions: SessionRepository,
+    companies: CompanyRepository,
     unitOfWork: CompanyUnitOfWork,
     clock: Clock,
     input: RemoveMemberInput,
     audit?: AuditWriter,
+    users?: UserRepository,
   ): Promise<RemoveMemberResult> {
     const companyId = new CompanyId(input.companyId);
     const ownerRoleId = new RoleId(input.ownerRoleId);
@@ -77,8 +82,9 @@ export class RemoveMember {
 
     try {
       return await unitOfWork.runLocked(companyId, async () => {
+        await requireActiveCompany(companies, companyId);
         const actor = actorReferenceOf(input.actor, companyId);
-        const collection = await loadCompanyMemberships(memberships, companyId, ownerRoleId);
+        const collection = await loadCompanyMemberships(memberships, companyId, ownerRoleId, users);
 
         requireActorMembership(collection, actor);
         actorUserId = actor.userId.value;
@@ -125,7 +131,11 @@ export class RemoveMember {
         };
       });
     } catch (error) {
-      if (error instanceof ActorContextError || error instanceof OwnershipError) {
+      if (
+        error instanceof ActorContextError ||
+        error instanceof OwnershipError ||
+        error instanceof CompanyManagementError
+      ) {
         await audit?.record(
           AuditEntry.rejected({
             action: "member.removed",

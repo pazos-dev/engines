@@ -145,10 +145,14 @@ integrationTest("a revoked session stops working", async () => {
     // Control positivo: antes de revocar, el token sirve.
     await validating(adapter, token, fixedClock(at(1000)));
 
-    const revoked = await RevokeSession.execute(adapter.sessions, fixedClock(at(2000)), {
-      actorUserId: user.id,
-      sessionId: session.id,
-    });
+    const revoked = await RevokeSession.execute(
+      adapter.sessions,
+      fixedClock(at(2000)),
+      { actorUserId: user.id, sessionId: session.id },
+      undefined,
+      undefined,
+      adapter.userWork,
+    );
 
     assert.equal(revoked.session.revokedAt, at(2000).toISOString());
     assert.equal(Object.hasOwn(revoked.session, "tokenHash"), false);
@@ -176,6 +180,7 @@ integrationTest("a password reset revokes every live session of the user", async
     const { token } = await loginAt(adapter, company.id, user.email, fixedClock(at(0)));
 
     const requested = await RequestPasswordReset.execute(
+      adapter.userWork,
       adapter.users,
       adapter.challenges,
       adapter.tokens,

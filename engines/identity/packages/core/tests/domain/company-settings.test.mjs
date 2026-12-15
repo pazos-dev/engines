@@ -220,19 +220,19 @@ test("toJSON returns a fresh copy that cannot be written back into the value", (
 });
 
 test("a payload over four kilobytes is rejected at construction and at rehydration (D14)", () => {
-  const exact = settings({ logoUrl: logoUrlOfBytes(MAX_BYTES) });
+  const exact = settings({ logoUrl: logoUrlOfBytes(MAX_BYTES - 3) });
 
-  assert.equal(Buffer.byteLength(JSON.stringify(exact.toJSON())), MAX_BYTES);
+  assert.equal(Buffer.byteLength(JSON.stringify(exact.toJSON())), MAX_BYTES - 3);
 
   assert.throws(
-    () => settings({ logoUrl: logoUrlOfBytes(MAX_BYTES + 1) }),
+    () => settings({ logoUrl: logoUrlOfBytes(MAX_BYTES - 2) }),
     assertInvalid("CompanySettingsTooLargeError", /4096/),
   );
   assert.throws(
     () =>
       CompanySettings.fromJSON({
         schemaVersion: CURRENT_VERSION,
-        logoUrl: logoUrlOfBytes(MAX_BYTES + 1),
+        logoUrl: logoUrlOfBytes(MAX_BYTES - 2),
       }),
     assertInvalid("CompanySettingsTooLargeError", /4096/),
   );

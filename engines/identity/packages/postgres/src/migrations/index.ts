@@ -44,6 +44,7 @@ const IDEMPOTENCY_TABLE = "idempotency_key";
 const INVITATION_PENDING_EMAIL_INDEX = "invitation_pending_email_uk";
 const SESSION_COMPANY_LIVE_INDEX = "session_company_live_idx";
 const ROLE_PERMISSION_INDEX = "role_permission_permission_idx";
+const CHALLENGE_LIVE_INDEX = "identity_challenge_live_uk";
 const MAINTENANCE_INDEX_NAMES = [
   "session_maintenance_idx",
   "invitation_maintenance_idx",
@@ -188,6 +189,27 @@ create index security_audit_occurred_at_idx on security_audit (occurred_at);
 -- user_deleted_idx: PurgeDeletedAccountSecrets busca cuentas dadas de baja sin recorrer las activas.
 create index user_deleted_idx on "user" (id) where status = 'deleted';`;
 
+const CHALLENGE_LIVE_SQL = `with live_duplicates as (
+  select token_hash,
+         purpose,
+         row_number() over (
+           partition by user_id, purpose
+           order by created_at desc, token_hash desc
+         ) as position
+    from identity_challenge
+   where consumed_at is null
+)
+update identity_challenge c
+  set consumed_at = now()
+  from live_duplicates d
+ where c.token_hash = d.token_hash
+   and c.purpose = d.purpose
+   and d.position > 1;
+
+create unique index identity_challenge_live_uk
+  on identity_challenge (user_id, purpose)
+  where consumed_at is null;`;
+
 function checksumOf(sql: string): string {
   return createHash("sha256").update(sql).digest("hex");
 }
@@ -256,6 +278,12 @@ function buildMigrations(): readonly SchemaMigration[] {
       name: "maintenance-indexes",
       sql: MAINTENANCE_INDEXES_SQL,
       checksum: checksumOf(MAINTENANCE_INDEXES_SQL),
+    }),
+    Object.freeze({
+      version: 9,
+      name: "challenge-single-live",
+      sql: CHALLENGE_LIVE_SQL,
+      checksum: checksumOf(CHALLENGE_LIVE_SQL),
     }),
   ]);
 }
@@ -422,6 +450,19 @@ async function migrateLocked(client: Queryable): Promise<readonly number[]> {
       );
     }
 
+    const expectsChallengeLive = recorded.includes(9);
+    const hasChallengeLive = await indexExists(client, CHALLENGE_LIVE_INDEX);
+
+    if (expectsChallengeLive !== hasChallengeLive) {
+      throw new SchemaMigrationError(
+        "SCHEMA_MIGRATION_STATE_UNKNOWN",
+        `schema_migration records versions up to ${recorded.at(-1)}, which expect the ` +
+          `${CHALLENGE_LIVE_INDEX} index to be ` +
+          `${expectsChallengeLive ? "present" : "absent"}, but it is ` +
+          `${hasChallengeLive ? "present" : "absent"}`,
+      );
+    }
+
     await applyPending(client, migrations, recorded);
     return pendingVersions(migrations, recorded);
   }
@@ -521,6 +562,19 @@ async function migrateLocked(client: Queryable): Promise<readonly number[]> {
     }
 
     adopted = migrations.slice(0, 8);
+  }
+
+  const hasChallengeLive = await indexExists(client, CHALLENGE_LIVE_INDEX);
+
+  if (hasChallengeLive) {
+    if (adopted.length !== 8) {
+      throw new SchemaMigrationError(
+        "SCHEMA_MIGRATION_STATE_UNKNOWN",
+        "the legacy schema has the live challenge index without the deltas that precede it",
+      );
+    }
+
+    adopted = migrations.slice(0, 9);
   }
 
   const adoptedVersions = adopted.map((migration) => migration.version);

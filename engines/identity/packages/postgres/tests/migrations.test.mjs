@@ -57,13 +57,13 @@ async function seedBaselineRows(client) {
 test("SCHEMA_MIGRATIONS is an ordered checksummed forward list from the schema files", () => {
   assert.equal(
     SCHEMA_MIGRATIONS.length,
-    8,
-    "baseline, session ending, auditoria, sesiones concurrentes, idempotencia, invitacion unica, indices y mantenimiento",
+    9,
+    "baseline, session ending, auditoria, sesiones concurrentes, idempotencia, invitacion unica, indices, mantenimiento y desafio vivo unico",
   );
 
   assert.deepEqual(
     SCHEMA_MIGRATIONS.map((migration) => migration.version),
-    [1, 2, 3, 4, 5, 6, 7, 8],
+    [1, 2, 3, 4, 5, 6, 7, 8, 9],
     "las versiones van en orden y sin huecos",
   );
   assert.deepEqual(
@@ -77,6 +77,7 @@ test("SCHEMA_MIGRATIONS is an ordered checksummed forward list from the schema f
       "invitation-pending-email",
       "query-indexes",
       "maintenance-indexes",
+      "challenge-single-live",
     ],
     "cada version tiene un nombre estable",
   );
@@ -179,7 +180,7 @@ integrationTest("a fresh migrate records every version and a rerun applies nothi
 
     assert.deepEqual(
       [...applied],
-      [1, 2, 3, 4, 5, 6, 7, 8],
+      [1, 2, 3, 4, 5, 6, 7, 8, 9],
       "la base vacia aplica el baseline y los cinco deltas",
     );
 
@@ -301,7 +302,7 @@ integrationTest("concurrent migrateSchema calls apply each version exactly once"
 
       assert.deepEqual(
         applied,
-        [[], [1, 2, 3, 4, 5, 6, 7, 8]],
+        [[], [1, 2, 3, 4, 5, 6, 7, 8, 9]],
         "una conexion aplica las ocho versiones y la otra espera al lock y no aplica nada",
       );
     } finally {
@@ -310,7 +311,7 @@ integrationTest("concurrent migrateSchema calls apply each version exactly once"
 
     assert.deepEqual(
       (await ledger(client)).map((row) => row.version),
-      [1, 2, 3, 4, 5, 6, 7, 8],
+      [1, 2, 3, 4, 5, 6, 7, 8, 9],
       "el libro mayor tiene una sola fila por version",
     );
   });
@@ -327,12 +328,12 @@ integrationTest(
 
       assert.deepEqual(
         [...applied],
-        [1, 2, 3, 4, 5, 6, 7, 8],
+        [1, 2, 3, 4, 5, 6, 7, 8, 9],
         "adopta el baseline y aplica los seis deltas pendientes",
       );
       assert.deepEqual(
         (await ledger(client)).map((row) => row.version),
-        [1, 2, 3, 4, 5, 6, 7, 8],
+        [1, 2, 3, 4, 5, 6, 7, 8, 9],
         "quedan registradas las ocho versiones",
       );
 
@@ -387,7 +388,7 @@ integrationTest(
 
       assert.deepEqual(
         [...applied],
-        [1, 2, 3, 4, 5, 6, 7, 8],
+        [1, 2, 3, 4, 5, 6, 7, 8, 9],
         "el esquema legado completo se registra como adoptado y recibe los deltas pendientes",
       );
       assert.deepEqual(
@@ -420,7 +421,7 @@ integrationTest("createSchema followed by migrateSchema is a no-op", async () =>
 
     assert.deepEqual(
       [...adopted],
-      [1, 2, 3, 4, 5, 6, 7, 8],
+      [1, 2, 3, 4, 5, 6, 7, 8, 9],
       "migrateSchema adopta 1 y 2 y aplica los deltas de auditoria, sesiones, idempotencia, invitacion, indices y mantenimiento",
     );
     assert.deepEqual([...(await migrateSchema(client))], [], "y la segunda corrida no hace nada");
@@ -449,7 +450,7 @@ integrationTest("a recorded checksum that differs fails with the named drift err
     );
     assert.deepEqual(
       (await ledger(client)).map((row) => row.version),
-      [1, 2, 3, 4, 5, 6, 7, 8],
+      [1, 2, 3, 4, 5, 6, 7, 8, 9],
       "el rechazo no aplica ni registra nada",
     );
   });
@@ -508,7 +509,7 @@ integrationTest("migrateSchema with a Pool takes its own connection and returns 
     try {
       const applied = await migrateSchema(pool);
 
-      assert.deepEqual([...applied], [1, 2, 3, 4, 5, 6, 7, 8]);
+      assert.deepEqual([...applied], [1, 2, 3, 4, 5, 6, 7, 8, 9]);
       assert.equal(pool.idleCount, 1, "la conexion volvio al pool");
       assert.equal(pool.totalCount, 1, "no abrio una conexion por sentencia");
     } finally {
@@ -534,12 +535,12 @@ integrationTest(
 
       assert.deepEqual(
         [...applied],
-        [1, 2, 3, 4, 5, 6, 7, 8],
+        [1, 2, 3, 4, 5, 6, 7, 8, 9],
         "adopta 1 y 2 y aplica los deltas pendientes hasta la version 8",
       );
       assert.deepEqual(
         (await ledger(client)).map((row) => row.version),
-        [1, 2, 3, 4, 5, 6, 7, 8],
+        [1, 2, 3, 4, 5, 6, 7, 8, 9],
         "las ocho versiones quedan registradas en el libro mayor",
       );
 
@@ -575,12 +576,12 @@ integrationTest(
 
       assert.deepEqual(
         [...applied],
-        [1, 2, 3, 4, 5, 6, 7, 8],
+        [1, 2, 3, 4, 5, 6, 7, 8, 9],
         "adopta 1, 2 y 3 y aplica las versiones 4 a 8 pendientes",
       );
       assert.deepEqual(
         (await ledger(client)).map((row) => row.version),
-        [1, 2, 3, 4, 5, 6, 7, 8],
+        [1, 2, 3, 4, 5, 6, 7, 8, 9],
       );
 
       const session = await client.query(`select id, device_label from session where id = $1`, [
@@ -634,12 +635,12 @@ integrationTest(
 
       assert.deepEqual(
         [...applied],
-        [1, 2, 3, 4, 5, 6, 7, 8],
+        [1, 2, 3, 4, 5, 6, 7, 8, 9],
         "adopta 1 a 4 y aplica las versiones 5 a 8 pendientes",
       );
       assert.deepEqual(
         (await ledger(client)).map((row) => row.version),
-        [1, 2, 3, 4, 5, 6, 7, 8],
+        [1, 2, 3, 4, 5, 6, 7, 8, 9],
       );
 
       const columns = await client.query(
@@ -718,7 +719,7 @@ integrationTest(
 
       const applied = await migrateSchema(client);
 
-      assert.deepEqual([...applied], [1, 2, 3, 4, 5, 6, 7, 8]);
+      assert.deepEqual([...applied], [1, 2, 3, 4, 5, 6, 7, 8, 9]);
 
       const { rows } = await client.query(
         `select id, status, revoked_at from invitation order by created_at`,

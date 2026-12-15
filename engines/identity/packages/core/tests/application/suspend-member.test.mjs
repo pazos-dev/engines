@@ -3,7 +3,9 @@ import test from "node:test";
 
 import { OwnershipError, SuspendMember } from "../../dist/index.js";
 import {
+  buildCompany,
   buildMembership,
+  createCompanyRepository,
   createCompanyUnitOfWork,
   createMembershipRepository,
 } from "./company-fakes.mjs";
@@ -23,18 +25,26 @@ function setup(memberships = [], { sessions = [] } = {}) {
     journal,
     clock: createClock(),
     memberships: createMembershipRepository(memberships, { journal }),
+    companies: createCompanyRepository([buildCompany({ id: COMPANY })], { journal }),
     sessions: createSessionRepository(sessions, journal),
     unitOfWork: createCompanyUnitOfWork({ journal }),
   };
 
   world.suspend = (input = {}) =>
-    SuspendMember.execute(world.memberships, world.sessions, world.unitOfWork, world.clock, {
-      companyId: COMPANY,
-      ownerRoleId: OWNER_ROLE,
-      membershipId: "membership-2",
-      actor: { companyId: COMPANY, userId: "user-1", membershipId: "membership-1" },
-      ...input,
-    });
+    SuspendMember.execute(
+      world.memberships,
+      world.sessions,
+      world.companies,
+      world.unitOfWork,
+      world.clock,
+      {
+        companyId: COMPANY,
+        ownerRoleId: OWNER_ROLE,
+        membershipId: "membership-2",
+        actor: { companyId: COMPANY, userId: "user-1", membershipId: "membership-1" },
+        ...input,
+      },
+    );
 
   return world;
 }
@@ -74,6 +84,7 @@ test("suspendMember does not free a seat and therefore never reads the seat limi
   assert.equal(world.memberships.byId("membership-2").occupiesSeat, true);
   assert.deepEqual(world.journal, [
     `lock:${COMPANY}`,
+    "company.findById",
     "membership.listByCompany",
     "membership.update",
     "revokeByCompanyAndUser",

@@ -20,6 +20,10 @@ export { AddMember } from "./add-member.js";
 export type { AddMemberInput, AddMemberResult } from "./add-member.js";
 export { ArchiveCompany } from "./archive-company.js";
 export type { ArchiveCompanyInput } from "./archive-company.js";
+export { ReactivateCompany } from "./reactivate-company.js";
+export type { ReactivateCompanyInput } from "./reactivate-company.js";
+export { ReactivateMember } from "./reactivate-member.js";
+export type { ReactivateMemberInput, ReactivateMemberResult } from "./reactivate-member.js";
 export { ChangeActiveCompany } from "./change-active-company.js";
 export type {
   ActiveCompanyChangeResult,

@@ -75,6 +75,12 @@ function memberWorld({
     audit,
     ids: createIdGenerator("id"),
     clock: createClock(),
+    companies: createCompanyRepository([buildCompany({ id: COMPANY })]),
+    users: createUserRepository([
+      buildUser({ id: OWNER_USER, email: "owner@example.com" }),
+      buildUser({ id: "user-new", email: "new@example.com" }),
+      buildUser({ id: "user-1", email: "user-one@example.com" }),
+    ]),
     memberships: membershipRepository,
     membershipExistence: membershipRepository,
     sessions: createSessionRepository(sessions),
@@ -111,6 +117,8 @@ function memberWorld({
       world.invitations,
       world.companyPermissions,
       world.catalog,
+      world.companies,
+      world.users,
       world.unitOfWork,
       world.ids,
       world.clock,
@@ -129,6 +137,7 @@ function memberWorld({
     RemoveMember.execute(
       world.memberships,
       world.sessions,
+      world.companies,
       world.unitOfWork,
       world.clock,
       {
@@ -146,6 +155,8 @@ function memberWorld({
   world.leave = (input = {}) =>
     LeaveCompany.execute(
       world.memberships,
+      world.sessions,
+      world.companies,
       world.unitOfWork,
       world.clock,
       { companyId: COMPANY, ownerRoleId: OWNER_ROLE, membershipId: "membership-2", ...input },
@@ -156,6 +167,7 @@ function memberWorld({
     SuspendMember.execute(
       world.memberships,
       world.sessions,
+      world.companies,
       world.unitOfWork,
       world.clock,
       {
@@ -171,6 +183,7 @@ function memberWorld({
   world.transfer = (input = {}) =>
     TransferOwnership.execute(
       world.memberships,
+      world.companies,
       world.unitOfWork,
       world.clock,
       {

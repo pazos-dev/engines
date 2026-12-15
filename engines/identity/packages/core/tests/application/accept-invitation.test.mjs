@@ -104,6 +104,7 @@ test("acceptInvitation runs inside the company lock of the invitation", async ()
   assert.deepEqual(world.journal, [
     "invitation.findByTokenHash",
     `lock:${COMPANY}`,
+    "company.findById",
     "invitation.findById",
     "membership.existsByCompanyAndUser",
     "membership.insert",

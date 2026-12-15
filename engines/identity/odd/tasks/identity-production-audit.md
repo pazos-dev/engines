@@ -527,9 +527,13 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
 | T17 | S17 | P2 | T13 | por asignar | bench reproducible (core/postgres/full), escenarios 1k..1M, concurrencia/multi-instancia, métricas pedidas, configs no durables etiquetadas, antes/después | 39ec595 |
 | T18 | S16 | P2 | — | por asignar | Documento integración SaaS y faltantes de inventory/contability/catalog (company_id, restricciones, tenant context) como features independientes; sin tocar otros motores | c3cee77 |
 | T19 | S20 | P2 | — | por asignar | Documento futuras features (MFA, passkeys, OAuth/OIDC, SSO, sesiones por dispositivo, ABAC, outbox, caché distribuida, particionado, sharding, servicio) sin implementar | c3cee77 |
-| T20 | S18, S21 | cierre | T1–T19 | por asignar | Suite consolidada de concurrencia/aislamiento/regresión, revisión independiente del candidato final, informe final (problemas, cambios API, pruebas, rendimiento antes/después, riesgos, limitaciones, PRs) | — |
+| T20 | S18, S21 | cierre | T1–T19 | por asignar | Suite consolidada de concurrencia/aislamiento/regresión, revisión independiente del candidato final, informe final (problemas, cambios API, pruebas, rendimiento antes/después, riesgos, limitaciones, PRs) | L35 |
 | T21 | S22, S3 | P1 | T4, T8 | por asignar | SessionPolicy configurable (max 1..N, default 1, onLimit revoke-oldest/reject); Login bajo lock cuenta sesiones vivas y aplica la política; índice único parcial reemplazado por índice no único con migración; tests core+PG concurrencia (tope no superado; revoke-oldest y reject); etiqueta opcional de dispositivo en list-sessions; README | 6c83e7b |
 | T22 | S11, S13, S18 | P0 | T13, T17 | por asignar | Corregir el deadlock intermitente 40P01 del bench mixto PostgreSQL (login con FOR UPDATE de usuario + auditoría con FKs a compañía vs operaciones de compañía con FOR UPDATE + FKs a usuario): lock-strength/orden consistente sin debilitar exclusión escritor-escritor, test de concurrencia real que lo reproduzca sin deadlock, suites de cupos/ownership/auditoría verdes, bench postgres 1k sin errores | a0c1e7b |
+| T23 | S1, S3, S4, S9, S14, S18 | P0 | T22 | por asignar | Fixes críticos de la revisión independiente (jueces ciegos): contraseña >512 con error opaco/nombrado y sin excepción del hasher; último owner cuenta usuarios activos y se serializa con locks de compañía; Login toma lock de compañía antes del usuario y revalida membresía/compañía; RequestPasswordReset atómico (delete+insert bajo lock; índice único parcial si aplica); teardown borra idempotency_key; CreateCompany valida owner bajo lock de usuario; tests de concurrencia PG | 1ded58c |
+| T24 | S2, S3, S6, S8, S12, S18, S19 | P1 | T23 | por asignar | Resto de la revisión: LeaveCompany revoca sesiones; ActorContext valida user activo (incluye emisor de invitación); guard de compañía activa en mutaciones + ReactivateCompany/ReactivateMember; DisablePermission idempotente; ChangePassword con lockout/auditoría; atomicidad update+audit en revocaciones de sesión y auditorías de rechazo faltantes; validación de correlationId <=200; tamaño settings alineado al check jsonb; LIVE_SESSION con issued_at <= now; docs/ports FOR NO KEY UPDATE y README | 9f93a85 |
+| T25 | S1, S2, S3, S4, S6, S8, S18 | P0 | T24 | por asignar | Regresiones de la re-verificación del juez B: N1 revocación de sesión con clock stale (separar predicates live vs revocable); N2 carrera promoción owner vs SuspendUser (lock de todas las compañías del usuario + TransferOwnership valida target activo); N3 actor User activo en remove/suspend/transfer; N4 auditoría de rechazo de Accept sin FK de usuario no persistido; N5 errores de dominio en CreateCompany/Login con fila ausente; N6 ReactivateCompany con actor/permisos; JD-B-014 sin ramas autocommit (UoW requerido); overload legacy de RequestPasswordReset eliminado | 556ea10 |
+| T26 | S3, S6, S17, S18, S19 | P0 | T25 | por asignar | Cierre de la re-verificación final: N7 bench memory adapter con listRevocableByUser/revocable semantics + README re-medido; N8 audit de rechazo por OwnershipError en AssignRole/AddMember; N9 README con cambios de API T1-T25; N10 runLockedWithCompanies requerido en el puerto UserUnitOfWork (sin fallback silencioso) | ad20c70 |
 
 ## Log
 
@@ -798,3 +802,97 @@ respetando superficies de edición disjuntas. Los hashes de commit se completan 
   dispositivo, ABAC, outbox, caché distribuida, particionado, sharding, servicio: impacto, prerrequisitos,
   riesgos y recomendación; sin infraestructura distribuida sin decisión). README de identity con enlaces. Sin
   cambios de código; lint/format exit 0.
+- **L28** — Revisión independiente final (dos jueces adversariales ciegos, jd-judge-a/jd-judge-b) sobre
+  main..HEAD. Hallazgos CRÍTICOS confirmados y reproducidos: (1) contraseña >512 sale como
+  PasswordHasherError/500 en login/register/change/reset y rompe el error opaco del login (oráculo de cuenta
+  bloqueada); (2) la protección de último owner en SuspendUser/DeleteUser cuenta membresías owner activas sin
+  mirar el estado del usuario y sin lock de compañía (dos owners eliminados en secuencia → compañía sin owner
+  usable; carrera con RemoveMember/LeaveCompany/TransferOwnership); (3) Login no toma lock de compañía y
+  puede insertar sesión tras SuspendMember/RemoveMember/SuspendCompany; (4) RequestPasswordReset hace
+  delete+insert en autocommit → dos challenges vivos de reset; (5) teardown/dropSchema no borra
+  idempotency_key → migrateSchema posterior falla 42P07; (6) CreateCompany valida owner activo sin lock de
+  usuario. WARNINGs: LeaveCompany sin revocación de sesiones; ActorContext no valida User activo (tampoco
+  emisor de invitación); mutaciones de compañía no rechequean company activa; DisablePermission no idempotente;
+  ChangePassword sin lockout/auditoría; revocaciones de sesión update+audit no atómicas y auditorías de
+  rechazo faltantes; correlationId >200 revienta el INSERT; VO de settings mide JSON compacto vs jsonb con
+  espacios; LIVE_SESSION sin issued_at <= now; docs/ports aún dicen FOR UPDATE y README con ejemplo inválido.
+  Se abren T23 (críticos) y T24 (resto) antes del cierre.
+- **L29** — T23 cerrado (commit `1ded58c`). Fixes críticos de la revisión: `MAX_PLAIN_PASSWORD_LENGTH=512` y
+  `PasswordTooLongError` en Register/ChangePassword/ResetPassword, Login rechaza oversized con el mismo
+  `InvalidCredentialsError` opaco antes de tocar usuario/hasher; invariantes de owner con usuarios activos
+  (`CompanyMemberships.inactiveUserIds` + `PgMembershipRepository.inactiveUserIdsByCompany`);
+  SuspendUser/DeleteUser bloquean compañías afectadas en orden ordenado antes de la fila de usuario
+  (`runLockedWithCompanies`) y recuentan bajo locks (retry si cambió el conjunto); Login toma lock de compañía
+  `FOR NO KEY UPDATE` antes del usuario y revalida membresía+compañía dentro; RequestPasswordReset atómico bajo
+  lock + migración v9 `challenge-single-live` con índice único parcial `identity_challenge_live_uk (user_id,
+  purpose) where consumed_at is null`; teardown/dropSchema incluye `idempotency_key` (`MIGRATION_TABLES`) y
+  todas las tablas de migraciones; CreateCompany valida owner bajo `FOR NO KEY UPDATE` (`runWithLockedUser`);
+  export `MAX_PLAIN_PASSWORD_LENGTH`. RED core 835/845 (10), postgres 226/234 (8); GREEN core 845/845, postgres
+  234/234, lint/format exit 0.
+- **L30** — T24 cerrado (commit `9f93a85`). Warnings/suggestions de la revisión: LeaveCompany revoca sesiones
+  de la compañía dentro del lock; `resolveActorContext` exige User activo (incluye revalidación del emisor en
+  AcceptInvitation); guard `requireActiveCompany` en todas las mutaciones con alcance de compañía (20 archivos;
+  `CompanyNotActiveError` + auditoría de rechazo durable); nuevos `ReactivateCompany` y `ReactivateMember`
+  (domain.reactivate, actor/permisos/ownership, audit, factory + public API); `DisablePermission` idempotente
+  (claves crudas de rol); `ChangePassword` con D34 lockout/reset atómico + auditoría;
+  Logout/RevokeSession/RevokeAllSessions con revocación + auditoría en la misma unidad de trabajo y auditorías
+  de rechazo en invitaciones/change/reset; `AuditEntry` valida `correlationId` 1..200; tamaño de settings
+  alineado al texto jsonb de PostgreSQL; `LIVE_SESSION` con `issued_at <= $2`; puertos/READMEs corregidos a
+  `FOR NO KEY UPDATE` (razón T22) y ejemplo de migración válido. RED suites T24: core 0/12 + reactivación
+  faltante, postgres 0/9 + exports; GREEN core 863/863, postgres 246/246, node 17/17, lint/format exit 0.
+- **L31** — Re-verificación independiente (jueces A y B sobre commits T22–T24): A declaró los 5 hallazgos
+  verificados como corregidos. B verificó como Fixed JD-B-001, 003, 004, 005, 006, 008, 009, 010, 011, 012,
+  013, 015 y 017; reportó bloqueantes/regresiones nuevos: N1 (CRÍTICO) la revocación de sesión puede saltarse con
+  un Refresh concurrente por el predicado `issued_at <= now` añadido en T24 (RevokeSession/SuspendMember/
+  SuspendCompany/RevokeAll/ChangePassword con clock stale fallan y la fila sigue viva); N2 (CRÍTICO)
+  `TransferOwnership` puede promover a un usuario suspendido porque SuspendUser/DeleteUser bloquean solo
+  compañías donde el target ya es owner; N3 (CRÍTICO) un actor con User suspendido sigue operando
+  remove/suspend/transfer (esas rutas solo chequean membership); N4 (WARNING) la auditoría de rechazo de
+  AcceptInvitation referencia un user creado en la tx revertida (FK 23503 enmascara el error original); N5
+  (WARNING) los lock helpers devuelven UserNotLockableError/CompanyNotLockableError en vez de
+  OwnerUserNotFoundError/CompanyContextError en CreateCompany/Login con fila ausente; N6 (WARNING)
+  ReactivateCompany sin actor/permisos; residuales JD-B-014 (ramas sin UoW en Logout/RevokeSession/
+  RevokeAllSessions) y JD-B-004 (overload legacy 6-arg de RequestPasswordReset). Se abre T25 (P0) y se repite la
+  verificación.
+- **L32** — T25 cerrado (commit `556ea10`). Regresiones de la re-verificación corregidas: N1 predicates
+  separados (`LIVE_SESSION` con `issued_at <= $2` para lecturas/conteo/listado; `REVOCABLE_SESSION` sin él para
+  revoke/close/rotate + `listRevocableByUser`) con revocación funcionando ante clock stale posterior a Refresh;
+  N2 `SuspendUser`/`DeleteUser` bloquean TODAS las compañías de las membresías del usuario (ordenadas,
+  re-lectura con retry) y `TransferOwnership`/`AssignRole` owner/`AddMember` con rol owner validan
+  `targetUser.isActive` dentro del lock; N3 `CompanyMemberships` rechaza actores con User inactivo en
+  remove/suspend/reactivate/transfer/leave; N4 la auditoría rechazada de AcceptInvitation ya no referencia el
+  user creado en la tx revertida; N5 CreateCompany/Login traducen errores de lock a `OwnerUserNotFoundError`/
+  `CompanyContextError`; N6 `ReactivateCompany` exige actor + permiso `identity.company.settings.write` u owner
+  activo + audit; Logout/RevokeSession/RevokeAllSessions exigen `unitOfWork` (sin rama autocommit); eliminado
+  el overload legacy 6-arg de RequestPasswordReset. RED core 860/873 (13), postgres 244/256 (12); GREEN core
+  873/873, postgres 256/256, lint/format exit 0.
+- **L33** — Re-verificación del juez B sobre T25: los 8 ítems pedidos (JD-B-002/N2, JD-B-007/N3, JD-B-014,
+  JD-B-004 residual, N1, N4, N5, N6) quedaron Fixed con evidencia y tests. Nuevos hallazgos: N7 (CRÍTICO)
+  bench/src/memory.mjs no implementa listRevocableByUser ni la semántica revocable T25 → revoke-session del bench
+  core falla 100% y README del bench quedó desactualizado; N8 (WARNING) AssignRole/AddMember no auditan
+  rechazos por OwnershipError; N9 (SUGGESTION) README sin cambios de API de T25; N10 (WARNING)
+  runLockedForUser cae a runLocked solo-usuario si un adaptador custom no implementa runLockedWithCompanies
+  (método opcional del puerto) → la garantía de ownership race no puede depender de un método opcional. Se abre
+  T26 (P0) para cerrarlos.
+- **L34** — T26 cerrado (commit `ad20c70`). N7: bench memory adapter con `listRevocableByUser`, semántica live
+  vs revocable (cierre de vencidas) y `runLockedWithCompanies`; README del bench re-medido (core 1k 3114.8
+  ops/s, postgres 1k 361.2, core 10k 730.7, postgres 10k 296.3, full 1k 38.1; 100k/1M siguen sin medir);
+  `revoke-session` 12/12 sin errores. N8: AssignRole/AddMember auditan rechazos por `OwnershipError` como
+  entradas rechazadas durables. N9: README de identity actualizado (cambios de API T1–T25: UoW obligatorio en
+  Logout/RevokeSession/RevokeAllSessions, sin overload legacy de RequestPasswordReset, ReactivateCompany con
+  actor, `listRevocableByUser`, `runLockedWithCompanies` requerido; estado al día). N10:
+  `runLockedWithCompanies` REQUERIDO en `UserUnitOfWork` (sin fallback a `runLocked`; fakes/adapters/tests
+  actualizados; tests de camino con company lock y fail-closed). Fix menor del padre: README postgres línea de
+  predicates live vs revocable. RED core 874/877 (3) + bench revoke-session 12/12 errores; GREEN core 877/877,
+  postgres 256/256, node 17/17, bench 0 errores, lint/format exit 0.
+- **L35** — T20 cerrado (cierre). Verificación final: `pnpm check` del monorepo exit 0 (identity core 877/877,
+  identity postgres 256/256, identity node 17/17, contability core 397, inventory core 502 + postgres 242,
+  adapter-postgres 29, catalog OK), `pnpm lint` exit 0 (solo warnings max-lines preexistentes), `pnpm format:check`
+  exit 0. Revisión independiente: dos jueces adversariales ciegos sobre main..HEAD con dos rondas de corrección
+  (T23 `1ded58c` críticos; T24 `9f93a85` warnings; T25 `556ea10` regresiones N1-N6; T26 `ad20c70` N7-N10) y
+  re-verificación final del juez B: todos los hallazgos Fixed, sin regresiones nuevas, veredicto merge-ready.
+  Bench final: core 1k 3114.8 ops/s, postgres 1k 361.2, core 10k 730.7, postgres 10k 296.3, full 1k 38.1,
+  crypto scrypt 4.1 ops/s (100k/1M sin medir, documentados). Entrega: rama `feat/identity-production-hardening`
+  (52 commits, 297 archivos, +37626/-1915 sobre main) en `.worktrees/identity-hardening`; sin push ni PR (decisión
+  del humano). La rama acumulada no es candidata válida de revisión nativa RDD (límite de presupuesto de lentes):
+  trocear en PRs por tarea/bloque y correr la revisión nativa por slice antes de mergear.

@@ -2,7 +2,7 @@ import { IdentityChallenge } from "../../domain/challenge/index.js";
 import { Email, RESET_PASSWORD_TTL_MS } from "../../domain/shared/index.js";
 import { AuditEntry } from "../shared/index.js";
 import type { AuditWriter, Clock, TokenGenerator } from "../shared/index.js";
-import type { IdentityChallengeRepository, UserRepository } from "./ports.js";
+import type { IdentityChallengeRepository, UserRepository, UserUnitOfWork } from "./ports.js";
 
 /** Lo que manda el host: el correo de quien dice haber olvidado su contrasena. */
 export interface RequestPasswordResetInput {
@@ -23,28 +23,24 @@ export interface PasswordResetRequestResult {
 }
 
 /**
- * Pedir un enlace de recuperacion de contrasena (D31, D32).
+ * Pedir un enlace de recuperacion de contrasena (D31, D32, T23/JD-B-004).
  *
  * **La regla que corta la enumeracion de cuentas**: una cuenta que existe y esta activa emite un
  * desafio y devuelve el token; una cuenta que no existe, que esta suspendida o que fue dada de baja
- * devuelve la misma forma, sin token, y no escribe nada. El host responde siempre lo mismo —"si esa
- * direccion tiene cuenta, te mandamos un correo"— porque si los dos casos se distinguieran, este
- * endpoint seria un padron de usuarios: cualquiera probaria direcciones y sabria quien esta dado de
- * alta. Por eso tambien se emite un token de relleno en el camino sin cuenta: el trabajo de emitir
- * es el mismo, y lo unico que cambia es que ese token no se guarda ni se manda.
+ * devuelve la misma forma, sin token, y no escribe nada. Por eso tambien se emite un token de
+ * relleno en el camino sin cuenta.
  *
- * Un unico desafio vivo por usuario (D31). Antes de insertar el nuevo se borran los del mismo
- * proposito, asi que un enlace viejo deja de servir en el mismo acto: dos enlaces vivos serian dos
- * llaves y el usuario no tendria como saber cual sigue valiendo.
- *
- * El plazo son 30 minutos (`RESET_PASSWORD_TTL_MS`, T7) y lo fija el reloj del host, no el dominio.
- * El core no manda el correo: el transporte es del host (D32), y por eso aca no hay ningun puerto de
- * correo.
+ * Un unico desafio vivo por usuario (D31): el borrado de los anteriores y la insercion del nuevo
+ * corren en la misma unidad de trabajo bloqueada por usuario, asi que dos pedidos concurrentes no
+ * dejan dos enlaces vivos. El estado del usuario se relee adentro del bloqueo para no emitir un
+ * enlace a una cuenta que se suspendio mientras esperaba. La unidad de trabajo es obligatoria: no
+ * hay rama en autocommit que deje el borrado y el alta separados.
  */
 export class RequestPasswordReset {
   private constructor() {}
 
   static async execute(
+    unitOfWork: UserUnitOfWork,
     users: UserRepository,
     challenges: IdentityChallengeRepository,
     tokens: TokenGenerator,
@@ -53,7 +49,6 @@ export class RequestPasswordReset {
     audit?: AuditWriter,
   ): Promise<PasswordResetRequestResult> {
     const email = new Email(input.email);
-
     const user = await users.findByEmail(email);
 
     if (user === null || !user.isActive) {
@@ -64,27 +59,36 @@ export class RequestPasswordReset {
     }
 
     const issued = await tokens.issue();
-    const now = clock.now();
-    const challenge = new IdentityChallenge({
-      tokenHash: issued.tokenHash,
-      purpose: "reset_password",
-      expiresAt: new Date(now.getTime() + RESET_PASSWORD_TTL_MS),
+
+    return unitOfWork.runLocked(user.id, async () => {
+      const current = await users.findById(user.id);
+
+      if (current === null || !current.isActive) {
+        return { token: null };
+      }
+
+      const now = clock.now();
+      const challenge = new IdentityChallenge({
+        tokenHash: issued.tokenHash,
+        purpose: "reset_password",
+        expiresAt: new Date(now.getTime() + RESET_PASSWORD_TTL_MS),
+      });
+
+      await challenges.deleteByUserAndPurpose(current.id, "reset_password");
+      await challenges.insert({ userId: current.id, challenge });
+
+      await audit?.record(
+        AuditEntry.accepted({
+          action: "password.reset_requested",
+          resourceType: "user",
+          resourceId: current.id.value,
+          occurredAt: now.getTime(),
+          actorUserId: current.id.value,
+          correlationId: input.correlationId,
+        }),
+      );
+
+      return { token: issued.token };
     });
-
-    await challenges.deleteByUserAndPurpose(user.id, "reset_password");
-    await challenges.insert({ userId: user.id, challenge });
-
-    await audit?.record(
-      AuditEntry.accepted({
-        action: "password.reset_requested",
-        resourceType: "user",
-        resourceId: user.id.value,
-        occurredAt: now.getTime(),
-        actorUserId: user.id.value,
-        correlationId: input.correlationId,
-      }),
-    );
-
-    return { token: issued.token };
   }
 }

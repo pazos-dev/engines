@@ -56,6 +56,7 @@ test("resendInvitation does not move the seat count and never reads the limit", 
   assert.equal(world.pendingInvitations.calls.countPendingByCompany, 0);
   assert.deepEqual(world.journal, [
     `lock:${COMPANY}`,
+    "company.findById",
     "membership.findByCompanyAndUser",
     "invitation.findById",
     "invitation.update",
@@ -160,6 +161,7 @@ test("revokeInvitation runs inside the company lock and touches no seat port", a
   // limite: liberar lugar nunca puede pasarse del cupo.
   assert.deepEqual(world.journal, [
     `lock:${COMPANY}`,
+    "company.findById",
     "membership.findByCompanyAndUser",
     "invitation.findById",
     "invitation.update",

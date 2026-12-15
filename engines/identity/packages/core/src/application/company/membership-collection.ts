@@ -3,9 +3,10 @@ import {
   type Membership,
   OwnershipError,
 } from "../../domain/membership/index.js";
-import type { CompanyId, MembershipId, RoleId } from "../../domain/shared/index.js";
+import type { CompanyId, MembershipId, RoleId, UserId } from "../../domain/shared/index.js";
 import type { ActorReference } from "../authorization/actor-context.js";
 import { ActorContextError } from "../authorization/errors.js";
+import type { UserRepository } from "../identity/ports.js";
 import type { MembershipRepository } from "./ports.js";
 
 /**
@@ -24,13 +25,54 @@ export async function loadCompanyMemberships(
   memberships: MembershipRepository,
   companyId: CompanyId,
   ownerRoleId: RoleId,
+  users?: UserRepository,
 ): Promise<CompanyMemberships> {
   const known = await memberships.listByCompany(companyId);
-  const collection = new CompanyMemberships({ memberships: known, ownerRoleId });
+  const inactiveUserIds = await inactiveUsersOf(memberships, companyId, known, users);
+  const collection = new CompanyMemberships({
+    memberships: known,
+    ownerRoleId,
+    ...(inactiveUserIds.length === 0 ? {} : { inactiveUserIds }),
+  });
 
   collection.assertHasActiveOwner();
 
   return collection;
+}
+
+async function inactiveUsersOf(
+  memberships: MembershipRepository,
+  companyId: CompanyId,
+  known: readonly Membership[],
+  users: UserRepository | undefined,
+): Promise<readonly UserId[]> {
+  if (memberships.inactiveUserIdsByCompany !== undefined) {
+    return memberships.inactiveUserIdsByCompany(companyId);
+  }
+
+  if (users === undefined) {
+    return [];
+  }
+
+  const activeUsers = new Map<string, Membership>();
+
+  for (const membership of known) {
+    if (membership.isActive) {
+      activeUsers.set(membership.userId.value, membership);
+    }
+  }
+
+  const inactive: UserId[] = [];
+
+  for (const membership of activeUsers.values()) {
+    const user = await users.findById(membership.userId);
+
+    if (user === null || !user.isActive) {
+      inactive.push(membership.userId);
+    }
+  }
+
+  return inactive;
 }
 
 /**
@@ -96,6 +138,7 @@ export function replacingMembership(
       known.id.equals(membership.id) ? membership : known,
     ),
     ownerRoleId: collection.ownerRoleId,
+    inactiveUserIds: collection.inactiveUserIds,
   });
 }
 

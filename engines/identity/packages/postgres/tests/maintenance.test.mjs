@@ -227,6 +227,7 @@ integrationTest(
     await withAdapterDatabase(async ({ pool }) => {
       const store = new PgMaintenanceStore(new PgDatabase(pool));
       const user = await seedUser(pool);
+      const other = await seedUser(pool, { email: "other@example.com" });
 
       const oldConsumed = await insertChallenge(pool, {
         userId: user.id,
@@ -234,7 +235,7 @@ integrationTest(
         consumedAt: OLD,
       });
       const oldExpired = await insertChallenge(pool, {
-        userId: user.id,
+        userId: other.id,
         expiresAt: OLD_ALT,
       });
       const recentConsumed = await insertChallenge(pool, {

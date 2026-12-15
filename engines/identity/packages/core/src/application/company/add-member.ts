@@ -1,14 +1,17 @@
-import { Membership } from "../../domain/membership/index.js";
+import { Membership, OwnershipError } from "../../domain/membership/index.js";
 import type { PermissionCatalog } from "../../domain/permission/index.js";
 import { CompanyId, MembershipId, RoleId, UserId } from "../../domain/shared/index.js";
 import type { ActorContextPorts, ActorContextProps } from "../authorization/actor-context.js";
 import { resolveActorContext } from "../authorization/actor-context.js";
 import { ActorContextError, RoleManagementError } from "../authorization/errors.js";
 import type { CompanyPermissionRepository } from "../authorization/ports.js";
+import type { UserRepository } from "../identity/ports.js";
 import { AuditEntry, IdentityEvents } from "../shared/index.js";
 import type { AuditWriter, Clock, IdentityEvent, IdGenerator } from "../shared/index.js";
-import { MembershipManagementError } from "./errors.js";
+import { requireActiveCompany } from "./company-guard.js";
+import { CompanyManagementError, MembershipManagementError } from "./errors.js";
 import type {
+  CompanyRepository,
   CompanyRoleReader,
   CompanyUnitOfWork,
   MembershipExistenceReader,
@@ -55,7 +58,8 @@ export interface AddMemberResult {
  * Es la mutacion que **si** consume cupo, asi que es la que obedece D16 al pie de la letra:
  *
  * 1. Se abre la unidad de trabajo bloqueada por la compania (`runLocked`). A partir de ahi el adaptador
- *    tiene `SELECT ... FOR UPDATE` sobre la fila de `company` y dos altas simultaneas se serializan.
+ *    tiene `SELECT ... FOR NO KEY UPDATE` sobre la fila de `company` (T22) y dos altas simultaneas se
+ *    serializan; la fuerza compatible con el `FOR KEY SHARE` de las FK de auditoria evita el 40P01.
  *    Contar antes del bloqueo —aunque sea adentro de una transaccion— deja que las dos lean el mismo
  *    numero y entren las dos: ese es exactamente el bug que D16 existe para evitar.
  * 2. Adentro se resuelve el actor (A2): sin contexto, con una membresia inactiva o con un contexto de
@@ -86,6 +90,8 @@ export class AddMember {
     invitations: PendingInvitationReader,
     companyPermissions: CompanyPermissionRepository,
     catalog: PermissionCatalog,
+    companies: CompanyRepository,
+    users: UserRepository,
     unitOfWork: CompanyUnitOfWork,
     ids: IdGenerator,
     clock: Clock,
@@ -105,16 +111,25 @@ export class AddMember {
       status: "active",
       roleIds: input.roleIds.map((roleId) => new RoleId(roleId)),
     });
-    const ports: ActorContextPorts = { memberships, roles, companyPermissions, catalog };
+    const ports: ActorContextPorts = { users, memberships, roles, companyPermissions, catalog };
     let actorUserId: string | undefined;
 
     try {
       return await unitOfWork.runLocked(companyId, async () => {
+        await requireActiveCompany(companies, companyId);
         const actor = await resolveActorContext(ports, input.actor, companyId);
         actorUserId = actor.userId.value;
         const granted = await requireCompanyRoles(roles, companyId, membership.roleIds);
 
         requireGrantableRoles(granted, actor, ownerRoleId);
+
+        if (membership.hasRole(ownerRoleId)) {
+          const targetUser = await users.findById(userId);
+
+          if (targetUser === null || !targetUser.isActive) {
+            throw OwnershipError.transferTargetNotActive();
+          }
+        }
 
         const now = clock.now();
         const usage = await readCompanySeats(seats, seatUsage, invitations, companyId, now);
@@ -154,7 +169,12 @@ export class AddMember {
         };
       });
     } catch (error) {
-      if (error instanceof ActorContextError || error instanceof RoleManagementError) {
+      if (
+        error instanceof ActorContextError ||
+        error instanceof OwnershipError ||
+        error instanceof RoleManagementError ||
+        error instanceof CompanyManagementError
+      ) {
         await audit?.record(
           AuditEntry.rejected({
             action: "member.joined",

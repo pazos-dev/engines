@@ -91,6 +91,7 @@ function setup({
     RenameCompany.execute(
       world.companies,
       world.memberships,
+      world.users,
       world.roles,
       world.companyPermissions,
       world.catalog,
@@ -109,6 +110,7 @@ function setup({
     UpdateCompanySettings.execute(
       world.companies,
       world.memberships,
+      world.users,
       world.roles,
       world.companyPermissions,
       world.catalog,

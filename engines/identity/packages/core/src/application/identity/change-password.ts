@@ -1,7 +1,15 @@
+import {
+  DEFAULT_LOCKOUT_POLICY,
+  LockoutRules,
+  type Credential,
+  type LockoutPolicy,
+  type LockoutState,
+} from "../../domain/credential/index.js";
 import { UserId } from "../../domain/shared/index.js";
 import { AuditEntry } from "../shared/index.js";
 import type { AuditWriter, Clock, IdentityEvent, PasswordHasher } from "../shared/index.js";
-import { RevokeAllSessions, type SessionRepository } from "../session/index.js";
+import type { SessionRepository } from "../session/index.js";
+import { runRevokeAllSessions } from "../session/revoke-all-sessions.js";
 import { AuthenticationError } from "./errors.js";
 import { requirePlainPassword } from "./plain-password.js";
 import type { CredentialRepository, UserRepository, UserUnitOfWork } from "./ports.js";
@@ -62,70 +70,149 @@ export class ChangePassword {
     clock: Clock,
     input: ChangePasswordInput,
     audit?: AuditWriter,
+    policy: LockoutPolicy = DEFAULT_LOCKOUT_POLICY,
   ): Promise<PasswordChangeResult> {
     const userId = new UserId(input.userId);
-    const currentPassword = requirePlainPassword(input.currentPassword, {
-      missing: () => AuthenticationError.missingPassword("current"),
-      invalid: () => AuthenticationError.invalidPassword("current"),
-    });
-    const newPassword = requirePlainPassword(input.newPassword, {
-      missing: () => AuthenticationError.missingPassword("new"),
-      invalid: () => AuthenticationError.invalidPassword("new"),
-    });
 
-    const credential = await credentials.findByUserId(userId);
-    if (credential === null) {
-      // Una cuenta sin credencial no puede probar la contrasena actual: es el mismo desenlace que
-      // probarla mal, y decir "no tenes credencial" no le sirve a nadie mas que a un atacante.
-      throw AuthenticationError.wrongPassword();
+    try {
+      LockoutRules.assertValid(policy);
+
+      const currentPassword = requirePlainPassword(input.currentPassword, {
+        missing: () => AuthenticationError.missingPassword("current"),
+        invalid: () => AuthenticationError.invalidPassword("current"),
+        tooLong: () => AuthenticationError.passwordTooLong("current"),
+      });
+      const newPassword = requirePlainPassword(input.newPassword, {
+        missing: () => AuthenticationError.missingPassword("new"),
+        invalid: () => AuthenticationError.invalidPassword("new"),
+        tooLong: () => AuthenticationError.passwordTooLong("new"),
+      });
+
+      const credential = await credentials.findByUserId(userId);
+      if (credential === null) {
+        // Una cuenta sin credencial no puede probar la contrasena actual: es el mismo desenlace que
+        // probarla mal, y decir "no tenes credencial" no le sirve a nadie mas que a un atacante.
+        throw AuthenticationError.wrongPassword();
+      }
+
+      if (credential.isLockedAt(clock.now())) {
+        throw AuthenticationError.wrongPassword();
+      }
+
+      if (!(await hasher.verify(currentPassword, credential.passwordHash))) {
+        const lockState = await ChangePassword.recordFailedAttempt(
+          unitOfWork,
+          credentials,
+          userId,
+          credential,
+          policy,
+          clock,
+        );
+
+        if (lockState !== null && lockState.lockedUntil !== undefined) {
+          await audit?.record(
+            AuditEntry.accepted({
+              action: "credential.locked",
+              resourceType: "credential",
+              resourceId: userId.value,
+              occurredAt: clock.now().getTime(),
+              correlationId: input.correlationId,
+            }),
+          );
+        }
+
+        throw AuthenticationError.wrongPassword();
+      }
+
+      // scrypt corre afuera del bloqueo (L11); lo que se verifica es la copia leida, y el bloqueo
+      // exige abajo que la fila siga siendo esa antes de escribir.
+      const passwordHash = await hasher.hash(newPassword);
+
+      return await unitOfWork.runLocked(userId, async () => {
+        const currentCredential = await credentials.findByUserId(userId);
+        if (
+          currentCredential === null ||
+          currentCredential.passwordHash !== credential.passwordHash
+        ) {
+          throw AuthenticationError.wrongPassword();
+        }
+
+        // S3: el usuario se relee adentro del lock; una baja o suspension concurrente no puede dejar
+        // que la contrasena cambie sobre la copia vieja.
+        const currentUser = await users.findById(userId);
+        if (currentUser === null || !currentUser.isActive) {
+          throw AuthenticationError.wrongPassword();
+        }
+
+        const now = clock.now();
+        if (currentCredential.isLockedAt(now)) {
+          throw AuthenticationError.wrongPassword();
+        }
+
+        if (currentCredential.hasLockoutState) {
+          await credentials.resetLockout(userId);
+        }
+
+        await credentials.save(
+          currentCredential
+            .withLockoutState({ failedAttempts: 0 })
+            .withHash(hasher.algorithm, passwordHash, now),
+        );
+
+        const result = await runRevokeAllSessions(
+          sessions,
+          clock,
+          { userId: userId.value, correlationId: input.correlationId },
+          audit,
+        );
+
+        await audit?.record(
+          AuditEntry.accepted({
+            action: "password.changed",
+            resourceType: "user",
+            resourceId: userId.value,
+            occurredAt: now.getTime(),
+            actorUserId: userId.value,
+            correlationId: input.correlationId,
+          }),
+        );
+
+        return result;
+      });
+    } catch (error) {
+      if (error instanceof AuthenticationError) {
+        await audit?.record(
+          AuditEntry.rejected({
+            action: "password.changed",
+            resourceType: "user",
+            resourceId: userId.value,
+            occurredAt: clock.now().getTime(),
+            actorUserId: userId.value,
+            correlationId: input.correlationId,
+          }),
+        );
+      }
+
+      throw error;
     }
+  }
 
-    if (!(await hasher.verify(currentPassword, credential.passwordHash))) {
-      throw AuthenticationError.wrongPassword();
-    }
-
-    // scrypt corre afuera del bloqueo (L11); lo que se verifica es la copia leida, y el bloqueo
-    // exige abajo que la fila siga siendo esa antes de escribir.
-    const passwordHash = await hasher.hash(newPassword);
-
+  private static async recordFailedAttempt(
+    unitOfWork: UserUnitOfWork,
+    credentials: CredentialRepository,
+    userId: UserId,
+    verified: Credential,
+    policy: LockoutPolicy,
+    clock: Clock,
+  ): Promise<LockoutState | null> {
     return unitOfWork.runLocked(userId, async () => {
-      const currentCredential = await credentials.findByUserId(userId);
-      if (
-        currentCredential === null ||
-        currentCredential.passwordHash !== credential.passwordHash
-      ) {
-        throw AuthenticationError.wrongPassword();
+      const current = await credentials.findByUserId(userId);
+
+      if (current === null || current.passwordHash !== verified.passwordHash) {
+        return null;
       }
 
-      // S3: el usuario se relee adentro del lock; una baja o suspension concurrente no puede dejar
-      // que la contrasena cambie sobre la copia vieja.
-      const currentUser = await users.findById(userId);
-      if (currentUser === null || !currentUser.isActive) {
-        throw AuthenticationError.wrongPassword();
-      }
-
-      const now = clock.now();
-      await credentials.save(currentCredential.withHash(hasher.algorithm, passwordHash, now));
-
-      const result = await RevokeAllSessions.execute(
-        sessions,
-        clock,
-        { userId: userId.value, correlationId: input.correlationId },
-        audit,
-      );
-
-      await audit?.record(
-        AuditEntry.accepted({
-          action: "password.changed",
-          resourceType: "user",
-          resourceId: userId.value,
-          occurredAt: now.getTime(),
-          actorUserId: userId.value,
-          correlationId: input.correlationId,
-        }),
-      );
-
-      return result;
+      return credentials.recordFailedAttempt(userId, clock.now(), policy);
     });
   }
 }

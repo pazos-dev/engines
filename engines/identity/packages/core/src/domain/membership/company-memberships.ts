@@ -1,3 +1,4 @@
+import type { UserId } from "../shared/value-objects/user-id.js";
 import { MembershipId } from "../shared/value-objects/membership-id.js";
 import { RoleId } from "../shared/value-objects/role-id.js";
 import { Membership } from "./membership.js";
@@ -8,6 +9,11 @@ export interface CompanyMembershipsProps {
   readonly memberships: readonly Membership[];
   /** El rol `owner` de la compania: los invariantes se deciden por id, nunca por nombre (D23). */
   readonly ownerRoleId: RoleId;
+  /**
+   * Usuarios cuyo estado no es `active`: una membresia activa de un usuario suspendido o eliminado
+   * conserva el rol pero no cuenta como owner usable (T23, JD-A-002).
+   */
+  readonly inactiveUserIds?: readonly UserId[];
 }
 
 /**
@@ -25,6 +31,7 @@ export interface CompanyMembershipsProps {
 export class CompanyMemberships {
   readonly memberships: readonly Membership[];
   readonly ownerRoleId: RoleId;
+  readonly inactiveUserIds: readonly UserId[];
 
   constructor(props: CompanyMembershipsProps) {
     if (!(props.ownerRoleId instanceof RoleId)) {
@@ -35,13 +42,20 @@ export class CompanyMemberships {
 
     this.memberships = memberships;
     this.ownerRoleId = props.ownerRoleId;
+    this.inactiveUserIds = Object.freeze([...(props.inactiveUserIds ?? [])]);
     Object.freeze(this);
   }
 
   get activeOwners(): readonly Membership[] {
-    return this.memberships.filter((membership) =>
-      OwnershipRules.isActiveOwner(membership, this.ownerRoleId),
+    return this.memberships.filter(
+      (membership) =>
+        OwnershipRules.isActiveOwner(membership, this.ownerRoleId) &&
+        !this.isInactiveUser(membership.userId),
     );
+  }
+
+  isInactiveUser(userId: UserId): boolean {
+    return this.inactiveUserIds.some((known) => known.equals(userId));
   }
 
   find(membershipId: MembershipId): Membership | undefined {
@@ -57,6 +71,10 @@ export class CompanyMemberships {
   /** Baja pedida por el propio miembro. El ultimo owner activo no puede irse. */
   leave(membershipId: MembershipId): CompanyMemberships {
     const membership = this.require(membershipId);
+
+    if (this.isInactiveUser(membership.userId)) {
+      throw OwnershipError.inactiveActor();
+    }
 
     if (OwnershipRules.isLastActiveOwner(membership, this.ownerRoleId, this.activeOwners.length)) {
       throw OwnershipError.lastActiveOwnerCannotLeave();
@@ -74,7 +92,7 @@ export class CompanyMemberships {
     // (S18): la comprobacion corre antes de mirar al objetivo, porque un actor suspendido o
     // removido no gobierna nada, y si dependiera de quien le toca volveria a mandar sobre los
     // miembros que no son owners.
-    if (!actor.isActive) {
+    if (!actor.isActive || this.isInactiveUser(actor.userId)) {
       throw OwnershipError.inactiveActor();
     }
 
@@ -113,11 +131,36 @@ export class CompanyMemberships {
     const target = this.require(membershipId);
     const actor = this.require(actorMembershipId);
 
-    if (!actor.isActive) {
+    if (!actor.isActive || this.isInactiveUser(actor.userId)) {
       throw OwnershipError.inactiveActor();
     }
 
     const next = this.replacing(target.suspend());
+
+    if (OwnershipRules.isOwner(target, this.ownerRoleId)) {
+      this.assertActorGovernsOwners(actor);
+    }
+
+    next.assertHasActiveOwner();
+
+    return next;
+  }
+
+  /**
+   * Reactivar una membresia suspendida (S8, JD-B-011).
+   *
+   * Misma guarda de actor que suspender: quien no esta activo no cambia membresias y tocar a un owner
+   * exige ser owner activo (A3). La transicion legal la decide `Membership.reactivate` (D30).
+   */
+  reactivate(membershipId: MembershipId, actorMembershipId: MembershipId): CompanyMemberships {
+    const target = this.require(membershipId);
+    const actor = this.require(actorMembershipId);
+
+    if (!actor.isActive || this.isInactiveUser(actor.userId)) {
+      throw OwnershipError.inactiveActor();
+    }
+
+    const next = this.replacing(target.reactivate());
 
     if (OwnershipRules.isOwner(target, this.ownerRoleId)) {
       this.assertActorGovernsOwners(actor);
@@ -162,7 +205,11 @@ export class CompanyMemberships {
       throw OwnershipError.transferRequiresOwner();
     }
 
-    if (!target.isActive) {
+    if (this.isInactiveUser(actor.userId)) {
+      throw OwnershipError.inactiveActor();
+    }
+
+    if (!target.isActive || this.isInactiveUser(target.userId)) {
       throw OwnershipError.transferTargetNotActive();
     }
 
@@ -180,11 +227,17 @@ export class CompanyMemberships {
    * mando exige estar activo, y un `admin` no toca al owner.
    */
   private assertActorGovernsOwners(actor: Membership): void {
-    if (OwnershipRules.canGovernOwners(actor, this.ownerRoleId)) {
+    if (
+      OwnershipRules.canGovernOwners(actor, this.ownerRoleId) &&
+      !this.isInactiveUser(actor.userId)
+    ) {
       return;
     }
 
-    if (OwnershipRules.isInactiveOwner(actor, this.ownerRoleId)) {
+    if (
+      OwnershipRules.isOwner(actor, this.ownerRoleId) &&
+      (!actor.isActive || this.isInactiveUser(actor.userId))
+    ) {
       throw OwnershipError.inactiveActorCannotChangeOwner();
     }
 
@@ -207,6 +260,7 @@ export class CompanyMemberships {
         known.id.equals(membership.id) ? membership : known,
       ),
       ownerRoleId: this.ownerRoleId,
+      inactiveUserIds: this.inactiveUserIds,
     });
   }
 

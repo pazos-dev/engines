@@ -3,6 +3,7 @@ import { AuditEntry, IdentityEvents } from "../shared/index.js";
 import type { AuditWriter, Clock, IdentityEvent, TokenGenerator } from "../shared/index.js";
 import { requireLiveSession } from "./live-session.js";
 import { SessionValidationError } from "./errors.js";
+import type { UserUnitOfWork } from "../identity/ports.js";
 import type { SessionRepository } from "./ports.js";
 
 /** Lo que trae el request para cerrar la sesion: el token crudo que la identifica. */
@@ -48,37 +49,44 @@ export class Logout {
     tokens: TokenGenerator,
     clock: Clock,
     input: LogoutInput,
-    audit?: AuditWriter,
+    audit: AuditWriter | undefined,
+    unitOfWork: UserUnitOfWork,
   ): Promise<LogoutResult> {
-    const { session, now } = await requireLiveSession(sessions, tokens, clock, input.token);
-    const revoked = session.revoke(now);
+    const apply = async (): Promise<LogoutResult> => {
+      const { session, now } = await requireLiveSession(sessions, tokens, clock, input.token);
+      const revoked = session.revoke(now);
 
-    if (!(await sessions.revoke(session.id, now))) {
-      throw SessionValidationError.staleSession();
-    }
+      if (!(await sessions.revoke(session.id, now))) {
+        throw SessionValidationError.staleSession();
+      }
 
-    await audit?.record(
-      AuditEntry.accepted({
-        action: "session.revoked",
-        resourceType: "session",
-        resourceId: revoked.id.value,
-        occurredAt: now.getTime(),
-        actorUserId: revoked.userId.value,
-        companyId: revoked.companyId.value,
-        correlationId: input.correlationId,
-      }),
-    );
-
-    return {
-      session: revoked.toView(),
-      events: IdentityEvents.of(
-        IdentityEvents.sessionRevoked({
-          sessionId: revoked.id.value,
-          userId: revoked.userId.value,
-          companyId: revoked.companyId.value,
+      await audit?.record(
+        AuditEntry.accepted({
+          action: "session.revoked",
+          resourceType: "session",
+          resourceId: revoked.id.value,
           occurredAt: now.getTime(),
+          actorUserId: revoked.userId.value,
+          companyId: revoked.companyId.value,
+          correlationId: input.correlationId,
         }),
-      ),
+      );
+
+      return {
+        session: revoked.toView(),
+        events: IdentityEvents.of(
+          IdentityEvents.sessionRevoked({
+            sessionId: revoked.id.value,
+            userId: revoked.userId.value,
+            companyId: revoked.companyId.value,
+            occurredAt: now.getTime(),
+          }),
+        ),
+      };
     };
+
+    const preview = await requireLiveSession(sessions, tokens, clock, input.token);
+
+    return unitOfWork.runLocked(preview.session.userId, apply);
   }
 }

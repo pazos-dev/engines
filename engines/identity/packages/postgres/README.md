@@ -11,7 +11,9 @@ Es el dueño del esquema canónico de [`odd/tasks/identity-engine.md`](../../odd
 (D11): los archivos base de las trece tablas originales, las migraciones versionadas hacia adelante
 (`migrateSchema`, S14/A10), y **un repositorio por puerto más las unidades de trabajo por compañía,
 usuario y catálogo** que serializan el cupo y el ownership con
-`SELECT id FROM company WHERE id = $1 FOR UPDATE` (D16, D24). También implementa auditoría
+`SELECT id FROM company WHERE id = $1 FOR NO KEY UPDATE` (D16, D24, T22). La fuerza `FOR NO KEY UPDATE`
+sigue serializando escritores entre sí, pero es compatible con el `FOR KEY SHARE` de las claves foráneas
+de `security_audit` y evita el deadlock 40P01 entre el lock de usuario y el de compañía. También implementa auditoría
 (`PgAuditWriter`), idempotencia (`PgIdempotencyStore`), mantenimiento por lotes (`PgMaintenanceStore`)
 y la proyección agregada de permisos (`PgEffectivePermissionReader`).
 
@@ -25,8 +27,8 @@ el host (D18, D23), y al motor sólo cruzan un número y un id.
 Implementado hasta T16 (S19/A12), sobre PostgreSQL real:
 
 - **D34/A5** — `credential.failed_attempts` y `locked_until` se escriben con SQL atómico desde
-  `PgCredentialRepository.recordFailedAttempt` / `resetLockout`; el login aplica la política configurable
-  por el host antes del KDF y la reinicia en el éxito.
+  `PgCredentialRepository.recordFailedAttempt` / `resetLockout`; `Login` y `ChangePassword` aplican la
+  política configurable por el host antes del KDF y la reinician en el éxito.
 - **D43/A7** — la tabla `idempotency_key` existe por la migración v5, con alcance
   `(operation, company_id, actor_id, key_hash)`, `request_hash`, resultado seguro, vencimiento y
   `PgIdempotencyStore` (`insert ... on conflict do nothing` + `select ... for update`).
@@ -46,6 +48,11 @@ Implementado hasta T16 (S19/A12), sobre PostgreSQL real:
   la migración v8 agrega los índices de mantenimiento.
 - **Migraciones** — `migrateSchema` aplica ocho versiones hacia adelante con libro mayor, checksums y
   advisory lock; nunca migra al importar el paquete.
+- **T24** — las mutaciones de compañía revalidan que la compañía esté activa bajo el lock; `LeaveCompany`
+  revoca las sesiones del que se va; `Logout`, `RevokeSession` y `RevokeAllSessions` comparten transacción
+  con su auditoría aceptada; `AuditEntry` valida `correlationId` (1..200) antes del INSERT; el tope de 4 KB
+  de settings mide `jsonb::text`; el predicado de sesión viva incluye `issued_at <= now`; y
+  `ReactivateCompany`/`ReactivateMember` persisten la reactivación con auditoría aceptada/rechazada.
 
 ## Los repositorios y la unidad de trabajo
 
@@ -105,10 +112,13 @@ await unitOfWork.runLocked(companyId, async () => { ... });
 
 - `run` es atomicidad y nada más: es lo que necesita el alta de una compañía (D22), donde la fila todavía
   no existe.
-- `runLocked` abre la transacción y toma `SELECT id FROM company WHERE id = $1 FOR UPDATE` **antes** del
-  callback. Lo que el trabajo lea después ya nadie lo mueve: `maxUsers` y el conteo de membresías se leen
-  adentro, después del bloqueo. Una compañía sin fila tira `CompanyNotLockableError` en vez de correr sin
-  lock, porque un `FOR UPDATE` que no bloqueó nada es peor que un error.
+- `runLocked` abre la transacción y toma `SELECT id FROM company WHERE id = $1 FOR NO KEY UPDATE`
+  **antes** del callback. Lo que el trabajo lea después ya nadie lo mueve: `maxUsers` y el conteo de
+  membresías se leen adentro, después del bloqueo. Una compañía sin fila tira `CompanyNotLockableError`
+  en vez de correr sin lock, porque un `FOR NO KEY UPDATE` que no bloqueó nada es peor que un error.
+  `FOR NO KEY UPDATE` (y no `FOR UPDATE`) es la fuerza elegida en T22: dos escritores de la misma compañía
+  se siguen serializando, pero el `FOR KEY SHARE` que PostgreSQL toma en las FK de auditoría ya no cierra
+  el ciclo usuario -> compañía -> usuario (40P01).
 - Las dos hacen `rollback` cuando el trabajo tira. Esa es la garantía que `Register`, `Login` y
   `AcceptInvitation` necesitan para no dejar media identidad escrita.
 - `PgSessionRepository.insert` ya no depende de un índice único parcial: la migración v4 lo reemplazó
@@ -124,7 +134,11 @@ Una sesión vencida y sin revocar sigue siendo una fila no terminada hasta que e
 `closeExpiredByUser` anota `closed_at` con el primer plazo real y nunca inventa una revocación. El login
 lo llama antes del alta. Con la política configurable, el adaptador expone `countLiveByUser` como lectura
 estrecha y respalda la convivencia con el índice parcial no único `session_live_idx`
-(`revoked_at is null and closed_at is null`); el core serializa por usuario y aplica el tope.
+(`revoked_at is null and closed_at is null`); el core serializa por usuario y aplica el tope. Todas las
+lecturas de sesión viva (conteo, listado, validación) usan el mismo predicado que `Session.isActiveAt`,
+incluido `issued_at <= now`, así que una fila emitida en el futuro no cuenta ni se lista; las revocaciones
+usan el predicado revocable `REVOCABLE_SESSION` (sin `issued_at <= now`, con token esperado y liveness), así
+que una fila emitida en el futuro sí se puede revocar (T25).
 
 `PgAuditWriter` escribe `security_audit` con la entrada cerrada del core: `action`, `resource`, actor
 y compañía opcionales (claves foráneas), `changes` como arreglo jsonb, `result` (`accepted`/`rejected`),
@@ -229,8 +243,11 @@ import {
 } from "@pazos-dev/identity-postgres";
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
-await migrateSchema(pool); // aplica o adopta las versiones pendientes, en orden
-await createSchema(pool); // creación limpia para tests/fresh: devuelve los quince archivos base
+// En producción o sobre una base existente: sólo migra (adopta el baseline si hace falta).
+await migrateSchema(pool);
+// Para una base nueva de tests/fresh: primero los archivos base y después los deltas.
+// await createSchema(pool);
+// await migrateSchema(pool);
 await dropSchema(pool); // devuelve las tablas tiradas, en orden inverso
 ```
 
@@ -331,7 +348,8 @@ Cinco clases de prueba y ninguna se saltea en silencio:
 - **Repositorios** (`tests/identity-repositories.test.mjs`, `tests/tenancy-repositories.test.mjs`): cada
   puerto por su interfaz contra la base real, con los choques de los únicos y las claves compuestas.
 - **Bloqueo y atomicidad** (`tests/unit-of-work.test.mjs`, `tests/atomicity.test.mjs`): que la fila de la
-  compañía esté bloqueada **antes** del callback (`FOR UPDATE NOWAIT` desde otra conexión, `55P03`), que
+  compañía esté bloqueada **antes** del callback (la sonda usa `FOR UPDATE NOWAIT` desde otra conexión
+  para comprobar que el lock `FOR NO KEY UPDATE` está tomado, `55P03`), que
   el segundo `runLocked` espere al primero y que `run` no serialice; y que un fallo en el medio de
   `Register`, `Login` y `AcceptInvitation` no deje nada escrito, con el control sin transacción al lado
   mostrando lo que sí deja.

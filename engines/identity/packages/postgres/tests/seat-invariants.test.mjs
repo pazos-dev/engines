@@ -55,6 +55,8 @@ function inviting(adapter, company, ownerRoleId, ownerMembership, email) {
     adapter.invitations,
     adapter.companyPermissions,
     adapter.catalog,
+    adapter.companies,
+    adapter.users,
     adapter.companyWork,
     adapter.tokens,
     adapter.ids,
@@ -79,6 +81,8 @@ function adding(adapter, company, ownerRoleId, ownerMembership, userId) {
     adapter.pendingInvitations,
     adapter.companyPermissions,
     adapter.catalog,
+    adapter.companies,
+    adapter.users,
     adapter.companyWork,
     adapter.ids,
     fixedClock(T0),
@@ -173,6 +177,8 @@ integrationTest(
         adapter.invitations,
         adapter.companyPermissions,
         adapter.catalog,
+        adapter.companies,
+        adapter.users,
         adapter.companyWork,
         fixedClock(T0),
         {
@@ -244,6 +250,7 @@ integrationTest(
       await RemoveMember.execute(
         adapter.memberships,
         adapter.sessions,
+        adapter.companies,
         adapter.companyWork,
         fixedClock(T0),
         {
@@ -334,6 +341,7 @@ integrationTest(
         adapter.membershipExistence,
         adapter.roles,
         { ownerRoleId: async () => roleIdOf(ownerRole.id) },
+        adapter.companies,
         adapter.invitations,
         adapter.challenges,
         adapter.companyPermissions,
@@ -403,6 +411,7 @@ integrationTest("suspending a member does not free a seat, removing it does", as
     const suspended = await SuspendMember.execute(
       adapter.memberships,
       adapter.sessions,
+      adapter.companies,
       adapter.companyWork,
       fixedClock(T0),
       {
@@ -432,6 +441,7 @@ integrationTest("suspending a member does not free a seat, removing it does", as
     await RemoveMember.execute(
       adapter.memberships,
       adapter.sessions,
+      adapter.companies,
       adapter.companyWork,
       fixedClock(T0),
       {

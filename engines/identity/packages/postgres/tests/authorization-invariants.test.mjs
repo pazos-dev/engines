@@ -156,6 +156,8 @@ integrationTest(
           adapter.memberships,
           adapter.companyPermissions,
           CATALOG,
+          adapter.companies,
+          adapter.users,
           adapter.companyWork,
           fixedClock(new Date("2026-05-01T12:00:00.000Z")),
           {
@@ -276,6 +278,8 @@ integrationTest(
         adapter.memberships,
         adapter.roles,
         catalog,
+        adapter.companies,
+        adapter.users,
         adapter.companyWork,
         fixedClock(T0),
         {
@@ -327,6 +331,8 @@ integrationTest(
         adapter.memberships,
         adapter.roles,
         catalog,
+        adapter.companies,
+        adapter.users,
         adapter.companyWork,
         fixedClock(T0),
         {

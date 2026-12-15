@@ -90,6 +90,12 @@ export interface MembershipRepository {
 
   listByUser(userId: UserId): Promise<readonly Membership[]>;
 
+  /**
+   * Usuarios no activos con membresia en la compania (T23). El adaptador lo resuelve con un join a
+   * `"user"`; un fake que no lo implemente se comporta como si no hubiera usuarios inactivos.
+   */
+  inactiveUserIdsByCompany?(companyId: CompanyId): Promise<readonly UserId[]>;
+
   findByCompanyAndUser(companyId: CompanyId, userId: UserId): Promise<Membership | null>;
 
   findById(companyId: CompanyId, membershipId: MembershipId): Promise<Membership | null>;
@@ -104,8 +110,11 @@ export interface MembershipRepository {
  *
  * El bloqueo no se puede expresar con los repositorios: "cuenta el cupo y despues escribe" es una
  * transaccion, no dos llamadas, y una transaccion sola **no serializa** (D16). Lo que serializa es el
- * adaptador tomando `SELECT id FROM company WHERE id = $1 FOR UPDATE` sobre la fila de la compania
- * antes de correr el trabajo. Este puerto dice eso sin nombrar una sola sentencia.
+ * adaptador tomando `SELECT id FROM company WHERE id = $1 FOR NO KEY UPDATE` sobre la fila de la
+ * compania antes de correr el trabajo. La fuerza es `FOR NO KEY UPDATE` y no `FOR UPDATE` (T22): sigue
+ * serializando escritores contra escritores, pero es compatible con el `FOR KEY SHARE` que PostgreSQL
+ * toma sobre la fila referenciada por las FK de auditoria, y evita el deadlock 40P01 entre el lock de
+ * usuario y el de compania. Este puerto dice eso sin nombrar una sola sentencia.
  *
  * Dos entradas, porque son dos situaciones distintas y ninguna se puede confundir con la otra:
  *
@@ -124,14 +133,20 @@ export interface MembershipRepository {
  * o de sesion/credencial, toma primero la fila de `company` y despues la otra; nunca al reves, para que
  * dos flujos concurrentes no se esperen en circulo. Los cambios de plan del host tambien son parte de
  * la coordinacion: si mueven `maxUsers`, tienen que leer y escribir el limite bajo el mismo bloqueo de
- * la fila de `company` (`runLocked(companyId, ...)` o un `SELECT ... FOR UPDATE` equivalente en su
- * transaccion). Cambiar el plan por fuera de ese lock deja una ventana en la que una operacion que
- * consume cupo lee un limite viejo y sobreasigna asientos.
+ * la fila de `company` (`runLocked(companyId, ...)` o un `SELECT ... FOR NO KEY UPDATE` equivalente
+ * en su transaccion). Cambiar el plan por fuera de ese lock deja una ventana en la que una operacion
+ * que consume cupo lee un limite viejo y sobreasigna asientos.
  */
 export interface CompanyUnitOfWork {
   run<T>(work: () => Promise<T>): Promise<T>;
 
   runLocked<T>(companyId: CompanyId, work: () => Promise<T>): Promise<T>;
+
+  /**
+   * Atomicidad con la fila del usuario tomada (T23): la usa `CreateCompany`, donde todavia no hay
+   * compania que bloquear y el owner tiene que validarse contra una suspension concurrente.
+   */
+  runWithLockedUser?<T>(userId: UserId, work: () => Promise<T>): Promise<T>;
 }
 
 /**

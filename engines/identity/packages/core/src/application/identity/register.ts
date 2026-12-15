@@ -90,6 +90,7 @@ export class Register {
     const password = requirePlainPassword(input.password, {
       missing: () => RegistrationError.missingPassword(),
       invalid: () => RegistrationError.invalidPassword(),
+      tooLong: () => RegistrationError.passwordTooLong(),
     });
 
     // Fuera de la unidad de trabajo y antes de mirar si el correo existe: el costo es el mismo para

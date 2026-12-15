@@ -49,6 +49,7 @@ export function createMemoryBackend({ tokens, hasher, clock, ids }) {
     membershipsByCompanyUser: new Map(),
     sessionsByToken: new Map(),
     sessionsById: new Map(),
+    closedSessionIds: new Set(),
     invitationsByToken: new Map(),
     invitationsById: new Map(),
     challenges: new Map(),
@@ -200,7 +201,18 @@ export function createMemoryBackend({ tokens, hasher, clock, ids }) {
   };
 
   function liveById(now) {
-    return [...state.sessionsById.values()].filter((session) => session.isActiveAt(now));
+    return [...state.sessionsById.values()].filter(
+      (session) => !state.closedSessionIds.has(session.id.value) && session.isActiveAt(now),
+    );
+  }
+
+  function revocableById(now) {
+    return [...state.sessionsById.values()].filter(
+      (session) =>
+        !state.closedSessionIds.has(session.id.value) &&
+        !session.isRevoked &&
+        !session.isExpiredAt(now),
+    );
   }
 
   function storeSession(session) {
@@ -226,19 +238,50 @@ export function createMemoryBackend({ tokens, hasher, clock, ids }) {
       );
       return live;
     },
+    async listRevocableByUser(userId, now) {
+      const revocable = revocableById(now).filter((session) => session.userId.equals(userId));
+      revocable.sort(
+        (left, right) =>
+          right.issuedAt.getTime() - left.issuedAt.getTime() ||
+          right.id.value.localeCompare(left.id.value),
+      );
+      return revocable;
+    },
     async countLiveByUser(userId, now) {
       return liveById(now).filter((session) => session.userId.equals(userId)).length;
     },
-    async closeExpiredByUser() {
-      return 0;
+    async closeExpiredByUser(userId, now) {
+      let closed = 0;
+
+      for (const session of state.sessionsById.values()) {
+        if (
+          !session.userId.equals(userId) ||
+          state.closedSessionIds.has(session.id.value) ||
+          session.isRevoked ||
+          !session.isExpiredAt(now)
+        ) {
+          continue;
+        }
+
+        state.closedSessionIds.add(session.id.value);
+        closed += 1;
+      }
+
+      return closed;
     },
     async insert(session) {
+      state.closedSessionIds.delete(session.id.value);
       storeSession(session);
     },
     async revoke(sessionId, now) {
       const session = state.sessionsById.get(sessionId.value);
 
-      if (session === undefined || !session.isActiveAt(now)) {
+      if (
+        session === undefined ||
+        state.closedSessionIds.has(session.id.value) ||
+        session.isRevoked ||
+        session.isExpiredAt(now)
+      ) {
         return false;
       }
 
@@ -248,7 +291,7 @@ export function createMemoryBackend({ tokens, hasher, clock, ids }) {
     async revokeByCompanyAndUser(companyId, userId, now) {
       const revoked = [];
 
-      for (const session of liveById(now)) {
+      for (const session of revocableById(now)) {
         if (session.companyId.equals(companyId) && session.userId.equals(userId)) {
           const next = session.revoke(now);
           storeSession(next);
@@ -261,7 +304,7 @@ export function createMemoryBackend({ tokens, hasher, clock, ids }) {
     async revokeByCompany(companyId, now) {
       const revoked = [];
 
-      for (const session of liveById(now)) {
+      for (const session of revocableById(now)) {
         if (session.companyId.equals(companyId)) {
           const next = session.revoke(now);
           storeSession(next);
@@ -276,6 +319,7 @@ export function createMemoryBackend({ tokens, hasher, clock, ids }) {
 
       if (
         session === undefined ||
+        state.closedSessionIds.has(session.id.value) ||
         session.tokenHash !== previousTokenHash ||
         !session.isActiveAt(now)
       ) {
@@ -302,7 +346,9 @@ export function createMemoryBackend({ tokens, hasher, clock, ids }) {
       if (
         current === undefined ||
         current.id.value !== rotated.id.value ||
-        !current.isActiveAt(rotated.issuedAt)
+        state.closedSessionIds.has(current.id.value) ||
+        current.isRevoked ||
+        current.isExpiredAt(rotated.issuedAt)
       ) {
         return false;
       }
@@ -518,6 +564,22 @@ export function createMemoryBackend({ tokens, hasher, clock, ids }) {
   const userUnitOfWork = {
     run: (work) => work(),
     runLocked: (userId, work) => lockUser(userId.value, work),
+    runLockedWithCompanies(userId, companyIds, work) {
+      const sorted = [...new Map(companyIds.map((id) => [id.value, id])).values()].toSorted(
+        (left, right) => left.value.localeCompare(right.value),
+      );
+      const lockAll = (index) => {
+        const companyId = sorted[index];
+
+        if (companyId === undefined) {
+          return lockUser(userId.value, work);
+        }
+
+        return lockCompany(companyId.value, () => lockAll(index + 1));
+      };
+
+      return lockAll(0);
+    },
   };
   const permissionUnitOfWork = { run: (work) => work() };
 

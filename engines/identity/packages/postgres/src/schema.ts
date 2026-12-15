@@ -45,6 +45,9 @@ export const SCHEMA_TABLES = [
   "security_audit",
 ] as const;
 
+/** Las tablas que agregan las migraciones versionadas despues del baseline (S14, T23/JD-B-005). */
+const MIGRATION_TABLES = ["idempotency_key"] as const;
+
 /** El resto de lo que crea el esquema, en el orden en que hay que tirarlo: despues de las tablas. */
 export const SCHEMA_FUNCTIONS = ["identity_touch_updated_at"] as const;
 
@@ -132,7 +135,8 @@ export function readSchema(directory: string = SCHEMA_DIRECTORY): readonly Schem
  * que falla porque la base ya estaba limpia no sirve para reconstruir nada.
  */
 export function teardownStatements(): readonly string[] {
-  const tables = SCHEMA_TABLES.toReversed().map((table) => `drop table if exists "${table}"`);
+  const allTables = [...SCHEMA_TABLES, ...MIGRATION_TABLES];
+  const tables = allTables.toReversed().map((table) => `drop table if exists "${table}"`);
 
   return [
     ...tables,
@@ -253,7 +257,7 @@ async function runDrop(client: Queryable): Promise<readonly string[]> {
 
     await client.query("commit");
 
-    return SCHEMA_TABLES.toReversed();
+    return [...SCHEMA_TABLES, ...MIGRATION_TABLES].toReversed();
   } catch (error) {
     await client.query("rollback").catch(() => {});
     throw error;

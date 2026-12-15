@@ -3,6 +3,7 @@ import type { PermissionCatalog } from "../../domain/permission/index.js";
 import { CompanyId, MembershipId, UserId } from "../../domain/shared/index.js";
 import type { PermissionKey, RoleId } from "../../domain/shared/index.js";
 import type { MembershipRepository } from "../company/index.js";
+import type { UserRepository } from "../identity/ports.js";
 import { ActorContextError } from "./errors.js";
 import { GetEffectivePermissions } from "./get-effective-permissions.js";
 import { PermissionContext } from "./permission-context.js";
@@ -36,6 +37,7 @@ export interface ActorReference {
 
 /** Los puertos que resuelven el actor: sus permisos efectivos y su membresia (A2, D27). */
 export interface ActorContextPorts {
+  readonly users: UserRepository;
   readonly memberships: MembershipRepository;
   readonly roles: RolePermissionReader;
   readonly companyPermissions: CompanyPermissionRepository;
@@ -196,6 +198,7 @@ export async function resolveActorContext(
   companyId: CompanyId,
 ): Promise<ActorContext> {
   const reference = actorReferenceOf(input, companyId);
+  await requireActiveActorUser(ports.users, reference.userId);
   const { permissions, membership, rolePermissionKeys } = await GetEffectivePermissions.execute(
     ports.memberships,
     ports.roles,
@@ -209,6 +212,20 @@ export async function resolveActorContext(
   }
 
   return new ActorContext({ membership, permissions, rolePermissionKeys });
+}
+
+/**
+ * Exige que el usuario del actor exista y este activo (S3, JD-B-007).
+ *
+ * Se reusa en la aceptacion de invitaciones para revalidar al emisor persistido: un emisor
+ * suspendido o eliminado no sostiene la invitacion aunque su membresia siga activa.
+ */
+export async function requireActiveActorUser(users: UserRepository, userId: UserId): Promise<void> {
+  const user = await users.findById(userId);
+
+  if (user === null || !user.isActive) {
+    throw ActorContextError.inactiveUser();
+  }
 }
 
 function actorCompanyOf(value: unknown, companyId: CompanyId): CompanyId {

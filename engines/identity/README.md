@@ -26,7 +26,7 @@ módulo contratado habilita la operación.
 
 ## Estado
 
-Implementado y verificado contra PostgreSQL real (T1–T16 de
+Implementado y verificado contra PostgreSQL real (T1–T25 de
 [`odd/tasks/identity-production-audit.md`](odd/tasks/identity-production-audit.md)). La arquitectura y las
 decisiones de diseño están en [`odd/tasks/identity-engine.md`](odd/tasks/identity-engine.md); los arreglos
 previos de la pila, en [`odd/tasks/identity-stack-fixes.md`](odd/tasks/identity-stack-fixes.md); el límite
@@ -253,9 +253,9 @@ Los resultados de los casos de uso exponen vistas seguras, nunca entidades con h
   caso de uso (`listActiveByUser` sin página sólo se usa adentro de `Login` y `RevokeAllSessions`, y
   `CompanyMemberships` carga la colección para invariantes de owner bajo el lock de la compañía).
 
-## Cambios de API pública de T1–T15
+## Cambios de API pública de T1–T25
 
-Registrados acá y en `odd/tasks/identity-production-audit.md` (Log L7–L22):
+Registrados acá y en `odd/tasks/identity-production-audit.md` (Log L7–L33):
 
 - **Contexto de actor obligatorio (A2/T2)**: los casos de uso que conceden o modifican privilegios
   reciben `actor: { userId, companyId, membershipId }` y fallan cerrado (`ActorContextRequiredError`,
@@ -277,8 +277,33 @@ Registrados acá y en `odd/tasks/identity-production-audit.md` (Log L7–L22):
   (`PurgeEndedSessions`, `PurgeExpiredInvitations`, `PurgeConsumedChallenges`,
   `PurgeExpiredIdempotencyKeys`, `PruneSecurityAudit`, `PurgeDeletedAccountSecrets`),
   `RenameCompany`, `UpdateCompanySettings`, `UpdateUserSettings`, `SyncPermissions`,
-  `ValidateCompanyContext`, `SuspendUser`, `ReactivateUser`, `DeleteUser`, errores nombrados de
+  `ValidateCompanyContext`, `SuspendUser`, `ReactivateUser`, `DeleteUser`,
+  `ReactivateCompany`, `ReactivateMember`, `AuditEntryError`, errores nombrados de
   contexto/owner/idempotencia/migración y constantes de política.
+- **Endurecimiento T24**: `createIdentityEngine` suma `reactivateCompany` y `reactivateMember`; las
+  mutaciones con compañía revalidan que la compañía siga activa bajo el lock y rechazan con
+  `CompanyNotActiveError` (auditado); `ActorContext` exige que el usuario del actor esté activo
+  (`ActorUserNotActiveError`, también al revalidar el emisor de una invitación); `ChangePassword` aplica
+  la política de lockout del host (parámetro opcional al final); `LeaveCompany` recibe `sessions` y
+  `companies` y revoca las sesiones del que se va; `Logout`, `RevokeSession` y `RevokeAllSessions`
+  aceptan el `UserUnitOfWork` para hacer atómica la revocación con su auditoría (obligatorio desde
+  T25); `AuditEntry` valida `correlationId` (1..200) al construirse; el tope de 4 KB de settings mide
+  `jsonb::text`; y el predicado de sesión viva del adaptador incluye `issued_at <= now`. Los casos de
+  uso con actor reciben ahora `companies` y/o `users` como puertos explícitos; los errores y
+  resultados públicos conservan sus nombres.
+- **Endurecimiento T25**: `Logout`, `RevokeSession` y `RevokeAllSessions` exigen `unitOfWork`
+  obligatorio (se eliminó la rama autocommit) y `RequestPasswordReset` conserva una sola firma: se
+  retiró el overload legacy de 6 argumentos; `ReactivateCompany` exige `actor` y autoriza con
+  `identity.company.settings.write` o ownership activo; `SessionRepository` suma
+  `listRevocableByUser` y separa el predicado revocable del de sesiones vivas —revocar, cerrar y rotar
+  no exigen `issued_at <= now`, mientras las lecturas vivas, el conteo y el listado lo conservan—;
+  `SuspendUser`/`DeleteUser` bloquean todas las compañías del usuario, `TransferOwnership`,
+  `AssignRole` y `AddMember` validan que el usuario destino esté activo, las rutas de miembro rechazan
+  actores con usuario inactivo, `CreateCompany`/`Login` traducen errores de lock a errores nombrados y
+  la auditoría de rechazo de `AcceptInvitation` no referencia usuarios creados en la transacción
+  revertida.
+- **Puerto `UserUnitOfWork` (cierre T26)**: `runLockedWithCompanies` es obligatorio; `Login`,
+  `SuspendUser` y `DeleteUser` no caen a `runLocked` cuando el adaptador no lockea las compañías.
 
 ## Compatibilidad de versiones
 

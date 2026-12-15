@@ -82,6 +82,13 @@ export interface SessionRepository {
     page?: SessionPageRequest,
   ): Promise<readonly Session[]>;
 
+  /**
+   * Las sesiones del usuario que siguen revocables en `now`: no revocadas, no cerradas y dentro de
+   * sus plazos. A diferencia de las lecturas vivas no exige `issued_at <= now`: una sesion emitida
+   * por delante del reloj (rotacion concurrente o desfasaje de relojes) tiene que poder revocarse.
+   */
+  listRevocableByUser(userId: UserId, now: Date): Promise<readonly Session[]>;
+
   /** Cuenta las sesiones vivas del usuario en `now` sin hidratar entidades (S22, A16). */
   countLiveByUser(userId: UserId, now: Date): Promise<number>;
 

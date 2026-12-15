@@ -5,10 +5,13 @@ import type { ActorContextPorts, ActorContextProps } from "../authorization/acto
 import { resolveActorContext } from "../authorization/actor-context.js";
 import type { CompanyPermissionRepository } from "../authorization/ports.js";
 import type {
+  CompanyRepository,
   CompanyRoleReader,
   CompanyUnitOfWork,
   MembershipRepository,
 } from "../company/index.js";
+import { requireActiveCompany } from "../company/company-guard.js";
+import type { UserRepository } from "../identity/ports.js";
 import { AuditEntry } from "../shared/index.js";
 import type { AuditWriter, Clock } from "../shared/index.js";
 import { InvitationManagementError } from "./errors.js";
@@ -52,6 +55,8 @@ export class RevokeInvitation {
     invitations: InvitationRepository,
     companyPermissions: CompanyPermissionRepository,
     catalog: PermissionCatalog,
+    companies: CompanyRepository,
+    users: UserRepository,
     unitOfWork: CompanyUnitOfWork,
     clock: Clock,
     input: RevokeInvitationInput,
@@ -59,34 +64,53 @@ export class RevokeInvitation {
   ): Promise<RevokeInvitationResult> {
     const companyId = new CompanyId(input.companyId);
     const invitationId = new InvitationId(input.invitationId);
-    const ports: ActorContextPorts = { memberships, roles, companyPermissions, catalog };
+    const ports: ActorContextPorts = { users, memberships, roles, companyPermissions, catalog };
+    let actorUserId: string | undefined;
 
-    return unitOfWork.runLocked(companyId, async () => {
-      const actor = await resolveActorContext(ports, input.actor, companyId);
-      const current = await invitations.findById(companyId, invitationId);
+    try {
+      return await unitOfWork.runLocked(companyId, async () => {
+        await requireActiveCompany(companies, companyId);
+        const actor = await resolveActorContext(ports, input.actor, companyId);
+        actorUserId = actor.userId.value;
+        const current = await invitations.findById(companyId, invitationId);
 
-      if (current === null) {
-        throw InvitationManagementError.unknownInvitation(companyId, invitationId);
-      }
+        if (current === null) {
+          throw InvitationManagementError.unknownInvitation(companyId, invitationId);
+        }
 
-      const now = clock.now();
-      const revoked = current.revoke(now);
+        const now = clock.now();
+        const revoked = current.revoke(now);
 
-      await invitations.update(revoked);
+        await invitations.update(revoked);
 
+        await audit?.record(
+          AuditEntry.accepted({
+            action: "invitation.revoked",
+            resourceType: "invitation",
+            resourceId: revoked.id.value,
+            occurredAt: now.getTime(),
+            actorUserId: actor.userId.value,
+            companyId: companyId.value,
+            correlationId: input.correlationId,
+          }),
+        );
+
+        return { invitation: revoked.toView() };
+      });
+    } catch (error) {
       await audit?.record(
-        AuditEntry.accepted({
+        AuditEntry.rejected({
           action: "invitation.revoked",
           resourceType: "invitation",
-          resourceId: revoked.id.value,
-          occurredAt: now.getTime(),
-          actorUserId: actor.userId.value,
+          resourceId: invitationId.value,
+          occurredAt: clock.now().getTime(),
+          actorUserId,
           companyId: companyId.value,
           correlationId: input.correlationId,
         }),
       );
 
-      return { invitation: revoked.toView() };
-    });
+      throw error;
+    }
   }
 }

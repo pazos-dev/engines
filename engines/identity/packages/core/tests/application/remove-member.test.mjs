@@ -3,8 +3,10 @@ import test from "node:test";
 
 import { OwnershipError, RemoveMember } from "../../dist/index.js";
 import {
+  buildCompany,
   buildMembership,
   createBarrier,
+  createCompanyRepository,
   createCompanyUnitOfWork,
   createMembershipRepository,
 } from "./company-fakes.mjs";
@@ -25,18 +27,26 @@ function setup(memberships = [], { barrier, sessions = [] } = {}) {
     journal,
     clock: createClock(),
     memberships: createMembershipRepository(memberships, { journal }),
+    companies: createCompanyRepository([buildCompany({ id: COMPANY })], { journal }),
     sessions: createSessionRepository(sessions, journal),
     unitOfWork: createCompanyUnitOfWork({ journal, barrier }),
   };
 
   world.remove = (input = {}) =>
-    RemoveMember.execute(world.memberships, world.sessions, world.unitOfWork, world.clock, {
-      companyId: COMPANY,
-      ownerRoleId: OWNER_ROLE,
-      membershipId: "membership-2",
-      actor: { companyId: COMPANY, userId: "user-1", membershipId: "membership-1" },
-      ...input,
-    });
+    RemoveMember.execute(
+      world.memberships,
+      world.sessions,
+      world.companies,
+      world.unitOfWork,
+      world.clock,
+      {
+        companyId: COMPANY,
+        ownerRoleId: OWNER_ROLE,
+        membershipId: "membership-2",
+        actor: { companyId: COMPANY, userId: "user-1", membershipId: "membership-1" },
+        ...input,
+      },
+    );
 
   return world;
 }
@@ -82,6 +92,7 @@ test("removeMember loads every membership of the company under the lock", async 
 
   assert.deepEqual(world.journal, [
     `lock:${COMPANY}`,
+    "company.findById",
     "membership.listByCompany",
     "membership.update",
     "revokeByCompanyAndUser",

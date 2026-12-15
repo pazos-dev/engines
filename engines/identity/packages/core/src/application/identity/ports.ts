@@ -147,11 +147,27 @@ export interface UserUnitOfWork {
   run<T>(work: () => Promise<T>): Promise<T>;
 
   /**
+   * La misma unidad de trabajo, con las filas de compania (en orden estable de id) tomadas antes
+   * que la del usuario (T23, A13). Es el orden company -> user que evita deadlocks con las
+   * mutaciones de compania y permite que una operacion de usuario serialice contra ellas.
+   *
+   * El adaptador abre una transaccion, toma `FOR NO KEY UPDATE` sobre cada compania ordenada y
+   * recien entonces sobre el usuario. Es obligatorio: un caso de uso que necesite serializar contra
+   * las mutaciones de compania no puede caer a `runLocked` y saltear esos locks.
+   */
+  runLockedWithCompanies<T>(
+    userId: UserId,
+    companyIds: readonly CompanyId[],
+    work: () => Promise<T>,
+  ): Promise<T>;
+
+  /**
    * La misma unidad de trabajo, con la fila del usuario tomada hasta que `work` termine (S4, S6).
    *
-   * El bloqueo es de la fila —`FOR UPDATE` sobre `user(id)` en el adaptador, no un mutex del
-   * proceso—, asi que serializa contra cualquier otra transaccion que pida la misma fila, venga del
-   * proceso que venga. Un login que emite la sesion unica del usuario y una baja que lo suspende no
+   * El bloqueo es de la fila —`FOR NO KEY UPDATE` sobre `user(id)` en el adaptador (T22), no un mutex
+   * del proceso—, asi que serializa contra cualquier otra transaccion que pida la misma fila, venga
+   * del proceso que venga. La fuerza compatible con el `FOR KEY SHARE` de las FK de auditoria evita el
+   * deadlock 40P01 con las mutaciones de compania. Un login que emite la sesion unica del usuario y una baja que lo suspende no
    * pueden intercalarse a la mitad.
    *
    * El bloqueo **no** vuelve fresca la lectura que se hizo afuera: lo unico que garantiza es que nada
@@ -216,32 +232,4 @@ export interface IdentityChallengeRepository {
   ): Promise<IdentityChallengeRecord | null>;
 
   deleteByUserAndPurpose(userId: UserId, purpose: ChallengePurpose): Promise<void>;
-}
-
-/**
- * La unidad de trabajo por usuario (S7, D33, L33), sin SQL adentro.
- *
- * Existe por la misma razon que `CompanyUnitOfWork` existe para el cupo: "lee la sesion viva, revocala
- * y escribe la nueva" son tres llamadas, y una transaccion sola **no serializa**. Dos logins del mismo
- * usuario a la vez leen los dos la misma sesion vieja, los dos la revocan y los dos insertan: el unico
- * parcial de `session` —`(user_id) where revoked_at is null and closed_at is null`— rechaza al segundo
- * con un `23505` crudo, que el core no puede traducir a nada util y el usuario ve como un error del
- * servidor.
- *
- * Lo que serializa es este adaptador tomando
- * `SELECT id FROM "user" WHERE id = $1 FOR UPDATE` **antes** del trabajo, igual que D16 lo hace con la
- * fila de la compania. El que llega segundo espera a que el primero commitee, y cuando entra ya ve la
- * sesion que el primero dejo: la revoca normalmente y su alta pasa. El resultado es el de S7 —una sola
- * viva, la ultima— sin un solo `catch` sobre el error del unico.
- *
- * `runLocked` es atomicidad **mas** el bloqueo del usuario, y el trabajo corre entero adentro: la lectura
- * de la viva, la revocacion, el barrido de la que vencio y el alta. Un usuario sin fila falla en vez de
- * correr sin bloqueo, porque un `FOR UPDATE` que no bloqueo nada es peor que un error.
- *
- * No hay `run` sin bloqueo a proposito: el unico uso de este puerto es el login, y ofrecer la variante sin
- * serializar es ofrecer la carrera. El bloqueo es **por usuario** y no global: dos personas distintas
- * entrando a la vez no se esperan (D24 es por inquilino y esto es por persona).
- */
-export interface UserUnitOfWork {
-  runLocked<T>(userId: UserId, work: () => Promise<T>): Promise<T>;
 }

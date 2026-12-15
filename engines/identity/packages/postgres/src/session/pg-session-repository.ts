@@ -28,12 +28,19 @@ const SESSION_COLUMNS =
 
 /**
  * "Viva en `$2`" es el predicado de `Session.isActiveAt`, y nada mas: no revocada, no cerrada por
- * vencimiento y antes del primero de sus dos plazos. Se compara contra el instante que aporta el core y no
+ * vencimiento, emitida (`issued_at <= $2`) y antes del primero de sus dos plazos. Se compara contra el instante que aporta el core y no
  * contra `now()` de la base, porque dos relojes distintos son dos respuestas distintas. `closed_at is
  * null` no cambia el resultado —una fila cerrada esta vencida y la fecha ya la descarta— pero deja escrito
  * que una sesion cerrada no esta viva por ninguna de las dos razones.
  */
-const LIVE_SESSION = `revoked_at is null and closed_at is null and expires_at > $2 and absolute_expires_at > $2`;
+const LIVE_SESSION = `revoked_at is null and closed_at is null and issued_at <= $2 and expires_at > $2 and absolute_expires_at > $2`;
+
+/**
+ * "Revocable en `$2`" es la vida sin el corte de emision: una sesion rotada por otro request o
+ * emitida con un reloj adelantado sigue teniendo que poder revocarse. Los plazos siguen mandando:
+ * una revocada, cerrada o vencida no se toca.
+ */
+const REVOCABLE_SESSION = `revoked_at is null and closed_at is null and expires_at > $2 and absolute_expires_at > $2`;
 
 /**
  * El repositorio de sesiones contra la tabla `session` (S2, S7, D33, D39).
@@ -115,6 +122,17 @@ export class PgSessionRepository implements SessionRepository {
        order by issued_at desc, id desc
        limit $3 offset $4`,
       [userId.value, now, resolved.limit, resolved.offset],
+    );
+
+    return rows.map(toSession);
+  }
+
+  async listRevocableByUser(userId: UserId, now: Date): Promise<readonly Session[]> {
+    const { rows } = await this.#database.query<SessionRow>(
+      `select ${SESSION_COLUMNS} from session
+       where user_id = $1 and ${REVOCABLE_SESSION}
+       order by issued_at desc, id desc`,
+      [userId.value, now],
     );
 
     return rows.map(toSession);
@@ -214,6 +232,7 @@ export class PgSessionRepository implements SessionRepository {
           and token_hash = $2
           and revoked_at is null
           and closed_at is null
+          and issued_at <= $4
           and expires_at > $4
           and absolute_expires_at > $4`,
       [sessionId.value, previousTokenHash, companyId.value, now],

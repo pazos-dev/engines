@@ -67,6 +67,8 @@ const ENGINE_METHODS = [
   "purgeEndedSessions",
   "purgeExpiredIdempotencyKeys",
   "purgeExpiredInvitations",
+  "reactivateCompany",
+  "reactivateMember",
   "reactivateUser",
   "refresh",
   "register",

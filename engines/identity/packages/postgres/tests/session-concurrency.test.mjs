@@ -19,6 +19,7 @@ function wrapSessions(repository, overrides = {}) {
     findByTokenHash: (tokenHash) => repository.findByTokenHash(tokenHash),
     findActiveByUser: (userId, now) => repository.findActiveByUser(userId, now),
     listActiveByUser: (userId, now, page) => repository.listActiveByUser(userId, now, page),
+    listRevocableByUser: (userId, now) => repository.listRevocableByUser(userId, now),
     countLiveByUser: (userId, now) => repository.countLiveByUser(userId, now),
     closeExpiredByUser: (userId, now) => repository.closeExpiredByUser(userId, now),
     insert: (session) => repository.insert(session),
@@ -106,7 +107,14 @@ integrationTest("a refresh racing a logout leaves the session revoked", async ()
     const { adapter, user, raw, tokenHash, session } = await seedLiveSession(pool);
     const gated = gatedSessions(adapter.sessions, 2);
     const logout = () =>
-      Logout.execute(gated, adapter.tokens, fixedClock(at(1000)), { token: raw });
+      Logout.execute(
+        gated,
+        adapter.tokens,
+        fixedClock(at(1000)),
+        { token: raw },
+        undefined,
+        adapter.userWork,
+      );
     const refresh = () =>
       Refresh.execute(gated, adapter.users, adapter.tokens, fixedClock(at(1000)), {
         token: raw,

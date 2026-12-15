@@ -80,6 +80,7 @@ function updatingCompany(adapter, actor, patch, extra = {}) {
   return UpdateCompanySettings.execute(
     adapter.companies,
     adapter.memberships,
+    adapter.users,
     adapter.roles,
     adapter.companyPermissions,
     CATALOG,
@@ -217,6 +218,7 @@ integrationTest(
       const result = await RenameCompany.execute(
         adapter.companies,
         adapter.memberships,
+        adapter.users,
         adapter.roles,
         adapter.companyPermissions,
         CATALOG,
@@ -254,6 +256,7 @@ integrationTest(
         RenameCompany.execute(
           adapter.companies,
           adapter.memberships,
+          adapter.users,
           adapter.roles,
           adapter.companyPermissions,
           CATALOG,
@@ -294,6 +297,7 @@ integrationTest(
         RenameCompany.execute(
           adapter.companies,
           adapter.memberships,
+          adapter.users,
           adapter.roles,
           adapter.companyPermissions,
           CATALOG,

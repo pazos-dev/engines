@@ -14,6 +14,7 @@ import {
 } from "../../dist/index.js";
 import { createRoleRepository } from "./authorization-fakes.mjs";
 import {
+  buildCompany,
   buildMembership,
   createCompanyRepository,
   createCompanyUnitOfWork,
@@ -25,6 +26,7 @@ import {
   createIdGenerator,
   createSessionRepository,
   createTokenGenerator,
+  createUnitOfWork,
   createUserRepository,
 } from "./fakes.mjs";
 import { createIdempotencyStoreFake, transactionalUnitOfWork } from "./idempotency-fakes.mjs";
@@ -171,6 +173,7 @@ test("the scope includes operation, actor and company, and absent actor or compa
     { actorUserId: "user-1", sessionId: "session-1", idempotencyKey: "key" },
     undefined,
     { store: sessionStore, unitOfWork },
+    createUnitOfWork(),
   );
 
   assert.equal(sessionStore.entries()[0].scope.operation, "revokeSession");
@@ -284,6 +287,7 @@ test("transferOwnership replays the changed membership references without moving
   );
   const world = {
     memberships,
+    companies: createCompanyRepository([buildCompany({ id: COMPANY })]),
     clock: createClock(),
     unitOfWork: createCompanyUnitOfWork({ journal }),
   };
@@ -297,6 +301,7 @@ test("transferOwnership replays the changed membership references without moving
   const run = (overrides = {}) =>
     TransferOwnership.execute(
       world.memberships,
+      world.companies,
       world.unitOfWork,
       world.clock,
       { ...input, ...overrides },
@@ -337,7 +342,15 @@ test("revokeSession replays a safe reference, commits once and never stores the 
   const clock = createClock("2024-05-01T00:00:00.000Z");
   const unitOfWork = transactionalUnitOfWork(createCompanyUnitOfWork(), store);
   const input = { actorUserId: "user-1", sessionId: "session-old", idempotencyKey: "revoke-key" };
-  const run = () => RevokeSession.execute(sessions, clock, input, undefined, { store, unitOfWork });
+  const run = () =>
+    RevokeSession.execute(
+      sessions,
+      clock,
+      input,
+      undefined,
+      { store, unitOfWork },
+      createUnitOfWork(),
+    );
 
   const first = await run();
   const replay = await run();

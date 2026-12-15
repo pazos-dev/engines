@@ -3,11 +3,13 @@ import test from "node:test";
 
 import { LeaveCompany, OwnershipError } from "../../dist/index.js";
 import {
+  buildCompany,
   buildMembership,
+  createCompanyRepository,
   createCompanyUnitOfWork,
   createMembershipRepository,
 } from "./company-fakes.mjs";
-import { createClock } from "./fakes.mjs";
+import { createClock, createSessionRepository } from "./fakes.mjs";
 
 const COMPANY = "company-1";
 const OWNER_ROLE = "r-owner";
@@ -18,16 +20,25 @@ function setup(memberships = []) {
     journal,
     clock: createClock(),
     memberships: createMembershipRepository(memberships, { journal }),
+    companies: createCompanyRepository([buildCompany({ id: COMPANY })], { journal }),
+    sessions: createSessionRepository([], journal),
     unitOfWork: createCompanyUnitOfWork({ journal }),
   };
 
   world.leave = (input = {}) =>
-    LeaveCompany.execute(world.memberships, world.unitOfWork, world.clock, {
-      companyId: COMPANY,
-      ownerRoleId: OWNER_ROLE,
-      membershipId: "membership-2",
-      ...input,
-    });
+    LeaveCompany.execute(
+      world.memberships,
+      world.sessions,
+      world.companies,
+      world.unitOfWork,
+      world.clock,
+      {
+        companyId: COMPANY,
+        ownerRoleId: OWNER_ROLE,
+        membershipId: "membership-2",
+        ...input,
+      },
+    );
 
   return world;
 }
@@ -66,8 +77,10 @@ test("leaveCompany loads every membership of the company under the lock", async 
 
   assert.deepEqual(world.journal, [
     `lock:${COMPANY}`,
+    "company.findById",
     "membership.listByCompany",
     "membership.update",
+    "revokeByCompanyAndUser",
     `unlock:${COMPANY}`,
   ]);
   assert.deepEqual(world.unitOfWork.locks, [COMPANY]);

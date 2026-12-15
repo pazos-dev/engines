@@ -133,7 +133,7 @@ test("no table references a table that is not created before it", () => {
 
 test("the teardown drops every table in reverse creation order", () => {
   const statements = teardownStatements();
-  const expected = SCHEMA_TABLES.toReversed();
+  const expected = [...SCHEMA_TABLES, "idempotency_key"].toReversed();
 
   assert.deepEqual(
     statements.slice(0, expected.length),

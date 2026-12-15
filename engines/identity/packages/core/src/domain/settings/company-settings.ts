@@ -163,7 +163,7 @@ export class CompanySettings {
   }
 
   private assertWithinByteLimit(): void {
-    const bytes = SettingsRules.utf8ByteLength(JSON.stringify(this.toJSON()));
+    const bytes = SettingsRules.jsonbTextByteLength(this.toJSON());
 
     if (bytes > MAX_SETTINGS_BYTES) {
       throw CompanySettingsError.tooLarge(bytes);

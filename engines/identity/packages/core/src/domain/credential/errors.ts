@@ -1,5 +1,6 @@
 import { DomainError } from "../shared/errors/domain-error.js";
 import { SECRET_HASH_MAX_LENGTH, SECRET_HASH_MIN_LENGTH } from "../shared/rules/secret-hash.js";
+import { MAX_PLAIN_PASSWORD_LENGTH } from "./rules.js";
 
 /**
  * Raiz de los errores de la credencial.
@@ -20,6 +21,13 @@ export class CredentialError extends DomainError {
     return new CredentialError(
       `a password hash must be ${SECRET_HASH_MIN_LENGTH} to ${SECRET_HASH_MAX_LENGTH} characters of text without whitespace`,
       "InvalidCredentialPasswordHashError",
+    );
+  }
+
+  static passwordTooLong(maxLength = MAX_PLAIN_PASSWORD_LENGTH): CredentialError {
+    return new CredentialError(
+      `a password cannot be longer than ${maxLength} characters`,
+      "PasswordTooLongError",
     );
   }
 

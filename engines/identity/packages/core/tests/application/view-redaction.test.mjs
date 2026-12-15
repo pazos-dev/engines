@@ -94,6 +94,7 @@ async function sessionWorld({ deviceLabel = undefined } = {}) {
     clock: createClock(NOW),
     users: createUserRepository([buildUser()]),
     sessions,
+    unitOfWork: createUnitOfWork(),
   };
 }
 
@@ -118,9 +119,14 @@ test("session results expose redacted view DTOs without the token hash", async (
   assertSessionView(listed.sessions[0], { deviceLabel: "mobile" });
   assertRedactedView(listed.sessions[0], [RAW, world.tokenHash]);
 
-  const loggedOut = await Logout.execute(world.sessions, world.tokens, world.clock, {
-    token: RAW,
-  });
+  const loggedOut = await Logout.execute(
+    world.sessions,
+    world.tokens,
+    world.clock,
+    { token: RAW },
+    undefined,
+    world.unitOfWork,
+  );
   assertSessionView(loggedOut.session, { status: "revoked", deviceLabel: "mobile" });
   assert.equal(loggedOut.session.revokedAt, NOW.toISOString());
   assertRedactedView(loggedOut.session, [RAW, world.tokenHash]);
@@ -129,10 +135,14 @@ test("session results expose redacted view DTOs without the token hash", async (
 test("revokeSession and changeActiveCompany answer redacted session views", async () => {
   const world = await sessionWorld({ deviceLabel: "phone" });
 
-  const revoked = await RevokeSession.execute(world.sessions, world.clock, {
-    actorUserId: "user-1",
-    sessionId: "session-1",
-  });
+  const revoked = await RevokeSession.execute(
+    world.sessions,
+    world.clock,
+    { actorUserId: "user-1", sessionId: "session-1" },
+    undefined,
+    undefined,
+    world.unitOfWork,
+  );
   assertSessionView(revoked.session, { status: "revoked", deviceLabel: "phone" });
   assertRedactedView(revoked.session, [RAW, world.tokenHash]);
 

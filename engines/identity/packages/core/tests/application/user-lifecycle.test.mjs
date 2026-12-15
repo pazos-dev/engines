@@ -45,10 +45,23 @@ function setup({
   ownerRoles = { [COMPANY]: OWNER_ROLE, [OTHER_COMPANY]: OWNER_ROLE },
 } = {}) {
   const journal = [];
+  const seededUsers = [...users];
+
+  for (const membership of memberships) {
+    if (!seededUsers.some((user) => user.id.value === membership.userId.value)) {
+      seededUsers.push(
+        buildUser({
+          id: membership.userId.value,
+          email: `${membership.userId.value}@example.com`,
+        }),
+      );
+    }
+  }
+
   const world = {
     journal,
     clock: createClock(NOW),
-    users: createUserRepository(users),
+    users: createUserRepository(seededUsers),
     memberships: createMembershipRepository(memberships, { journal }),
     sessions: createSessionRepository(sessions, journal),
     owners: ownerRoleReader(ownerRoles),
@@ -151,7 +164,8 @@ test("suspendUser suspends the user under the user lock and revokes every sessio
   assert.equal(world.sessions.byId("session-other").revokedAt, undefined);
   assert.deepEqual(world.unitOfWork.locks, ["user-1"]);
   assert.equal(world.unitOfWork.calls.runLocked, 1);
-  assert.equal(world.journal[0], "lock:user-1");
+  assert.ok(world.journal.includes("lock:user-1"));
+  assert.ok(world.journal.indexOf("lock:user-1") < world.journal.indexOf("revoke"));
   assert.equal(world.journal.at(-1), "unlock:user-1");
   assert.deepEqual(eventTypes(result.events), ["SessionRevoked", "SessionRevoked"]);
   assertFrozenEvents(result.events);

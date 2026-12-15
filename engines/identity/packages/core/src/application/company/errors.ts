@@ -42,6 +42,20 @@ export class CompanyManagementError extends ApplicationError {
   }
 
   /**
+   * La compania existe pero no esta activa: suspendida o archivada (S3, S8, A4).
+   *
+   * Una compania inactiva no es un lugar donde operar; se distingue de `InactiveCompanyError` del
+   * contexto de sesion para que el host sepa que la mutacion se nego en el caso de uso, no al validar
+   * el request.
+   */
+  static companyNotActive(companyId: CompanyId, status: string): CompanyManagementError {
+    return new CompanyManagementError(
+      `company ${companyId.value} is not active: ${status}`,
+      "CompanyNotActiveError",
+    );
+  }
+
+  /**
    * El usuario que se quiere dejar como primer owner no existe.
    *
    * El alta no puede crear una compania sin propietario (S1): el usuario es del host y la base no
