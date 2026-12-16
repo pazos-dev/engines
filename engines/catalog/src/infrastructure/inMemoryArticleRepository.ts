@@ -113,6 +113,26 @@ export default class InMemoryArticleRepository implements ArticleRepository {
     return (await this.stateOf(id))?.article ?? null;
   }
 
+  async findByIds(ids: readonly string[]): Promise<readonly Article[]> {
+    const articles: Article[] = [];
+    const seen = new Set<string>();
+
+    for (const id of ids) {
+      if (seen.has(id)) {
+        continue;
+      }
+
+      seen.add(id);
+      const article = this.stored.get(id)?.article;
+
+      if (article !== undefined) {
+        articles.push(article);
+      }
+    }
+
+    return articles;
+  }
+
   async stateOf(id: string): Promise<ArticleState | null> {
     return this.stored.get(id) ?? null;
   }

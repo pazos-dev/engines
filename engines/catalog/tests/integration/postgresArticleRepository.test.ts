@@ -751,6 +751,20 @@ describe("PostgresArticleRepository", () => {
     expect(variantsValues.rowCount).toBe(0);
   });
 
+  it("findByIds devuelve los existentes en el orden pedido y deja afuera los ausentes", async () => {
+    await harness.articles.insert(phone("p-1", "Bebida", "SKU-1"));
+    await harness.articles.insert(phone("p-2", "Aceite", "SKU-2"));
+
+    const found = await harness.articles.findByIds(["p-2", "p-9", "p-1"]);
+
+    expect(found.map((article) => article.id)).toEqual(["p-2", "p-1"]);
+    expect(found.map((article) => article.name)).toEqual(["Aceite", "Bebida"]);
+  });
+
+  it("findByIds devuelve una lista vacía para una lista vacía", async () => {
+    expect(await harness.articles.findByIds([])).toEqual([]);
+  });
+
   it("no falla al quitar un artículo que no está", async () => {
     await expect(harness.articles.remove("p-1")).resolves.toBeUndefined();
   });

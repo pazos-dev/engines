@@ -60,6 +60,10 @@ class RecordingArticleRepository implements ArticleRepository {
     return this.inner.findById(id);
   }
 
+  async findByIds(ids: readonly string[]): Promise<readonly Article[]> {
+    return this.inner.findByIds(ids);
+  }
+
   async stateOf(id: string): Promise<ArticleState | null> {
     return this.inner.stateOf(id);
   }

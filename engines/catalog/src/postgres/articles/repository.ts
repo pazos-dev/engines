@@ -75,6 +75,10 @@ export default class PostgresArticleRepository implements ArticleRepository {
     return this.queries.findById(id);
   }
 
+  async findByIds(ids: readonly string[]): Promise<readonly Article[]> {
+    return this.queries.findByIds(ids);
+  }
+
   async stateOf(id: string): Promise<ArticleState | null> {
     return this.queries.stateOf(id);
   }

@@ -651,3 +651,35 @@ describe("InMemoryArticleRepository: filtro por pertenencia de categoría (S12)"
     expect(second.nextCursor).toBeNull();
   });
 });
+
+describe("InMemoryArticleRepository: findByIds", () => {
+  it("devuelve los existentes en el orden pedido y deja afuera un id ausente en el medio", async () => {
+    const first = articleOf("p-1", "iPhone 14");
+    const second = articleOf("p-2", "iPhone 15");
+    const third = articleOf("p-3", "iPhone 16");
+    const repository = await repositoryWith([first, second, third]);
+
+    const found = await repository.findByIds(["p-3", "p-9", "p-1"]);
+
+    expect(found.map((article) => article.id)).toEqual(["p-3", "p-1"]);
+    expect(found[0]).toBe(third);
+    expect(found[1]).toBe(first);
+  });
+
+  it("devuelve una lista vacía para una lista vacía", async () => {
+    const repository = await repositoryWith([articleOf("p-1", "iPhone 14")]);
+
+    expect(await repository.findByIds([])).toEqual([]);
+  });
+
+  it("devuelve una sola vez el artículo de un id repetido", async () => {
+    const first = articleOf("p-1", "iPhone 14");
+    const second = articleOf("p-2", "iPhone 15");
+    const repository = await repositoryWith([first, second]);
+
+    const found = await repository.findByIds(["p-2", "p-1", "p-2"]);
+
+    expect(found.map((article) => article.id)).toEqual(["p-2", "p-1"]);
+    expect(found).toHaveLength(2);
+  });
+});

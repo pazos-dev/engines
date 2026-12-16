@@ -125,6 +125,24 @@ export default class PostgresArticleQueries {
     return (await this.stateOf(id))?.article ?? null;
   }
 
+  async findByIds(ids: readonly string[]): Promise<readonly Article[]> {
+    const uniqueIds = [...new Set(ids)];
+
+    if (uniqueIds.length === 0) {
+      return [];
+    }
+
+    return inSnapshot(this.session, async () => {
+      const states = await this.statesOf(uniqueIds);
+
+      return uniqueIds.flatMap((id) => {
+        const state = states.get(id);
+
+        return state === undefined ? [] : [state.article];
+      });
+    });
+  }
+
   async stateOf(id: string): Promise<ArticleState | null> {
     return inSnapshot(this.session, async () => {
       const states = await this.statesOf([id]);

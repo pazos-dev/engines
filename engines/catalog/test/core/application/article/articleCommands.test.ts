@@ -164,6 +164,10 @@ class RecordingArticleRepository implements ArticleRepository {
     return this._inner.findById(id);
   }
 
+  async findByIds(ids: readonly string[]): Promise<readonly Article[]> {
+    return this._inner.findByIds(ids);
+  }
+
   async stateOf(id: string): Promise<ArticleState | null> {
     return this._inner.stateOf(id);
   }
@@ -211,6 +215,10 @@ class RacingArticleRepository implements ArticleRepository {
     await Promise.resolve();
 
     return found;
+  }
+
+  async findByIds(ids: readonly string[]): Promise<readonly Article[]> {
+    return this._inner.findByIds(ids);
   }
 
   async stateOf(id: string): Promise<ArticleState | null> {
@@ -277,6 +285,10 @@ class GatedArticleRepository implements ArticleRepository {
     await gate;
 
     return found;
+  }
+
+  async findByIds(ids: readonly string[]): Promise<readonly Article[]> {
+    return this._inner.findByIds(ids);
   }
 
   // La revisión se lee sin retenerla: la ventana que importa es la de la lectura

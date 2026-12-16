@@ -276,6 +276,10 @@ class CountingArticleRepository implements ArticleRepository {
     return this._inner.findById(id);
   }
 
+  async findByIds(ids: readonly string[]): Promise<readonly Article[]> {
+    return this._inner.findByIds(ids);
+  }
+
   async findByVariantSku(sku: string): Promise<Article | null> {
     return this._inner.findByVariantSku(sku);
   }
