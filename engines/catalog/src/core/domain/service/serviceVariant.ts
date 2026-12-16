@@ -16,7 +16,7 @@ const signatureOf = (target: readonly ServiceTargetValue[]): string =>
   JSON.stringify(
     target
       .map((pair): readonly [string, string] => [pair.attributeId, comparableValue(pair.value)])
-      .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)),
+      .toSorted(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)),
   );
 
 /**
