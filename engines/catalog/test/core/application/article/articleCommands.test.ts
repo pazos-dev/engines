@@ -5,6 +5,7 @@ import ArticleCommands, {
   type CreateArticleInput,
   type UpdateArticleExpectation,
 } from "../../../../src/core/application/article/articleCommands.js";
+import CompatibilityCommands from "../../../../src/core/application/compatibility/compatibilityCommands.js";
 import {
   ArticleStaleError,
   AttributeNotFoundError,
@@ -35,6 +36,7 @@ import type ArticleRepository from "../../../../src/core/domain/article/articleR
 import InMemoryAttributeRepository from "../../../../src/infrastructure/inMemoryAttributeRepository.js";
 import InMemoryCategoryRepository from "../../../../src/infrastructure/inMemoryCategoryRepository.js";
 import InMemoryArticleRepository from "../../../../src/infrastructure/inMemoryArticleRepository.js";
+import InMemoryCompatibilityRepository from "../../../../src/infrastructure/inMemoryCompatibilityRepository.js";
 import { elementAt } from "../../../support/elementAt.js";
 
 const CELULARES = "cat-cel";
@@ -45,6 +47,7 @@ interface Scenario {
   attributes: InMemoryAttributeRepository;
   categories: InMemoryCategoryRepository;
   articles: InMemoryArticleRepository;
+  compatibility: InMemoryCompatibilityRepository;
   recording: RecordingArticleRepository;
   commands: ArticleCommands;
 }
@@ -60,6 +63,7 @@ const scenario = async (): Promise<Scenario> => {
   const attributes = new InMemoryAttributeRepository();
   const categories = new InMemoryCategoryRepository();
   const articles = new InMemoryArticleRepository();
+  const compatibility = new InMemoryCompatibilityRepository();
   const recording = new RecordingArticleRepository(articles);
 
   await attributes.save(new Attribute("a-marca", "Marca"));
@@ -79,8 +83,9 @@ const scenario = async (): Promise<Scenario> => {
     attributes,
     categories,
     articles,
+    compatibility,
     recording,
-    commands: new ArticleCommands(recording, categories, attributes),
+    commands: new ArticleCommands(recording, categories, attributes, compatibility),
   };
 };
 
@@ -742,7 +747,12 @@ describe("ArticleCommands", () => {
     const counting = new CountingAttributeRepository(inner);
     const categories = new InMemoryCategoryRepository();
     await categories.save(new Category(CELULARES, "Celulares", ["a-marca", "a-color"]));
-    const commands = new ArticleCommands(new InMemoryArticleRepository(), categories, counting);
+    const commands = new ArticleCommands(
+      new InMemoryArticleRepository(),
+      categories,
+      counting,
+      new InMemoryCompatibilityRepository(),
+    );
 
     await commands.create({
       name: "iPhone 14",
@@ -760,6 +770,7 @@ describe("ArticleCommands", () => {
       new InMemoryArticleRepository(),
       new InMemoryCategoryRepository(),
       counting,
+      new InMemoryCompatibilityRepository(),
     );
 
     await expect(
@@ -777,7 +788,12 @@ describe("ArticleCommands", () => {
     const counting = new CountingAttributeRepository(new InMemoryAttributeRepository());
     const categories = new InMemoryCategoryRepository();
     await categories.save(new Category("cat-vacia", "Vacíos", []));
-    const commands = new ArticleCommands(new InMemoryArticleRepository(), categories, counting);
+    const commands = new ArticleCommands(
+      new InMemoryArticleRepository(),
+      categories,
+      counting,
+      new InMemoryCompatibilityRepository(),
+    );
 
     await commands.create({
       name: "Genérico",
@@ -797,6 +813,7 @@ describe("ArticleCommands", () => {
       new InMemoryArticleRepository(),
       new DeferredCategoryRepository(categories),
       attributes,
+      new InMemoryCompatibilityRepository(),
     );
 
     const input: CreateArticleInput = {
@@ -867,7 +884,12 @@ describe("ArticleCommands", () => {
     const categories = new InMemoryCategoryRepository();
     await categories.save(new Category(CELULARES, "Celulares", ["a-marca", "a-color"]));
     const articles = new InMemoryArticleRepository();
-    const commands = new ArticleCommands(articles, categories, counting);
+    const commands = new ArticleCommands(
+      articles,
+      categories,
+      counting,
+      new InMemoryCompatibilityRepository(),
+    );
     await commands.create({
       id: "p-1",
       name: "iPhone 14",
@@ -1079,6 +1101,44 @@ describe("ArticleCommands", () => {
 
     await commands.remove("p-1");
 
+    expect(await articles.findById("p-1")).toBeNull();
+  });
+
+  it("se lleva los enunciados de compatibilidad del artículo al eliminarlo", async () => {
+    const { articles, attributes, compatibility, commands } = await scenario();
+    const compatibilities = new CompatibilityCommands(compatibility, articles, attributes);
+    await commands.create({
+      id: "p-1",
+      name: "iPhone 14",
+      categoryId: CELULARES,
+      values: valores(),
+    });
+    await commands.create({
+      id: "p-2",
+      name: "iPhone 15",
+      categoryId: CELULARES,
+      values: valores(),
+    });
+    await compatibilities.declare({
+      articleId: "p-1",
+      effect: "include",
+      target: [{ attributeId: "a-marca", value: "Apple" }],
+    });
+    await compatibilities.declare({
+      articleId: "p-1",
+      effect: "exclude",
+      target: [{ attributeId: "a-color", value: "Negro" }],
+    });
+    await compatibilities.declare({
+      articleId: "p-2",
+      effect: "include",
+      target: [{ attributeId: "a-marca", value: "Apple" }],
+    });
+
+    await commands.remove("p-1");
+
+    expect(await compatibility.findByArticleId("p-1")).toEqual([]);
+    expect(await compatibility.findByArticleId("p-2")).toHaveLength(1);
     expect(await articles.findById("p-1")).toBeNull();
   });
 
@@ -1344,7 +1404,12 @@ describe("ArticleCommands: la colisión de id la rechaza el adaptador (S22)", ()
 
     return {
       articles,
-      commands: new ArticleCommands(new RacingArticleRepository(articles), categories, attributes),
+      commands: new ArticleCommands(
+        new RacingArticleRepository(articles),
+        categories,
+        attributes,
+        new InMemoryCompatibilityRepository(),
+      ),
     };
   };
 
@@ -1554,7 +1619,12 @@ describe("ArticleCommands: variantes del artículo", () => {
     const counting = new CountingAttributeRepository(inner);
     const categories = new InMemoryCategoryRepository();
     await categories.save(new Category(ROPA, "Ropa", ["a-marca", "a-talle"]));
-    const commands = new ArticleCommands(new InMemoryArticleRepository(), categories, counting);
+    const commands = new ArticleCommands(
+      new InMemoryArticleRepository(),
+      categories,
+      counting,
+      new InMemoryCompatibilityRepository(),
+    );
 
     await commands.create({
       name: "Remera",
@@ -2251,12 +2321,22 @@ describe("ArticleCommands: alta idempotente por contenido (S23)", () => {
 
   it("no lee la variante del llamador después de esperar al repositorio", async () => {
     const { articles, categories, attributes } = await scenario();
-    const plain = new ArticleCommands(articles, categories, attributes);
+    const plain = new ArticleCommands(
+      articles,
+      categories,
+      attributes,
+      new InMemoryCompatibilityRepository(),
+    );
     const stored = await plain.create(
       altaConVariantes([{ sku: "SKU-M", values: [{ attribute: "Talle", value: "M" }] }]),
     );
     const gated = new GatedArticleRepository(articles);
-    const commands = new ArticleCommands(gated, categories, attributes);
+    const commands = new ArticleCommands(
+      gated,
+      categories,
+      attributes,
+      new InMemoryCompatibilityRepository(),
+    );
     const informada = {
       sku: "OTRO",
       values: [{ attribute: "Talle", value: "M" }],
@@ -2277,10 +2357,20 @@ describe("ArticleCommands: alta idempotente por contenido (S23)", () => {
 
   it("no lee los valores del llamador después de esperar a la categoría", async () => {
     const { articles, categories, attributes } = await scenario();
-    const plain = new ArticleCommands(articles, categories, attributes);
+    const plain = new ArticleCommands(
+      articles,
+      categories,
+      attributes,
+      new InMemoryCompatibilityRepository(),
+    );
     const stored = await plain.create(alta());
     const gated = new GatedCategoryRepository(categories);
-    const commands = new ArticleCommands(articles, gated, attributes);
+    const commands = new ArticleCommands(
+      articles,
+      gated,
+      attributes,
+      new InMemoryCompatibilityRepository(),
+    );
     const informados = [
       { attribute: "Marca", value: "Samsung" },
       { attribute: "Color", value: "Negro" },
@@ -2302,12 +2392,22 @@ describe("ArticleCommands: alta idempotente por contenido (S23)", () => {
 
   it("no lee los valores de la variante del llamador después de esperar a la categoría", async () => {
     const { articles, categories, attributes } = await scenario();
-    const plain = new ArticleCommands(articles, categories, attributes);
+    const plain = new ArticleCommands(
+      articles,
+      categories,
+      attributes,
+      new InMemoryCompatibilityRepository(),
+    );
     const stored = await plain.create(
       altaConVariantes([{ sku: "SKU-M", values: [{ attribute: "Talle", value: "M" }] }]),
     );
     const gated = new GatedCategoryRepository(categories);
-    const commands = new ArticleCommands(articles, gated, attributes);
+    const commands = new ArticleCommands(
+      articles,
+      gated,
+      attributes,
+      new InMemoryCompatibilityRepository(),
+    );
     const informada = {
       sku: "SKU-M",
       values: [{ attribute: "Talle", value: "L" }],
@@ -2332,6 +2432,7 @@ describe("ArticleCommands: alta idempotente por contenido (S23)", () => {
       new RacingArticleRepository(articles),
       categories,
       attributes,
+      new InMemoryCompatibilityRepository(),
     );
     const input = altaConVariantes(variantesSinSku());
 
@@ -2365,7 +2466,12 @@ describe("ArticleCommands: la entrada de la actualización se copia antes de esp
     categories: InMemoryCategoryRepository,
     attributes: InMemoryAttributeRepository,
   ): Promise<Article> =>
-    new ArticleCommands(articles, categories, attributes).create({
+    new ArticleCommands(
+      articles,
+      categories,
+      attributes,
+      new InMemoryCompatibilityRepository(),
+    ).create({
       id: "p-1",
       name: "iPhone 14",
       categoryId: CELULARES,
@@ -2378,7 +2484,12 @@ describe("ArticleCommands: la entrada de la actualización se copia antes de esp
     categories: InMemoryCategoryRepository,
     attributes: InMemoryAttributeRepository,
   ): Promise<Article> =>
-    new ArticleCommands(articles, categories, attributes).create({
+    new ArticleCommands(
+      articles,
+      categories,
+      attributes,
+      new InMemoryCompatibilityRepository(),
+    ).create({
       id: "p-1",
       name: "Remera",
       categoryId: ROPA,
@@ -2390,7 +2501,12 @@ describe("ArticleCommands: la entrada de la actualización se copia antes de esp
     const { articles, categories, attributes } = await scenario();
     const stored = await celular(articles, categories, attributes);
     const gated = new GatedArticleRepository(articles);
-    const commands = new ArticleCommands(gated, categories, attributes);
+    const commands = new ArticleCommands(
+      gated,
+      categories,
+      attributes,
+      new InMemoryCompatibilityRepository(),
+    );
     const informados = [
       { attribute: "Marca", value: "Samsung" },
       { attribute: "Color", value: "Blanco" },
@@ -2422,7 +2538,12 @@ describe("ArticleCommands: la entrada de la actualización se copia antes de esp
     const { articles, categories, attributes } = await scenario();
     const stored = await remera(articles, categories, attributes);
     const gated = new GatedCategoryRepository(categories);
-    const commands = new ArticleCommands(articles, gated, attributes);
+    const commands = new ArticleCommands(
+      articles,
+      gated,
+      attributes,
+      new InMemoryCompatibilityRepository(),
+    );
     const informada = {
       sku: "SKU-L",
       values: [{ attribute: "Talle", value: "L" }],

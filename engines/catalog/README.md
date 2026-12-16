@@ -516,6 +516,7 @@ import {
   InMemoryAttributeRepository,
   InMemoryCategoryRepository,
   InMemoryArticleRepository,
+  InMemoryCompatibilityRepository,
 } from "catalog/in-memory";
 
 const attributes = new InMemoryAttributeRepository();
@@ -525,7 +526,8 @@ const categories = new InMemoryCategoryRepository();
 await categories.save(new Category("cat-cel", "Celulares", ["a-marca"]));
 await categories.save(new Category("cat-ropa", "Ropa", ["a-marca", "a-talle"]));
 const articleRepository = new InMemoryArticleRepository();
-const articles = new ArticleCommands(articleRepository, categories, attributes);
+const compatibilities = new InMemoryCompatibilityRepository();
+const articles = new ArticleCommands(articleRepository, categories, attributes, compatibilities);
 
 /**
  * What an editor does: read the state — the article and its revision — and then
@@ -814,8 +816,8 @@ must exist (`ATTRIBUTE_NOT_FOUND`, read once with `findAll()` and skipped when t
 target is empty). The value itself is free text and is not checked against the
 catalog: only the attribute is. `remove` hands the id to the adapter, which is the
 authority on whether it exists, so there is no window between looking and deleting.
-`removeForArticle` deletes every statement of an article, which is what a caller
-does when it deletes the article.
+`removeForArticle` deletes every statement of an article; `ArticleCommands.remove`
+already calls it, so deleting an article takes its statements with it.
 
 `CompatibilityQueries.search` answers the counter question — what serves this
 equipment — with the verdict already resolved.
@@ -949,12 +951,10 @@ prettier formatting.
 
 ## Pending
 
-- Deleting an article does not clean its statements by itself: the engine has no
-  unit of work across aggregates, so the caller removes them with
-  `CompatibilityCommands.removeForArticle` before deleting the article. The
-  compatibility query ignores a statement whose article is gone, so a crash
-  between the two writes cannot invent an article, and an article deleted without
-  that cleanup stays counted in `total`.
+- Deleting an article removes its compatibility statements in the same command,
+  in two port writes: statements first, then the article. The engine has no unit
+  of work across aggregates; on Postgres both writes share the session, so a host
+  that needs them to commit together wraps `remove` in `catalog.transaction`.
 
 - Application commands for attributes; only category and article have them.
 - Variant decisions still open (`docs/issues/005`): the format of a generated sku,

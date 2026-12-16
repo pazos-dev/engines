@@ -6,6 +6,7 @@ import Attribute from "../../../../src/core/domain/attribute/attribute.js";
 import InMemoryArticleRepository from "../../../../src/infrastructure/inMemoryArticleRepository.js";
 import InMemoryAttributeRepository from "../../../../src/infrastructure/inMemoryAttributeRepository.js";
 import InMemoryCategoryRepository from "../../../../src/infrastructure/inMemoryCategoryRepository.js";
+import InMemoryCompatibilityRepository from "../../../../src/infrastructure/inMemoryCompatibilityRepository.js";
 
 /** El motor sobre los tres adaptadores reales en memoria. */
 interface Scenario {
@@ -32,7 +33,12 @@ const scenario = async (): Promise<Scenario> => {
   await attributes.save(new Attribute("a-pulgada", "Pulgada"));
 
   const categoryCommands = new CategoryCommands(categories, attributes);
-  const articleCommands = new ArticleCommands(articles, categories, attributes);
+  const articleCommands = new ArticleCommands(
+    articles,
+    categories,
+    attributes,
+    new InMemoryCompatibilityRepository(),
+  );
 
   await categoryCommands.create({
     id: "cat-disp",
