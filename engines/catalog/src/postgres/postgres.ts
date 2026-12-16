@@ -4,11 +4,13 @@ import type ArticleRepository from "../core/domain/article/articleRepository.js"
 import type AttributeRepository from "../core/domain/attribute/attributeRepository.js";
 import type CategoryRepository from "../core/domain/category/categoryRepository.js";
 import type CompatibilityRepository from "../core/domain/compatibility/compatibilityRepository.js";
+import type ServiceRepository from "../core/domain/service/serviceRepository.js";
 import createSchema, { assertCatalogName, type CreateSchemaOptions } from "./createSchema.js";
 import PostgresArticleRepository from "./articles/repository.js";
 import PostgresAttributeRepository from "./attributes/repository.js";
 import PostgresCategoryRepository from "./categories/repository.js";
 import PostgresCompatibilityRepository from "./compatibilities/repository.js";
+import PostgresServiceRepository from "./services/repository.js";
 import { catalogSchemasOf } from "./schemas/index.js";
 import PostgresSession from "./session.js";
 
@@ -16,7 +18,7 @@ import PostgresSession from "./session.js";
  * Acceso a los adaptadores de PostgreSQL: una clase con métodos estáticos que
  * devuelven la implementación del puerto (S5).
  *
- * Cada adaptador recibe el nombre del catálogo y lo convierte en sus cuatro esquemas
+ * Cada adaptador recibe el nombre del catálogo y lo convierte en sus cinco esquemas
  * —`<base>_articles`, `<base>_categories`, …—, que son los que nombran sus sentencias:
  * el catálogo lo elige el adaptador y no el `search_path` del pool. `Catalog` es
  * la puerta de entrada que arma ese pool y este acceso; `createSchema` crea los
@@ -60,6 +62,14 @@ export default class Postgres {
   /** El repositorio de compatibilidades sobre el pool; ver `articles` para el catálogo. */
   static compatibilities(pool: Pool, catalogName: string): CompatibilityRepository {
     return new PostgresCompatibilityRepository(
+      new PostgresSession(pool),
+      catalogSchemasOf(assertCatalogName(catalogName)),
+    );
+  }
+
+  /** El repositorio de servicios sobre el pool; ver `articles` para el catálogo. */
+  static services(pool: Pool, catalogName: string): ServiceRepository {
+    return new PostgresServiceRepository(
       new PostgresSession(pool),
       catalogSchemasOf(assertCatalogName(catalogName)),
     );

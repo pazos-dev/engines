@@ -4,11 +4,13 @@ import type ArticleRepository from "../core/domain/article/articleRepository.js"
 import type AttributeRepository from "../core/domain/attribute/attributeRepository.js";
 import type CategoryRepository from "../core/domain/category/categoryRepository.js";
 import type CompatibilityRepository from "../core/domain/compatibility/compatibilityRepository.js";
+import type ServiceRepository from "../core/domain/service/serviceRepository.js";
 import createSchema, { assertCatalogName, type CreateSchemaOptions } from "./createSchema.js";
 import PostgresArticleRepository from "./articles/repository.js";
 import PostgresAttributeRepository from "./attributes/repository.js";
 import PostgresCategoryRepository from "./categories/repository.js";
 import PostgresCompatibilityRepository from "./compatibilities/repository.js";
+import PostgresServiceRepository from "./services/repository.js";
 import PostgresSession, { type SqlSession, type TransactionOptions } from "./session.js";
 import {
   catalogSchemasOf,
@@ -31,7 +33,7 @@ export interface CatalogOpenOptions {
   /** Conexiones simultáneas del pool; sin el número, la omisión de `pg` (10). */
   readonly poolSize?: number;
   /**
-   * Esquemas extra del pool, después de los cuatro del catálogo.
+   * Esquemas extra del pool, después de los cinco del catálogo.
    *
    * Sirve para compartir el pool con otro motor o con el sistema que hospeda al
    * catálogo: los esquemas del catálogo van primero, así que `createSchema` los encuentra
@@ -46,7 +48,7 @@ export interface CatalogBorrowedOptions {
   /** El nombre base de los esquemas. Por omisión, `catalog`. */
   readonly catalogName?: string;
   /**
-   * Esquemas extra después de los cuatro del catálogo, como en `open`.
+   * Esquemas extra después de los cinco del catálogo, como en `open`.
    *
    * Sobre un pool prestado no hay dónde configurarlos, así que los fija la sesión en cada
    * transacción, para el SQL suelto que el host corra por ella. El adaptador no los usa:
@@ -65,7 +67,7 @@ export interface CatalogBorrowedOptions {
  * otro motor, por ejemplo— y entonces las escrituras del catálogo caen en la transacción
  * de esa sesión (S5, S6).
  *
- * La sesión es una por catálogo y se comparte con los cuatro adaptadores, así que dos
+ * La sesión es una por catálogo y se comparte con los cinco adaptadores, así que dos
  * escrituras de esta instancia caen en el mismo cliente (S1). La corrección no viene del
  * `search_path`: cada sentencia del adaptador nombra el esquema del catálogo, que se
  * calcula una vez al construirlo. Por eso una misma sesión puede servir a dos
@@ -75,7 +77,7 @@ export default class Catalog {
   /** El canal de la sesión: los adaptadores y `transaction` trabajan por acá. */
   private readonly channel: SqlSession;
   private readonly name: string;
-  /** Los cuatro esquemas del catálogo por dominio, calculados una vez. */
+  /** Los cinco esquemas del catálogo por dominio, calculados una vez. */
   private readonly domains: CatalogSchemas;
   /** El pool que el catálogo puede tocar: el propio o uno prestado. `null` si la sesión es ajena. */
   private readonly connection: Pool | null;
@@ -163,7 +165,7 @@ export default class Catalog {
     return this.name;
   }
 
-  /** Los cuatro esquemas del catálogo, en orden de creación. */
+  /** Los cinco esquemas del catálogo, en orden de creación. */
   get schemas(): readonly string[] {
     return schemaNamesOf(this.name);
   }
@@ -196,7 +198,7 @@ export default class Catalog {
   }
 
   /**
-   * Borra los cuatro esquemas si existen y los crea de nuevo, enteros (S7).
+   * Borra los cinco esquemas si existen y los crea de nuevo, enteros (S7).
    *
    * No es una migración: es el reinicio de una base de prueba. Sobre una base con
    * datos reales, esto borra todo, así que sólo se permite en catálogos
@@ -227,6 +229,10 @@ export default class Catalog {
 
   compatibilities(): CompatibilityRepository {
     return new PostgresCompatibilityRepository(this.channel, this.domains);
+  }
+
+  services(): ServiceRepository {
+    return new PostgresServiceRepository(this.channel, this.domains);
   }
 
   /**

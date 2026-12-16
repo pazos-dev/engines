@@ -7,10 +7,12 @@ import type AttributeRepository from "../../src/core/domain/attribute/attributeR
 import Category from "../../src/core/domain/category/category.js";
 import type CategoryRepository from "../../src/core/domain/category/categoryRepository.js";
 import type CompatibilityRepository from "../../src/core/domain/compatibility/compatibilityRepository.js";
+import type ServiceRepository from "../../src/core/domain/service/serviceRepository.js";
 import PostgresArticleRepository from "../../src/postgres/articles/repository.js";
 import PostgresAttributeRepository from "../../src/postgres/attributes/repository.js";
 import PostgresCategoryRepository from "../../src/postgres/categories/repository.js";
 import PostgresCompatibilityRepository from "../../src/postgres/compatibilities/repository.js";
+import PostgresServiceRepository from "../../src/postgres/services/repository.js";
 import { catalogSchemasOf } from "../../src/postgres/index.js";
 import PostgresSession, { type SqlSession } from "../../src/postgres/session.js";
 import { rejectionOf } from "./codeOf.js";
@@ -18,7 +20,7 @@ import { openHarness, pgConnectionString, type PostgresHarness } from "./postgre
 
 const brand = new Attribute("a-marca", "Marca");
 
-/** Los cuatro puertos de un catálogo, todos sobre la misma sesión. */
+/** Los cinco puertos de un catálogo, todos sobre la misma sesión. */
 const portsOf = (
   session: SqlSession,
   catalogName: string,
@@ -27,6 +29,7 @@ const portsOf = (
   readonly attributes: AttributeRepository;
   readonly categories: CategoryRepository;
   readonly compatibilities: CompatibilityRepository;
+  readonly services: ServiceRepository;
 } => {
   const schemas = catalogSchemasOf(catalogName);
 
@@ -35,6 +38,7 @@ const portsOf = (
     attributes: new PostgresAttributeRepository(session, schemas),
     categories: new PostgresCategoryRepository(session, schemas),
     compatibilities: new PostgresCompatibilityRepository(session, schemas),
+    services: new PostgresServiceRepository(session, schemas),
   };
 };
 

@@ -16,12 +16,13 @@ const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
 const everyScript = catalogDomains.flatMap((domain) => scriptsOf(domain));
 
 describe("DDL generado desde los .sql de cada dominio", () => {
-  it("cubre los cuatro dominios y ninguno queda vacío", () => {
+  it("cubre los cinco dominios y ninguno queda vacío", () => {
     expect(Object.keys(generatedScripts)).toEqual([
       "attributes",
       "categories",
       "articles",
       "compatibilities",
+      "services",
     ]);
 
     for (const domain of catalogDomains) {
