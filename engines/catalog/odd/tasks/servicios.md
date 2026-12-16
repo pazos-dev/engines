@@ -76,8 +76,7 @@ cada tarea y `## Log` con la evidencia de verificación.**
   adaptador Postgres; tests de integración y paridad — commit `afe842d`.
 - **T5** · S1–S10 · inline · `docs(catalog): document services and work-order contract` — README
   (modelo, puertos, esquema, consultas, errores) y la nota de contrato con órdenes de trabajo y
-  facturación (ids opacos y snapshot); verificación de gates — commit de cierre
-  `docs(catalog): document services` (SHA en el Log, L13).
+  facturación (ids opacos y snapshot); verificación de gates — commit `2619a9b`.
 
 ## Plan de implementación
 
@@ -277,8 +276,9 @@ L13. T1–T5 implementados en `feat/servicios-catalogo`, un commit por tarea: `8
 `ServiceCommands`/`ServiceQueries`/`ArticleRepository.findByIds` (48 tests nuevos de servicio; dobles
 de artículo actualizados; integración de artículo 36 tests), `afe842d` T4 Postgres (schema `services`
 con 5 tablas, adaptador, SQL generado, paridad y arreglo de tests de esquemas; suite completa del
-catálogo 55 archivos / 814 tests verde) y el commit de cierre `docs(catalog): document services`
-(README + SHAs). Verificaciones por tarea: tests focales verdes, `pnpm typecheck` verde y
+catálogo 55 archivos / 814 tests verde) y el commit de cierre `2619a9b docs(catalog): document
+services and work-order contract` (README + `servicios.md` + plan + `v2-gaps.md`). Verificaciones por
+tarea: tests focales verdes, `pnpm typecheck` verde y
 `prettier --check` sobre lo tocado en cada una. `pnpm check` de la raíz y `pnpm format:check`
 verdes; `pnpm lint` encontró un error `unicorn/no-array-sort` en `serviceVariant.ts` (T1), corregido
 a `toSorted()` en `9b06a58 fix(catalog): sort variant signature without mutating` (tests focales 206,
