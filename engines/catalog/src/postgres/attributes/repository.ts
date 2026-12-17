@@ -2,7 +2,7 @@ import type Attribute from "../../core/domain/attribute/attribute.js";
 import type AttributeRepository from "../../core/domain/attribute/attributeRepository.js";
 import { assertSchemaName } from "../createSchema.js";
 import type { CatalogSchemas } from "../schemas/index.js";
-import { diagnoseRows, type SqlSession } from "../session.js";
+import { diagnoseRows, type CatalogSession } from "../session.js";
 import { foreignKeyViolation, PostgresConstraintError } from "../shared/index.js";
 import PostgresAttributeQueries from "./queries.js";
 
@@ -31,7 +31,7 @@ export default class PostgresAttributeRepository implements AttributeRepository 
   private readonly categories: string;
 
   constructor(
-    private readonly session: SqlSession,
+    private readonly session: CatalogSession,
     schemas: CatalogSchemas,
   ) {
     this.own = assertSchemaName(schemas.attributes);
@@ -40,33 +40,42 @@ export default class PostgresAttributeRepository implements AttributeRepository 
   }
 
   async findById(id: string): Promise<Attribute | null> {
+    this.session.requireCompany();
     return this.queries.findById(id);
   }
 
   async findAll(): Promise<readonly Attribute[]> {
+    this.session.requireCompany();
     return this.queries.findAll();
   }
 
   async save(attribute: Attribute): Promise<void> {
+    const company = this.session.requireCompany().value;
+
     await this.session.transaction(async () => {
       await this.session.query(
-        `insert into ${this.own}.attributes (id, name, creates_variant)
-       values ($1, $2, $3)
-       on conflict (id) do update
+        `insert into ${this.own}.attributes (company_id, id, name, creates_variant)
+       values ($1, $2, $3, $4)
+       on conflict (company_id, id) do update
          set name = excluded.name,
              creates_variant = excluded.creates_variant`,
-        [attribute.id, attribute.name, attribute.createsVariant],
+        [company, attribute.id, attribute.name, attribute.createsVariant],
       );
     });
   }
 
   async remove(id: string): Promise<void> {
+    const company = this.session.requireCompany().value;
+
     try {
       await this.session.transaction(async () => {
-        await this.session.query(`delete from ${this.own}.attributes where id = $1`, [id]);
+        await this.session.query(
+          `delete from ${this.own}.attributes where company_id = $1 and id = $2`,
+          [company, id],
+        );
       });
     } catch (error) {
-      throw await this.translateRemoval(error, id);
+      throw await this.translateRemoval(error, id, company);
     }
   }
 
@@ -77,7 +86,7 @@ export default class PostgresAttributeRepository implements AttributeRepository 
    * declara todavía se puede nombrar. La lectura corre después del `rollback`, en una
    * transacción propia de la sesión, y ve lo mismo que vería en la conexión que falló.
    */
-  private async translateRemoval(error: unknown, id: string): Promise<unknown> {
+  private async translateRemoval(error: unknown, id: string, company: string): Promise<unknown> {
     if (!foreignKeyViolation(error)) {
       return error;
     }
@@ -85,10 +94,10 @@ export default class PostgresAttributeRepository implements AttributeRepository 
     const rows = await diagnoseRows(() =>
       this.session.query<{ category_id: string }>(
         `select category_id from ${this.categories}.category_attributes
-          where attribute_id = $1
+          where company_id = $1 and attribute_id = $2
           order by category_id collate "C"
           limit 1`,
-        [id],
+        [company, id],
       ),
     );
     const declaring = rows[0]?.category_id;

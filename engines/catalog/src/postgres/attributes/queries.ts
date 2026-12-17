@@ -1,7 +1,7 @@
 import Attribute from "../../core/domain/attribute/attribute.js";
 import { assertSchemaName } from "../createSchema.js";
 import type { CatalogSchemas } from "../schemas/index.js";
-import type { SqlSession } from "../session.js";
+import type { CatalogSession } from "../session.js";
 
 /** La fila tal como la devuelve Postgres: un atributo guardado. */
 type AttributeRow = {
@@ -30,16 +30,17 @@ export default class PostgresAttributeQueries {
   private readonly own: string;
 
   constructor(
-    private readonly session: SqlSession,
+    private readonly session: CatalogSession,
     schemas: CatalogSchemas,
   ) {
     this.own = assertSchemaName(schemas.attributes);
   }
 
   async findById(id: string): Promise<Attribute | null> {
+    const company = this.session.requireCompany().value;
     const { rows } = await this.session.query<AttributeRow>(
-      `select ${this.columns} from ${this.own}.attributes where id = $1`,
-      [id],
+      `select ${this.columns} from ${this.own}.attributes where company_id = $1 and id = $2`,
+      [company, id],
     );
     const row = rows[0];
 
@@ -47,8 +48,10 @@ export default class PostgresAttributeQueries {
   }
 
   async findAll(): Promise<readonly Attribute[]> {
+    const company = this.session.requireCompany().value;
     const { rows } = await this.session.query<AttributeRow>(
-      `select ${this.columns} from ${this.own}.attributes order by saved_at`,
+      `select ${this.columns} from ${this.own}.attributes where company_id = $1 order by saved_at`,
+      [company],
     );
 
     return rows.map(toAttribute);

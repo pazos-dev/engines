@@ -8,7 +8,7 @@ import ServiceVariant, {
 import { foldText } from "../../core/domain/shared/foldText.js";
 import { assertSchemaName } from "../createSchema.js";
 import type { CatalogSchemas } from "../schemas/index.js";
-import { inSnapshot, type SqlSession } from "../session.js";
+import { inSnapshot, type CatalogSession } from "../session.js";
 import { groupRows } from "../shared/index.js";
 
 type ServiceRow = {
@@ -51,32 +51,46 @@ type WindowRow = {
  * Lee servicios de PostgreSQL y reconstruye el agregado completo.
  *
  * La búsqueda usa `name_folded` y `strpos` y no `like`, para que `%` y `_` sean texto
- * literal.
+ * literal. Toda sentencia filtra por compañía (S6).
  */
 export default class PostgresServiceQueries {
   private readonly own: string;
 
   constructor(
-    private readonly session: SqlSession,
+    private readonly session: CatalogSession,
     schemas: CatalogSchemas,
   ) {
     this.own = assertSchemaName(schemas.services);
   }
 
   async findById(id: string): Promise<Service | null> {
+    this.session.requireCompany();
     return (await this.stateOf(id))?.service ?? null;
   }
 
   async stateOf(id: string): Promise<ServiceState | null> {
-    return inSnapshot(this.session, async () => (await this.statesOf([id])).get(id) ?? null);
+    const company = this.session.requireCompany().value;
+
+    return inSnapshot(
+      this.session,
+      async () => (await this.statesOf([id], company)).get(id) ?? null,
+    );
   }
 
   async findAll(): Promise<readonly Service[]> {
+    const company = this.session.requireCompany().value;
+
     return inSnapshot(this.session, async () => {
       const { rows } = await this.session.query<{ id: string }>(
-        `select id from ${this.own}.services order by id collate "C"`,
+        `select id from ${this.own}.services
+          where company_id = $1
+          order by id collate "C"`,
+        [company],
       );
-      const states = await this.statesOf(rows.map((row) => row.id));
+      const states = await this.statesOf(
+        rows.map((row) => row.id),
+        company,
+      );
 
       return rows.flatMap((row) => {
         const state = states.get(row.id);
@@ -87,9 +101,10 @@ export default class PostgresServiceQueries {
   }
 
   async search(filter: ServiceFilter): Promise<ServicePage> {
+    const company = this.session.requireCompany().value;
     const folded = filter.text === undefined ? null : foldText(filter.text);
-    const baseConditions: string[] = [];
-    const baseParams: unknown[] = [];
+    const baseConditions: string[] = ["company_id = $1"];
+    const baseParams: unknown[] = [company];
 
     if (folded !== null) {
       baseParams.push(folded);
@@ -139,7 +154,10 @@ export default class PostgresServiceQueries {
       );
       const delivered = page.rows.slice(0, filter.limit);
       const last = delivered[delivered.length - 1];
-      const states = await this.statesOf(delivered.map((row) => row.id));
+      const states = await this.statesOf(
+        delivered.map((row) => row.id),
+        company,
+      );
 
       return {
         items: delivered.flatMap((row) => {
@@ -160,7 +178,10 @@ export default class PostgresServiceQueries {
     return conditions.length === 0 ? "" : `\n         where ${conditions.join(" and ")}`;
   }
 
-  private async statesOf(ids: readonly string[]): Promise<Map<string, ServiceState>> {
+  private async statesOf(
+    ids: readonly string[],
+    company: string,
+  ): Promise<Map<string, ServiceState>> {
     const states = new Map<string, ServiceState>();
 
     if (ids.length === 0) {
@@ -169,15 +190,15 @@ export default class PostgresServiceQueries {
 
     const { rows } = await this.session.query<ServiceRow>(
       `select id, name, category_id, estimated_time_min, revision from ${this.own}.services
-        where id = any($1::text[])`,
-      [ids],
+        where company_id = $1 and id = any($2::text[])`,
+      [company, ids],
     );
 
     if (rows.length === 0) {
       return states;
     }
 
-    const rebuilt = await this.rebuild(rows);
+    const rebuilt = await this.rebuild(rows, company);
 
     for (const row of rows) {
       const service = rebuilt.get(row.id);
@@ -190,7 +211,10 @@ export default class PostgresServiceQueries {
     return states;
   }
 
-  private async rebuild(rows: readonly ServiceRow[]): Promise<Map<string, Service>> {
+  private async rebuild(
+    rows: readonly ServiceRow[],
+    company: string,
+  ): Promise<Map<string, Service>> {
     const serviceOf = new Map<string, Service>();
 
     if (rows.length === 0) {
@@ -200,9 +224,9 @@ export default class PostgresServiceQueries {
     const serviceIds = rows.map((row) => row.id);
 
     // En serie: la conexión de la foto corre una consulta por vez.
-    const variants = await this.variantsOf(serviceIds);
-    const spareCategories = await this.spareCategoriesOf(serviceIds);
-    const spareParts = await this.sparePartsOf(serviceIds);
+    const variants = await this.variantsOf(serviceIds, company);
+    const spareCategories = await this.spareCategoriesOf(serviceIds, company);
+    const spareParts = await this.sparePartsOf(serviceIds, company);
 
     for (const row of rows) {
       serviceOf.set(
@@ -224,19 +248,23 @@ export default class PostgresServiceQueries {
 
   private async variantsOf(
     serviceIds: readonly string[],
+    company: string,
   ): Promise<Map<string, readonly ServiceVariant[]>> {
     const { rows } = await this.session.query<VariantRow>(
       `select id, service_id, name, estimated_time_min from ${this.own}.service_variants
-        where service_id = any($1::text[])
+        where company_id = $1 and service_id = any($2::text[])
         order by service_id, position`,
-      [serviceIds],
+      [company, serviceIds],
     );
 
     if (rows.length === 0) {
       return new Map();
     }
 
-    const targets = await this.targetsOf(rows.map((row) => row.id));
+    const targets = await this.targetsOf(
+      rows.map((row) => row.id),
+      company,
+    );
 
     return groupRows(
       rows,
@@ -253,12 +281,13 @@ export default class PostgresServiceQueries {
 
   private async targetsOf(
     variantIds: readonly string[],
+    company: string,
   ): Promise<Map<string, readonly ServiceTargetValue[]>> {
     const { rows } = await this.session.query<TargetRow>(
       `select service_variant_id, attribute_id, value from ${this.own}.service_variant_targets
-        where service_variant_id = any($1::text[])
+        where company_id = $1 and service_variant_id = any($2::text[])
         order by service_variant_id, position`,
-      [variantIds],
+      [company, variantIds],
     );
 
     return groupRows(
@@ -270,12 +299,13 @@ export default class PostgresServiceQueries {
 
   private async spareCategoriesOf(
     serviceIds: readonly string[],
+    company: string,
   ): Promise<Map<string, readonly string[]>> {
     const { rows } = await this.session.query<SpareCategoryRow>(
       `select service_id, category_id from ${this.own}.service_spare_categories
-        where service_id = any($1::text[])
+        where company_id = $1 and service_id = any($2::text[])
         order by service_id, position`,
-      [serviceIds],
+      [company, serviceIds],
     );
 
     return groupRows(
@@ -287,12 +317,13 @@ export default class PostgresServiceQueries {
 
   private async sparePartsOf(
     serviceIds: readonly string[],
+    company: string,
   ): Promise<Map<string, readonly string[]>> {
     const { rows } = await this.session.query<SparePartRow>(
       `select service_id, article_id from ${this.own}.service_spare_parts
-        where service_id = any($1::text[])
+        where company_id = $1 and service_id = any($2::text[])
         order by service_id, position`,
-      [serviceIds],
+      [company, serviceIds],
     );
 
     return groupRows(
