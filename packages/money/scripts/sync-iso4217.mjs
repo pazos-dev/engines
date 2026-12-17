@@ -2,6 +2,7 @@
 // Uso:
 //   pnpm sync:iso4217                        descarga la lista actual de SIX Group
 //   pnpm sync:iso4217 --input <archivo.xml>  usa una copia ya descargada
+//   pnpm sync:iso4217 --output <archivo.ts>  escribe en otra ruta (por ejemplo, una prueba)
 // La tabla generada es el dato canónico de runtime; no editarla a mano.
 import { readFile, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
@@ -40,6 +41,14 @@ async function loadXml() {
   const path = process.argv[inputIndex + 1];
   if (typeof path !== "string" || path.length === 0) fail("--input requiere una ruta de archivo");
   return readFile(path, "utf8");
+}
+
+function resolveOutput() {
+  const outputIndex = process.argv.indexOf("--output");
+  if (outputIndex === -1) return OUTPUT;
+  const path = process.argv[outputIndex + 1];
+  if (typeof path !== "string" || path.length === 0) fail("--output requiere una ruta de archivo");
+  return path;
 }
 
 function parse(xml) {
@@ -105,7 +114,7 @@ function parse(xml) {
 
 function render({ published, scales, withoutMinorUnit }, sha256) {
   const scaleLines = scales.map(([code, scale]) => `  ${code}: ${scale},`).join("\n");
-  const withoutLines = withoutMinorUnit.map((code) => `  '${code}',`).join("\n");
+  const withoutLines = withoutMinorUnit.map((code) => `  "${code}",`).join("\n");
 
   return `// Generado por scripts/sync-iso4217.mjs. No editar a mano.
 // Fuente: lista "list one" de ISO 4217 publicada por SIX Group, Pblshd ${published}.
@@ -120,7 +129,7 @@ function render({ published, scales, withoutMinorUnit }, sha256) {
 // exige actualizar esa prueba a propósito.
 
 /** Fecha de publicación de la lista ISO 4217 incorporada, tal como la declara su fuente. */
-export const ISO_4217_PUBLISHED = '${published}';
+export const ISO_4217_PUBLISHED = "${published}";
 
 /** Una moneda ISO 4217 con unidad menor decimal y su escala oficial. */
 export interface IsoCurrencyEntry {
@@ -153,7 +162,7 @@ export function listIsoCurrencies(): readonly IsoCurrencyEntry[] {
 
 /** Todos los códigos ISO 4217 sin unidad menor decimal, ordenados por código. */
 export function listIsoCurrenciesWithoutMinorUnit(): readonly string[] {
-  return [...WITHOUT_MINOR_UNIT].sort();
+  return [...WITHOUT_MINOR_UNIT].toSorted();
 }
 `;
 }
@@ -161,11 +170,12 @@ export function listIsoCurrenciesWithoutMinorUnit(): readonly string[] {
 const xml = await loadXml();
 const table = parse(xml);
 const sha256 = createHash("sha256").update(xml, "utf8").digest("hex");
+const output = resolveOutput();
 
-await writeFile(OUTPUT, render(table, sha256), "utf8");
+await writeFile(output, render(table, sha256), "utf8");
 
 console.log(
   `ISO 4217 (publicada ${table.published}): ${table.scales.length} monedas con escala decimal, ` +
     `${table.withoutMinorUnit.length} sin unidad menor decimal.`,
 );
-console.log(`Escrito ${OUTPUT}`);
+console.log(`Escrito ${output}`);

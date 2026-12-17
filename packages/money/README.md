@@ -58,8 +58,10 @@ Valor inmutable `{ code, scale }`.
 ### Catálogo ISO 4217
 
 Generado desde la lista oficial por `scripts/sync-iso4217.mjs` (`pnpm --filter @pazos-dev/money run
-sync:iso4217`, o `--input <archivo.xml>` para una copia descargada). La cabecera del generado lleva
-la fecha de publicación y el SHA-256 de la fuente como procedencia.
+sync:iso4217`; `--input <archivo.xml>` usa una copia descargada y `--output <archivo.ts>` escribe en
+otra ruta). La cabecera del generado lleva la fecha de publicación y el SHA-256 de la fuente como
+procedencia, y la regeneración desde el mismo XML sale idéntica byte a byte: lo verifica offline
+`tests/catalog-regeneration.test.mjs` con `tests/fixtures/iso4217-list-one.xml`.
 
 - `ISO_4217_PUBLISHED`: fecha de publicación de la lista incorporada.
 - `listIsoCurrencies()`: entradas `{ code, scale }` de las monedas ISO con unidad menor decimal,
