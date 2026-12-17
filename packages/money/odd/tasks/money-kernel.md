@@ -132,7 +132,8 @@ compra. El kernel es una librería pura sin dependencias runtime ni de Node/HTTP
   final (sin `MoneyFactor` en el kernel); tests M01–M15, RD01–RD20, regresiones y reglas de
   ExchangeRate portadas · commit b82a0fc.
 - **T1.5** · S11 · worker · `docs(money): document kernel api and extracted rules` — README con API,
-  invariantes, procedencia de la extracción, script del catálogo y verificación final de gates.
+  invariantes, procedencia de la extracción, script del catálogo y verificación final de gates ·
+  commit 5d86d6a.
 
 ## Abiertos
 
@@ -171,7 +172,7 @@ compra. El kernel es una librería pura sin dependencias runtime ni de Node/HTTP
   orden de tasks queda T1.3 `Decimal` y T1.4 `Money`/`ExchangeRate`, sin `MoneyFactor` en el kernel.
 
 - **L4** — Ejecución de T1.1–T1.5 en la rama `feat/money-kernel` (base `main`): commits `18e0986`
-  (T1.1), `b44f011` (T1.2), `e028063` (T1.3), `b82a0fc` (T1.4) y el commit de cierre de T1.5.
+  (T1.1), `b44f011` (T1.2), `e028063` (T1.3), `b82a0fc` (T1.4) y `5d86d6a` (T1.5).
   El paquete `packages/money` (`@pazos-dev/money`) exporta `RoundingMode`/`DEFAULT_ROUNDING_MODE`,
   `Currency` + catálogo ISO 4217, `MoneyError` + `INVALID_DECIMAL`, `Decimal` (coeficiente bigint
   + escala 0..12), `Money` con `multiply(Decimal, modo?)`, `ExchangeRate` con `factor: Decimal` y
