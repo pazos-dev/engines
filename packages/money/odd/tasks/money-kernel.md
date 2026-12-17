@@ -2,7 +2,7 @@
 
 Documento de sesión de la tarea T1 del plan maestro `odd/tasks/erp-modular.md`: extraer el módulo
 `Money` que ya está implementado en Contabilidad a un paquete kernel compartido y agregar la
-aritmética decimal exacta general. Estado: T1.1–T1.5 implementado y verificado (2026-12-17) en la rama `feat/money-kernel`; ver evidencia en `## Log` L4.
+aritmética decimal exacta general. Estado: T1.1–T1.5 implementado, verificado y mergeado a `main` vía PR #56 (merge commit `b8534fd`, 2026-12-17); ver evidencia en `## Log` L4–L11.
 
 ## Cómo retomar
 
@@ -249,4 +249,9 @@ compra. El kernel es una librería pura sin dependencias runtime ni de Node/HTTP
   `convert()` y quedó como propuesta en `## Abiertos`, sin ampliar el contrato público. Verificación
   final: `pnpm check`, `pnpm lint`, `pnpm format:check` y `pnpm check:structure` verdes (88 tests
   en `@pazos-dev/money`); los cuatro commits de la revisión están en `feat/money-kernel` (PR #56).
+
+- **L11** — Cierre (2026-12-17): PR #56 mergeada a `main` con merge commit `b8534fd`, CI `check` en
+  verde y rama remota `feat/money-kernel` eliminada. T1.1–T1.5 quedan tachadas en
+  `odd/tasks/estado.md`. Próximo paso del tablero: T13 (Contabilidad adopta el kernel) o T2 en
+  paralelo; la propuesta de `convert()` sigue en `## Abiertos` a la espera de aprobación.
 
