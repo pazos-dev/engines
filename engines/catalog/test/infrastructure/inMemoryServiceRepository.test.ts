@@ -5,6 +5,11 @@ import {
   encodeServiceCursor,
   type ServiceCursor,
 } from "../../src/core/application/service/serviceCursor.js";
+import {
+  ServiceAlreadyExistsError,
+  ServiceNotFoundError,
+  ServiceStaleError,
+} from "../../src/core/application/service/serviceErrors.js";
 import Service from "../../src/core/domain/service/service.js";
 import type { ServicePage } from "../../src/core/application/service/serviceQuery.js";
 import ServiceVariant from "../../src/core/domain/service/serviceVariant.js";
@@ -15,10 +20,25 @@ const repositoryWith = async (services: readonly Service[]): Promise<InMemorySer
   const repository = new InMemoryServiceRepository();
 
   for (const service of services) {
-    await repository.save(service);
+    await repository.insert(service);
   }
 
   return repository;
+};
+
+/** Captura el rechazo: hay reglas que exigen distinguir un código de otro. */
+const rejectionOf = async (operation: Promise<unknown>): Promise<Error> => {
+  try {
+    await operation;
+  } catch (error) {
+    if (error instanceof Error) {
+      return error;
+    }
+
+    throw error;
+  }
+
+  throw new Error("se esperaba un rechazo");
 };
 
 /** Los ids de una página, en el orden en que salieron. */
@@ -36,24 +56,48 @@ const cursorOf = (text: string): ServiceCursor => {
 };
 
 describe("InMemoryServiceRepository", () => {
-  it("guarda y encuentra un servicio por id", async () => {
+  it("guarda y encuentra un servicio por id en revisión 1", async () => {
     const repository = new InMemoryServiceRepository();
     const service = new Service({ id: "srv-1", name: "Cambio de pantalla" });
 
-    await repository.save(service);
+    await repository.insert(service);
 
     const found = await repository.findById("srv-1");
     expect(found?.name).toBe("Cambio de pantalla");
     expect(found?.categoryId).toBeNull();
+    expect(await repository.stateOf("srv-1")).toEqual({ service, revision: 1 });
+  });
+
+  it("stateOf devuelve null cuando no lo tiene", async () => {
+    expect(await new InMemoryServiceRepository().stateOf("srv-1")).toBeNull();
+  });
+
+  it("rechaza insertar un id repetido sin pisar el servicio guardado", async () => {
+    const repository = new InMemoryServiceRepository();
+    const stored = new Service({ id: "srv-1", name: "Cambio de pantalla", categoryId: "cat-1" });
+    await repository.insert(stored);
+
+    const rejection = await rejectionOf(
+      repository.insert(new Service({ id: "srv-1", name: "Otro", categoryId: "cat-2" })),
+    );
+
+    expect(rejection).toBeInstanceOf(ServiceAlreadyExistsError);
+    expect(rejection).toMatchObject({ code: "SERVICE_ALREADY_EXISTS" });
+    expect(await repository.findById("srv-1")).toBe(stored);
+    expect(await repository.stateOf("srv-1")).toEqual({ service: stored, revision: 1 });
+    expect(idsOf(await repository.search({ categoryIds: ["cat-1"], limit: 20 }))).toEqual([
+      "srv-1",
+    ]);
+    expect(idsOf(await repository.search({ categoryIds: ["cat-2"], limit: 20 }))).toEqual([]);
   });
 
   it("devuelve null cuando no lo tiene", async () => {
     expect(await new InMemoryServiceRepository().findById("srv-1")).toBeNull();
   });
 
-  it("reemplaza el servicio que ya tenía ese id", async () => {
+  it("reemplaza el servicio que ya tenía ese id y sube la revisión", async () => {
     const repository = new InMemoryServiceRepository();
-    await repository.save(new Service({ id: "srv-1", name: "Cambio de pantalla" }));
+    await repository.insert(new Service({ id: "srv-1", name: "Cambio de pantalla" }));
 
     const updated = new Service({
       id: "srv-1",
@@ -61,34 +105,76 @@ describe("InMemoryServiceRepository", () => {
       categoryId: "cat-carga",
       estimatedTimeMin: 30,
     });
-    await repository.save(updated);
+    await repository.update(updated, 1);
 
     const found = await repository.findById("srv-1");
     expect(found?.name).toBe("Cambio de pin de carga");
     expect(found?.categoryId).toBe("cat-carga");
     expect(found?.estimatedTimeMin).toBe(30);
+    expect(await repository.stateOf("srv-1")).toEqual({ service: updated, revision: 2 });
+  });
+
+  it("rechaza actualizar un id inexistente con SERVICE_NOT_FOUND", async () => {
+    const repository = new InMemoryServiceRepository();
+
+    const rejection = await rejectionOf(
+      repository.update(new Service({ id: "srv-9", name: "Nuevo" }), 1),
+    );
+
+    expect(rejection).toBeInstanceOf(ServiceNotFoundError);
+    expect(rejection).toMatchObject({ code: "SERVICE_NOT_FOUND" });
+  });
+
+  it("rechaza actualizar con revisión vencida sin escribir ni tocar los índices", async () => {
+    const repository = await repositoryWith([
+      new Service({ id: "srv-1", name: "Cambio", categoryId: "cat-1" }),
+    ]);
+    const stored = await repository.findById("srv-1");
+
+    const rejection = await rejectionOf(
+      repository.update(new Service({ id: "srv-1", name: "Otro", categoryId: "cat-2" }), 2),
+    );
+
+    expect(rejection).toBeInstanceOf(ServiceStaleError);
+    expect(rejection).toMatchObject({ code: "SERVICE_STALE", expectedRevision: 2 });
+    expect(await repository.findById("srv-1")).toBe(stored);
+    expect(await repository.stateOf("srv-1")).toEqual({ service: stored, revision: 1 });
+    expect(idsOf(await repository.search({ categoryIds: ["cat-1"], limit: 20 }))).toEqual([
+      "srv-1",
+    ]);
+    expect(idsOf(await repository.search({ categoryIds: ["cat-2"], limit: 20 }))).toEqual([]);
+    expect(idsOf(await repository.search({ text: "cambio", limit: 20 }))).toEqual(["srv-1"]);
+    expect(idsOf(await repository.search({ text: "otro", limit: 20 }))).toEqual([]);
   });
 
   it("deja de encontrar el servicio eliminado", async () => {
     const repository = new InMemoryServiceRepository();
-    await repository.save(new Service({ id: "srv-1", name: "Cambio de pantalla" }));
+    await repository.insert(new Service({ id: "srv-1", name: "Cambio de pantalla" }));
 
     await repository.remove("srv-1");
 
     expect(await repository.findById("srv-1")).toBeNull();
+    expect(await repository.stateOf("srv-1")).toBeNull();
   });
 
-  it("actualiza el índice de categoría cuando el servicio reemplazado cambia de categoría", async () => {
+  it("actualiza el índice de categoría y la búsqueda por nombre cuando el servicio cambia", async () => {
     const repository = await repositoryWith([
       new Service({ id: "srv-1", name: "Cambio", categoryId: "cat-1" }),
     ]);
+    const updated = new Service({
+      id: "srv-1",
+      name: "Arreglo",
+      categoryId: "cat-2",
+    });
 
-    await repository.save(new Service({ id: "srv-1", name: "Cambio", categoryId: "cat-2" }));
+    await repository.update(updated, 1);
 
     expect(idsOf(await repository.search({ categoryIds: ["cat-1"], limit: 20 }))).toEqual([]);
     expect(idsOf(await repository.search({ categoryIds: ["cat-2"], limit: 20 }))).toEqual([
       "srv-1",
     ]);
+    expect(idsOf(await repository.search({ text: "arreglo", limit: 20 }))).toEqual(["srv-1"]);
+    expect(idsOf(await repository.search({ text: "cambio", limit: 20 }))).toEqual([]);
   });
 
   it("saca el servicio eliminado de la búsqueda por categoría y global", async () => {
@@ -150,7 +236,7 @@ describe("InMemoryServiceRepository", () => {
       sparePartIds: ["art-1", "art-2"],
     });
 
-    await repository.save(service);
+    await repository.insert(service);
 
     const found = await repository.findById("srv-1");
     expect(found?.categoryId).toBe("cat-pantallas");

@@ -8,10 +8,12 @@ import { CategoryNotFoundError } from "../../../../src/core/application/category
 import ServiceCommands, {
   type CreateServiceInput,
   type ServiceVariantInput,
+  type UpdateServiceInput,
 } from "../../../../src/core/application/service/serviceCommands.js";
 import {
   ServiceAlreadyExistsError,
   ServiceNotFoundError,
+  ServiceStaleError,
 } from "../../../../src/core/application/service/serviceErrors.js";
 import ApplicationError from "../../../../src/core/application/shared/applicationError.js";
 import Article from "../../../../src/core/domain/article/article.js";
@@ -36,6 +38,7 @@ import type {
   ServicePage,
 } from "../../../../src/core/application/service/serviceQuery.js";
 import type ServiceRepository from "../../../../src/core/application/service/serviceRepository.js";
+import type { ServiceState } from "../../../../src/core/application/service/serviceRepository.js";
 import InMemoryArticleRepository from "../../../../src/infrastructure/inMemoryArticleRepository.js";
 import InMemoryAttributeRepository from "../../../../src/infrastructure/inMemoryAttributeRepository.js";
 import InMemoryCategoryRepository from "../../../../src/infrastructure/inMemoryCategoryRepository.js";
@@ -125,7 +128,9 @@ class CountingServiceRepository implements ServiceRepository {
   private readonly _inner: InMemoryServiceRepository;
   private _findByIdCalls = 0;
   private _findAllCalls = 0;
-  private _saveCalls = 0;
+  private _stateOfCalls = 0;
+  private _insertCalls = 0;
+  private _updateCalls = 0;
   private _removeCalls = 0;
   private _searchCalls = 0;
 
@@ -141,8 +146,16 @@ class CountingServiceRepository implements ServiceRepository {
     return this._findAllCalls;
   }
 
-  get saveCalls(): number {
-    return this._saveCalls;
+  get stateOfCalls(): number {
+    return this._stateOfCalls;
+  }
+
+  get insertCalls(): number {
+    return this._insertCalls;
+  }
+
+  get updateCalls(): number {
+    return this._updateCalls;
   }
 
   get removeCalls(): number {
@@ -163,9 +176,19 @@ class CountingServiceRepository implements ServiceRepository {
     return this._inner.findAll();
   }
 
-  async save(service: Service): Promise<void> {
-    this._saveCalls += 1;
-    await this._inner.save(service);
+  async stateOf(id: string): Promise<ServiceState | null> {
+    this._stateOfCalls += 1;
+    return this._inner.stateOf(id);
+  }
+
+  async insert(service: Service): Promise<void> {
+    this._insertCalls += 1;
+    await this._inner.insert(service);
+  }
+
+  async update(service: Service, expectedRevision: number): Promise<void> {
+    this._updateCalls += 1;
+    await this._inner.update(service, expectedRevision);
   }
 
   async remove(id: string): Promise<void> {
@@ -477,6 +500,131 @@ describe("ServiceCommands.create", () => {
 
     expect(created.id).toBe("srv-1");
     expect((await services.findById("srv-1"))?.name).toBe("Desbloqueo");
+    expect((await services.stateOf("srv-1"))?.revision).toBe(1);
+  });
+
+  it("rechaza un id tomado con contenido distinto sin escribir ni pisar lo guardado", async () => {
+    const counting = await countingScenario();
+    const stored = await counting.commands.create({ id: "srv-1", name: "Original" });
+
+    const rejection = await rejectionOf(() =>
+      counting.commands.create({ id: "srv-1", name: "Otro nombre" }),
+    );
+
+    expect(rejection).toBeInstanceOf(ServiceAlreadyExistsError);
+    expect(rejection).toMatchObject({ code: "SERVICE_ALREADY_EXISTS" });
+    expect(counting.services.insertCalls).toBe(1);
+    expect(counting.services.updateCalls).toBe(0);
+    expect(await counting.stored.findById("srv-1")).toBe(stored);
+    expect(await counting.stored.stateOf("srv-1")).toEqual({ service: stored, revision: 1 });
+  });
+
+  it("devuelve el guardado en un reintento idéntico con variantes sin id informado y repuestos", async () => {
+    const counting = await countingScenario();
+    const input: CreateServiceInput = {
+      id: "srv-1",
+      name: "Cambio de pantalla",
+      categoryId: "cat-pantalla",
+      estimatedTimeMin: 60,
+      variants: [
+        {
+          name: "Pantalla Samsung",
+          target: [{ attributeId: "at-marca", value: "Samsung" }],
+          estimatedTimeMin: 45,
+        },
+      ],
+      spareCategoryIds: ["cat-repuesto"],
+      sparePartIds: ["art-1"],
+    };
+
+    const stored = await counting.commands.create(input);
+    const retry = await counting.commands.create(input);
+
+    expect(retry).toBe(stored);
+    expect(retry.variants[0]?.id).toBe(stored.variants[0]?.id);
+    expect(counting.services.insertCalls).toBe(1);
+    expect(counting.services.updateCalls).toBe(0);
+    expect(await counting.stored.stateOf("srv-1")).toEqual({ service: stored, revision: 1 });
+  });
+
+  it("devuelve el guardado en un reintento idéntico con el id de la variante informado", async () => {
+    const counting = await countingScenario();
+    const stored = await counting.commands.create(completeInput());
+
+    const retry = await counting.commands.create(completeInput());
+
+    expect(retry).toBe(stored);
+    expect(retry.variants[0]?.id).toBe("var-1");
+    expect(counting.services.insertCalls).toBe(1);
+    expect(counting.services.updateCalls).toBe(0);
+  });
+
+  it("rechaza el mismo id cuando el contenido informado cambia", async () => {
+    const counting = await countingScenario();
+    const stored = await counting.commands.create(completeInput());
+    const base = completeInput();
+    const differentInputs: readonly CreateServiceInput[] = [
+      { ...base, name: "Otro nombre" },
+      { ...base, categoryId: "cat-otra" },
+      { ...base, estimatedTimeMin: 90 },
+      { ...base, spareCategoryIds: ["cat-otra"] },
+      { ...base, sparePartIds: ["art-2"] },
+      {
+        ...base,
+        variants: [
+          {
+            id: "var-1",
+            name: "Otra variante",
+            target: [{ attributeId: "at-marca", value: "Samsung" }],
+            estimatedTimeMin: 45,
+          },
+        ],
+      },
+      {
+        ...base,
+        variants: [
+          {
+            id: "var-1",
+            name: "Pantalla Samsung",
+            target: [{ attributeId: "at-marca", value: "Apple" }],
+            estimatedTimeMin: 45,
+          },
+        ],
+      },
+      {
+        ...base,
+        variants: [
+          {
+            id: "var-1",
+            name: "Pantalla Samsung",
+            target: [{ attributeId: "at-marca", value: "Samsung" }],
+            estimatedTimeMin: 30,
+          },
+        ],
+      },
+      {
+        ...base,
+        variants: [
+          {
+            id: "var-otra",
+            name: "Pantalla Samsung",
+            target: [{ attributeId: "at-marca", value: "Samsung" }],
+            estimatedTimeMin: 45,
+          },
+        ],
+      },
+    ];
+
+    for (const input of differentInputs) {
+      const rejection = await rejectionOf(() => counting.commands.create(input));
+
+      expect(rejection).toBeInstanceOf(ServiceAlreadyExistsError);
+      expect(rejection).toMatchObject({ code: "SERVICE_ALREADY_EXISTS" });
+    }
+
+    expect(counting.services.insertCalls).toBe(1);
+    expect(counting.services.updateCalls).toBe(0);
+    expect(await counting.stored.findById("srv-1")).toBe(stored);
   });
 
   it("rechaza un id explícito tomado sin pisar el servicio guardado", async () => {
@@ -524,7 +672,8 @@ describe("ServiceCommands.create", () => {
     expect(counting.articles.findByIdCalls).toBe(0);
     expect(counting.articles.insertCalls).toBe(0);
     expect(counting.services.findByIdCalls).toBe(0);
-    expect(counting.services.saveCalls).toBe(0);
+    expect(counting.services.insertCalls).toBe(0);
+    expect(counting.services.updateCalls).toBe(0);
     expect(counting.services.removeCalls).toBe(0);
     expect(await counting.stored.findAll()).toEqual([]);
   });
@@ -630,7 +779,7 @@ describe("ServiceCommands.create", () => {
     expect(counting.attributes.findByIdCalls).toBe(0);
     expect(counting.articles.findByIdsCalls).toBe(1);
     expect(counting.articles.findByIdCalls).toBe(0);
-    expect(counting.services.saveCalls).toBe(1);
+    expect(counting.services.insertCalls).toBe(1);
     expect(counting.services.findByIdCalls).toBe(0);
   });
 
@@ -641,7 +790,7 @@ describe("ServiceCommands.create", () => {
 
     expect(counting.categories.findByIdCalls).toBe(1);
     expect(counting.categories.findAllCalls).toBe(0);
-    expect(counting.services.saveCalls).toBe(1);
+    expect(counting.services.insertCalls).toBe(1);
   });
 
   it("no lee ningún puerto cuando no hay referencias que validar", async () => {
@@ -656,7 +805,7 @@ describe("ServiceCommands.create", () => {
     expect(counting.articles.findByIdsCalls).toBe(0);
     expect(counting.articles.findByIdCalls).toBe(0);
     expect(counting.services.findByIdCalls).toBe(0);
-    expect(counting.services.saveCalls).toBe(1);
+    expect(counting.services.insertCalls).toBe(1);
   });
 
   it("rechaza variantes que no son una lista con InvalidServiceError y sin TypeError", async () => {
@@ -679,7 +828,11 @@ describe("ServiceCommands.update", () => {
     const { commands, services } = await scenario();
     const stored = await commands.create(completeInput());
 
-    const updated = await commands.update("srv-1", { name: "Pantalla premium" });
+    const updated = await commands.update(
+      "srv-1",
+      { name: "Pantalla premium" },
+      { expectedRevision: 1 },
+    );
 
     expect(updated.id).toBe("srv-1");
     expect(updated.name).toBe("Pantalla premium");
@@ -692,16 +845,21 @@ describe("ServiceCommands.update", () => {
     expect(await services.findById("srv-1")).toBe(updated);
     expect((await services.findAll()).length).toBe(1);
     expect(stored.name).toBe("Cambio de pantalla");
+    expect(await services.stateOf("srv-1")).toEqual({ service: updated, revision: 2 });
   });
 
   it("cambia solo la categoría y el tiempo informados", async () => {
     const { commands } = await scenario();
     await commands.create(completeInput());
 
-    const updated = await commands.update("srv-1", {
-      categoryId: "cat-otra",
-      estimatedTimeMin: 90,
-    });
+    const updated = await commands.update(
+      "srv-1",
+      {
+        categoryId: "cat-otra",
+        estimatedTimeMin: 90,
+      },
+      { expectedRevision: 1 },
+    );
 
     expect(updated.name).toBe("Cambio de pantalla");
     expect(updated.categoryId).toBe("cat-otra");
@@ -715,7 +873,7 @@ describe("ServiceCommands.update", () => {
     const { commands, services } = await scenario();
     await commands.create(completeInput());
 
-    const updated = await commands.update("srv-1", { categoryId: null });
+    const updated = await commands.update("srv-1", { categoryId: null }, { expectedRevision: 1 });
 
     expect(updated.categoryId).toBeNull();
     expect(updated.name).toBe("Cambio de pantalla");
@@ -726,7 +884,11 @@ describe("ServiceCommands.update", () => {
     const { commands, services } = await scenario();
     await commands.create(completeInput());
 
-    const updated = await commands.update("srv-1", { estimatedTimeMin: null });
+    const updated = await commands.update(
+      "srv-1",
+      { estimatedTimeMin: null },
+      { expectedRevision: 1 },
+    );
 
     expect(updated.estimatedTimeMin).toBeNull();
     expect(updated.name).toBe("Cambio de pantalla");
@@ -737,22 +899,26 @@ describe("ServiceCommands.update", () => {
     const { commands, services } = await scenario();
     await commands.create(completeInput());
 
-    const updated = await commands.update("srv-1", {
-      variants: [
-        {
-          id: "var-2",
-          name: "Por marca",
-          target: [{ attributeId: "at-marca", value: "Apple" }],
-        },
-        {
-          name: "Por modelo",
-          target: [
-            { attributeId: "at-marca", value: "Apple" },
-            { attributeId: "at-modelo", value: "iPhone 15" },
-          ],
-        },
-      ],
-    });
+    const updated = await commands.update(
+      "srv-1",
+      {
+        variants: [
+          {
+            id: "var-2",
+            name: "Por marca",
+            target: [{ attributeId: "at-marca", value: "Apple" }],
+          },
+          {
+            name: "Por modelo",
+            target: [
+              { attributeId: "at-marca", value: "Apple" },
+              { attributeId: "at-modelo", value: "iPhone 15" },
+            ],
+          },
+        ],
+      },
+      { expectedRevision: 1 },
+    );
 
     expect(updated.variants.map((variant) => variant.id)[0]).toBe("var-2");
     expect(updated.variants[1]?.id).not.toBe("");
@@ -772,7 +938,7 @@ describe("ServiceCommands.update", () => {
     const { commands } = await scenario();
     await commands.create(completeInput());
 
-    const updated = await commands.update("srv-1", { variants: [] });
+    const updated = await commands.update("srv-1", { variants: [] }, { expectedRevision: 1 });
 
     expect(updated.variants).toEqual([]);
   });
@@ -781,10 +947,14 @@ describe("ServiceCommands.update", () => {
     const { commands } = await scenario();
     await commands.create(completeInput());
 
-    const updated = await commands.update("srv-1", {
-      spareCategoryIds: [],
-      sparePartIds: [],
-    });
+    const updated = await commands.update(
+      "srv-1",
+      {
+        spareCategoryIds: [],
+        sparePartIds: [],
+      },
+      { expectedRevision: 1 },
+    );
 
     expect(updated.spareCategoryIds).toEqual([]);
     expect(updated.sparePartIds).toEqual([]);
@@ -796,7 +966,11 @@ describe("ServiceCommands.update", () => {
     const stored = await services.findById("srv-1");
 
     const rejection = await rejectionOf(() =>
-      commands.update("srv-1", { name: "Otro", categoryId: "cat-fantasma" }),
+      commands.update(
+        "srv-1",
+        { name: "Otro", categoryId: "cat-fantasma" },
+        { expectedRevision: 1 },
+      ),
     );
 
     expect(rejection).toBeInstanceOf(CategoryNotFoundError);
@@ -810,7 +984,7 @@ describe("ServiceCommands.update", () => {
     const stored = await services.findById("srv-1");
 
     const rejection = await rejectionOf(() =>
-      commands.update("srv-1", { spareCategoryIds: ["cat-fantasma"] }),
+      commands.update("srv-1", { spareCategoryIds: ["cat-fantasma"] }, { expectedRevision: 1 }),
     );
 
     expect(rejection).toBeInstanceOf(CategoryNotFoundError);
@@ -824,14 +998,18 @@ describe("ServiceCommands.update", () => {
     const stored = await services.findById("srv-1");
 
     const rejection = await rejectionOf(() =>
-      commands.update("srv-1", {
-        variants: [
-          {
-            name: "Variante",
-            target: [{ attributeId: "at-fantasma", value: "X" }],
-          },
-        ],
-      }),
+      commands.update(
+        "srv-1",
+        {
+          variants: [
+            {
+              name: "Variante",
+              target: [{ attributeId: "at-fantasma", value: "X" }],
+            },
+          ],
+        },
+        { expectedRevision: 1 },
+      ),
     );
 
     expect(rejection).toBeInstanceOf(AttributeNotFoundError);
@@ -845,7 +1023,7 @@ describe("ServiceCommands.update", () => {
     const stored = await services.findById("srv-1");
 
     const rejection = await rejectionOf(() =>
-      commands.update("srv-1", { sparePartIds: ["art-fantasma"] }),
+      commands.update("srv-1", { sparePartIds: ["art-fantasma"] }, { expectedRevision: 1 }),
     );
 
     expect(rejection).toBeInstanceOf(ArticleNotFoundError);
@@ -859,7 +1037,9 @@ describe("ServiceCommands.update", () => {
     const stored = await services.findById("srv-1");
     await categories.remove("cat-pantalla");
 
-    const rejection = await rejectionOf(() => commands.update("srv-1", { name: "Otro" }));
+    const rejection = await rejectionOf(() =>
+      commands.update("srv-1", { name: "Otro" }, { expectedRevision: 1 }),
+    );
 
     expect(rejection).toBeInstanceOf(CategoryNotFoundError);
     expect(rejection).toMatchObject({ code: "CATEGORY_NOT_FOUND" });
@@ -869,13 +1049,91 @@ describe("ServiceCommands.update", () => {
   it("rechaza actualizar un servicio inexistente con SERVICE_NOT_FOUND", async () => {
     const counting = await countingScenario();
 
-    const rejection = await rejectionOf(() => counting.commands.update("srv-9", { name: "Otro" }));
+    const rejection = await rejectionOf(() =>
+      counting.commands.update("srv-9", { name: "Otro" }, { expectedRevision: 1 }),
+    );
 
     expect(rejection).toBeInstanceOf(ServiceNotFoundError);
     expect(rejection).toMatchObject({ code: "SERVICE_NOT_FOUND" });
     expect(rejection.message).toBe("No existe el servicio srv-9");
     expect(counting.services.findByIdCalls).toBe(1);
-    expect(counting.services.saveCalls).toBe(0);
+    expect(counting.services.insertCalls).toBe(0);
+    expect(counting.services.updateCalls).toBe(0);
+  });
+
+  it("rechaza con SERVICE_STALE una revisión vencida y contenido distinto sin escribir", async () => {
+    const counting = await countingScenario();
+    await counting.commands.create(completeInput());
+    const applied = await counting.commands.update(
+      "srv-1",
+      { name: "Primera actualización" },
+      { expectedRevision: 1 },
+    );
+
+    const rejection = await rejectionOf(() =>
+      counting.commands.update("srv-1", { name: "Otra actualización" }, { expectedRevision: 1 }),
+    );
+
+    expect(rejection).toBeInstanceOf(ServiceStaleError);
+    expect(rejection).toMatchObject({
+      code: "SERVICE_STALE",
+      serviceId: "srv-1",
+      expectedRevision: 1,
+    });
+    expect(rejection.message).toBe("El servicio srv-1 cambió: se esperaba la revisión 1");
+    expect(await counting.stored.findById("srv-1")).toBe(applied);
+    expect(await counting.stored.stateOf("srv-1")).toEqual({ service: applied, revision: 2 });
+  });
+
+  it("reconoce como aplicado el reintento de una actualización con variantes sin id informado", async () => {
+    const counting = await countingScenario();
+    await counting.commands.create(completeInput());
+    const input: UpdateServiceInput = {
+      name: "Cambio de pantalla premium",
+      variants: [
+        {
+          name: "Por marca",
+          target: [{ attributeId: "at-marca", value: "Apple" }],
+        },
+        {
+          name: "Por modelo",
+          target: [
+            { attributeId: "at-marca", value: "Apple" },
+            { attributeId: "at-modelo", value: "iPhone 15" },
+          ],
+        },
+      ],
+    };
+    const applied = await counting.commands.update("srv-1", input, { expectedRevision: 1 });
+
+    const retry = await counting.commands.update("srv-1", input, { expectedRevision: 1 });
+
+    expect(retry).toBe(applied);
+    expect(retry.variants.map((variant) => variant.name)).toEqual(["Por marca", "Por modelo"]);
+    expect(await counting.stored.findById("srv-1")).toBe(applied);
+    expect(await counting.stored.stateOf("srv-1")).toEqual({ service: applied, revision: 2 });
+  });
+
+  it("reconoce como aplicado el reintento de una actualización con el id de la variante informado", async () => {
+    const counting = await countingScenario();
+    await counting.commands.create(completeInput());
+    const input: UpdateServiceInput = {
+      variants: [
+        {
+          id: "var-2",
+          name: "Por marca",
+          target: [{ attributeId: "at-marca", value: "Apple" }],
+        },
+      ],
+    };
+    const applied = await counting.commands.update("srv-1", input, { expectedRevision: 1 });
+
+    const retry = await counting.commands.update("srv-1", input, { expectedRevision: 1 });
+
+    expect(retry).toBe(applied);
+    expect(retry.variants.map((variant) => variant.id)).toEqual(["var-2"]);
+    expect(await counting.stored.findById("srv-1")).toBe(applied);
+    expect(await counting.stored.stateOf("srv-1")).toEqual({ service: applied, revision: 2 });
   });
 });
 
@@ -948,12 +1206,16 @@ describe("ServiceCommands: copia de la entrada", () => {
     const spareCategoryIds = ["cat-otra"];
     const sparePartIds = ["art-2"];
 
-    const pending = commands.update("srv-1", {
-      name: "Actualizado",
-      variants,
-      spareCategoryIds,
-      sparePartIds,
-    });
+    const pending = commands.update(
+      "srv-1",
+      {
+        name: "Actualizado",
+        variants,
+        spareCategoryIds,
+        sparePartIds,
+      },
+      { expectedRevision: 1 },
+    );
     target[0] = { attributeId: "at-marca", value: "Mutado" };
     variant.name = "Mutada";
     variants.push({ name: "Otra", target: [{ attributeId: "at-marca", value: "Apple" }] });
@@ -990,5 +1252,11 @@ describe("ServiceCommands: errores de aplicación", () => {
     await expect(commands.create({ id: "srv-1", name: "Otro" })).rejects.toThrow(
       expect.objectContaining({ code: "SERVICE_ALREADY_EXISTS" }),
     );
+    await expect(
+      commands.update("srv-1", { name: "Otro" }, { expectedRevision: 9 }),
+    ).rejects.toThrow(ServiceStaleError);
+    await expect(
+      commands.update("srv-1", { name: "Otro" }, { expectedRevision: 9 }),
+    ).rejects.toThrow(expect.objectContaining({ code: "SERVICE_STALE" }));
   });
 });

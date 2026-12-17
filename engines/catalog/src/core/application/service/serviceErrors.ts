@@ -23,3 +23,16 @@ export class ServiceAlreadyExistsError extends ApplicationError {
     super(`Ya existe el servicio ${serviceId}`, options);
   }
 }
+
+/** La revisión esperada no es la guardada: otro escritor tocó el servicio. */
+export class ServiceStaleError extends ApplicationError {
+  readonly code = "SERVICE_STALE";
+
+  constructor(
+    readonly serviceId: string,
+    readonly expectedRevision: number,
+    options?: ErrorOptions,
+  ) {
+    super(`El servicio ${serviceId} cambió: se esperaba la revisión ${expectedRevision}`, options);
+  }
+}

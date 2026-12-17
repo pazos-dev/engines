@@ -7,7 +7,16 @@ import ServiceVariant, { type ServiceTargetValue } from "../../domain/service/se
 import { AttributeNotFoundError, ArticleNotFoundError } from "../article/articleErrors.js";
 import { CategoryNotFoundError } from "../category/categoryErrors.js";
 import { newId } from "../shared/newId.js";
-import { ServiceAlreadyExistsError, ServiceNotFoundError } from "./serviceErrors.js";
+import {
+  ServiceAlreadyExistsError,
+  ServiceNotFoundError,
+  ServiceStaleError,
+} from "./serviceErrors.js";
+import {
+  copyServiceUpdateInput,
+  informedVariantIdsOf,
+  representsSameService,
+} from "./serviceIdempotency.js";
 import type ServiceRepository from "./serviceRepository.js";
 
 export interface ServiceVariantInput {
@@ -36,35 +45,10 @@ export interface UpdateServiceInput {
   readonly sparePartIds?: readonly string[];
 }
 
-/** Copia las listas informadas para que el llamador no las cambie mientras se espera. */
-const copiedList = (ids: readonly string[] | undefined): readonly string[] | undefined =>
-  ids === undefined ? undefined : Array.isArray(ids) ? [...ids] : ids;
-
-const copiedTarget = (target: readonly ServiceTargetValue[]): readonly ServiceTargetValue[] =>
-  Array.isArray(target)
-    ? target.map((pair) => ({ attributeId: pair.attributeId, value: pair.value }))
-    : target;
-
-const copiedVariants = (
-  variants: readonly ServiceVariantInput[] | undefined,
-): readonly ServiceVariantInput[] | undefined => {
-  if (variants === undefined) {
-    return undefined;
-  }
-
-  if (!Array.isArray(variants)) {
-    return variants;
-  }
-
-  return variants.map((variant) => ({
-    ...(variant.id === undefined ? {} : { id: variant.id }),
-    name: variant.name,
-    target: copiedTarget(variant.target),
-    ...(variant.estimatedTimeMin === undefined
-      ? {}
-      : { estimatedTimeMin: variant.estimatedTimeMin }),
-  }));
-};
+/** Lo que el que escribe exige del servicio guardado. */
+export interface UpdateServiceExpectation {
+  readonly expectedRevision: number;
+}
 
 const builtVariants = (
   requested: readonly ServiceVariantInput[] | undefined,
@@ -90,6 +74,15 @@ const builtVariants = (
   );
 };
 
+/**
+ * Casos de uso de servicio: alta, actualización y baja.
+ *
+ * El alta con id explícito es idempotente por contenido: un reintento idéntico
+ * devuelve el guardado sin escribir y solo un contenido distinto es
+ * `SERVICE_ALREADY_EXISTS`. La actualización exige la revisión leída; un
+ * reintento de la misma actualización devuelve lo guardado y otra escritura con
+ * la foto vieja es `SERVICE_STALE`.
+ */
 export default class ServiceCommands {
   private readonly _serviceRepository: ServiceRepository;
   private readonly _categoryRepository: CategoryRepository;
@@ -119,6 +112,7 @@ export default class ServiceCommands {
       sparePartIds,
     } = input;
     const id = requestedId === undefined ? newId() : requestedId;
+    const informedVariantIds = informedVariantIdsOf(variants);
     const service = new Service({
       id,
       name,
@@ -133,50 +127,42 @@ export default class ServiceCommands {
     await this.validateAttributes(service);
     await this.validateSpareParts(service);
 
-    if (
-      requestedId !== undefined &&
-      (await this._serviceRepository.findById(requestedId)) !== null
-    ) {
-      throw new ServiceAlreadyExistsError(requestedId);
+    if (requestedId !== undefined) {
+      const stored = await this._serviceRepository.findById(requestedId);
+
+      if (stored !== null) {
+        if (representsSameService(stored, service, informedVariantIds)) {
+          return stored;
+        }
+
+        throw new ServiceAlreadyExistsError(requestedId);
+      }
     }
 
-    await this._serviceRepository.save(service);
+    await this._serviceRepository.insert(service);
 
     return service;
   }
 
-  async update(id: string, input: UpdateServiceInput): Promise<Service> {
-    const {
-      name: requestedName,
-      categoryId: requestedCategoryId,
-      estimatedTimeMin: requestedEstimatedTimeMin,
-      variants: requestedVariants,
-      spareCategoryIds: requestedSpareCategoryIds,
-      sparePartIds: requestedSparePartIds,
-    } = input;
-    const variantsCopy = copiedVariants(requestedVariants);
-    const spareCategoryIdsCopy = copiedList(requestedSpareCategoryIds);
-    const sparePartIdsCopy = copiedList(requestedSparePartIds);
-
+  async update(
+    id: string,
+    input: UpdateServiceInput,
+    expectation: UpdateServiceExpectation,
+  ): Promise<Service> {
+    const copiedInput = copyServiceUpdateInput(input);
+    const informedVariantIds = informedVariantIdsOf(copiedInput.variants);
     const current = await this.existing(id);
-    const service = new Service({
-      id: current.id,
-      name: requestedName === undefined ? current.name : requestedName,
-      categoryId: requestedCategoryId === undefined ? current.categoryId : requestedCategoryId,
-      estimatedTimeMin:
-        requestedEstimatedTimeMin === undefined
-          ? current.estimatedTimeMin
-          : requestedEstimatedTimeMin,
-      variants: variantsCopy === undefined ? current.variants : builtVariants(variantsCopy),
-      spareCategoryIds:
-        spareCategoryIdsCopy === undefined ? current.spareCategoryIds : spareCategoryIdsCopy,
-      sparePartIds: sparePartIdsCopy === undefined ? current.sparePartIds : sparePartIdsCopy,
-    });
+    const service = await this.updated(current, copiedInput);
 
-    await this.validateCategories(service);
-    await this.validateAttributes(service);
-    await this.validateSpareParts(service);
-    await this._serviceRepository.save(service);
+    try {
+      await this._serviceRepository.update(service, expectation.expectedRevision);
+    } catch (error) {
+      if (!(error instanceof ServiceStaleError)) {
+        throw error;
+      }
+
+      return this.appliedOrConflict(id, copiedInput, informedVariantIds, error);
+    }
 
     return service;
   }
@@ -192,6 +178,75 @@ export default class ServiceCommands {
     if (service === null) {
       throw new ServiceNotFoundError(id);
     }
+
+    return service;
+  }
+
+  private async appliedOrConflict(
+    id: string,
+    input: UpdateServiceInput,
+    informedVariantIds: readonly (string | undefined)[],
+    stale: ServiceStaleError,
+  ): Promise<Service> {
+    const state = await this._serviceRepository.stateOf(id);
+
+    if (state === null) {
+      throw new ServiceNotFoundError(id);
+    }
+
+    const candidate = await this.rebuiltOrNull(state.service, input);
+
+    if (
+      candidate === null ||
+      !representsSameService(state.service, candidate, informedVariantIds)
+    ) {
+      throw stale;
+    }
+
+    return state.service;
+  }
+
+  private async rebuiltOrNull(
+    current: Service,
+    input: UpdateServiceInput,
+  ): Promise<Service | null> {
+    try {
+      return await this.updated(current, input);
+    } catch {
+      return null;
+    }
+  }
+
+  private async updated(current: Service, input: UpdateServiceInput): Promise<Service> {
+    const {
+      name: requestedName,
+      categoryId: requestedCategoryId,
+      estimatedTimeMin: requestedEstimatedTimeMin,
+      variants: requestedVariants,
+      spareCategoryIds: requestedSpareCategoryIds,
+      sparePartIds: requestedSparePartIds,
+    } = input;
+    const service = new Service({
+      id: current.id,
+      name: requestedName === undefined ? current.name : requestedName,
+      categoryId: requestedCategoryId === undefined ? current.categoryId : requestedCategoryId,
+      estimatedTimeMin:
+        requestedEstimatedTimeMin === undefined
+          ? current.estimatedTimeMin
+          : requestedEstimatedTimeMin,
+      variants:
+        requestedVariants === undefined ? current.variants : builtVariants(requestedVariants),
+      spareCategoryIds:
+        requestedSpareCategoryIds === undefined
+          ? current.spareCategoryIds
+          : requestedSpareCategoryIds,
+      sparePartIds:
+        requestedSparePartIds === undefined ? current.sparePartIds : requestedSparePartIds,
+    });
+
+    await this.validateCategories(service);
+    await this.validateAttributes(service);
+    await this.validateSpareParts(service);
 
     return service;
   }

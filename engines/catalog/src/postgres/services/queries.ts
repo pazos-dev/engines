@@ -1,5 +1,6 @@
 import { encodeServiceCursor } from "../../core/application/service/serviceCursor.js";
 import type { ServiceFilter, ServicePage } from "../../core/application/service/serviceQuery.js";
+import type { ServiceState } from "../../core/application/service/serviceRepository.js";
 import Service from "../../core/domain/service/service.js";
 import ServiceVariant, {
   type ServiceTargetValue,
@@ -15,6 +16,7 @@ type ServiceRow = {
   name: string;
   category_id: string | null;
   estimated_time_min: number | null;
+  revision: number;
 };
 
 type VariantRow = {
@@ -62,11 +64,11 @@ export default class PostgresServiceQueries {
   }
 
   async findById(id: string): Promise<Service | null> {
-    return inSnapshot(this.session, async () => {
-      const found = await this.load([id]);
+    return (await this.stateOf(id))?.service ?? null;
+  }
 
-      return found[0] ?? null;
-    });
+  async stateOf(id: string): Promise<ServiceState | null> {
+    return inSnapshot(this.session, async () => (await this.statesOf([id])).get(id) ?? null);
   }
 
   async findAll(): Promise<readonly Service[]> {
@@ -74,8 +76,13 @@ export default class PostgresServiceQueries {
       const { rows } = await this.session.query<{ id: string }>(
         `select id from ${this.own}.services order by id collate "C"`,
       );
+      const states = await this.statesOf(rows.map((row) => row.id));
 
-      return this.load(rows.map((row) => row.id));
+      return rows.flatMap((row) => {
+        const state = states.get(row.id);
+
+        return state === undefined ? [] : [state.service];
+      });
     });
   }
 
@@ -132,9 +139,14 @@ export default class PostgresServiceQueries {
       );
       const delivered = page.rows.slice(0, filter.limit);
       const last = delivered[delivered.length - 1];
+      const states = await this.statesOf(delivered.map((row) => row.id));
 
       return {
-        items: await this.load(delivered.map((row) => row.id)),
+        items: delivered.flatMap((row) => {
+          const state = states.get(row.id);
+
+          return state === undefined ? [] : [state.service];
+        }),
         total: count.rows[0]?.total ?? 0,
         nextCursor:
           page.rows.length > filter.limit && last !== undefined
@@ -148,23 +160,34 @@ export default class PostgresServiceQueries {
     return conditions.length === 0 ? "" : `\n         where ${conditions.join(" and ")}`;
   }
 
-  private async load(ids: readonly string[]): Promise<readonly Service[]> {
+  private async statesOf(ids: readonly string[]): Promise<Map<string, ServiceState>> {
+    const states = new Map<string, ServiceState>();
+
     if (ids.length === 0) {
-      return [];
+      return states;
     }
 
     const { rows } = await this.session.query<ServiceRow>(
-      `select id, name, category_id, estimated_time_min from ${this.own}.services
+      `select id, name, category_id, estimated_time_min, revision from ${this.own}.services
         where id = any($1::text[])`,
       [ids],
     );
+
+    if (rows.length === 0) {
+      return states;
+    }
+
     const rebuilt = await this.rebuild(rows);
 
-    return ids.flatMap((id) => {
-      const service = rebuilt.get(id);
+    for (const row of rows) {
+      const service = rebuilt.get(row.id);
 
-      return service === undefined ? [] : [service];
-    });
+      if (service !== undefined) {
+        states.set(row.id, { service, revision: row.revision });
+      }
+    }
+
+    return states;
   }
 
   private async rebuild(rows: readonly ServiceRow[]): Promise<Map<string, Service>> {

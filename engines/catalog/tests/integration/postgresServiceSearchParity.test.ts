@@ -178,8 +178,8 @@ describe("Contrato de servicios: memoria y PostgreSQL contestan igual (S9)", () 
     }
 
     for (const service of seeds()) {
-      await inMemoryServices.save(service);
-      await harness.services.save(service);
+      await inMemoryServices.insert(service);
+      await harness.services.insert(service);
     }
 
     memoryQueries = new ServiceQueries(inMemoryServices, inMemoryCategories);
@@ -227,6 +227,19 @@ describe("Contrato de servicios: memoria y PostgreSQL contestan igual (S9)", () 
 
     return { fromMemory, fromPostgres };
   };
+
+  it("stateOf devuelve la misma revisión y el mismo agregado en memoria y Postgres", async () => {
+    for (const seed of seeds()) {
+      const fromMemory = await inMemoryServices.stateOf(seed.id);
+      const fromPostgres = await harness.services.stateOf(seed.id);
+
+      expect(fromPostgres?.revision).toBe(fromMemory?.revision);
+      expect(fromPostgres?.revision).toBe(1);
+      expect(serviceSnapshot(fromPostgres?.service ?? null)).toBe(
+        serviceSnapshot(fromMemory?.service ?? null),
+      );
+    }
+  });
 
   it("reconstruye por id y en findAll los mismos agregados que la memoria", async () => {
     for (const seed of seeds()) {

@@ -1,5 +1,11 @@
+import {
+  ServiceAlreadyExistsError,
+  ServiceNotFoundError,
+  ServiceStaleError,
+} from "../../core/application/service/serviceErrors.js";
 import type { ServiceFilter, ServicePage } from "../../core/application/service/serviceQuery.js";
 import type ServiceRepository from "../../core/application/service/serviceRepository.js";
+import type { ServiceState } from "../../core/application/service/serviceRepository.js";
 import { comparableValue } from "../../core/domain/compatibility/compatibility.js";
 import type Service from "../../core/domain/service/service.js";
 import { foldText } from "../../core/domain/shared/foldText.js";
@@ -9,11 +15,14 @@ import type { SqlSession } from "../session.js";
 import { foreignKeyViolation, PostgresConstraintError, uniqueViolation } from "../shared/index.js";
 import PostgresServiceQueries from "./queries.js";
 
+/** La primera revision de un servicio: la del alta. */
+const FIRST_REVISION = 1;
+
 /**
  * Guarda y elimina servicios en PostgreSQL.
  *
  * Los hijos se reemplazan enteros dentro de la misma transacción: un rechazo revierte
- * también la fila raíz.
+ * también la fila raíz. La revision se actualiza con compare-and-swap.
  */
 export default class PostgresServiceRepository implements ServiceRepository {
   private readonly queries: PostgresServiceQueries;
@@ -31,6 +40,10 @@ export default class PostgresServiceRepository implements ServiceRepository {
     return this.queries.findById(id);
   }
 
+  async stateOf(id: string): Promise<ServiceState | null> {
+    return this.queries.stateOf(id);
+  }
+
   async findAll(): Promise<readonly Service[]> {
     return this.queries.findAll();
   }
@@ -39,23 +52,20 @@ export default class PostgresServiceRepository implements ServiceRepository {
     return this.queries.search(filter);
   }
 
-  async save(service: Service): Promise<void> {
+  async insert(service: Service): Promise<void> {
     try {
       await this.session.transaction(async () => {
         await this.session.query(
-          `insert into ${this.own}.services (id, name, name_folded, category_id, estimated_time_min)
-         values ($1, $2, $3, $4, $5)
-         on conflict (id) do update
-           set name = excluded.name,
-               name_folded = excluded.name_folded,
-               category_id = excluded.category_id,
-               estimated_time_min = excluded.estimated_time_min`,
+          `insert into ${this.own}.services
+             (id, name, name_folded, category_id, estimated_time_min, revision)
+           values ($1, $2, $3, $4, $5, $6)`,
           [
             service.id,
             service.name,
             foldText(service.name),
             service.categoryId,
             service.estimatedTimeMin,
+            FIRST_REVISION,
           ],
         );
 
@@ -64,7 +74,41 @@ export default class PostgresServiceRepository implements ServiceRepository {
         await this.replaceSpareParts(service);
       });
     } catch (error) {
-      throw this.translate(error, service);
+      throw this.translate(error, service, true);
+    }
+  }
+
+  async update(service: Service, expectedRevision: number): Promise<void> {
+    try {
+      await this.session.transaction(async () => {
+        const written = await this.session.query(
+          `update ${this.own}.services
+              set name = $3,
+                  name_folded = $4,
+                  category_id = $5,
+                  estimated_time_min = $6,
+                  revision = revision + 1
+            where id = $1 and revision = $2`,
+          [
+            service.id,
+            expectedRevision,
+            service.name,
+            foldText(service.name),
+            service.categoryId,
+            service.estimatedTimeMin,
+          ],
+        );
+
+        if ((written.rowCount ?? 0) === 0) {
+          throw await this.rejectionOf(service.id, expectedRevision);
+        }
+
+        await this.replaceVariants(service);
+        await this.replaceSpareCategories(service);
+        await this.replaceSpareParts(service);
+      });
+    } catch (error) {
+      throw this.translate(error, service, false);
     }
   }
 
@@ -72,6 +116,19 @@ export default class PostgresServiceRepository implements ServiceRepository {
     await this.session.transaction(async () => {
       await this.session.query(`delete from ${this.own}.services where id = $1`, [id]);
     });
+  }
+
+  private async rejectionOf(id: string, expectedRevision: number): Promise<Error> {
+    const { rows } = await this.session.query<{ revision: number }>(
+      `select revision from ${this.own}.services where id = $1`,
+      [id],
+    );
+
+    if (rows[0] === undefined) {
+      return new ServiceNotFoundError(id);
+    }
+
+    return new ServiceStaleError(id, expectedRevision);
   }
 
   private async replaceVariants(service: Service): Promise<void> {
@@ -163,7 +220,7 @@ export default class PostgresServiceRepository implements ServiceRepository {
     );
   }
 
-  private translate(error: unknown, service: Service): unknown {
+  private translate(error: unknown, service: Service, inserting: boolean): unknown {
     if (foreignKeyViolation(error)) {
       return new PostgresConstraintError(
         `la categoría ${service.categoryId} no está guardada: el servicio ${service.id} no se puede guardar sin ella`,
@@ -173,13 +230,17 @@ export default class PostgresServiceRepository implements ServiceRepository {
 
     const violation = uniqueViolation(error);
 
-    if (violation !== null) {
-      return new PostgresConstraintError(
-        `la restricción ${violation.constraint} rechazó el servicio ${service.id}`,
-        { cause: error },
-      );
+    if (violation === null) {
+      return error;
     }
 
-    return error;
+    if (inserting && violation.constraint === "services_pkey") {
+      return new ServiceAlreadyExistsError(service.id, { cause: error });
+    }
+
+    return new PostgresConstraintError(
+      `la restricción ${violation.constraint} rechazó el servicio ${service.id}`,
+      { cause: error },
+    );
   }
 }

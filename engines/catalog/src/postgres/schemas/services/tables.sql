@@ -12,14 +12,15 @@
 -- `value` guarda el valor crudo y `value_folded` el plegado con `comparableValue` al guardar.
 --
 -- `estimated_time_min` es opcional y entero positivo cuando se declara (S10); el de la variante
--- nulo hereda el del servicio.
+-- nulo hereda el del servicio. `revision` sube en cada `update` que exige la revisión esperada (S11).
 
 create table services (
   id text primary key,
   name text not null,
   name_folded text not null,
   category_id text references categories (id),
-  estimated_time_min integer check (estimated_time_min is null or estimated_time_min > 0)
+  estimated_time_min integer check (estimated_time_min is null or estimated_time_min > 0),
+  revision integer not null
 );
 
 create table service_variants (

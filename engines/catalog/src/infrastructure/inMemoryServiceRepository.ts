@@ -3,16 +3,23 @@ import {
   type ServiceCursor,
 } from "../core/application/service/serviceCursor.js";
 import type { ServiceFilter, ServicePage } from "../core/application/service/serviceQuery.js";
+import {
+  ServiceAlreadyExistsError,
+  ServiceNotFoundError,
+  ServiceStaleError,
+} from "../core/application/service/serviceErrors.js";
 import type ServiceRepository from "../core/application/service/serviceRepository.js";
+import type { ServiceState } from "../core/application/service/serviceRepository.js";
 import type Service from "../core/domain/service/service.js";
 import { foldText } from "../core/domain/shared/foldText.js";
 
-interface FoldedService {
+interface StoredService {
   readonly service: Service;
   readonly key: string;
+  readonly revision: number;
 }
 
-const byFoldedName = (left: FoldedService, right: FoldedService): number => {
+const byFoldedName = (left: StoredService, right: StoredService): number => {
   if (left.key !== right.key) {
     return left.key < right.key ? -1 : 1;
   }
@@ -32,12 +39,12 @@ const byId = (left: Service, right: Service): number => {
   return left.id < right.id ? -1 : 1;
 };
 
-const afterCursor = (entry: FoldedService, cursor: ServiceCursor): boolean =>
+const afterCursor = (entry: StoredService, cursor: ServiceCursor): boolean =>
   entry.key > cursor.nameFolded ||
   (entry.key === cursor.nameFolded && entry.service.id > cursor.id);
 
 export default class InMemoryServiceRepository implements ServiceRepository {
-  private readonly stored = new Map<string, FoldedService>();
+  private readonly stored = new Map<string, StoredService>();
   /** Índice por categoría; `null` agrupa los servicios globales. */
   private readonly byCategory = new Map<string | null, Set<string>>();
 
@@ -45,11 +52,39 @@ export default class InMemoryServiceRepository implements ServiceRepository {
     return this.stored.get(id)?.service ?? null;
   }
 
+  async stateOf(id: string): Promise<ServiceState | null> {
+    const entry = this.stored.get(id);
+
+    return entry === undefined ? null : { service: entry.service, revision: entry.revision };
+  }
+
   async findAll(): Promise<readonly Service[]> {
     return [...this.stored.values()].map((entry) => entry.service).toSorted(byId);
   }
 
-  async save(service: Service): Promise<void> {
+  async insert(service: Service): Promise<void> {
+    if (this.stored.has(service.id)) {
+      throw new ServiceAlreadyExistsError(service.id);
+    }
+
+    this.write(service, 1);
+  }
+
+  async update(service: Service, expectedRevision: number): Promise<void> {
+    const state = this.stored.get(service.id);
+
+    if (state === undefined) {
+      throw new ServiceNotFoundError(service.id);
+    }
+
+    if (state.revision !== expectedRevision) {
+      throw new ServiceStaleError(service.id, expectedRevision);
+    }
+
+    this.write(service, state.revision + 1);
+  }
+
+  private write(service: Service, revision: number): void {
     const previous = this.stored.get(service.id);
 
     if (previous === undefined || previous.service.categoryId !== service.categoryId) {
@@ -60,7 +95,7 @@ export default class InMemoryServiceRepository implements ServiceRepository {
       this.attachCategory(service.id, service.categoryId);
     }
 
-    this.stored.set(service.id, { service, key: foldText(service.name) });
+    this.stored.set(service.id, { service, key: foldText(service.name), revision });
   }
 
   async remove(id: string): Promise<void> {
@@ -97,7 +132,7 @@ export default class InMemoryServiceRepository implements ServiceRepository {
     };
   }
 
-  private candidatesOf(filter: ServiceFilter): readonly FoldedService[] {
+  private candidatesOf(filter: ServiceFilter): readonly StoredService[] {
     if (filter.categoryIds === undefined) {
       return [...this.stored.values()];
     }
@@ -113,7 +148,7 @@ export default class InMemoryServiceRepository implements ServiceRepository {
       this.addMembers(ids, null);
     }
 
-    const entries: FoldedService[] = [];
+    const entries: StoredService[] = [];
 
     for (const id of ids) {
       const entry = this.stored.get(id);

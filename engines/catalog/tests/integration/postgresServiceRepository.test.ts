@@ -3,6 +3,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import Category from "../../src/core/domain/category/category.js";
 import Service from "../../src/core/domain/service/service.js";
 import { encodeServiceCursor } from "../../src/core/application/service/serviceCursor.js";
+import {
+  ServiceAlreadyExistsError,
+  ServiceNotFoundError,
+  ServiceStaleError,
+} from "../../src/core/application/service/serviceErrors.js";
 import ServiceVariant from "../../src/core/domain/service/serviceVariant.js";
 import { PostgresConstraintError } from "../../src/postgres/index.js";
 import { causeCodeOf, rejectionOf } from "./codeOf.js";
@@ -72,10 +77,11 @@ describe("PostgresServiceRepository", () => {
     await harness.categories.save(otros);
   });
 
-  it("guarda un servicio mínimo y lo reconstruye con los valores por omisión", async () => {
-    await harness.services.save(minimalService());
+  it("insert guarda un servicio mínimo en revisión 1 y lo reconstruye con los valores por omisión", async () => {
+    await harness.services.insert(minimalService());
 
     const found = await harness.services.findById("srv-min");
+    const state = await harness.services.stateOf("srv-min");
 
     expect(found?.id).toBe("srv-min");
     expect(found?.name).toBe("Desbloqueo remoto");
@@ -84,14 +90,33 @@ describe("PostgresServiceRepository", () => {
     expect(found?.variants).toEqual([]);
     expect(found?.spareCategoryIds).toEqual([]);
     expect(found?.sparePartIds).toEqual([]);
+    expect(state?.revision).toBe(1);
+    expect(state?.service.name).toBe("Desbloqueo remoto");
   });
 
   it("devuelve null cuando no encuentra el servicio", async () => {
     expect(await harness.services.findById("srv-inexistente")).toBeNull();
+    expect(await harness.services.stateOf("srv-inexistente")).toBeNull();
+  });
+
+  it("rechaza insertar un id repetido con SERVICE_ALREADY_EXISTS sin pisar el guardado", async () => {
+    await harness.services.insert(minimalService());
+
+    const error = await rejectionOf(
+      harness.services.insert(new Service({ id: "srv-min", name: "Otro nombre" })),
+    );
+
+    expect(error).toBeInstanceOf(ServiceAlreadyExistsError);
+    expect((error as { code?: string }).code).toBe("SERVICE_ALREADY_EXISTS");
+    expect((error as Error).message).toBe("Ya existe el servicio srv-min");
+    expect(causeCodeOf(error)).toBe("23505");
+    const state = await harness.services.stateOf("srv-min");
+    expect(state?.revision).toBe(1);
+    expect(state?.service.name).toBe("Desbloqueo remoto");
   });
 
   it("guarda un servicio completo con variantes, objetivo y repuestos en orden", async () => {
-    await harness.services.save(fullService());
+    await harness.services.insert(fullService());
 
     const found = await harness.services.findById("srv-full");
 
@@ -115,9 +140,9 @@ describe("PostgresServiceRepository", () => {
   });
 
   it("findAll devuelve todos los servicios ordenados por id", async () => {
-    await harness.services.save(new Service({ id: "srv-c", name: "Zeta" }));
-    await harness.services.save(new Service({ id: "srv-a", name: "Alfa" }));
-    await harness.services.save(new Service({ id: "srv-b", name: "Beta" }));
+    await harness.services.insert(new Service({ id: "srv-c", name: "Zeta" }));
+    await harness.services.insert(new Service({ id: "srv-a", name: "Alfa" }));
+    await harness.services.insert(new Service({ id: "srv-b", name: "Beta" }));
 
     const all = await harness.services.findAll();
 
@@ -125,8 +150,8 @@ describe("PostgresServiceRepository", () => {
     expect(all.map((service) => service.name)).toEqual(["Alfa", "Beta", "Zeta"]);
   });
 
-  it("volver a guardar el mismo id reemplaza el agregado completo", async () => {
-    await harness.services.save(fullService());
+  it("update con revisión esperada sube a 2 y reemplaza el agregado completo sin huérfanos", async () => {
+    await harness.services.insert(fullService());
 
     const updated = new Service({
       id: "srv-full",
@@ -144,10 +169,12 @@ describe("PostgresServiceRepository", () => {
       spareCategoryIds: ["cat-rep"],
       sparePartIds: [],
     });
-    await harness.services.save(updated);
+    await harness.services.update(updated, 1);
 
     const found = await harness.services.findById("srv-full");
+    const state = await harness.services.stateOf("srv-full");
 
+    expect(state?.revision).toBe(2);
     expect(found?.name).toBe("Cambio de batería");
     expect(found?.categoryId).toBeNull();
     expect(found?.estimatedTimeMin).toBe(90);
@@ -174,9 +201,10 @@ describe("PostgresServiceRepository", () => {
       spareCategoryIds: [],
       sparePartIds: [],
     });
-    await harness.services.save(cleared);
+    await harness.services.update(cleared, 2);
 
     const empty = await harness.services.findById("srv-full");
+    expect((await harness.services.stateOf("srv-full"))?.revision).toBe(3);
 
     expect(empty?.estimatedTimeMin).toBeNull();
     expect(empty?.variants).toEqual([]);
@@ -188,8 +216,53 @@ describe("PostgresServiceRepository", () => {
     expect(await countOf(harness, "service_spare_parts")).toBe(0);
   });
 
+  it("rechaza con SERVICE_STALE una revisión vencida sin cambiar la revisión ni los hijos", async () => {
+    await harness.services.insert(fullService());
+    const stale = new Service({
+      id: "srv-full",
+      name: "Cambio de batería",
+      categoryId: null,
+      estimatedTimeMin: 90,
+      variants: [
+        new ServiceVariant({
+          id: "var-nueva",
+          name: "Batería Samsung",
+          target: [{ attributeId: "at-marca", value: "SAMSUNG" }],
+        }),
+      ],
+      spareCategoryIds: ["cat-rep"],
+      sparePartIds: [],
+    });
+
+    const error = await rejectionOf(harness.services.update(stale, 9));
+
+    expect(error).toBeInstanceOf(ServiceStaleError);
+    expect((error as { code?: string }).code).toBe("SERVICE_STALE");
+    expect((error as Error).message).toContain("srv-full");
+    const state = await harness.services.stateOf("srv-full");
+    expect(state?.revision).toBe(1);
+    expect(state?.service.name).toBe("Cambio de pantalla");
+    expect(state?.service.variants.map((variant) => variant.id)).toEqual([
+      "var-marca",
+      "var-modelo",
+    ]);
+    expect(await countOf(harness, "service_variants")).toBe(2);
+    expect(await countOf(harness, "service_variant_targets")).toBe(3);
+    expect(await countOf(harness, "service_spare_categories")).toBe(2);
+    expect(await countOf(harness, "service_spare_parts")).toBe(2);
+  });
+
+  it("rechaza con SERVICE_NOT_FOUND actualizar un id inexistente", async () => {
+    const error = await rejectionOf(harness.services.update(minimalService(), 1));
+
+    expect(error).toBeInstanceOf(ServiceNotFoundError);
+    expect((error as { code?: string }).code).toBe("SERVICE_NOT_FOUND");
+    expect((error as Error).message).toBe("No existe el servicio srv-min");
+    expect(await countOf(harness, "services")).toBe(0);
+  });
+
   it("remove borra el servicio y todas sus filas hijas", async () => {
-    await harness.services.save(fullService());
+    await harness.services.insert(fullService());
 
     await harness.services.remove("srv-full");
 
@@ -206,14 +279,14 @@ describe("PostgresServiceRepository", () => {
     expect(await harness.services.findById("srv-inexistente")).toBeNull();
   });
 
-  it("rechaza con POSTGRES_CONSTRAINT la categoría inexistente y no guarda nada", async () => {
+  it("rechaza con POSTGRES_CONSTRAINT la categoría inexistente en el insert y no guarda nada", async () => {
     const bad = new Service({
       id: "srv-bad",
       name: "Servicio inválido",
       categoryId: "cat-fantasma",
     });
 
-    const error = await rejectionOf(harness.services.save(bad));
+    const error = await rejectionOf(harness.services.insert(bad));
 
     expect(error).toBeInstanceOf(PostgresConstraintError);
     expect((error as { code?: string }).code).toBe("POSTGRES_CONSTRAINT");
@@ -225,7 +298,7 @@ describe("PostgresServiceRepository", () => {
   });
 
   it("rechaza con POSTGRES_CONSTRAINT la variante de otro servicio y revierte el alta", async () => {
-    await harness.services.save(
+    await harness.services.insert(
       new Service({
         id: "srv-a",
         name: "Servicio A",
@@ -251,7 +324,7 @@ describe("PostgresServiceRepository", () => {
       ],
     });
 
-    const error = await rejectionOf(harness.services.save(duplicated));
+    const error = await rejectionOf(harness.services.insert(duplicated));
 
     expect(error).toBeInstanceOf(PostgresConstraintError);
     expect((error as { code?: string }).code).toBe("POSTGRES_CONSTRAINT");
@@ -265,14 +338,14 @@ describe("PostgresServiceRepository", () => {
 
   describe("búsqueda", () => {
     beforeEach(async () => {
-      await harness.services.save(
+      await harness.services.insert(
         new Service({ id: "srv-1", name: "Cambio de Pantalla", categoryId: "cat-pant" }),
       );
-      await harness.services.save(
+      await harness.services.insert(
         new Service({ id: "srv-2", name: "Cambio de pin de carga", categoryId: "cat-carga" }),
       );
-      await harness.services.save(new Service({ id: "srv-3", name: "Desbloqueo remoto" }));
-      await harness.services.save(
+      await harness.services.insert(new Service({ id: "srv-3", name: "Desbloqueo remoto" }));
+      await harness.services.insert(
         new Service({ id: "srv-4", name: "Reparación de placa base", categoryId: "cat-carga" }),
       );
     });
@@ -341,7 +414,7 @@ describe("PostgresServiceRepository", () => {
     });
 
     it("reconstruye el agregado completo de la ventana", async () => {
-      await harness.services.save(fullService());
+      await harness.services.insert(fullService());
 
       const page = await harness.services.search({ text: "pantalla", limit: 10 });
       const found = page.items.find((service) => service.id === "srv-full");

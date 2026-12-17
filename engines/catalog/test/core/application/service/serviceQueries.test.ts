@@ -87,7 +87,7 @@ const scenarioWith = async (
   }
 
   for (const service of services) {
-    await serviceRepository.save(service);
+    await serviceRepository.insert(service);
   }
 
   return {
@@ -172,8 +172,16 @@ class CountingServiceRepository implements ServiceRepository {
     return this._inner.findAll();
   }
 
-  async save(service: Service): Promise<void> {
-    await this._inner.save(service);
+  async stateOf(id: string): Promise<{ service: Service; revision: number } | null> {
+    return this._inner.stateOf(id);
+  }
+
+  async insert(service: Service): Promise<void> {
+    await this._inner.insert(service);
+  }
+
+  async update(service: Service, expectedRevision: number): Promise<void> {
+    await this._inner.update(service, expectedRevision);
   }
 
   async remove(id: string): Promise<void> {
