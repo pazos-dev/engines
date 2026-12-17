@@ -1,6 +1,6 @@
 import type { CurrencyJSON } from "./currency-dto.js";
 
-/** Serialized representation of a Money value. */
+/** Representación serializada de un valor Money. */
 export interface MoneyJSON {
   readonly minorUnits: string;
   readonly currency: CurrencyJSON;

@@ -15,17 +15,33 @@ a los motores que la consumen. Los importes y factores nunca pasan por `number`.
 
 ## Uso
 
-```js
-import { Currency, Decimal, Money, RoundingMode } from "@pazos-dev/money";
+El objeto `money` agrupa toda la superficie de valores del kernel para invocarla desde un solo
+objeto; los mismos símbolos siguen exportados con nombre desde la raíz del paquete.
 
-const uyu = Currency.create("UYU", 2);
-const total = Money.fromDecimal("10.25", uyu).multiply(Decimal.fromDecimal("0.21"), "HALF_UP");
+```js
+import { money } from "@pazos-dev/money";
+
+const uyu = money.Currency.create("UYU", 2);
+const total = money.Money.fromDecimal("10.25", uyu).multiply(
+  money.Decimal.fromDecimal("0.21"),
+  "HALF_UP",
+);
 total.toDecimal(); // "2.15"
 ```
+
+Los tipos (`RoundingMode`, `CurrencyJSON`, `MoneyJSON`, `ExchangeRateJSON`, `MoneyErrorCode`,
+`IsoCurrencyEntry`) se importan con `import type`: no existen en runtime.
 
 ## Superficie pública
 
 Todo se exporta desde el barril raíz; los tipos viven en las declaraciones que emite el build.
+
+### Objeto `money`
+
+`money` es un objeto congelado con toda la superficie de valores: `Currency`, `Decimal`,
+`Money`, `ExchangeRate`, `MoneyError`, `DEFAULT_ROUNDING_MODE`, `ISO_4217_PUBLISHED`,
+`listIsoCurrencies` y `listIsoCurrenciesWithoutMinorUnit`. Sirve para invocar el kernel desde un
+solo objeto: `money.Money.fromDecimal("10.25", money.Currency.create("UYU", 2))`.
 
 ### `Currency`
 
@@ -109,8 +125,10 @@ canónico y los factores como literal decimal; nunca `number`.
 
 `MoneyError` extiende `Error` con un `code` estable: `INVALID_CURRENCY`, `INVALID_MONEY`,
 `INVALID_DECIMAL`, `CURRENCY_MISMATCH`, `INVALID_FACTOR`, `DIVISION_BY_ZERO`,
-`INVALID_ROUNDING_MODE`, `INVALID_EXCHANGE_RATE`. `INVALID_FACTOR` se conserva para el adaptador
-`MoneyFactor` de Contabilidad (T13); el kernel no exporta `MoneyFactor`.
+`INVALID_ROUNDING_MODE`, `INVALID_EXCHANGE_RATE`. Sus constructores con nombre son métodos
+estáticos (`MoneyError.invalidMoney(...)`, `MoneyError.invalidDecimal(...)`, etc.).
+`INVALID_FACTOR` se conserva para el adaptador `MoneyFactor` de Contabilidad (T13); el kernel no
+exporta `MoneyFactor`.
 
 ## Desarrollo
 

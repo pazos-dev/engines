@@ -1,4 +1,4 @@
-/** Describes an untrusted value for an error message without losing precision or leaking content. */
+/** Describe un valor no confiable para un mensaje de error sin perder precisión ni filtrar contenido. */
 export function describeValue(value: unknown): string {
   if (typeof value === "string") return JSON.stringify(value);
   if (typeof value === "bigint") return `${value}n`;

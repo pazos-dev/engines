@@ -190,3 +190,17 @@ compra. El kernel es una librería pura sin dependencias runtime ni de Node/HTTP
     `odd/tasks/estado.md`. El cambio local previo en
     `engines/catalog/odd/tasks/plan-servicios-implementacion.md` quedó guardado en `git stash`
     (`wip catalog plan servicios (temporal por branch money)`) al crear esta rama desde `main`.
+
+- **L5** — Revisión pragmatic-engineering y fachada `money` (pedido del dueño, 2026-12-17, rama
+  `feat/money-kernel`, commit `refactor(money): apply pragmatic standard and add money facade`):
+  `rounding-mode.ts` se fusionó en `rounding.ts`; `decimal-text.ts` centraliza el patrón, el split y
+  el formateo decimal que comparten `Decimal` y `Money`; `Decimal` deduplica la alineación de escalas
+  en un helper privado; `MoneyError` expone constructores con nombre estáticos (`invalidCurrency`,
+  `invalidMoney`, `invalidDecimal`, `currencyMismatch`, `invalidFactor` para T13, `divisionByZero`,
+  `invalidRoundingMode`, `invalidExchangeRate`); comentarios de `src/` y del generador
+  `sync-iso4217.mjs` en español (plantilla y `currency-catalog.ts` alineados; no se regeneró contra
+  la red, solo `node --check` del script); nueva fachada congelada `money` (`src/kernel.ts`) con toda
+  la superficie de valores, exportada desde el barril y documentada en el README con su ejemplo de
+  invocación. Verificación observada: `pnpm --filter @pazos-dev/money run build|typecheck|test` → 79
+  tests, 79 pass, 0 fail; `oxlint packages/money` y `prettier --check` del paquete limpios; desde la
+  raíz `pnpm check` (todos los motores, money 79/79), `pnpm lint` y `pnpm format:check` → exit 0.

@@ -1,14 +1,18 @@
 import { describeValue } from "./describe-value.js";
-import { invalidRoundingMode } from "./money-errors.js";
-import { DEFAULT_ROUNDING_MODE } from "./rounding-mode.js";
-import type { RoundingMode } from "./rounding-mode.js";
+import { MoneyError } from "./money-errors.js";
+
+/** Cómo pierde la fracción de unidad menor que no puede representar un cociente exacto. */
+export type RoundingMode = "HALF_UP" | "HALF_EVEN" | "DOWN";
+
+/** Modo que se aplica cuando una operación no declara uno. */
+export const DEFAULT_ROUNDING_MODE: RoundingMode = "HALF_UP";
 
 const ROUNDING_MODES: readonly RoundingMode[] = ["HALF_UP", "HALF_EVEN", "DOWN"];
 
 export function requireRoundingMode(mode: RoundingMode | undefined): RoundingMode {
   if (mode === undefined) return DEFAULT_ROUNDING_MODE;
   if (!ROUNDING_MODES.includes(mode)) {
-    throw invalidRoundingMode(
+    throw MoneyError.invalidRoundingMode(
       `expected ${ROUNDING_MODES.join(", ")} or none, received ${describeValue(mode)}`,
     );
   }
@@ -16,10 +20,10 @@ export function requireRoundingMode(mode: RoundingMode | undefined): RoundingMod
 }
 
 /**
- * Rounds the exact fraction `numerator / denominator` (positive denominator) to a whole unit.
- * BigInt division truncates toward zero, so the rule is symmetric by construction: the magnitude is
- * rounded and the sign is preserved. On an exact tie, HALF_UP steps away from zero and HALF_EVEN steps
- * only when the truncated quotient is odd.
+ * Redondea la fracción exacta `numerator / denominator` (denominador positivo) a una unidad entera.
+ * La división BigInt trunca hacia cero, así que la regla es simétrica por construcción: se redondea
+ * la magnitud y se conserva el signo. En empate exacto, HALF_UP se aleja del cero y HALF_EVEN solo
+ * se mueve si el cociente truncado es impar.
  */
 export function roundQuotient(numerator: bigint, denominator: bigint, mode: RoundingMode): bigint {
   const quotient = numerator / denominator;

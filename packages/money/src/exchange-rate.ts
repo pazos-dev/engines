@@ -2,14 +2,11 @@ import { describeValue } from "./describe-value.js";
 import { Currency } from "./currency.js";
 import { Decimal } from "./decimal.js";
 import type { CurrencyJSON } from "./dto/currency-dto.js";
-import { invalidExchangeRate } from "./money-errors.js";
+import { MoneyError } from "./money-errors.js";
 
 const ZERO = Decimal.fromDecimal("0");
 
-/**
- * Serialized exchange rate: both currencies and the exact decimal factor as text, never a number.
- * It travels with the value it serializes so a host stores and restores the pair and the factor together.
- */
+/** Tasa serializada: ambas monedas y el factor decimal exacto como texto, nunca un número. */
 export interface ExchangeRateJSON {
   readonly from: CurrencyJSON;
   readonly to: CurrencyJSON;
@@ -17,14 +14,12 @@ export interface ExchangeRateJSON {
 }
 
 /**
- * Immutable exchange rate from one currency into another, expressed as an exact factor.
+ * Tasa de cambio inmutable de una moneda a otra, expresada como factor exacto.
  *
- * A rate is not a quote: it has no date, no source and no history. The core never keeps a table and never
- * looks one up, so the caller chooses it for one operation and it is stored with the line it converted
- * (009d). That is why a later quote cannot move what was already posted.
- *
- * The factor is a `Decimal`, never a number: `41.25` is a coefficient 4125 at scale 2. Converting
- * multiplies the line's original amount by it with `Money.multiply`, which rounds once, at the end (009b).
+ * Una tasa no es una cotización: no tiene fecha, fuente ni historial. El kernel nunca guarda una
+ * tabla ni la busca; el llamador la elige para una operación y se almacena con la línea convertida,
+ * por eso una cotización posterior no puede mover lo ya registrado. El factor es un `Decimal`,
+ * nunca un número: convierte multiplicando con `Money.multiply`, que redondea una sola vez al final.
  */
 export class ExchangeRate {
   readonly #from: Currency;
@@ -39,12 +34,9 @@ export class ExchangeRate {
   }
 
   /**
-   * Creates the rate of `from` into `to`.
-   *
-   * Every operand is validated here, because a rate is the one place where a typo silently changes the
-   * books: a factor that is not a strictly positive `Decimal` and an operand that is not a `Currency`
-   * are `INVALID_EXCHANGE_RATE`, and so is a rate of a currency into itself — a line that needs no
-   * conversion takes no rate at all.
+   * Crea la tasa de `from` a `to`.
+   * Todo operando se valida acá: un factor que no es un `Decimal` estrictamente positivo, un
+   * operando que no es `Currency` y una tasa de una moneda a sí misma son INVALID_EXCHANGE_RATE.
    */
   static create(input: {
     readonly from: Currency;
@@ -52,34 +44,34 @@ export class ExchangeRate {
     readonly factor: Decimal;
   }): ExchangeRate {
     if (typeof input !== "object" || input === null) {
-      throw invalidExchangeRate(`expected an input object, received ${describeValue(input)}`);
+      throw MoneyError.invalidExchangeRate(
+        `expected an input object, received ${describeValue(input)}`,
+      );
     }
 
     const from = requireCurrency(input.from, "from");
     const to = requireCurrency(input.to, "to");
     if (from.equals(to)) {
-      throw invalidExchangeRate(`${currencyText(from)} into itself converts nothing`);
+      throw MoneyError.invalidExchangeRate(`${currencyText(from)} into itself converts nothing`);
     }
 
     return new ExchangeRate(from, to, requirePositiveFactor(input.factor, from, to));
   }
 
-  /** The currency of the amount this rate converts. */
   get from(): Currency {
     return this.#from;
   }
 
-  /** The currency the amount is converted into; for a journal entry, the ledger's functional currency. */
   get to(): Currency {
     return this.#to;
   }
 
-  /** How many units of `to` one unit of `from` is worth: an exact decimal, never a float. */
+  /** Cuántas unidades de `to` vale una de `from`: un decimal exacto, nunca un float. */
   get factor(): Decimal {
     return this.#factor;
   }
 
-  /** Same pair and same value: `41.25` equals `41.250`, because the decimal is a value and not its spelling. */
+  /** Mismo par y mismo valor: "41.25" es igual a "41.250", porque el decimal es un valor. */
   equals(other: ExchangeRate): boolean {
     return (
       other instanceof ExchangeRate &&
@@ -96,18 +88,22 @@ export class ExchangeRate {
 
 function requireCurrency(value: unknown, field: string): Currency {
   if (!(value instanceof Currency)) {
-    throw invalidExchangeRate(`${field} must be a Currency, received ${describeValue(value)}`);
+    throw MoneyError.invalidExchangeRate(
+      `${field} must be a Currency, received ${describeValue(value)}`,
+    );
   }
   return value;
 }
 
-/** A rate is worth something: zero and negative factors are rejected instead of inverting an amount. */
+/** Una tasa vale algo: cero y negativos se rechazan en vez de invertir un importe. */
 function requirePositiveFactor(value: unknown, from: Currency, to: Currency): Decimal {
   if (!(value instanceof Decimal)) {
-    throw invalidExchangeRate(`factor must be a Decimal, received ${describeValue(value)}`);
+    throw MoneyError.invalidExchangeRate(
+      `factor must be a Decimal, received ${describeValue(value)}`,
+    );
   }
   if (value.compare(ZERO) <= 0) {
-    throw invalidExchangeRate(
+    throw MoneyError.invalidExchangeRate(
       `factor ${value.toDecimal()} from ${currencyText(from)} to ${currencyText(to)} is not positive`,
     );
   }
