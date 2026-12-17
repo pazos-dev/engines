@@ -3,6 +3,9 @@ import { MoneyError } from "../errors/index.js";
 import type { CurrencyJSON } from "./currency-dto.js";
 import { CurrencyRules } from "./rules.js";
 
+// TS borra `private constructor` en runtime: el token impide que JavaScript saltee las fábricas.
+const CURRENCY_FACTORY = Symbol("Currency");
+
 /**
  * Moneda inmutable identificada por un código de tres letras y una escala.
  * Un código ISO 4217 con unidad menor decimal fija su escala: la oficial, que el llamador no elige.
@@ -12,7 +15,10 @@ export class Currency {
   readonly #code: string;
   readonly #scale: number;
 
-  private constructor(code: string, scale: number) {
+  private constructor(code: string, scale: number, factory: symbol) {
+    if (factory !== CURRENCY_FACTORY) {
+      throw MoneyError.invalidCurrency("use Currency.create or Currency.fromJSON");
+    }
     this.#code = code;
     this.#scale = scale;
     Object.freeze(this);
@@ -21,7 +27,7 @@ export class Currency {
   static create(code: string, scale: number): Currency {
     const validatedCode = CurrencyRules.code(code);
 
-    return new Currency(validatedCode, CurrencyRules.scale(scale, validatedCode));
+    return new Currency(validatedCode, CurrencyRules.scale(scale, validatedCode), CURRENCY_FACTORY);
   }
 
   static fromJSON(value: unknown): Currency {
@@ -36,7 +42,7 @@ export class Currency {
 
     const code = CurrencyRules.code(value.code);
 
-    return new Currency(code, CurrencyRules.scale(value.scale, code));
+    return new Currency(code, CurrencyRules.scale(value.scale, code), CURRENCY_FACTORY);
   }
 
   get code(): string {

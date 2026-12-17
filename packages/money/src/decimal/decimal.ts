@@ -3,6 +3,9 @@ import type { RoundingMode } from "../shared/index.js";
 import { MoneyError } from "../errors/index.js";
 import { DecimalRules, MAX_DECIMALS } from "./rules.js";
 
+// TS borra `private constructor` en runtime: el token impide que JavaScript saltee las fábricas.
+const DECIMAL_FACTORY = Symbol("Decimal");
+
 /**
  * Decimal exacto inmutable con hasta 12 dígitos fraccionarios: coeficiente bigint y escala.
  * Nunca un número de punto flotante: el parseo conserva la escala del literal, la aritmética es
@@ -12,7 +15,10 @@ export class Decimal {
   readonly #coefficient: bigint;
   readonly #scale: number;
 
-  private constructor(coefficient: bigint, scale: number) {
+  private constructor(coefficient: bigint, scale: number, factory: symbol) {
+    if (factory !== DECIMAL_FACTORY) {
+      throw MoneyError.invalidDecimal("use Decimal.fromDecimal");
+    }
     this.#coefficient = coefficient;
     this.#scale = scale;
     Object.freeze(this);
@@ -26,7 +32,7 @@ export class Decimal {
   static fromDecimal(text: string): Decimal {
     const { coefficient, scale } = DecimalRules.literal(text);
 
-    return new Decimal(coefficient, scale);
+    return new Decimal(coefficient, scale, DECIMAL_FACTORY);
   }
 
   /** Coeficiente: el entero exacto formado por los dígitos significativos. */
@@ -41,12 +47,12 @@ export class Decimal {
 
   add(other: Decimal): Decimal {
     const { left, right, scale } = this.#aligned(requireDecimal(other));
-    return new Decimal(left + right, scale);
+    return new Decimal(left + right, scale, DECIMAL_FACTORY);
   }
 
   subtract(other: Decimal): Decimal {
     const { left, right, scale } = this.#aligned(requireDecimal(other));
-    return new Decimal(left - right, scale);
+    return new Decimal(left - right, scale, DECIMAL_FACTORY);
   }
 
   /**
@@ -66,7 +72,7 @@ export class Decimal {
       throw MoneyError.invalidDecimal(`product needs more than ${MAX_DECIMALS} decimal places`);
     }
 
-    return new Decimal(coefficient, scale);
+    return new Decimal(coefficient, scale, DECIMAL_FACTORY);
   }
 
   /**
@@ -88,7 +94,11 @@ export class Decimal {
       denominator = -denominator;
     }
 
-    return new Decimal(RoundingRules.quotient(numerator, denominator, roundingMode), scale);
+    return new Decimal(
+      RoundingRules.quotient(numerator, denominator, roundingMode),
+      scale,
+      DECIMAL_FACTORY,
+    );
   }
 
   /** Redondea a `scale` decimales; agrandar la escala agrega ceros sin cambiar el valor. */
@@ -96,15 +106,23 @@ export class Decimal {
     const target = DecimalRules.targetScale(scale);
     const roundingMode = RoundingRules.mode(mode);
     if (target >= this.#scale) {
-      return new Decimal(this.#coefficient * 10n ** BigInt(target - this.#scale), target);
+      return new Decimal(
+        this.#coefficient * 10n ** BigInt(target - this.#scale),
+        target,
+        DECIMAL_FACTORY,
+      );
     }
 
     const divisor = 10n ** BigInt(this.#scale - target);
-    return new Decimal(RoundingRules.quotient(this.#coefficient, divisor, roundingMode), target);
+    return new Decimal(
+      RoundingRules.quotient(this.#coefficient, divisor, roundingMode),
+      target,
+      DECIMAL_FACTORY,
+    );
   }
 
   negate(): Decimal {
-    return new Decimal(-this.#coefficient, this.#scale);
+    return new Decimal(-this.#coefficient, this.#scale, DECIMAL_FACTORY);
   }
 
   compare(other: Decimal): -1 | 0 | 1 {

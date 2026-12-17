@@ -1,7 +1,11 @@
 import type { Currency } from "../currency/index.js";
 import type { CurrencyJSON } from "../currency/index.js";
 import type { Decimal } from "../decimal/index.js";
+import { MoneyError } from "../errors/index.js";
 import { ExchangeRateRules } from "./rules.js";
+
+// TS borra `private constructor` en runtime: el token impide que JavaScript saltee las fábricas.
+const EXCHANGE_RATE_FACTORY = Symbol("ExchangeRate");
 
 /** Tasa serializada: ambas monedas y el factor decimal exacto como texto, nunca un número. */
 export interface ExchangeRateJSON {
@@ -23,7 +27,10 @@ export class ExchangeRate {
   readonly #to: Currency;
   readonly #factor: Decimal;
 
-  private constructor(from: Currency, to: Currency, factor: Decimal) {
+  private constructor(from: Currency, to: Currency, factor: Decimal, factory: symbol) {
+    if (factory !== EXCHANGE_RATE_FACTORY) {
+      throw MoneyError.invalidExchangeRate("use ExchangeRate.create");
+    }
     this.#from = from;
     this.#to = to;
     this.#factor = factor;
@@ -41,7 +48,7 @@ export class ExchangeRate {
     readonly factor: Decimal;
   }): ExchangeRate {
     const { from, to, factor } = ExchangeRateRules.input(input);
-    return new ExchangeRate(from, to, factor);
+    return new ExchangeRate(from, to, factor, EXCHANGE_RATE_FACTORY);
   }
 
   get from(): Currency {

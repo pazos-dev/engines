@@ -6,6 +6,9 @@ import { MoneyError } from "../errors/index.js";
 import type { MoneyJSON } from "./money-dto.js";
 import { MoneyRules } from "./rules.js";
 
+// TS borra `private constructor` en runtime: el token impide que JavaScript saltee las fábricas.
+const MONEY_FACTORY = Symbol("Money");
+
 /**
  * Importe inmutable expresado en unidades menores de su Currency.
  * Exacto por construcción: sin float, sin redondeo implícito y sin conversión de moneda.
@@ -14,14 +17,19 @@ export class Money {
   readonly #minorUnits: bigint;
   readonly #currency: Currency;
 
-  private constructor(minorUnits: bigint, currency: Currency) {
+  private constructor(minorUnits: bigint, currency: Currency, factory: symbol) {
+    if (factory !== MONEY_FACTORY) {
+      throw MoneyError.invalidMoney(
+        "use Money.fromMinorUnits, Money.fromDecimal or Money.fromJSON",
+      );
+    }
     this.#minorUnits = minorUnits;
     this.#currency = currency;
     Object.freeze(this);
   }
 
   static fromMinorUnits(value: bigint, currency: Currency): Money {
-    return new Money(MoneyRules.minorUnits(value), MoneyRules.currency(currency));
+    return new Money(MoneyRules.minorUnits(value), MoneyRules.currency(currency), MONEY_FACTORY);
   }
 
   /**
@@ -31,12 +39,12 @@ export class Money {
    */
   static fromDecimal(text: string, currency: Currency): Money {
     const target = MoneyRules.currency(currency);
-    return new Money(MoneyRules.decimalMinorUnits(text, target), target);
+    return new Money(MoneyRules.decimalMinorUnits(text, target), target, MONEY_FACTORY);
   }
 
   static fromJSON(value: unknown): Money {
     const parsed = MoneyRules.fromJSON(value);
-    return new Money(parsed.minorUnits, parsed.currency);
+    return new Money(parsed.minorUnits, parsed.currency, MONEY_FACTORY);
   }
 
   get minorUnits(): bigint {
@@ -48,11 +56,19 @@ export class Money {
   }
 
   add(other: Money): Money {
-    return new Money(this.#minorUnits + this.#compatibleMinorUnits(other), this.#currency);
+    return new Money(
+      this.#minorUnits + this.#compatibleMinorUnits(other),
+      this.#currency,
+      MONEY_FACTORY,
+    );
   }
 
   subtract(other: Money): Money {
-    return new Money(this.#minorUnits - this.#compatibleMinorUnits(other), this.#currency);
+    return new Money(
+      this.#minorUnits - this.#compatibleMinorUnits(other),
+      this.#currency,
+      MONEY_FACTORY,
+    );
   }
 
   /**
@@ -67,7 +83,7 @@ export class Money {
       RoundingRules.mode(mode),
     );
 
-    return new Money(rounded, this.#currency);
+    return new Money(rounded, this.#currency, MONEY_FACTORY);
   }
 
   /**
@@ -84,7 +100,7 @@ export class Money {
       RoundingRules.mode(mode),
     );
 
-    return new Money(rounded, this.#currency);
+    return new Money(rounded, this.#currency, MONEY_FACTORY);
   }
 
   /**
@@ -122,7 +138,7 @@ export class Money {
 
     const allocated = quotients.map(
       (quotient, index) =>
-        new Money(boosted.has(index) ? quotient + step : quotient, this.#currency),
+        new Money(boosted.has(index) ? quotient + step : quotient, this.#currency, MONEY_FACTORY),
     );
 
     const allocatedTotal = allocated.reduce((sum, part) => sum + part.minorUnits, 0n);
