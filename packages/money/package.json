@@ -1,0 +1,34 @@
+{
+  "name": "@pazos-dev/money",
+  "version": "0.1.0",
+  "description": "Kernel monetario compartido: Currency, Decimal exacto, Money, ExchangeRate y redondeo configurable; librería pura sin dependencias de ejecución",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pazos-dev/engines.git",
+    "directory": "packages/money"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "license": "MIT",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.build.json",
+    "test": "node scripts/run-tests.mjs",
+    "sync:iso4217": "node scripts/sync-iso4217.mjs"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}
