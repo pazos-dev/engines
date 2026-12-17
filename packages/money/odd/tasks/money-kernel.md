@@ -120,8 +120,10 @@ compra. El kernel es una librería pura sin dependencias runtime ni de Node/HTTP
 - **T1.1** · S11 · worker · `feat(money): scaffold shared money kernel package` — `packages/money`
   (`package.json`, tsconfigs, script de tests, `RoundingMode`, barril, `README.md` esqueleto),
   `packages/*` en `pnpm-workspace.yaml`, `tests/public-api.test.mjs`.
-- **T1.2** · S11 · worker · `feat(money): add currency and iso 4217 catalog` — `Currency` y
-  `currency-catalog.ts` extraídos, script `sync:iso4217` reubicado, DTO `CurrencyJSON`, tests IC.
+- **T1.2** · S11 · worker · `feat(money): add currency and iso 4217 catalog` — `Currency`,
+  `MoneyError` (códigos estables existentes) y `currency-catalog.ts` extraídos, script
+  `sync:iso4217` reubicado, DTO `CurrencyJSON`, tests IC01–IC12 y validaciones de `Currency`
+  (IC13–IC14 dependen de `Money` y se portan en T1.4).
 - **T1.3** · S11 · worker · `feat(money): add exact decimal arithmetic` — `MoneyError` (con
   `INVALID_DECIMAL`), `Decimal` completo; tests de aritmética, redondeo, división, negativos,
   `bigint` grande, rechazo de floats y literales inválidos.
