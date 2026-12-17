@@ -104,8 +104,9 @@ Valor inmutable `{ minorUnits: bigint, currency: Currency }`; la escala es siemp
 - `multiply(factor: Decimal, mode?)`: producto exacto y un solo redondeo al final a la escala de la
   moneda.
 - `divide(divisor: bigint, mode?)`: divisor entero (nunca `Money`); un solo redondeo.
-- `allocate(parts | weights)`: partes iguales (entero positivo) o pesos `bigint` positivos; mayor
-  residuo con empate por orden de entrada; la suma es exacta.
+- `allocate(parts | weights)`: partes iguales (entero positivo) o pesos `bigint` positivos, con
+  un máximo de 10 000 partes o pesos por reparto (más que eso es `INVALID_MONEY`); mayor residuo
+  con empate por orden de entrada; la suma es exacta.
 - `compare(other)`, `equals(other)`, `toDecimal()` (cadena con exactamente `currency.scale`
   decimales).
 

@@ -234,6 +234,30 @@ test("RD20: omitting the mode applies DEFAULT_ROUNDING_MODE, which is HALF_UP", 
   assert.equal(amount.divide(2n).toDecimal(), amount.divide(2n, "HALF_UP").toDecimal());
 });
 
+test("RD21: an excessive part count or weight list is INVALID_MONEY instead of a native RangeError", () => {
+  const amount = Money.fromDecimal("100.00", uyu);
+
+  for (const parts of [Number.MAX_SAFE_INTEGER, 1e9, 10_001]) {
+    assertRejected(amount, () => amount.allocate(parts), "INVALID_MONEY");
+  }
+
+  const tooManyWeights = Array.from({ length: 10_001 }, () => 1n);
+  assertRejected(amount, () => amount.allocate(tooManyWeights), "INVALID_MONEY");
+});
+
+test("RD22: the documented maximum of 10000 parts or weights is accepted and adds up exactly", () => {
+  const amount = Money.fromDecimal("100.00", uyu);
+  const equal = amount.allocate(10_000);
+  const weighted = amount.allocate(Array.from({ length: 10_000 }, () => 1n));
+
+  assert.equal(equal.length, 10_000);
+  assert.equal(weighted.length, 10_000);
+  assert.equal(sumOf(equal), amount.minorUnits);
+  assert.equal(sumOf(weighted), amount.minorUnits);
+  assert.equal(equal[0].toDecimal(), "0.01");
+  assert.equal(weighted[0].toDecimal(), "0.01");
+});
+
 // PRESERVE: the operations that existed before this increment still do not round.
 test("PRESERVE: add, subtract and compare keep their exact behaviour", () => {
   const amount = Money.fromDecimal("10.25", uyu);

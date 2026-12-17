@@ -107,6 +107,7 @@ export class Money {
    * Reparte el importe en partes iguales o por pesos positivos; las partes siempre suman el total.
    * Las unidades menores sobrantes van a los mayores residuos con empate por orden de entrada, así
    * que el reparto no tiene modo de redondeo: la regla del resto es la regla.
+   * Admite hasta 10 000 partes o pesos por reparto; una entrada mayor es INVALID_MONEY.
    */
   allocate(parts: number | readonly bigint[]): readonly Money[] {
     const weights = MoneyRules.weights(parts);

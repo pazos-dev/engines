@@ -5,6 +5,10 @@ import { Decimal } from "../decimal/index.js";
 
 const CANONICAL_MINOR_UNITS_PATTERN = /^(0|[1-9][0-9]*|-?[1-9][0-9]*)$/;
 
+// El reparto materializa una parte o un peso por posicion: por encima de este tope se rechaza antes
+// de reservar memoria, en vez de terminar en un RangeError nativo o en una asignacion gigante.
+export const MAX_ALLOCATION_PARTS = 10_000;
+
 export class MoneyRules {
   private constructor() {}
 
@@ -87,12 +91,22 @@ export class MoneyRules {
           `part count ${describeValue(parts)} must be a positive safe integer`,
         );
       }
+      if (parts > MAX_ALLOCATION_PARTS) {
+        throw MoneyError.invalidMoney(
+          `part count ${describeValue(parts)} exceeds the maximum of ${MAX_ALLOCATION_PARTS}`,
+        );
+      }
       return Array.from({ length: parts }, () => 1n);
     }
 
     if (!Array.isArray(parts) || parts.length === 0) {
       throw MoneyError.invalidMoney(
         `parts ${describeValue(parts)} must be a positive count or a non-empty list of weights`,
+      );
+    }
+    if (parts.length > MAX_ALLOCATION_PARTS) {
+      throw MoneyError.invalidMoney(
+        `weight count ${parts.length} exceeds the maximum of ${MAX_ALLOCATION_PARTS}`,
       );
     }
 
