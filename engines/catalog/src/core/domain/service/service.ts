@@ -1,6 +1,6 @@
 import ServiceGuard from "./serviceGuard.js";
 import ServiceRules from "./serviceRules.js";
-import ServiceVariant from "./serviceVariant.js";
+import type ServiceVariant from "./serviceVariant.js";
 
 export interface ServiceData {
   readonly id: string;

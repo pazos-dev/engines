@@ -215,8 +215,8 @@ describe("representsSameService", () => {
 
 describe("copyServiceUpdateInput", () => {
   it("copia listas, variantes y objetivos para que mutar el original no cambie la copia", () => {
-    const pair = { attributeId: "at-marca", value: "Samsung" };
-    const target = [pair];
+    const marcaPair = { attributeId: "at-marca", value: "Samsung" };
+    const target = [marcaPair];
     const variant = { id: "var-1", name: "Pantalla Samsung", target, estimatedTimeMin: 45 };
     const variants: ServiceVariantInput[] = [variant];
     const spareCategoryIds = ["cat-rep"];
@@ -231,7 +231,7 @@ describe("copyServiceUpdateInput", () => {
       sparePartIds,
     });
 
-    pair.value = "Mutado";
+    marcaPair.value = "Mutado";
     target.push({ attributeId: "at-modelo", value: "A02" });
     variant.name = "Mutada";
     variant.id = "var-mutada";
