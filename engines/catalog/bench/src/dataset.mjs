@@ -16,6 +16,7 @@ import {
 } from "./data.mjs";
 
 export {
+  BENCH_COMPANY,
   CATEGORY_IDS,
   EQUIPMENT,
   EQUIPMENT_CATEGORY_IDS,

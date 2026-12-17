@@ -1,6 +1,8 @@
 // Constantes y azar determinista del catalogo de servicios. Modulo interno que
 // comparten `dataset.mjs` (generador) y `seedCatalog.mjs` (siembra base).
 
+export const BENCH_COMPANY = "bench";
+
 export const MARCA_ATTRIBUTE_ID = "a-marca";
 export const MODELO_ATTRIBUTE_ID = "a-modelo";
 

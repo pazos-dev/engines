@@ -11,13 +11,20 @@ pnpm build
 pnpm ui
 # o directamente:
 node ui/server.mjs --port 4173 --target memory
+node ui/server.mjs --port 4195 --target memory --company alfa
 ```
 
 Flags:
 
 - `--port <n>`: puerto local en `127.0.0.1` (por defecto `4173`).
 - `--target memory|postgres`: backend inicial (por defecto `memory`).
+- `--company <texto>`: compañía del catálogo (por defecto `empresa-demo`); no puede venir vacía.
 - `--help`: ayuda.
+
+La compañía es el alcance de la instancia del motor, no un parámetro de cada pedido: se entrega al
+construir los repositorios en memoria o al abrir el catálogo Postgres, y reiniciar datos o cambiar de
+backend conserva la misma compañía. Memoria y Postgres quedan aislados a esa compañía, que se muestra
+en el encabezado de la UI y viaja en `GET /api/state`.
 
 La UI importa el paquete compilado desde `dist/`, así que `pnpm build` tiene que estar hecho
 antes; si falta, el servidor sale con un mensaje indicándolo.
@@ -25,7 +32,8 @@ antes; si falta, el servidor sale con un mensaje indicándolo.
 Postgres usa `CATALOG_PG_URL` o, si no está definida,
 `postgresql://postgres:postgres@127.0.0.1:5432/postgres`. Cada vez que se elige (o reinicia) el
 backend Postgres se crea un catálogo de prueba nuevo `catalog_test_ui_<sufijo>` con
-`createSchema()`, que borra y recrea sus cinco esquemas: no lo apuntes a una base con datos reales.
+`createSchema()`, que borra y recrea sus cinco esquemas y queda acotado a la compañía activa: no lo
+apuntes a una base con datos reales.
 
 ## Base sembrada
 
@@ -68,7 +76,7 @@ inesperadas.
 
 | Método y ruta | Qué hace |
 | --- | --- |
-| `GET /api/state` | backend activo, `catalogName` (solo postgres), conteos y listas de categorías, atributos y artículos |
+| `GET /api/state` | backend activo, `company`, `catalogName` (solo postgres), conteos y listas de categorías, atributos y artículos |
 | `POST /api/backend` | cambia el backend (`{ backend: "memory" | "postgres" }`), lo recrea sembrado y devuelve el estado |
 | `POST /api/reset` | recrea el backend actual con la base sembrada y devuelve el estado |
 | `POST /api/seed` | siembra `{ kind, amount }` (1..5000) y devuelve `{ kind, amount, sampleIds, state }` |

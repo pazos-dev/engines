@@ -8,6 +8,7 @@ import {
 } from "../../dist/infrastructure/index.js";
 import { assertCatalogName, Catalog } from "../../dist/postgres/index.js";
 import { seedBaseCatalog } from "../../bench/src/seedCatalog.mjs";
+import { DEFAULT_COMPANY } from "./args.mjs";
 
 export const DEFAULT_POSTGRES_URL = "postgresql://postgres:postgres@127.0.0.1:5432/postgres";
 
@@ -25,11 +26,20 @@ function describeUrl(connectionString) {
   }
 }
 
-function wireBackend({ name, catalogName, repositories, close }) {
+function companyIdOf(value) {
+  if (typeof value !== "string" || value.trim() === "") {
+    throw new Error("la compañía del backend no puede estar vacía");
+  }
+
+  return value.trim();
+}
+
+function wireBackend({ name, company, catalogName, repositories, close }) {
   const { services, categories, attributes, articles } = repositories;
 
   return {
     name,
+    company,
     ...(catalogName === undefined ? {} : { catalogName }),
     repositories: { services, categories, attributes, articles },
     commands: new ServiceCommands(services, categories, attributes, articles),
@@ -38,24 +48,28 @@ function wireBackend({ name, catalogName, repositories, close }) {
   };
 }
 
-export function openMemoryBackend() {
+export function openMemoryBackend({ companyId = DEFAULT_COMPANY } = {}) {
+  const company = companyIdOf(companyId);
+
   return wireBackend({
     name: "memory",
+    company,
     repositories: {
-      services: new InMemoryServiceRepository(),
-      categories: new InMemoryCategoryRepository(),
-      attributes: new InMemoryAttributeRepository(),
-      articles: new InMemoryArticleRepository(),
+      services: new InMemoryServiceRepository(company),
+      categories: new InMemoryCategoryRepository(company),
+      attributes: new InMemoryAttributeRepository(company),
+      articles: new InMemoryArticleRepository(company),
     },
     close: async () => {},
   });
 }
 
-export async function openPostgresBackend() {
+export async function openPostgresBackend({ companyId = DEFAULT_COMPANY } = {}) {
+  const company = companyIdOf(companyId);
   const suffix = Math.random().toString(36).slice(2, 8).padEnd(6, "0");
   const catalogName = assertCatalogName(`catalog_test_ui_${suffix}`);
   const connectionString = postgresConnectionString();
-  const catalog = Catalog.open({ connectionString, catalogName, poolSize: 4 });
+  const catalog = Catalog.open({ connectionString, catalogName, companyId: company, poolSize: 4 });
 
   try {
     await catalog.createSchema();
@@ -70,6 +84,7 @@ export async function openPostgresBackend() {
 
   return wireBackend({
     name: "postgres",
+    company,
     catalogName,
     repositories: {
       services: catalog.services(),
@@ -89,6 +104,12 @@ const emptyCounters = () => ({ service: 0, article: 0, category: 0, attribute: 0
 export class BackendManager {
   #current = null;
   #counters = emptyCounters();
+  #company;
+
+  constructor(options = {}) {
+    const requested = typeof options === "string" ? options : options?.companyId;
+    this.#company = companyIdOf(requested ?? DEFAULT_COMPANY);
+  }
 
   get current() {
     if (this.#current === null) {
@@ -100,6 +121,10 @@ export class BackendManager {
 
   get counters() {
     return this.#counters;
+  }
+
+  get company() {
+    return this.#company;
   }
 
   async start(name) {
@@ -124,7 +149,11 @@ export class BackendManager {
   }
 
   async #replace(name) {
-    const next = name === "postgres" ? await openPostgresBackend() : openMemoryBackend();
+    const companyId = this.#company;
+    const next =
+      name === "postgres"
+        ? await openPostgresBackend({ companyId })
+        : openMemoryBackend({ companyId });
 
     try {
       await seedBaseCatalog(next.repositories);

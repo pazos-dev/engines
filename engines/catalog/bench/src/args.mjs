@@ -1,4 +1,5 @@
 // Flags del bench de servicios. Valores por defecto entre parentesis en `--help`.
+import { BENCH_COMPANY } from "./data.mjs";
 
 export const TARGETS = Object.freeze(["memory", "postgres", "both"]);
 
@@ -7,6 +8,7 @@ export const DEFAULT_CONCURRENCY_ITERATIONS = 5;
 
 export const DEFAULTS = Object.freeze({
   target: "both",
+  company: BENCH_COMPANY,
   rows: 500,
   iterations: null,
   concurrency: 16,
@@ -46,7 +48,7 @@ export function parseArgs(argv) {
       continue;
     }
 
-    if (name !== "target" && !INTEGER_FLAGS.has(name)) {
+    if (name !== "target" && name !== "company" && !INTEGER_FLAGS.has(name)) {
       throw new UsageError(`flag desconocido: --${name}`);
     }
 
@@ -65,6 +67,15 @@ export function parseArgs(argv) {
         throw new UsageError(`--target tiene que ser ${TARGETS.join("|")}, no ${value}`);
       }
       options.target = value;
+      continue;
+    }
+
+    if (name === "company") {
+      const company = value.trim();
+      if (company === "") {
+        throw new UsageError("--company necesita un texto no vacío");
+      }
+      options.company = company;
       continue;
     }
 
@@ -90,6 +101,7 @@ function integer(name, value, minimum) {
 
 const HELP_FLAGS = [
   ["--target=memory|postgres|both", DEFAULTS.target, "adaptadores a medir"],
+  ["--company", DEFAULTS.company, "compañía del catálogo (alcance de la instancia)"],
   ["--rows", DEFAULTS.rows, "servicios sembrados para la prueba de carga"],
   [
     "--iterations",
@@ -123,6 +135,6 @@ export function help() {
     "Ejemplos:",
     "  pnpm bench",
     "  pnpm bench -- --target memory --rows 50 --iterations 5 --concurrency 4 --duration 1",
-    "  pnpm bench -- --target postgres --seed 7",
+    "  pnpm bench -- --target postgres --seed 7 --company alfa",
   ].join("\n");
 }

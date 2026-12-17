@@ -116,8 +116,8 @@ export async function handleRequest(manager, request, response) {
   }
 }
 
-export async function createUiServer({ port, target }) {
-  const manager = new BackendManager();
+export async function createUiServer({ port, target, company }) {
+  const manager = new BackendManager({ companyId: company });
   await manager.start(target);
 
   const server = createServer((request, response) => {

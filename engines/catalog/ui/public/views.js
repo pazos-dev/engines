@@ -57,6 +57,7 @@ function fillMultiSelect(select, categories) {
 }
 
 export function renderState(state) {
+  byId("company-name").textContent = String(state.company);
   byId("count-services").textContent = String(state.counts.services);
   byId("count-categories").textContent = String(state.counts.categories);
   byId("count-attributes").textContent = String(state.counts.attributes);

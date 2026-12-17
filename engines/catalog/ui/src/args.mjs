@@ -1,10 +1,12 @@
 // Flags del servidor de la UI local: puerto y backend inicial.
 
 export const TARGETS = Object.freeze(["memory", "postgres"]);
+export const DEFAULT_COMPANY = "empresa-demo";
 
 export const DEFAULTS = Object.freeze({
   port: 4173,
   target: "memory",
+  company: DEFAULT_COMPANY,
   help: false,
 });
 
@@ -37,7 +39,7 @@ export function parseArgs(argv) {
       continue;
     }
 
-    if (name !== "port" && name !== "target") {
+    if (name !== "port" && name !== "target" && name !== "company") {
       throw new UsageError(`flag desconocido: --${name}`);
     }
 
@@ -63,6 +65,15 @@ export function parseArgs(argv) {
       continue;
     }
 
+    if (name === "company") {
+      const company = value.trim();
+      if (company === "") {
+        throw new UsageError("--company necesita un texto no vacío");
+      }
+      options.company = company;
+      continue;
+    }
+
     if (!TARGETS.includes(value)) {
       throw new UsageError(`--target tiene que ser ${TARGETS.join("|")}, no ${value}`);
     }
@@ -80,6 +91,7 @@ export function help() {
     "Flags (entre parentesis el valor por defecto):",
     `  --port <n>                 puerto local en 127.0.0.1 (${DEFAULTS.port})`,
     `  --target memory|postgres   backend inicial (${DEFAULTS.target})`,
+    `  --company <texto>          compañía del catálogo (${DEFAULTS.company})`,
     "  --help                     muestra esta ayuda",
     "",
     "Requiere `pnpm build` en engines/catalog antes de levantar la UI.",
@@ -88,6 +100,6 @@ export function help() {
     "Ejemplos:",
     "  pnpm ui",
     "  node ui/server.mjs --port 4190 --target memory",
-    "  node ui/server.mjs --port 4191 --target postgres",
+    "  node ui/server.mjs --port 4191 --target postgres --company alfa",
   ].join("\n");
 }

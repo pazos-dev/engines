@@ -25,6 +25,7 @@ export async function statePayload(backend) {
 
   return {
     backend: backend.name,
+    company: backend.company,
     ...(backend.catalogName === undefined ? {} : { catalogName: backend.catalogName }),
     counts: {
       services: services.length,

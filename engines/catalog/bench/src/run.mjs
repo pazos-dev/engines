@@ -2,7 +2,7 @@
 // y junta los asserts fallidos para que el entrypoint salga con codigo 1.
 import { DEFAULT_CONCURRENCY_ITERATIONS, DEFAULT_IDEMPOTENCY_ITERATIONS } from "./args.mjs";
 import { runConcurrency } from "./concurrency.mjs";
-import { seedBaseCatalog } from "./dataset.mjs";
+import { BENCH_COMPANY, seedBaseCatalog } from "./dataset.mjs";
 import { runIdempotency } from "./idempotency.mjs";
 import { runLoad } from "./load.mjs";
 import {
@@ -22,8 +22,9 @@ function printBenchHeader(options) {
     options.iterations ??
     `${DEFAULT_IDEMPOTENCY_ITERATIONS} (idem) / ${DEFAULT_CONCURRENCY_ITERATIONS} (conc)`;
 
+  const company = options.company ?? BENCH_COMPANY;
   console.log(
-    `catalog bench - target: ${options.target}  seed: ${options.seed}  ` +
+    `catalog bench - target: ${options.target}  company: ${company}  seed: ${options.seed}  ` +
       `rows: ${formatCount(options.rows)}  iterations: ${iterations}  ` +
       `concurrency: ${options.concurrency}  duration: ${options.duration} s`,
   );
@@ -74,8 +75,11 @@ async function runTarget(kind, options, failures) {
   try {
     target =
       kind === "memory"
-        ? createMemoryTarget()
-        : await createPostgresTarget({ poolSize: options.concurrency + 4 });
+        ? createMemoryTarget({ companyId: options.company })
+        : await createPostgresTarget({
+            poolSize: options.concurrency + 4,
+            companyId: options.company,
+          });
 
     printTargetHeader(kind, target);
     const base = await seedBaseCatalog(target, { articlesCount: BASE_ARTICLES });

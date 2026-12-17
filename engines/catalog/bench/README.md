@@ -22,6 +22,7 @@ También se puede correr el entrypoint directo:
 ```bash
 node bench/scripts/run.mjs
 node bench/scripts/run.mjs --target memory --rows 50 --iterations 5 --concurrency 4 --duration 1
+node bench/scripts/run.mjs --target memory --company alfa
 node bench/scripts/run.mjs --help
 ```
 
@@ -37,14 +38,20 @@ CATALOG_PG_URL ?? postgresql://postgres:postgres@127.0.0.1:5432/postgres
 ```
 
 Crea un catálogo de prueba propio con `createSchema()` (borra y recrea sus cinco schemas), así que
-necesita permiso para crear schemas en esa base. Si Postgres no responde, el bench lo informa con la
-URL sin clave, la causa del driver y termina con código 1.
+necesita permiso para crear schemas en esa base. Cada corrida acota ese catálogo de prueba
+`catalog_test_bench_<sufijo>` a la compañía indicada por `--company`. Si Postgres no responde, el
+bench lo informa con la URL sin clave, la causa del driver y termina con código 1.
+
+La compañía es el alcance de la instancia del motor, no viaja en cada pedido: cada corrida usa la
+compañía indicada (por defecto `bench`) al construir los repositorios en memoria o al abrir el
+catálogo Postgres. Los comandos, consultas y el formato de los datos no cambian.
 
 ## Flags
 
 | Flag | Qué hace | Defecto |
 | --- | --- | --- |
 | `--target=memory\|postgres\|both` | adaptadores a medir | `both` |
+| `--company` | compañía del catálogo (alcance de la instancia) | `bench` |
 | `--rows` | servicios sembrados para la prueba de carga | `500` |
 | `--iterations` | repeticiones de idempotencia / escrituras por trabajador en el contador CAS | `50` / `5` |
 | `--concurrency` | trabajadores concurrentes | `16` |
@@ -53,8 +60,8 @@ URL sin clave, la causa del driver y termina con código 1.
 | `--help` | muestra la ayuda | `false` |
 
 Los flags aceptan `--flag=valor` y `--flag valor`. Los enteros se validan (`rows`, `iterations`,
-`concurrency`, `duration` positivos; `seed` cero o más) y un flag desconocido termina con error de
-uso y código 1. `--iterations` fija a la vez las repeticiones de idempotencia y las iteraciones por
+`concurrency`, `duration` positivos; `seed` cero o más), `--company` tiene que ser texto no vacío y
+un flag desconocido termina con error de uso y código 1. `--iterations` fija a la vez las repeticiones de idempotencia y las iteraciones por
 trabajador del contador CAS; sin el flag, cada escenario usa su defecto (50 y 5).
 
 ## Datos coherentes
@@ -139,7 +146,7 @@ Corrida con los defaults en esta máquina (`rows=500`, 50 repeticiones de idempo
 iteraciones CAS por trabajador, concurrencia 16, duración 3 s, seed 42), recortada:
 
 ```
-catalog bench - target: both  seed: 42  rows: 500  iterations: 50 (idem) / 5 (conc)  concurrency: 16  duration: 3 s
+catalog bench - target: both  company: bench  seed: 42  rows: 500  iterations: 50 (idem) / 5 (conc)  concurrency: 16  duration: 3 s
 
 === target: memory ===
 

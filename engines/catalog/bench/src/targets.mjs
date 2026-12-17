@@ -9,6 +9,7 @@ import {
   InMemoryServiceRepository,
 } from "../../dist/infrastructure/index.js";
 import { assertCatalogName, Catalog } from "../../dist/postgres/index.js";
+import { BENCH_COMPANY } from "./data.mjs";
 
 export const DEFAULT_POSTGRES_URL = "postgresql://postgres:postgres@127.0.0.1:5432/postgres";
 
@@ -27,12 +28,13 @@ function describeUrl(connectionString) {
   }
 }
 
-function wireTarget({ kind, catalogName, repositories, close }) {
+function wireTarget({ kind, catalogName, companyId, repositories, close }) {
   const { services, categories, attributes, articles } = repositories;
 
   return {
     kind,
     catalogName,
+    companyId,
     ...repositories,
     commands: new ServiceCommands(services, categories, attributes, articles),
     queries: new ServiceQueries(services, categories),
@@ -40,16 +42,17 @@ function wireTarget({ kind, catalogName, repositories, close }) {
   };
 }
 
-export function createMemoryTarget() {
-  const attributes = new InMemoryAttributeRepository();
-  const categories = new InMemoryCategoryRepository();
-  const articles = new InMemoryArticleRepository();
-  const compatibilities = new InMemoryCompatibilityRepository();
-  const services = new InMemoryServiceRepository();
+export function createMemoryTarget({ companyId = BENCH_COMPANY } = {}) {
+  const attributes = new InMemoryAttributeRepository(companyId);
+  const categories = new InMemoryCategoryRepository(companyId);
+  const articles = new InMemoryArticleRepository(companyId);
+  const compatibilities = new InMemoryCompatibilityRepository(companyId);
+  const services = new InMemoryServiceRepository(companyId);
 
   return wireTarget({
     kind: "memory",
     catalogName: "memory",
+    companyId,
     repositories: { attributes, categories, articles, compatibilities, services },
     close: async () => {},
   });
@@ -58,10 +61,11 @@ export function createMemoryTarget() {
 export async function createPostgresTarget({
   connectionString = postgresConnectionString(),
   poolSize = 16,
+  companyId = BENCH_COMPANY,
 } = {}) {
   const suffix = Math.random().toString(36).slice(2, 8).padEnd(6, "0");
   const catalogName = assertCatalogName(`catalog_test_bench_${suffix}`);
-  const catalog = Catalog.open({ connectionString, catalogName, poolSize });
+  const catalog = Catalog.open({ connectionString, catalogName, companyId, poolSize });
 
   try {
     await catalog.createSchema();
@@ -86,6 +90,7 @@ export async function createPostgresTarget({
   return wireTarget({
     kind: "postgres",
     catalogName,
+    companyId,
     repositories,
     close: async () => {
       await catalog.close();

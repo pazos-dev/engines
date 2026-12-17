@@ -47,7 +47,9 @@ async function main(argv) {
   const backend = manager.current;
   const catalog = backend.catalogName === undefined ? "" : ` · catálogo ${backend.catalogName}`;
   console.log(`Catalog · Servicios · Playground en http://127.0.0.1:${options.port}`);
-  console.log(`Backend ${backend.name}${catalog}. Ctrl+C para salir.`);
+  console.log(
+    `Backend ${backend.name} · compañía ${backend.company}${catalog}. Ctrl+C para salir.`,
+  );
 
   let closing = false;
   const shutdown = () => {
