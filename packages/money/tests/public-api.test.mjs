@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 const expectedValueExports = [
   "Currency",
   "DEFAULT_ROUNDING_MODE",
+  "Decimal",
   "ISO_4217_PUBLISHED",
   "MoneyError",
   "listIsoCurrencies",

@@ -2,6 +2,7 @@
 export type MoneyErrorCode =
   | "INVALID_CURRENCY"
   | "INVALID_MONEY"
+  | "INVALID_DECIMAL"
   | "CURRENCY_MISMATCH"
   | "INVALID_FACTOR"
   | "DIVISION_BY_ZERO"
@@ -25,6 +26,10 @@ export function invalidCurrency(reason: string): MoneyError {
 
 export function invalidMoney(reason: string): MoneyError {
   return new MoneyError("INVALID_MONEY", `Invalid money: ${reason}.`);
+}
+
+export function invalidDecimal(reason: string): MoneyError {
+  return new MoneyError("INVALID_DECIMAL", `Invalid decimal: ${reason}.`);
 }
 
 export function currencyMismatch(reason: string): MoneyError {

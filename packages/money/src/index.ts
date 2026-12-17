@@ -6,6 +6,7 @@ export {
   listIsoCurrenciesWithoutMinorUnit,
 } from "./currency-catalog.js";
 export type { IsoCurrencyEntry } from "./currency-catalog.js";
+export { Decimal } from "./decimal.js";
 export type { CurrencyJSON } from "./dto/currency-dto.js";
 export { MoneyError } from "./money-errors.js";
 export type { MoneyErrorCode } from "./money-errors.js";

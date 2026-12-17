@@ -53,8 +53,8 @@ Plan: `packages/money/odd/tasks/money-kernel.md` · Fase 1 · Spec S11 · depend
 ninguno.
 
 - [x] **T1.1** · `feat(money): scaffold shared money kernel package` — `packages/money` (package.json, tsconfigs, script de tests, `RoundingMode`, barril, README esqueleto), `packages/*` en `pnpm-workspace.yaml`, `tests/public-api.test.mjs`. — hecho 2026-12-17 · commit 18e0986
-- [~] **T1.2** · `feat(money): add currency and iso 4217 catalog` — `Currency`, `MoneyError` y `currency-catalog.ts` extraídos, script `sync:iso4217` reubicado, DTO `CurrencyJSON`, tests IC01–IC12 y validaciones de `Currency`. — en curso 2026-12-17
-- [ ] **T1.3** · `feat(money): add exact decimal arithmetic` — `RoundingMode`, `MoneyError` (con `INVALID_DECIMAL`), `Decimal` completo; tests de aritmética, redondeo, división, negativos, `bigint` grande y rechazos.
+- [x] **T1.2** · `feat(money): add currency and iso 4217 catalog` — `Currency`, `MoneyError` y `currency-catalog.ts` extraídos, script `sync:iso4217` reubicado, DTO `CurrencyJSON`, tests IC01–IC12 y validaciones de `Currency`. — hecho 2026-12-17 · commit b44f011
+- [~] **T1.3** · `feat(money): add exact decimal arithmetic` — `MoneyError` (con `INVALID_DECIMAL`), `Decimal` completo y helper de redondeo compartido; tests de aritmética, redondeo, división, negativos, `bigint` grande y rechazos. — en curso 2026-12-17
 - [ ] **T1.4** · `feat(money): add exact money, rounding and exchange rate` — `Money` con `multiply(Decimal, modo?)`, `ExchangeRate` con `factor: Decimal`, DTO `MoneyJSON`, barril final (sin `MoneyFactor` en el kernel); tests M01–M15, RD01–RD20, regresiones y ExchangeRate.
 - [ ] **T1.5** · `docs(money): document kernel api and extracted rules` — README con API, invariantes, procedencia de la extracción, script del catálogo y verificación final de gates.
 
