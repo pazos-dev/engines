@@ -70,6 +70,11 @@ cada tarea y `## Log` con la evidencia de verificación.**
   duplicar predicados; la solución es la más chica y los comentarios solo explican lo que el código no
   dice. Los comandos (`create`, `update`, `remove`) y las consultas (`search`, `offeredTo`,
   `resolveFor`) quedan completos y revisados.
+- **S13** — Herramientas de prueba: benchmark del motor de servicios que comprueba idempotencia,
+  concurrencia y carga contra adaptadores en memoria y Postgres, con generador de datos coherentes; y
+  UI local básica para ingresar, borrar y aplicar comandos de servicio y sembrar la cantidad y el tipo
+  de datos que se elija, mostrando qué devuelve el motor (resultado o error con su código), con
+  backend en memoria o en base de datos.
 
 ## Tasks
 
@@ -93,6 +98,11 @@ cada tarea y `## Log` con la evidencia de verificación.**
   persistencia con revisión, idempotencia de comandos, comentarios y docs actualizados — commits
   `3aff78a` (T6a), `2a50972` (T6b), `8f37134` (fix de lint) y el commit de cierre
   `docs(catalog): document service revision and idempotency`.
+- **T7** · S13 · inline · `feat(catalog): add services benchmark with coherent data` y
+  `feat(catalog): add local services playground UI` — `bench/` con generador compartido, escenarios de
+  idempotencia/concurrencia/carga y reporte; `ui/` con servidor local, API y pantalla para comandos,
+  consultas y siembra — commits `facaefd` (T7a), `bec75a4` (T7b) y `docs(catalog): document services
+  bench and local UI`.
 
 ## Plan de implementación
 
@@ -340,3 +350,38 @@ errores, con tests focales (125) y typecheck verdes. Gates de la raíz sobre el 
 check` verde (57 archivos / 853 tests en catálogo y el resto de los motores), `pnpm lint` verde y
 `pnpm format:check` verde. `README.md` actualizado con revisión, idempotencia, `SERVICE_STALE`,
 validación de categorías y compare-and-swap de Postgres.
+
+L17. Pedido del dueño (verbatim): "vale ahora un benchmar apra comprobar la idempotencia
+concurrencia y prueba de carga en el.motor. vas hacer una ui basica tambien para comprobar eso ene l
+lotor uno.podwr ingresarle ingresar borrwr y palicar los.comando par aver coomo se comporta ynque
+debuelbe. si quieres puedes usar una libretia basica que no pese mucho y ya tenga los conentes
+echos. y que poder hacer un boton para ingresar la cnaridad de datos del.tipo uqe uno quiera par
+ahacer las pruebas. ya sea en una bd o no entiendes? creo que la libreria uqe es para ingresar
+datos ya la tienes que es para ponerle dwros con coherencia". Decidido: T7 agrega `engines/catalog/bench`
+(benchmark de idempotencia, concurrencia y carga sobre servicios, con generador propio de datos
+coherentes —no hay faker instalado; se sigue el patrón del bench de inventory— y targets memoria y
+Postgres) y `engines/catalog/ui` (servidor local sin dependencias nuevas, API JSON sobre el motor,
+siembra de N datos del tipo elegido, comandos crear/actualizar/borrar y consultas con respuesta o
+error visible, backend memoria o Postgres).
+
+L18. T7 implementado y verificado: `facaefd feat(catalog): add services benchmark with coherent data`
+(`engines/catalog/bench/`, script `pnpm bench`): generador compartido de datos coherentes
+(`bench/src/dataset.mjs`, determinístico con seed, reutilizado por la UI; sin faker instalado en el
+repo, se siguió el patrón del bench de inventory), targets memoria y Postgres, asserts de idempotencia
+(alta idempotente, conflicto de contenido `SERVICE_ALREADY_EXISTS`, update aplicado/reintentado,
+`SERVICE_STALE`), concurrencia (carreras de alta y updates optimistas, contador CAS con reintentos) y
+carga (`search`, `offeredTo`, `resolveFor`, `create`, `update`, `retryStale`, `delete`). Corridas
+reales: `pnpm bench` con defaults (ambos targets) PASS — memoria: idempotencia 4/4, concurrencia 4/4
+(CAS 80/80, revisión 81), carga 28.079 llamadas 0 errores, conteos 521/521; Postgres: idempotencia y
+concurrencia PASS (CAS 80/80, revisión 81), carga 429 llamadas 0 errores, conteos 521/521. Corrida
+focal memoria (`--target memory --rows 50 --iterations 5 --concurrency 4 --duration 1`): idempotencia
+4/4, concurrencia 4/4 (CAS 20/20, revisión 21), carga 10.469 llamadas 1 s, 0 errores, conteos 59/59.
+`bec75a4 feat(catalog): add local services playground UI` (`engines/catalog/ui/`, script `pnpm ui`):
+servidor `node:http` sin dependencias nuevas + HTML/CSS/JS vanilla servido local, backend memoria o
+Postgres (`catalog_test_ui_<sufijo>`), base coherente sembrada al iniciar y por `POST /api/seed`
+(servicios/artículos/categorías/atributos, 1..5000), comandos `create`/`update` (con
+`expectedRevision`)/`remove`, consultas `search`/`offeredTo`/`resolveFor`, y consola de respuestas con
+códigos y tiempos. Smoke real de la UI en memoria y Postgres (crear/cargar/actualizar con `SERVICE_STALE`,
+borrar, sembrar, buscar, ofrecidos, resolver, `SERVICE_INVALID`, `INVALID_JSON`, 404/405, cambio de
+backend y reset); verificado también desde el padre con `node ui/server.mjs --port 4199 --target
+memory` (estático, state base 0/8/2/12, seed 3, create, update, offered, resolve, delete).

@@ -1273,6 +1273,12 @@ new Attribute("a-color", "  ");
 - `pnpm typecheck` — type-check source and tests without emitting.
 - `pnpm test` — run the vitest suite.
 - `pnpm format:check` — verify prettier formatting.
+- `pnpm bench` — run the services benchmark (idempotency, concurrency and load) against
+  the in-memory and PostgreSQL adapters; requires `pnpm build` and a local PostgreSQL
+  (see `bench/README.md`).
+- `pnpm ui` — start the local services playground (HTTP API + static UI) on
+  127.0.0.1, memory or PostgreSQL backend (`--port`, `--target`; see `ui/README.md`);
+  requires `pnpm build`.
 
 From the monorepo root, `pnpm lint` runs oxlint and `pnpm format:check` verifies
 prettier formatting.
