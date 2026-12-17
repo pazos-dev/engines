@@ -11,6 +11,7 @@ import {
 import type ServiceRepository from "../core/application/service/serviceRepository.js";
 import type { ServiceState } from "../core/application/service/serviceRepository.js";
 import type Service from "../core/domain/service/service.js";
+import CompanyId from "../core/domain/shared/companyId.js";
 import { foldText } from "../core/domain/shared/foldText.js";
 
 interface StoredService {
@@ -44,7 +45,17 @@ const afterCursor = (entry: StoredService, cursor: ServiceCursor): boolean =>
   (entry.key === cursor.nameFolded && entry.service.id > cursor.id);
 
 export default class InMemoryServiceRepository implements ServiceRepository {
+  private readonly _company: CompanyId;
   private readonly stored = new Map<string, StoredService>();
+
+  constructor(companyId: string) {
+    this._company = new CompanyId(companyId);
+  }
+
+  /** La compañía de esta instancia: el aislamiento en memoria es por repositorio. */
+  get company(): CompanyId {
+    return this._company;
+  }
   /** Índice por categoría; `null` agrupa los servicios globales. */
   private readonly byCategory = new Map<string | null, Set<string>>();
 

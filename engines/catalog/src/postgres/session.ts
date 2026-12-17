@@ -2,6 +2,8 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { Pool } from "pg";
 import type { PoolClient, QueryResult, QueryResultRow } from "pg";
 
+import { CompanyScopeError } from "../core/application/shared/companyScopeError.js";
+import CompanyId from "../core/domain/shared/companyId.js";
 import { PostgresTransactionCloseError } from "./shared/errors.js";
 
 /** El aislamiento que puede pedir una lectura que necesita una sola foto. */
@@ -26,11 +28,27 @@ export interface SqlSession {
   transaction<T>(work: () => Promise<T>, options?: TransactionOptions): Promise<T>;
 }
 
+/**
+ * La sesión del catálogo: el contrato de transporte más la compañía del alcance.
+ *
+ * La compañía no viaja en los pedidos: la sesión la lleva y la fija en la base al abrir
+ * cada transacción; una sesión sin alcance falla cerrado en `requireCompany()`.
+ */
+export interface CatalogSession extends SqlSession {
+  readonly company: CompanyId | null;
+  requireCompany(): CompanyId;
+}
+
 /** La transacción abierta en esta pila asíncrona. */
 type OpenTransaction = { readonly client: PoolClient };
 
 /** Las opciones con las que se arma la sesión, más allá del pool. */
 export interface PostgresSessionOptions {
+  /**
+   * La compañía del alcance, si la sesión está acotada a una. Sin ella la sesión es de
+   * sistema: sirve para SQL crudo o mantenimiento, pero `requireCompany()` falla.
+   */
+  readonly companyId?: string;
   /**
    * Los esquemas con los que cada transacción fija su `search_path`, en orden.
    *
@@ -44,6 +62,8 @@ export interface PostgresSessionOptions {
 export interface PostgresOpenOptions {
   /** La conexión a PostgreSQL, tal como la entiende `pg`. */
   readonly connectionString: string;
+  /** La compañía del alcance; sin ella la sesión es de sistema. */
+  readonly companyId?: string;
   /** Conexiones simultáneas del pool; sin el número, la omisión de `pg` (10). */
   readonly poolSize?: number;
   /** Los esquemas de la sesión, en orden. Sin la lista, la sesión no toca `search_path`. */
@@ -134,9 +154,10 @@ const assertSearchPathEntry = (entry: string): string => {
  * Ninguna sentencia va directa al pool: fuera de una transacción, `query()` abre una
  * corta. Leer suelto dejaría cada consulta de un agregado en un instante distinto (S14).
  */
-export default class PostgresSession implements SqlSession {
+export default class PostgresSession implements CatalogSession {
   private readonly connection: Pool;
   private readonly searchPath: readonly string[] | null;
+  private readonly _company: CompanyId | null;
   private readonly open = new AsyncLocalStorage<OpenTransaction>();
   /** El pool que `close()` cierra: sólo el que abrió `open`. */
   private owned: Pool | null;
@@ -144,6 +165,7 @@ export default class PostgresSession implements SqlSession {
   constructor(pool: Pool, options: PostgresSessionOptions = {}) {
     this.connection = pool;
     this.owned = null;
+    this._company = options.companyId === undefined ? null : new CompanyId(options.companyId);
     this.searchPath =
       options.searchPath === undefined ? null : options.searchPath.map(assertSearchPathEntry);
   }
@@ -169,6 +191,7 @@ export default class PostgresSession implements SqlSession {
     });
 
     const session = new PostgresSession(pool, {
+      ...(options.companyId === undefined ? {} : { companyId: options.companyId }),
       ...(options.searchPath === undefined ? {} : { searchPath: options.searchPath }),
     });
 
@@ -192,6 +215,24 @@ export default class PostgresSession implements SqlSession {
   /** El pool del llamador, para el SQL que no pasa por los puertos. */
   get pool(): Pool {
     return this.connection;
+  }
+
+  /** La compañía del alcance, o `null` si la sesión es de sistema. */
+  get company(): CompanyId | null {
+    return this._company;
+  }
+
+  /**
+   * La compañía que necesita una operación del catálogo.
+   *
+   * Sin alcance falla cerrado: una fila sin dueña no se lee ni se escribe.
+   */
+  requireCompany(): CompanyId {
+    if (this._company === null) {
+      throw new CompanyScopeError();
+    }
+
+    return this._company;
   }
 
   /** Si hay una transacción abierta en esta pila. */
@@ -260,6 +301,12 @@ export default class PostgresSession implements SqlSession {
       // una inyección: un identificador no se puede pasar como parámetro.
       if (this.searchPath !== null) {
         await client.query(`set local search_path to ${this.searchPath.join(", ")}`);
+      }
+
+      // Local a la transacción: no queda pegado a la conexión que vuelve al pool. Sin
+      // `app.company_id` la política de RLS no deja pasar ninguna fila: falla cerrado.
+      if (this._company !== null) {
+        await client.query("select set_config('app.company_id', $1, true)", [this._company.value]);
       }
 
       const result = await this.open.run({ client }, work);

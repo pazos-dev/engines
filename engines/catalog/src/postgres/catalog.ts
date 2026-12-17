@@ -5,13 +5,19 @@ import type AttributeRepository from "../core/domain/attribute/attributeReposito
 import type CategoryRepository from "../core/domain/category/categoryRepository.js";
 import type CompatibilityRepository from "../core/domain/compatibility/compatibilityRepository.js";
 import type ServiceRepository from "../core/application/service/serviceRepository.js";
+import CompanyId from "../core/domain/shared/companyId.js";
+import { scopeSession } from "./companySession.js";
 import createSchema, { assertCatalogName, type CreateSchemaOptions } from "./createSchema.js";
 import PostgresArticleRepository from "./articles/repository.js";
 import PostgresAttributeRepository from "./attributes/repository.js";
 import PostgresCategoryRepository from "./categories/repository.js";
 import PostgresCompatibilityRepository from "./compatibilities/repository.js";
 import PostgresServiceRepository from "./services/repository.js";
-import PostgresSession, { type SqlSession, type TransactionOptions } from "./session.js";
+import PostgresSession, {
+  type CatalogSession,
+  type SqlSession,
+  type TransactionOptions,
+} from "./session.js";
 import {
   catalogSchemasOf,
   catalogSearchPath,
@@ -25,6 +31,11 @@ export const DEFAULT_CATALOG_NAME = "catalog";
 export interface CatalogOpenOptions {
   /** La conexión a PostgreSQL, tal como la entiende `pg`. */
   readonly connectionString: string;
+  /**
+   * La compañía del alcance del motor: se entrega una vez al armar el catálogo y la
+   * sesión la fija por transacción. Se valida con `new CompanyId` antes de crear el pool.
+   */
+  readonly companyId: string;
   /**
    * El nombre base de los esquemas: `<base>_attributes`, `<base>_categories`, … Por
    * omisión, `catalog`.
@@ -45,6 +56,11 @@ export interface CatalogOpenOptions {
 
 /** Lo que cambia al abrir un catálogo sobre un pool o sobre una sesión ajena. */
 export interface CatalogBorrowedOptions {
+  /**
+   * La compañía del alcance del motor: no viaja en los pedidos, se entrega una sola vez
+   * al armar la instancia y la sesión la valida y fija por transacción.
+   */
+  readonly companyId: string;
   /** El nombre base de los esquemas. Por omisión, `catalog`. */
   readonly catalogName?: string;
   /**
@@ -72,10 +88,13 @@ export interface CatalogBorrowedOptions {
  * `search_path`: cada sentencia del adaptador nombra el esquema del catálogo, que se
  * calcula una vez al construirlo. Por eso una misma sesión puede servir a dos
  * catálogos, y la conexión no guarda cuál es el inquilino.
+ *
+ * La compañía es el alcance de la instancia, no del pedido (S6): se valida al armar el
+ * catálogo y el canal acotado la fija en `app.company_id` en cada transacción.
  */
 export default class Catalog {
-  /** El canal de la sesión: los adaptadores y `transaction` trabajan por acá. */
-  private readonly channel: SqlSession;
+  /** El canal acotado de la sesión: los adaptadores y `transaction` trabajan por acá. */
+  private readonly channel: CatalogSession;
   private readonly name: string;
   /** Los cinco esquemas del catálogo por dominio, calculados una vez. */
   private readonly domains: CatalogSchemas;
@@ -85,7 +104,7 @@ export default class Catalog {
   private owned: Pool | null;
 
   private constructor(
-    session: SqlSession,
+    session: CatalogSession,
     name: string,
     connection: Pool | null,
     owned: Pool | null,
@@ -106,6 +125,7 @@ export default class Catalog {
    */
   static open(options: CatalogOpenOptions): Catalog {
     const name = assertCatalogName(options.catalogName ?? DEFAULT_CATALOG_NAME);
+    const company = new CompanyId(options.companyId);
     const searchPath = catalogSearchPath(name, options.searchPath);
 
     const pool = new Pool({
@@ -114,7 +134,7 @@ export default class Catalog {
       ...(options.poolSize === undefined ? {} : { max: options.poolSize }),
     });
 
-    return new Catalog(new PostgresSession(pool), name, pool, pool);
+    return new Catalog(new PostgresSession(pool, { companyId: company.value }), name, pool, pool);
   }
 
   /**
@@ -123,19 +143,20 @@ export default class Catalog {
    * Las consultas piden sus tablas por esquema, así que el pool no necesita estar
    * configurado para este catálogo: `createSchema` sí lo comprueba, porque el reinicio
    * corre sobre el pool y no sobre la sesión. Los extras del llamador —si los pide— los
-   * fija la sesión en cada transacción, para el SQL suelto que corra por ella.
+   * fija la sesión en cada transacción, para el SQL suelto que corra por ella. La compañía
+   * es obligatoria: acota la sesión y sus adaptadores.
    */
-  static withPool(pool: Pool, options: string | CatalogBorrowedOptions = {}): Catalog {
-    const borrowed = typeof options === "string" ? { catalogName: options } : options;
-    const name = assertCatalogName(borrowed.catalogName ?? DEFAULT_CATALOG_NAME);
+  static withPool(pool: Pool, options: CatalogBorrowedOptions): Catalog {
+    const name = assertCatalogName(options.catalogName ?? DEFAULT_CATALOG_NAME);
+    const company = new CompanyId(options.companyId);
 
     return new Catalog(
-      new PostgresSession(
-        pool,
-        borrowed.searchPath === undefined
+      new PostgresSession(pool, {
+        companyId: company.value,
+        ...(options.searchPath === undefined
           ? {}
-          : { searchPath: catalogSearchPath(name, borrowed.searchPath) },
-      ),
+          : { searchPath: catalogSearchPath(name, options.searchPath) }),
+      }),
       name,
       pool,
       null,
@@ -149,15 +170,17 @@ export default class Catalog {
    * necesita: cada sentencia del adaptador nombra el esquema del catálogo, así que el
    * dueño de la sesión no tiene que resolverlos y dos catálogos pueden compartirla.
    * Tampoco puede reiniciar el esquema ni prestar el pool: eso lo administra quien abrió
-   * la sesión.
+   * la sesión. La sesión se acota a la compañía: si ya está acotada a otra se rechaza, y
+   * una sesión ajena o de sistema se envuelve para fijar `app.company_id` por transacción.
    */
   static withSession(
     session: SqlSession,
-    options: Omit<CatalogBorrowedOptions, "searchPath"> = {},
+    options: Omit<CatalogBorrowedOptions, "searchPath">,
   ): Catalog {
     const name = assertCatalogName(options.catalogName ?? DEFAULT_CATALOG_NAME);
+    const company = new CompanyId(options.companyId);
 
-    return new Catalog(session, name, null, null);
+    return new Catalog(scopeSession(session, company), name, null, null);
   }
 
   /** El nombre base del catálogo. */
@@ -170,8 +193,8 @@ export default class Catalog {
     return schemaNamesOf(this.name);
   }
 
-  /** La sesión, para que un host pueda abrir la transacción que el catálogo comparte. */
-  get session(): SqlSession {
+  /** La sesión acotada, para que un host pueda abrir la transacción que el catálogo comparte. */
+  get session(): CatalogSession {
     return this.channel;
   }
 

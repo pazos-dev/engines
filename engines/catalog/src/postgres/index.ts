@@ -13,8 +13,10 @@ export {
   scriptsOf,
 } from "./schemas/index.js";
 export type { CatalogDomain, CatalogSchemas } from "./schemas/index.js";
+export { default as CompanySession, scopeSession } from "./companySession.js";
 export { default as PostgresSession, inSnapshot } from "./session.js";
 export type {
+  CatalogSession,
   PostgresOpenOptions,
   PostgresSessionOptions,
   SqlSession,

@@ -12,6 +12,7 @@ import { encodeArticleCursor, type ArticleCursor } from "../core/domain/article/
 import type { ArticleFilter, ArticlePage } from "../core/domain/article/articleQuery.js";
 import type ArticleRepository from "../core/domain/article/articleRepository.js";
 import type { ArticleState } from "../core/domain/article/articleRepository.js";
+import CompanyId from "../core/domain/shared/companyId.js";
 import { foldText } from "../core/domain/shared/foldText.js";
 import {
   matchScoreOf,
@@ -104,8 +105,18 @@ const FIRST_REVISION = 1;
 
 /** Guarda los artículos en memoria: sirve para probar el motor sin base de datos. */
 export default class InMemoryArticleRepository implements ArticleRepository {
+  private readonly _company: CompanyId;
   /** Índice `id → artículo con su revisión`: la fila y su columna de revisión. */
   private readonly stored = new Map<string, ArticleState>();
+
+  constructor(companyId: string) {
+    this._company = new CompanyId(companyId);
+  }
+
+  /** La compañía de esta instancia: el aislamiento en memoria es por repositorio. */
+  get company(): CompanyId {
+    return this._company;
+  }
   /** Índice `sku → id`: el equivalente en memoria del índice único del catálogo. */
   private readonly skuOwner = new Map<string, string>();
 
