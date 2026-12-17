@@ -58,6 +58,7 @@ ninguno.
 - [x] **T1.3** · `feat(money): add exact decimal arithmetic` — `MoneyError` (con `INVALID_DECIMAL`), `Decimal` completo y helper de redondeo compartido; tests de aritmética, redondeo, división, negativos, `bigint` grande y rechazos. — hecho 2026-12-17 · commit e028063
 - [x] **T1.4** · `feat(money): add exact money, rounding and exchange rate` — `Money` con `multiply(Decimal, modo?)`, `ExchangeRate` con `factor: Decimal`, DTO `MoneyJSON`, barril final (sin `MoneyFactor` en el kernel); tests M01–M15, RD01–RD20, regresiones y ExchangeRate. — hecho 2026-12-17 · commit b82a0fc
 - [x] **T1.5** · `docs(money): document kernel api and extracted rules` — README con API, invariantes, procedencia de la extracción, script del catálogo y verificación final de gates. — hecho 2026-12-17 · commit 5d86d6a
+- Revisión PR #56 (2026-12-17): constructores de valor protegidos en runtime (`883d0ab`), tope de 10 000 partes o pesos en `Money.allocate` (`3e357c4`), regeneración ISO 4217 reproducible offline (`06f93b1`) y documentación de `ExchangeRate`/`Money.multiply` corregida sin ampliar contrato.
 
 ## T2 · Arquitectura transversal — `docs/**`
 

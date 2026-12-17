@@ -109,7 +109,8 @@ compra. El kernel es una librería pura sin dependencias runtime ni de Node/HTTP
   operaciones con fracción (default explícito) y nunca se deduce de la moneda. El kernel no decide el
   momento del redondeo de un documento fiscal.
 - **`ExchangeRate`** — `{ from, to, factor: Decimal }` con factor estrictamente positivo y monedas
-  distintas; sin fecha ni fuente ni historial; conserva API y semántica actuales.
+  distintas; sin fecha ni fuente ni historial; conserva API y semántica actuales. Valida y conserva
+  la tasa pero no convierte importes: `Money.multiply` mantiene la moneda y la escala del receptor.
 - **`MoneyError`** — códigos estables existentes; `Decimal` usa `INVALID_DECIMAL`. `MoneyFactor` y su
   código `INVALID_FACTOR` se conservan en T13.
 - **Serialización** — JSON y texto son los únicos bordes; `minorUnits` como string entero canónico;
@@ -142,6 +143,10 @@ compra. El kernel es una librería pura sin dependencias runtime ni de Node/HTTP
 - No hay decisiones de producto abiertas para T1. La cuestión `MoneyFactor` quedó resuelta en L3:
   `Decimal` primero (T1.3), `Money`/`ExchangeRate` con `Decimal` (T1.4) y el kernel no exporta
   `MoneyFactor`.
+- **Propuesta pendiente de aprobación (revisión PR #56)**: evaluar una operación de conversión
+  (`ExchangeRate.convert(amount)` o `Money.convert(rate)`) que valide la moneda de origen contra
+  `rate.from` y haga un único redondeo a la escala de `rate.to`. No se implementa sin aprobación;
+  hoy `Money.multiply` conserva la moneda y la escala del receptor.
 
 ## Log
 
@@ -218,3 +223,30 @@ compra. El kernel es una librería pura sin dependencias runtime ni de Node/HTTP
   `oxlint packages/money`, `prettier --check` del paquete y `node --check` del generador limpios;
   desde la raíz `pnpm check` (todos los motores, money 79/79), `pnpm lint` y `pnpm format:check`
   → exit 0.
+
+- **L7** — Revisión PR #56, corrección 1: los constructores privados de TypeScript se borran en
+  runtime, así que `Currency`, `Decimal`, `Money` y `ExchangeRate` reciben un token Symbol
+  module-private en el constructor y lanzan su `MoneyError` de concepto (`INVALID_CURRENCY`,
+  `INVALID_DECIMAL`, `INVALID_MONEY`, `INVALID_EXCHANGE_RATE`) si JavaScript los invoca con
+  `new` directo, saltándose las fábricas. Pruebas de regresión `tests/runtime-constructors.test.mjs`
+  (RC01–RC05, RED→GREEN); commit `883d0ab`.
+
+- **L8** — Revisión PR #56, corrección 2: `Money.allocate()` limita a 10 000 partes o pesos
+  (`MAX_ALLOCATION_PARTS` en `money/rules.ts`) y rechaza entradas mayores con `INVALID_MONEY`
+  antes de reservar memoria, en lugar de un `RangeError` nativo; se conservan el algoritmo de mayor
+  residuo y la suma exacta. Pruebas RD21–RD22 (límite exacto, suma exacta y entradas excesivas);
+  README y JSDoc de `allocate` documentan el tope; commit `3e357c4`.
+
+- **L9** — Revisión PR #56, corrección 3: el generador `sync-iso4217.mjs` emite comillas dobles,
+  `.toSorted()` y acepta `--output <archivo.ts>`; regenerar con el XML de origen produce el archivo
+  versionado byte a byte. Fixture offline `tests/fixtures/iso4217-list-one.xml` (SHA-256 verificada
+  contra la procedencia del catálogo) y prueba `tests/catalog-regeneration.test.mjs` (RG01–RG02) sin
+  red; commit `06f93b1`.
+
+- **L10** — Revisión PR #56, corrección 4: se corrigió la documentación que sugería que
+  `Money.multiply` convierte monedas; `ExchangeRate` valida y conserva la tasa pero no convierte
+  importes y `Money.multiply` mantiene la moneda y escala del receptor. Se evaluó incorporar
+  `convert()` y quedó como propuesta en `## Abiertos`, sin ampliar el contrato público. Verificación
+  final: `pnpm check`, `pnpm lint`, `pnpm format:check` y `pnpm check:structure` verdes (88 tests
+  en `@pazos-dev/money`); los cuatro commits de la revisión están en `feat/money-kernel` (PR #56).
+

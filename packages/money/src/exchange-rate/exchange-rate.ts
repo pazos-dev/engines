@@ -18,9 +18,11 @@ export interface ExchangeRateJSON {
  * Tasa de cambio inmutable de una moneda a otra, expresada como factor exacto.
  *
  * Una tasa no es una cotización: no tiene fecha, fuente ni historial. El kernel nunca guarda una
- * tabla ni la busca; el llamador la elige para una operación y se almacena con la línea convertida,
- * por eso una cotización posterior no puede mover lo ya registrado. El factor es un `Decimal`,
- * nunca un número: convierte multiplicando con `Money.multiply`, que redondea una sola vez al final.
+ * tabla ni la busca; el llamador la elige para una operación y se almacena junto a la línea que la
+ * usó, por eso una cotización posterior no puede mover lo ya registrado. El factor es un `Decimal`,
+ * nunca un número. `ExchangeRate` valida y conserva el par y el factor, pero no convierte importes:
+ * `Money.multiply` aplica un factor y mantiene la moneda y la escala del receptor, así que no hace
+ * conversión entre monedas.
  */
 export class ExchangeRate {
   readonly #from: Currency;

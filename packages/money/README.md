@@ -104,7 +104,7 @@ Valor inmutable `{ minorUnits: bigint, currency: Currency }`; la escala es siemp
   CurrencyJSON }`; `minorUnits` es un entero canónico en texto, nunca un `number`.
 - `add(other)` / `subtract(other)`: misma moneda; si no, `CURRENCY_MISMATCH`.
 - `multiply(factor: Decimal, mode?)`: producto exacto y un solo redondeo al final a la escala de la
-  moneda.
+  moneda receptora; el resultado conserva la moneda del receptor y no convierte entre monedas.
 - `divide(divisor: bigint, mode?)`: divisor entero (nunca `Money`); un solo redondeo.
 - `allocate(parts | weights)`: partes iguales (entero positivo) o pesos `bigint` positivos, con
   un máximo de 10 000 partes o pesos por reparto (más que eso es `INVALID_MONEY`); mayor residuo
@@ -115,8 +115,10 @@ Valor inmutable `{ minorUnits: bigint, currency: Currency }`; la escala es siemp
 ### `ExchangeRate`
 
 Valor inmutable `{ from, to, factor: Decimal }` con factor estrictamente positivo y monedas
-distintas. No tiene fecha, fuente ni historial: se elige por operación y se guarda con la línea que
-convirtió. `equals` compara por valor y `toJSON()` devuelve `ExchangeRateJSON
+distintas. No tiene fecha, fuente ni historial: se elige por operación y se guarda junto a la línea
+que la usó. Valida y conserva el par y el factor, pero no convierte importes: `Money.multiply`
+mantiene la moneda y la escala del receptor, así que la conversión entre monedas no forma parte de la
+superficie actual. `equals` compara por valor y `toJSON()` devuelve `ExchangeRateJSON
 { from, to, factor }` con el factor como texto.
 
 ### Serialización

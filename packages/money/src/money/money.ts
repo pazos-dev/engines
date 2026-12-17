@@ -73,7 +73,8 @@ export class Money {
 
   /**
    * Multiplica por un factor decimal exacto y redondea el producto exacto una sola vez, al final.
-   * El resultado conserva la moneda y la escala del receptor: un factor no tiene moneda propia.
+   * El resultado conserva la moneda y la escala del receptor: un factor no tiene moneda propia y
+   * esta operación no convierte entre monedas.
    */
   multiply(factor: Decimal, mode?: RoundingMode): Money {
     const right = MoneyRules.factor(factor);
