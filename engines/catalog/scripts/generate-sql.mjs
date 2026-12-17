@@ -16,7 +16,7 @@ const SCHEMAS = join(ROOT, "src", "postgres", "schemas");
 const OUTPUT = join(SCHEMAS, "sql.generated.ts");
 
 /** Los dominios del catálogo, en el orden en que se crean sus esquemas. */
-const DOMAINS = ["attributes", "categories", "articles", "compatibilities"];
+const DOMAINS = ["attributes", "categories", "articles", "compatibilities", "services"];
 
 /** Las partes de un dominio, en el orden en que se aplican. */
 const PARTS = ["tables", "indexes", "triggers", "views"];

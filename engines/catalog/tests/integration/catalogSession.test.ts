@@ -11,7 +11,7 @@ import {
   schemaNamesOf,
 } from "../../src/postgres/index.js";
 import { rejectionOf } from "./codeOf.js";
-import { pgConnectionString } from "./postgresHarness.js";
+import { pgConnectionString, TEST_COMPANY } from "./postgresHarness.js";
 
 /** Un sufijo propio: el catálogo de esta suite no se repite entre corridas. */
 const suffix = (): string => Math.random().toString(36).slice(2, 8).padEnd(6, "0");
@@ -24,6 +24,7 @@ const openCatalog = async (label: string): Promise<Catalog> => {
   const catalog = Catalog.open({
     connectionString: pgConnectionString(),
     catalogName: nameOf(label),
+    companyId: TEST_COMPANY,
     poolSize: 2,
   });
 
@@ -87,6 +88,7 @@ describe("Unidad de trabajo del catálogo", () => {
     try {
       const borrowed = Catalog.withPool(pool, {
         catalogName: owner.catalogName,
+        companyId: TEST_COMPANY,
       });
 
       await borrowed.close();
@@ -114,6 +116,7 @@ describe("Unidad de trabajo del catálogo", () => {
     try {
       const borrowed = Catalog.withPool(publicPool, {
         catalogName: owner.catalogName,
+        companyId: TEST_COMPANY,
       });
 
       await borrowed.attributes().save(brand());
@@ -151,6 +154,7 @@ describe("Catálogo sobre una sesión ajena", () => {
     });
     const foreign = Catalog.withSession(session, {
       catalogName: owner.catalogName,
+      companyId: TEST_COMPANY,
     });
 
     try {
@@ -183,6 +187,7 @@ describe("Catálogo sobre una sesión ajena", () => {
     });
     const foreign = Catalog.withSession(session, {
       catalogName: owner.catalogName,
+      companyId: TEST_COMPANY,
     });
 
     try {
@@ -208,6 +213,7 @@ describe("Catálogo sobre una sesión ajena", () => {
     });
     const foreign = Catalog.withSession(session, {
       catalogName: owner.catalogName,
+      companyId: TEST_COMPANY,
     });
 
     try {

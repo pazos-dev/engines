@@ -1,6 +1,6 @@
 import { generatedScripts } from "./sql.generated.js";
 
-/** Los cuatro esquemas de dominio del catálogo (S2). */
+/** Los cinco esquemas de dominio del catálogo (S2). */
 export type CatalogDomain = keyof typeof generatedScripts;
 
 /**
@@ -12,6 +12,7 @@ export const catalogDomains: readonly CatalogDomain[] = [
   "categories",
   "articles",
   "compatibilities",
+  "services",
 ];
 
 /** Lo que puede medir un identificador en PostgreSQL (`NAMEDATALEN - 1`). */
@@ -30,7 +31,7 @@ export const MAX_CATALOG_NAME_LENGTH = MAX_IDENTIFIER_LENGTH - longestSuffix;
 /** El nombre del esquema de un dominio: `<base>_<dominio>` (S2). */
 export const schemaNameOf = (base: string, domain: CatalogDomain): string => `${base}_${domain}`;
 
-/** Los cuatro esquemas de un catálogo, en orden de creación (S5). */
+/** Los cinco esquemas de un catálogo, en orden de creación (S5). */
 export const schemaNamesOf = (base: string): readonly string[] =>
   catalogDomains.map((domain) => schemaNameOf(base, domain));
 
@@ -40,21 +41,23 @@ export interface CatalogSchemas {
   readonly categories: string;
   readonly articles: string;
   readonly compatibilities: string;
+  readonly services: string;
 }
 
-/** Los cuatro esquemas de un catálogo por dominio, ya validados como identificadores. */
+/** Los cinco esquemas de un catálogo por dominio, ya validados como identificadores. */
 export const catalogSchemasOf = (base: string): CatalogSchemas => ({
   attributes: schemaNameOf(base, "attributes"),
   categories: schemaNameOf(base, "categories"),
   articles: schemaNameOf(base, "articles"),
   compatibilities: schemaNameOf(base, "compatibilities"),
+  services: schemaNameOf(base, "services"),
 });
 
 /** Los scripts de un dominio, en el orden en que hay que aplicarlos (S3). */
 export const scriptsOf = (domain: CatalogDomain): readonly string[] => generatedScripts[domain];
 
 /**
- * El `search_path` de un catálogo: sus cuatro esquemas primero y, después, los extras.
+ * El `search_path` de un catálogo: sus cinco esquemas primero y, después, los extras.
  *
  * El orden es la garantía: una tabla homónima de otro motor o del sistema que hospeda no
  * le gana a la del catálogo, porque su esquema va después. Lo usa el adaptador al abrir

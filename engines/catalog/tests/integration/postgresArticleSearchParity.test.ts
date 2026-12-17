@@ -13,6 +13,7 @@ import {
 } from "../../src/core/domain/article/articleCursor.js";
 import Category from "../../src/core/domain/category/category.js";
 import InMemoryArticleRepository from "../../src/infrastructure/inMemoryArticleRepository.js";
+import InMemoryCategoryRepository from "../../src/infrastructure/inMemoryCategoryRepository.js";
 import InMemoryCompatibilityRepository from "../../src/infrastructure/inMemoryCompatibilityRepository.js";
 import { openHarness, type PostgresHarness } from "./postgresHarness.js";
 
@@ -154,7 +155,7 @@ describe("Contrato de la búsqueda: memoria y PostgreSQL contestan igual (S10)",
     await harness.reset();
     await harness.categories.save(celulares);
 
-    inMemory = new InMemoryArticleRepository();
+    inMemory = new InMemoryArticleRepository("catalogo-test");
 
     for (const [id, name] of seeds) {
       await harness.articles.insert(articleOf(id, name));
@@ -162,8 +163,17 @@ describe("Contrato de la búsqueda: memoria y PostgreSQL contestan igual (S10)",
     }
 
     // El puerto de compatibilidad no se lee: ningún pedido pide equipo (S24).
-    memory = new ArticleQueries(inMemory, new InMemoryCompatibilityRepository());
-    postgres = new ArticleQueries(harness.articles, new InMemoryCompatibilityRepository());
+    // Ningún pedido de esta suite filtra por categoría: el puerto se pasa igual (S12).
+    memory = new ArticleQueries(
+      inMemory,
+      new InMemoryCompatibilityRepository("catalogo-test"),
+      new InMemoryCategoryRepository("catalogo-test"),
+    );
+    postgres = new ArticleQueries(
+      harness.articles,
+      new InMemoryCompatibilityRepository("catalogo-test"),
+      harness.categories,
+    );
   });
 
   /**

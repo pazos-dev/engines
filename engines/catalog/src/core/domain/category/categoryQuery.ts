@@ -9,6 +9,11 @@ import type Category from "./category.js";
 export interface CategoryFilter {
   /** Texto a buscar en el nombre; ausente significa todas. */
   readonly text?: string;
+  /**
+   * Padre por el que se filtra: omitido es todas, `null` son las raíces y un id
+   * son las hijas directas de esa categoría.
+   */
+  readonly parentId?: string | null;
   readonly offset: number;
   readonly limit: number;
 }

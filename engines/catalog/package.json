@@ -31,6 +31,8 @@
     "generate:sql": "node scripts/generate-sql.mjs",
     "test": "vitest run",
     "test:affected": "vitest related --run",
+    "bench": "node bench/scripts/run.mjs",
+    "ui": "node ui/server.mjs",
     "audit": "pnpm audit --prod"
   },
   "devDependencies": {

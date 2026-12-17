@@ -10,6 +10,7 @@ import {
 } from "../core/domain/compatibility/compatibility.js";
 import type Compatibility from "../core/domain/compatibility/compatibility.js";
 import type CompatibilityRepository from "../core/domain/compatibility/compatibilityRepository.js";
+import CompanyId from "../core/domain/shared/companyId.js";
 
 /**
  * Clave del índice por par: el atributo, un separador y el valor plegado.
@@ -50,7 +51,17 @@ const byId = (left: Compatibility, right: Compatibility): number => {
  * por `everyEquipment`, que coincide con cualquier equipo y siempre suma.
  */
 export default class InMemoryCompatibilityRepository implements CompatibilityRepository {
+  private readonly _company: CompanyId;
   private readonly stored = new Map<string, Compatibility>();
+
+  constructor(companyId: string) {
+    this._company = new CompanyId(companyId);
+  }
+
+  /** La compañía de esta instancia: el aislamiento en memoria es por repositorio. */
+  get company(): CompanyId {
+    return this._company;
+  }
   /** Índice `artículo → ids`, en orden de alta. */
   private readonly byArticle = new Map<string, string[]>();
   /** Índice `par → ids`: solo compiten los enunciados con un par del equipo. */

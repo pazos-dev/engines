@@ -85,7 +85,10 @@ describe("Búsqueda de artículos: lo que sólo PostgreSQL muestra (S1-S5, S7, S
   /** El adaptador de artículos sobre una sesión que recuerda el SQL. */
   const recordingArticles = () => {
     const session = new RecordingSession(
-      Catalog.withPool(harness.pool, harness.catalogName).session,
+      Catalog.withPool(harness.pool, {
+        catalogName: harness.catalogName,
+        companyId: harness.companyId,
+      }).session,
     );
 
     return {
@@ -93,6 +96,7 @@ describe("Búsqueda de artículos: lo que sólo PostgreSQL muestra (S1-S5, S7, S
       calls: session.calls,
       articles: Catalog.withSession(session, {
         catalogName: harness.catalogName,
+        companyId: harness.companyId,
       }).articles(),
     };
   };
@@ -222,7 +226,7 @@ describe("Búsqueda de artículos: lo que sólo PostgreSQL muestra (S1-S5, S7, S
     expect(window).toBeDefined();
     // El `collate "C"` es obligatorio en la comparación: sin él el planner no usa
     // el índice como rango (S4, L7).
-    expect(window?.text).toContain('(name_folded, id) > ($1 collate "C", $2 collate "C")');
+    expect(window?.text).toContain('(name_folded, id) > ($2 collate "C", $3 collate "C")');
     // Con cursor no hay desplazamiento que sumar: el cursor ya es la posición.
     expect(window?.text).not.toContain("offset");
   });
@@ -242,8 +246,8 @@ describe("Búsqueda de artículos: lo que sólo PostgreSQL muestra (S1-S5, S7, S
 
     expect(window).toBeDefined();
     // Menos coincidencias, o las mismas y después en el nombre y el id (S4).
-    expect(window?.text).toContain("(match_score < $3 or (match_score = $3 and");
-    expect(window?.text).toContain('(name_folded, id) > ($4 collate "C", $5 collate "C")');
+    expect(window?.text).toContain("(match_score < $4 or (match_score = $4 and");
+    expect(window?.text).toContain('(name_folded, id) > ($5 collate "C", $6 collate "C")');
   });
 
   it("la ventana lee una fila de más, con y sin cursor (S5)", async () => {
@@ -262,8 +266,45 @@ describe("Búsqueda de artículos: lo que sólo PostgreSQL muestra (S1-S5, S7, S
 
     expect(windows).toHaveLength(2);
     // El límite que viaja es el pedido más la fila que revela si hay página (S5).
-    expect(windowed?.values).toEqual([6, 0]);
-    expect(keyset?.values).toEqual(["disco a02", "p-2", 6]);
+    expect(windowed?.values).toEqual([harness.companyId, 6, 0]);
+    expect(keyset?.values).toEqual([harness.companyId, "disco a02", "p-2", 6]);
+  });
+
+  it("el filtro de categoría viaja como un arreglo de pertenencia, no como una consulta por categoría (S12)", async () => {
+    await seed(catalog);
+
+    const single = recordingArticles();
+
+    await single.articles.search({
+      categoryIds: ["cat-cel"],
+      offset: 0,
+      limit: 10,
+      counts: "exact",
+    });
+
+    const filtered = recordingArticles();
+
+    await filtered.articles.search({
+      categoryIds: ["cat-cel", "cat-pant", "cat-tact"],
+      offset: 0,
+      limit: 10,
+      counts: "exact",
+    });
+
+    // Las mismas sentencias con una categoría que con tres: no hay una consulta por
+    // cada id del subárbol.
+    expect(filtered.calls).toHaveLength(single.calls.length);
+
+    // La ventana y el conteo llevan el filtro; la lista entera viaja en un parámetro.
+    const carrying = filtered.calls.filter(
+      (call) =>
+        call.text.includes("_articles.articles") && call.text.includes("category_id = any("),
+    );
+
+    expect(carrying).toHaveLength(2);
+    for (const call of carrying) {
+      expect(call.values).toContainEqual(["cat-cel", "cat-pant", "cat-tact"]);
+    }
   });
 
   it("instala pg_trgm y crea el índice trigram con el opclass cualificado (S9)", async () => {

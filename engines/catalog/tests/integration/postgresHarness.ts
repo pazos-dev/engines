@@ -4,6 +4,7 @@ import type ArticleRepository from "../../src/core/domain/article/articleReposit
 import type AttributeRepository from "../../src/core/domain/attribute/attributeRepository.js";
 import type CategoryRepository from "../../src/core/domain/category/categoryRepository.js";
 import type CompatibilityRepository from "../../src/core/domain/compatibility/compatibilityRepository.js";
+import type ServiceRepository from "../../src/core/application/service/serviceRepository.js";
 import { assertCatalogName, Catalog } from "../../src/postgres/index.js";
 
 /**
@@ -15,14 +16,16 @@ import { assertCatalogName, Catalog } from "../../src/postgres/index.js";
  * pisarían.
  *
  * El catálogo se abre con la puerta de entrada (`Catalog.open`), que arma el
- * `search_path` del pool con los cuatro esquemas de dominio, así que `createSchema`
+ * `search_path` del pool con los cinco esquemas de dominio, así que `createSchema`
  * encuentra su familia. Los adaptadores no dependen de ese `search_path`: cada sentencia
  * nombra el esquema de su dominio.
  */
 export interface PostgresHarness {
   readonly pool: Pool;
   readonly catalogName: string;
-  /** Los cuatro esquemas del catálogo, en orden de creación (S2). */
+  /** La compañía del alcance con la que se abrió el catálogo de prueba. */
+  readonly companyId: string;
+  /** Los cinco esquemas del catálogo, en orden de creación (S2). */
   readonly schemas: readonly string[];
   /** El `search_path` del pool, para armar otro pool que resuelva el mismo catálogo. */
   readonly searchPath: string;
@@ -30,6 +33,7 @@ export interface PostgresHarness {
   readonly attributes: AttributeRepository;
   readonly categories: CategoryRepository;
   readonly compatibilities: CompatibilityRepository;
+  readonly services: ServiceRepository;
   /** Borra los esquemas y los vuelve a crear: cada prueba arranca vacía (S3, S4). */
   reset(): Promise<void>;
   close(): Promise<void>;
@@ -37,6 +41,9 @@ export interface PostgresHarness {
 
 const connectionString = (): string =>
   process.env["CATALOG_PG_URL"] ?? "postgresql://postgres:postgres@127.0.0.1:5432/postgres";
+
+/** La compañía de prueba de las suites de integración: todo catálogo se abre acotado a una. */
+export const TEST_COMPANY = "catalogo-test";
 
 /** La conexión de prueba, para las suites que arman su propio pool. */
 export const pgConnectionString = (): string => connectionString();
@@ -49,6 +56,7 @@ export const openHarness = async (label: string): Promise<PostgresHarness> => {
   const catalog = Catalog.open({
     connectionString: connectionString(),
     catalogName,
+    companyId: TEST_COMPANY,
     poolSize: 4,
   });
 
@@ -57,12 +65,14 @@ export const openHarness = async (label: string): Promise<PostgresHarness> => {
   return {
     pool: catalog.pool,
     catalogName,
+    companyId: TEST_COMPANY,
     schemas: catalog.schemas,
     searchPath: catalog.schemas.join(","),
     articles: catalog.articles(),
     attributes: catalog.attributes(),
     categories: catalog.categories(),
     compatibilities: catalog.compatibilities(),
+    services: catalog.services(),
     reset: async () => {
       await catalog.createSchema();
     },

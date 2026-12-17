@@ -5,6 +5,7 @@ import ArticleCommands, {
   type CreateArticleInput,
   type UpdateArticleExpectation,
 } from "../../../../src/core/application/article/articleCommands.js";
+import CompatibilityCommands from "../../../../src/core/application/compatibility/compatibilityCommands.js";
 import {
   ArticleStaleError,
   AttributeNotFoundError,
@@ -35,6 +36,7 @@ import type ArticleRepository from "../../../../src/core/domain/article/articleR
 import InMemoryAttributeRepository from "../../../../src/infrastructure/inMemoryAttributeRepository.js";
 import InMemoryCategoryRepository from "../../../../src/infrastructure/inMemoryCategoryRepository.js";
 import InMemoryArticleRepository from "../../../../src/infrastructure/inMemoryArticleRepository.js";
+import InMemoryCompatibilityRepository from "../../../../src/infrastructure/inMemoryCompatibilityRepository.js";
 import { elementAt } from "../../../support/elementAt.js";
 
 const CELULARES = "cat-cel";
@@ -45,6 +47,7 @@ interface Scenario {
   attributes: InMemoryAttributeRepository;
   categories: InMemoryCategoryRepository;
   articles: InMemoryArticleRepository;
+  compatibility: InMemoryCompatibilityRepository;
   recording: RecordingArticleRepository;
   commands: ArticleCommands;
 }
@@ -57,9 +60,10 @@ interface Scenario {
  * cambio de categoría, el alta sin valores y el artículo con variantes.
  */
 const scenario = async (): Promise<Scenario> => {
-  const attributes = new InMemoryAttributeRepository();
-  const categories = new InMemoryCategoryRepository();
-  const articles = new InMemoryArticleRepository();
+  const attributes = new InMemoryAttributeRepository("catalogo-test");
+  const categories = new InMemoryCategoryRepository("catalogo-test");
+  const articles = new InMemoryArticleRepository("catalogo-test");
+  const compatibility = new InMemoryCompatibilityRepository("catalogo-test");
   const recording = new RecordingArticleRepository(articles);
 
   await attributes.save(new Attribute("a-marca", "Marca"));
@@ -79,8 +83,9 @@ const scenario = async (): Promise<Scenario> => {
     attributes,
     categories,
     articles,
+    compatibility,
     recording,
-    commands: new ArticleCommands(recording, categories, attributes),
+    commands: new ArticleCommands(recording, categories, attributes, compatibility),
   };
 };
 
@@ -159,6 +164,10 @@ class RecordingArticleRepository implements ArticleRepository {
     return this._inner.findById(id);
   }
 
+  async findByIds(ids: readonly string[]): Promise<readonly Article[]> {
+    return this._inner.findByIds(ids);
+  }
+
   async stateOf(id: string): Promise<ArticleState | null> {
     return this._inner.stateOf(id);
   }
@@ -206,6 +215,10 @@ class RacingArticleRepository implements ArticleRepository {
     await Promise.resolve();
 
     return found;
+  }
+
+  async findByIds(ids: readonly string[]): Promise<readonly Article[]> {
+    return this._inner.findByIds(ids);
   }
 
   async stateOf(id: string): Promise<ArticleState | null> {
@@ -272,6 +285,10 @@ class GatedArticleRepository implements ArticleRepository {
     await gate;
 
     return found;
+  }
+
+  async findByIds(ids: readonly string[]): Promise<readonly Article[]> {
+    return this._inner.findByIds(ids);
   }
 
   // La revisión se lee sin retenerla: la ventana que importa es la de la lectura
@@ -343,6 +360,10 @@ class GatedCategoryRepository implements CategoryRepository {
     return found;
   }
 
+  async findAll(): Promise<readonly Category[]> {
+    return this._inner.findAll();
+  }
+
   async save(category: Category): Promise<void> {
     await this._inner.save(category);
   }
@@ -353,6 +374,10 @@ class GatedCategoryRepository implements CategoryRepository {
 
   async search(filter: CategoryFilter): Promise<CategoryPage> {
     return this._inner.search(filter);
+  }
+
+  async findSubtree(categoryId: string): Promise<readonly Category[]> {
+    return this._inner.findSubtree(categoryId);
   }
 }
 
@@ -415,6 +440,11 @@ class DeferredCategoryRepository implements CategoryRepository {
     return this._inner.findById(id);
   }
 
+  async findAll(): Promise<readonly Category[]> {
+    await Promise.resolve();
+    return this._inner.findAll();
+  }
+
   async save(category: Category): Promise<void> {
     await this._inner.save(category);
   }
@@ -425,6 +455,10 @@ class DeferredCategoryRepository implements CategoryRepository {
 
   async search(filter: CategoryFilter): Promise<CategoryPage> {
     return this._inner.search(filter);
+  }
+
+  async findSubtree(categoryId: string): Promise<readonly Category[]> {
+    return this._inner.findSubtree(categoryId);
   }
 }
 
@@ -719,13 +753,18 @@ describe("ArticleCommands", () => {
   });
 
   it("resuelve los valores con una sola lectura del puerto de atributos", async () => {
-    const inner = new InMemoryAttributeRepository();
+    const inner = new InMemoryAttributeRepository("catalogo-test");
     await inner.save(new Attribute("a-marca", "Marca"));
     await inner.save(new Attribute("a-color", "Color"));
     const counting = new CountingAttributeRepository(inner);
-    const categories = new InMemoryCategoryRepository();
+    const categories = new InMemoryCategoryRepository("catalogo-test");
     await categories.save(new Category(CELULARES, "Celulares", ["a-marca", "a-color"]));
-    const commands = new ArticleCommands(new InMemoryArticleRepository(), categories, counting);
+    const commands = new ArticleCommands(
+      new InMemoryArticleRepository("catalogo-test"),
+      categories,
+      counting,
+      new InMemoryCompatibilityRepository("catalogo-test"),
+    );
 
     await commands.create({
       name: "iPhone 14",
@@ -738,11 +777,14 @@ describe("ArticleCommands", () => {
   });
 
   it("no lee el puerto de atributos cuando la categoría no existe", async () => {
-    const counting = new CountingAttributeRepository(new InMemoryAttributeRepository());
+    const counting = new CountingAttributeRepository(
+      new InMemoryAttributeRepository("catalogo-test"),
+    );
     const commands = new ArticleCommands(
-      new InMemoryArticleRepository(),
-      new InMemoryCategoryRepository(),
+      new InMemoryArticleRepository("catalogo-test"),
+      new InMemoryCategoryRepository("catalogo-test"),
       counting,
+      new InMemoryCompatibilityRepository("catalogo-test"),
     );
 
     await expect(
@@ -757,10 +799,17 @@ describe("ArticleCommands", () => {
   });
 
   it("no lee el puerto de atributos cuando no hay valores", async () => {
-    const counting = new CountingAttributeRepository(new InMemoryAttributeRepository());
-    const categories = new InMemoryCategoryRepository();
+    const counting = new CountingAttributeRepository(
+      new InMemoryAttributeRepository("catalogo-test"),
+    );
+    const categories = new InMemoryCategoryRepository("catalogo-test");
     await categories.save(new Category("cat-vacia", "Vacíos", []));
-    const commands = new ArticleCommands(new InMemoryArticleRepository(), categories, counting);
+    const commands = new ArticleCommands(
+      new InMemoryArticleRepository("catalogo-test"),
+      categories,
+      counting,
+      new InMemoryCompatibilityRepository("catalogo-test"),
+    );
 
     await commands.create({
       name: "Genérico",
@@ -771,15 +820,16 @@ describe("ArticleCommands", () => {
   });
 
   it("no pierde los datos de la entrada si el llamador la muta", async () => {
-    const categories = new InMemoryCategoryRepository();
+    const categories = new InMemoryCategoryRepository("catalogo-test");
     await categories.save(new Category(CELULARES, "Celulares", ["a-marca", "a-color"]));
-    const attributes = new InMemoryAttributeRepository();
+    const attributes = new InMemoryAttributeRepository("catalogo-test");
     await attributes.save(new Attribute("a-marca", "Marca"));
     await attributes.save(new Attribute("a-color", "Color"));
     const commands = new ArticleCommands(
-      new InMemoryArticleRepository(),
+      new InMemoryArticleRepository("catalogo-test"),
       new DeferredCategoryRepository(categories),
       attributes,
+      new InMemoryCompatibilityRepository("catalogo-test"),
     );
 
     const input: CreateArticleInput = {
@@ -843,14 +893,19 @@ describe("ArticleCommands", () => {
   });
 
   it("resuelve las definiciones de la categoría con una sola lectura aunque no traiga valores", async () => {
-    const inner = new InMemoryAttributeRepository();
+    const inner = new InMemoryAttributeRepository("catalogo-test");
     await inner.save(new Attribute("a-marca", "Marca"));
     await inner.save(new Attribute("a-color", "Color"));
     const counting = new CountingAttributeRepository(inner);
-    const categories = new InMemoryCategoryRepository();
+    const categories = new InMemoryCategoryRepository("catalogo-test");
     await categories.save(new Category(CELULARES, "Celulares", ["a-marca", "a-color"]));
-    const articles = new InMemoryArticleRepository();
-    const commands = new ArticleCommands(articles, categories, counting);
+    const articles = new InMemoryArticleRepository("catalogo-test");
+    const commands = new ArticleCommands(
+      articles,
+      categories,
+      counting,
+      new InMemoryCompatibilityRepository("catalogo-test"),
+    );
     await commands.create({
       id: "p-1",
       name: "iPhone 14",
@@ -1062,6 +1117,44 @@ describe("ArticleCommands", () => {
 
     await commands.remove("p-1");
 
+    expect(await articles.findById("p-1")).toBeNull();
+  });
+
+  it("se lleva los enunciados de compatibilidad del artículo al eliminarlo", async () => {
+    const { articles, attributes, compatibility, commands } = await scenario();
+    const compatibilities = new CompatibilityCommands(compatibility, articles, attributes);
+    await commands.create({
+      id: "p-1",
+      name: "iPhone 14",
+      categoryId: CELULARES,
+      values: valores(),
+    });
+    await commands.create({
+      id: "p-2",
+      name: "iPhone 15",
+      categoryId: CELULARES,
+      values: valores(),
+    });
+    await compatibilities.declare({
+      articleId: "p-1",
+      effect: "include",
+      target: [{ attributeId: "a-marca", value: "Apple" }],
+    });
+    await compatibilities.declare({
+      articleId: "p-1",
+      effect: "exclude",
+      target: [{ attributeId: "a-color", value: "Negro" }],
+    });
+    await compatibilities.declare({
+      articleId: "p-2",
+      effect: "include",
+      target: [{ attributeId: "a-marca", value: "Apple" }],
+    });
+
+    await commands.remove("p-1");
+
+    expect(await compatibility.findByArticleId("p-1")).toEqual([]);
+    expect(await compatibility.findByArticleId("p-2")).toHaveLength(1);
     expect(await articles.findById("p-1")).toBeNull();
   });
 
@@ -1327,7 +1420,12 @@ describe("ArticleCommands: la colisión de id la rechaza el adaptador (S22)", ()
 
     return {
       articles,
-      commands: new ArticleCommands(new RacingArticleRepository(articles), categories, attributes),
+      commands: new ArticleCommands(
+        new RacingArticleRepository(articles),
+        categories,
+        attributes,
+        new InMemoryCompatibilityRepository("catalogo-test"),
+      ),
     };
   };
 
@@ -1531,13 +1629,18 @@ describe("ArticleCommands: variantes del artículo", () => {
   });
 
   it("resuelve los valores del artículo y de las variantes con una sola lectura", async () => {
-    const inner = new InMemoryAttributeRepository();
+    const inner = new InMemoryAttributeRepository("catalogo-test");
     await inner.save(new Attribute("a-marca", "Marca"));
     await inner.save(new Attribute("a-talle", "Talle", true));
     const counting = new CountingAttributeRepository(inner);
-    const categories = new InMemoryCategoryRepository();
+    const categories = new InMemoryCategoryRepository("catalogo-test");
     await categories.save(new Category(ROPA, "Ropa", ["a-marca", "a-talle"]));
-    const commands = new ArticleCommands(new InMemoryArticleRepository(), categories, counting);
+    const commands = new ArticleCommands(
+      new InMemoryArticleRepository("catalogo-test"),
+      categories,
+      counting,
+      new InMemoryCompatibilityRepository("catalogo-test"),
+    );
 
     await commands.create({
       name: "Remera",
@@ -2234,12 +2337,22 @@ describe("ArticleCommands: alta idempotente por contenido (S23)", () => {
 
   it("no lee la variante del llamador después de esperar al repositorio", async () => {
     const { articles, categories, attributes } = await scenario();
-    const plain = new ArticleCommands(articles, categories, attributes);
+    const plain = new ArticleCommands(
+      articles,
+      categories,
+      attributes,
+      new InMemoryCompatibilityRepository("catalogo-test"),
+    );
     const stored = await plain.create(
       altaConVariantes([{ sku: "SKU-M", values: [{ attribute: "Talle", value: "M" }] }]),
     );
     const gated = new GatedArticleRepository(articles);
-    const commands = new ArticleCommands(gated, categories, attributes);
+    const commands = new ArticleCommands(
+      gated,
+      categories,
+      attributes,
+      new InMemoryCompatibilityRepository("catalogo-test"),
+    );
     const informada = {
       sku: "OTRO",
       values: [{ attribute: "Talle", value: "M" }],
@@ -2260,10 +2373,20 @@ describe("ArticleCommands: alta idempotente por contenido (S23)", () => {
 
   it("no lee los valores del llamador después de esperar a la categoría", async () => {
     const { articles, categories, attributes } = await scenario();
-    const plain = new ArticleCommands(articles, categories, attributes);
+    const plain = new ArticleCommands(
+      articles,
+      categories,
+      attributes,
+      new InMemoryCompatibilityRepository("catalogo-test"),
+    );
     const stored = await plain.create(alta());
     const gated = new GatedCategoryRepository(categories);
-    const commands = new ArticleCommands(articles, gated, attributes);
+    const commands = new ArticleCommands(
+      articles,
+      gated,
+      attributes,
+      new InMemoryCompatibilityRepository("catalogo-test"),
+    );
     const informados = [
       { attribute: "Marca", value: "Samsung" },
       { attribute: "Color", value: "Negro" },
@@ -2285,12 +2408,22 @@ describe("ArticleCommands: alta idempotente por contenido (S23)", () => {
 
   it("no lee los valores de la variante del llamador después de esperar a la categoría", async () => {
     const { articles, categories, attributes } = await scenario();
-    const plain = new ArticleCommands(articles, categories, attributes);
+    const plain = new ArticleCommands(
+      articles,
+      categories,
+      attributes,
+      new InMemoryCompatibilityRepository("catalogo-test"),
+    );
     const stored = await plain.create(
       altaConVariantes([{ sku: "SKU-M", values: [{ attribute: "Talle", value: "M" }] }]),
     );
     const gated = new GatedCategoryRepository(categories);
-    const commands = new ArticleCommands(articles, gated, attributes);
+    const commands = new ArticleCommands(
+      articles,
+      gated,
+      attributes,
+      new InMemoryCompatibilityRepository("catalogo-test"),
+    );
     const informada = {
       sku: "SKU-M",
       values: [{ attribute: "Talle", value: "L" }],
@@ -2315,6 +2448,7 @@ describe("ArticleCommands: alta idempotente por contenido (S23)", () => {
       new RacingArticleRepository(articles),
       categories,
       attributes,
+      new InMemoryCompatibilityRepository("catalogo-test"),
     );
     const input = altaConVariantes(variantesSinSku());
 
@@ -2348,7 +2482,12 @@ describe("ArticleCommands: la entrada de la actualización se copia antes de esp
     categories: InMemoryCategoryRepository,
     attributes: InMemoryAttributeRepository,
   ): Promise<Article> =>
-    new ArticleCommands(articles, categories, attributes).create({
+    new ArticleCommands(
+      articles,
+      categories,
+      attributes,
+      new InMemoryCompatibilityRepository("catalogo-test"),
+    ).create({
       id: "p-1",
       name: "iPhone 14",
       categoryId: CELULARES,
@@ -2361,7 +2500,12 @@ describe("ArticleCommands: la entrada de la actualización se copia antes de esp
     categories: InMemoryCategoryRepository,
     attributes: InMemoryAttributeRepository,
   ): Promise<Article> =>
-    new ArticleCommands(articles, categories, attributes).create({
+    new ArticleCommands(
+      articles,
+      categories,
+      attributes,
+      new InMemoryCompatibilityRepository("catalogo-test"),
+    ).create({
       id: "p-1",
       name: "Remera",
       categoryId: ROPA,
@@ -2373,7 +2517,12 @@ describe("ArticleCommands: la entrada de la actualización se copia antes de esp
     const { articles, categories, attributes } = await scenario();
     const stored = await celular(articles, categories, attributes);
     const gated = new GatedArticleRepository(articles);
-    const commands = new ArticleCommands(gated, categories, attributes);
+    const commands = new ArticleCommands(
+      gated,
+      categories,
+      attributes,
+      new InMemoryCompatibilityRepository("catalogo-test"),
+    );
     const informados = [
       { attribute: "Marca", value: "Samsung" },
       { attribute: "Color", value: "Blanco" },
@@ -2405,7 +2554,12 @@ describe("ArticleCommands: la entrada de la actualización se copia antes de esp
     const { articles, categories, attributes } = await scenario();
     const stored = await remera(articles, categories, attributes);
     const gated = new GatedCategoryRepository(categories);
-    const commands = new ArticleCommands(articles, gated, attributes);
+    const commands = new ArticleCommands(
+      articles,
+      gated,
+      attributes,
+      new InMemoryCompatibilityRepository("catalogo-test"),
+    );
     const informada = {
       sku: "SKU-L",
       values: [{ attribute: "Talle", value: "L" }],

@@ -10,6 +10,8 @@ import InMemoryCategoryRepository from "../../../../src/infrastructure/inMemoryC
 interface Seed {
   id: string;
   name: string;
+  parentId?: string;
+  attributes?: readonly string[];
 }
 
 /** El adaptador real y las categorías que ya viven en él. */
@@ -20,8 +22,13 @@ interface Scenario {
 }
 
 const scenario = async (seeds: readonly Seed[]): Promise<Scenario> => {
-  const repository = new InMemoryCategoryRepository();
-  const categories = seeds.map((seed) => new Category(seed.id, seed.name));
+  const repository = new InMemoryCategoryRepository("catalogo-test");
+  const categories = seeds.map(
+    (seed) =>
+      new Category(seed.id, seed.name, seed.attributes ?? [], {
+        parentId: seed.parentId ?? null,
+      }),
+  );
 
   for (const category of categories) {
     await repository.save(category);
@@ -194,7 +201,187 @@ describe("CategoryQueries", () => {
 
     expect(idsOf(second)).toEqual(idsOf(first));
     for (const category of categories) {
-      expect(await repository.findById(category.id)).toBe(category);
+      const stored = await repository.findById(category.id);
+      expect(stored?.name).toBe(category.name);
+      expect(stored?.attributeIds).toEqual(category.attributeIds);
+    }
+  });
+
+  it("filtra solo las hijas directas de una categoría", async () => {
+    const { queries } = await scenario([
+      { id: "cat-1", name: "Dispositivos" },
+      { id: "cat-2", name: "Pantallas", parentId: "cat-1" },
+      { id: "cat-3", name: "Auriculares", parentId: "cat-1" },
+      { id: "cat-4", name: "Pantallas táctiles", parentId: "cat-2" },
+    ]);
+
+    const result = await queries.search({ parentId: "cat-1" });
+
+    expect(idsOf(result)).toEqual(["cat-3", "cat-2"]);
+    expect(result.total).toBe(2);
+  });
+
+  it("con parentId null devuelve solo las raíces", async () => {
+    const { queries } = await scenario([
+      { id: "cat-1", name: "Dispositivos" },
+      { id: "cat-2", name: "Pantallas", parentId: "cat-1" },
+      { id: "cat-3", name: "Carnes" },
+    ]);
+
+    const result = await queries.search({ parentId: null });
+
+    expect(idsOf(result)).toEqual(["cat-3", "cat-1"]);
+    expect(result.total).toBe(2);
+  });
+
+  it("combina parentId con text y devuelve una ventana vacía si no hay coincidencias", async () => {
+    const { queries } = await scenario([
+      { id: "cat-1", name: "Dispositivos" },
+      { id: "cat-2", name: "Celulares", parentId: "cat-1" },
+      { id: "cat-3", name: "Carnes", parentId: "cat-1" },
+    ]);
+
+    const result = await queries.search({ parentId: "cat-1", text: "celu" });
+
+    expect(idsOf(result)).toEqual(["cat-2"]);
+    expect(result.total).toBe(1);
+  });
+
+  it("devuelve las categorías encontradas con su lista efectiva", async () => {
+    const { queries } = await scenario([
+      { id: "cat-1", name: "Dispositivos", attributes: ["a-marca"] },
+      { id: "cat-2", name: "Pantallas", parentId: "cat-1", attributes: ["a-pulgada"] },
+    ]);
+
+    const result = await queries.search({ parentId: "cat-1" });
+
+    expect(result.items[0]?.attributeIds).toEqual(["a-marca", "a-pulgada"]);
+    expect(result.items[0]?.ownAttributeIds).toEqual(["a-pulgada"]);
+  });
+
+  it("un parentId inexistente devuelve ventana vacía con total 0", async () => {
+    const { queries } = await scenario([{ id: "cat-1", name: "Dispositivos" }]);
+
+    const result = await queries.search({ parentId: "cat-fantasma" });
+
+    expect(result.items).toEqual([]);
+    expect(result.total).toBe(0);
+  });
+});
+
+describe("CategoryQueries: jerarquía anidada (S14)", () => {
+  it("sin rootId devuelve el bosque completo con los descendientes anidados", async () => {
+    const { queries } = await scenario([
+      { id: "cat-disp", name: "Dispositivos" },
+      { id: "cat-pant", name: "Pantallas", parentId: "cat-disp" },
+      { id: "cat-tact", name: "Pantallas táctiles", parentId: "cat-pant" },
+      { id: "cat-auri", name: "Auriculares", parentId: "cat-disp" },
+      { id: "cat-carnes", name: "Carnes" },
+    ]);
+
+    const forest = await queries.hierarchy();
+
+    expect(forest.map((node) => node.category.id)).toEqual(["cat-carnes", "cat-disp"]);
+    expect(forest[1]?.children.map((node) => node.category.id)).toEqual(["cat-auri", "cat-pant"]);
+    expect(forest[1]?.children[1]?.children.map((node) => node.category.id)).toEqual(["cat-tact"]);
+    expect(forest[1]?.children[1]?.children[0]?.children).toEqual([]);
+  });
+
+  it("ordena raíces y hermanas por nombre plegado y desempata por id", async () => {
+    const { queries } = await scenario([
+      { id: "cat-raiz", name: "Dispositivos" },
+      { id: "cat-b", name: "ÁRBOL", parentId: "cat-raiz" },
+      { id: "cat-a", name: "arbol", parentId: "cat-raiz" },
+      { id: "cat-c", name: "Banana", parentId: "cat-raiz" },
+      { id: "cat-z", name: "Zeta" },
+      { id: "cat-m", name: "Árbol" },
+    ]);
+
+    const forest = await queries.hierarchy();
+
+    expect(forest.map((node) => node.category.id)).toEqual(["cat-m", "cat-raiz", "cat-z"]);
+    expect(forest[1]?.children.map((node) => node.category.id)).toEqual([
+      "cat-a",
+      "cat-b",
+      "cat-c",
+    ]);
+  });
+
+  it("resuelve los atributos efectivos y propios de las categorías anidadas", async () => {
+    const { queries } = await scenario([
+      { id: "cat-disp", name: "Dispositivos", attributes: ["a-marca"] },
+      {
+        id: "cat-pant",
+        name: "Pantallas",
+        parentId: "cat-disp",
+        attributes: ["a-pulgada"],
+      },
+      {
+        id: "cat-tact",
+        name: "Pantallas táctiles",
+        parentId: "cat-pant",
+        attributes: ["a-tactil"],
+      },
+    ]);
+
+    const forest = await queries.hierarchy();
+    const tactil = forest[0]?.children[0]?.children[0]?.category;
+
+    expect(tactil?.parentId).toBe("cat-pant");
+    expect(tactil?.ownAttributeIds).toEqual(["a-tactil"]);
+    expect(tactil?.attributeIds).toEqual(["a-marca", "a-pulgada", "a-tactil"]);
+  });
+
+  it("con rootId devuelve el subárbol en un único nodo raíz", async () => {
+    const { queries } = await scenario([
+      { id: "cat-disp", name: "Dispositivos" },
+      { id: "cat-pant", name: "Pantallas", parentId: "cat-disp" },
+      { id: "cat-tact", name: "Pantallas táctiles", parentId: "cat-pant" },
+      { id: "cat-auri", name: "Auriculares", parentId: "cat-disp" },
+    ]);
+
+    const subtree = await queries.hierarchy({ rootId: "cat-pant" });
+
+    expect(subtree.map((node) => node.category.id)).toEqual(["cat-pant"]);
+    expect(subtree[0]?.children.map((node) => node.category.id)).toEqual(["cat-tact"]);
+  });
+
+  it("un rootId inexistente devuelve una lista vacía", async () => {
+    const { queries } = await scenario([{ id: "cat-1", name: "Dispositivos" }]);
+
+    expect(await queries.hierarchy({ rootId: "cat-fantasma" })).toEqual([]);
+  });
+
+  it("no muta el repositorio: las categorías siguen siendo las mismas", async () => {
+    const { repository, queries, categories } = await scenario([
+      { id: "cat-disp", name: "Dispositivos", attributes: ["a-marca"] },
+      {
+        id: "cat-pant",
+        name: "Pantallas",
+        parentId: "cat-disp",
+        attributes: ["a-pulgada"],
+      },
+    ]);
+
+    const before = await Promise.all(
+      categories.map((category) => repository.findById(category.id)),
+    );
+    const first = await queries.hierarchy();
+    const second = await queries.hierarchy();
+    const subtree = await queries.hierarchy({ rootId: "cat-pant" });
+
+    expect(second).toEqual(first);
+    expect(subtree).toHaveLength(1);
+    for (const [index, category] of categories.entries()) {
+      const stored = await repository.findById(category.id);
+      const previous = before[index];
+
+      expect(stored?.name).toBe(category.name);
+      expect(stored?.name).toBe(previous?.name);
+      expect(stored?.parentId).toBe(category.parentId);
+      expect(stored?.parentId).toBe(previous?.parentId);
+      expect(stored?.attributeIds).toEqual(previous?.attributeIds);
+      expect(stored?.ownAttributeIds).toEqual(previous?.ownAttributeIds);
     }
   });
 });

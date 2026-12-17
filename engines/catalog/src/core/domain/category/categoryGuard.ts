@@ -15,6 +15,12 @@ export default class CategoryGuard {
     }
   }
 
+  static validParentId(parentId: string | null): void {
+    if (parentId !== null && (typeof parentId !== "string" || parentId.trim() === "")) {
+      throw new InvalidCategoryError("el padre no puede estar vacío");
+    }
+  }
+
   static validAttributeIds(attributeIds: readonly string[]): void {
     for (const attributeId of attributeIds) {
       if (attributeId.trim() === "") {

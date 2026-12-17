@@ -4,8 +4,8 @@
  * PostgreSQL no dice cuál referencia se rompió en el mensaje: lo dice en `code`.
  * La traducción a un error técnico legible la hace cada adaptador, porque sólo él
  * sabe, por la operación que estaba corriendo, qué referencia es cuál: guardar una
- * categoría rompe la del atributo que declara, quitarla rompe la del artículo que
- * la usa.
+ * categoría rompe la del atributo que declara —o la de su padre, si la jerarquía
+ * cambió en el medio—, quitarla rompe la del artículo que la usa o la de sus hijas.
  */
 const foreignKeyViolation = (error: unknown): boolean => {
   if (typeof error !== "object" || error === null) {

@@ -10,6 +10,7 @@ import type ArticleRepository from "../../../../src/core/domain/article/articleR
 import type { ArticleState } from "../../../../src/core/domain/article/articleRepository.js";
 import Category from "../../../../src/core/domain/category/category.js";
 import InMemoryArticleRepository from "../../../../src/infrastructure/inMemoryArticleRepository.js";
+import InMemoryCategoryRepository from "../../../../src/infrastructure/inMemoryCategoryRepository.js";
 import InMemoryCompatibilityRepository from "../../../../src/infrastructure/inMemoryCompatibilityRepository.js";
 
 /** La categoría de los artículos de prueba: la búsqueda no la mira. */
@@ -60,6 +61,10 @@ class RecordingArticleRepository implements ArticleRepository {
     return this.inner.findById(id);
   }
 
+  async findByIds(ids: readonly string[]): Promise<readonly Article[]> {
+    return this.inner.findByIds(ids);
+  }
+
   async stateOf(id: string): Promise<ArticleState | null> {
     return this.inner.stateOf(id);
   }
@@ -95,7 +100,7 @@ interface Scenario {
 
 /** Arma el motor sobre el adaptador real. */
 const scenarioWith = async (seeds: readonly Article[]): Promise<Scenario> => {
-  const inner = new InMemoryArticleRepository();
+  const inner = new InMemoryArticleRepository("catalogo-test");
 
   for (const article of seeds) {
     await inner.insert(article);
@@ -105,7 +110,12 @@ const scenarioWith = async (seeds: readonly Article[]): Promise<Scenario> => {
 
   return {
     repository,
-    queries: new ArticleQueries(repository, new InMemoryCompatibilityRepository()),
+    // Sin `categoryId` en el pedido el puerto de categorías no se lee (S12).
+    queries: new ArticleQueries(
+      repository,
+      new InMemoryCompatibilityRepository("catalogo-test"),
+      new InMemoryCategoryRepository("catalogo-test"),
+    ),
   };
 };
 

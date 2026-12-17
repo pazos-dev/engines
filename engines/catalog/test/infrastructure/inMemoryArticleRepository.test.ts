@@ -38,7 +38,7 @@ const articleConSku = (id: string, name: string, sku: string): Article =>
 
 /** Guarda los artículos dados y devuelve el adaptador real ya cargado. */
 const repositoryWith = async (articles: readonly Article[]): Promise<InMemoryArticleRepository> => {
-  const repository = new InMemoryArticleRepository();
+  const repository = new InMemoryArticleRepository("catalogo-test");
 
   for (const article of articles) {
     await repository.insert(article);
@@ -68,7 +68,7 @@ const idsOf = (page: Awaited<ReturnType<InMemoryArticleRepository["search"]>>): 
 
 describe("InMemoryArticleRepository", () => {
   it("guarda y encuentra un artículo por id", async () => {
-    const repository = new InMemoryArticleRepository();
+    const repository = new InMemoryArticleRepository("catalogo-test");
     const article = articleOf("p-1", "iPhone 14");
 
     await repository.insert(article);
@@ -77,7 +77,7 @@ describe("InMemoryArticleRepository", () => {
   });
 
   it("devuelve null cuando no lo tiene", async () => {
-    expect(await new InMemoryArticleRepository().findById("p-1")).toBeNull();
+    expect(await new InMemoryArticleRepository("catalogo-test").findById("p-1")).toBeNull();
   });
 
   it("encuentra el artículo que tiene ese sku en una variante", async () => {
@@ -96,7 +96,7 @@ describe("InMemoryArticleRepository", () => {
   });
 
   it("reemplaza el artículo que ya tenía ese id", async () => {
-    const repository = new InMemoryArticleRepository();
+    const repository = new InMemoryArticleRepository("catalogo-test");
     await repository.insert(articleOf("p-1", "iPhone 14"));
 
     const updated = articleOf("p-1", "iPhone 15");
@@ -106,7 +106,7 @@ describe("InMemoryArticleRepository", () => {
   });
 
   it("deja de encontrar el artículo eliminado", async () => {
-    const repository = new InMemoryArticleRepository();
+    const repository = new InMemoryArticleRepository("catalogo-test");
     await repository.insert(articleOf("p-1", "iPhone 14"));
 
     await repository.remove("p-1");
@@ -115,7 +115,7 @@ describe("InMemoryArticleRepository", () => {
   });
 
   it("no falla al eliminar un artículo que no tiene", async () => {
-    const repository = new InMemoryArticleRepository();
+    const repository = new InMemoryArticleRepository("catalogo-test");
 
     await expect(repository.remove("p-9")).resolves.toBeUndefined();
     expect(await repository.findById("p-9")).toBeNull();
@@ -242,7 +242,7 @@ describe("InMemoryArticleRepository", () => {
   });
 
   it("informa catalogTotal cero con el almacén vacío", async () => {
-    const page = await new InMemoryArticleRepository().search({
+    const page = await new InMemoryArticleRepository("catalogo-test").search({
       offset: 0,
       limit: 20,
     });
@@ -283,7 +283,7 @@ describe("InMemoryArticleRepository: unicidad de sku (S21)", () => {
   });
 
   it("acepta volver a guardar el artículo con sus propios skus", async () => {
-    const repository = new InMemoryArticleRepository();
+    const repository = new InMemoryArticleRepository("catalogo-test");
     await repository.insert(articleConSku("p-1", "iPhone 14", "SKU-1"));
 
     const updated = articleConSku("p-1", "iPhone 15", "SKU-1");
@@ -294,7 +294,7 @@ describe("InMemoryArticleRepository: unicidad de sku (S21)", () => {
   });
 
   it("libera al guardar los skus que el artículo dejó de usar", async () => {
-    const repository = new InMemoryArticleRepository();
+    const repository = new InMemoryArticleRepository("catalogo-test");
     await repository.insert(articleConSku("p-1", "iPhone 14", "SKU-1"));
     await repository.update(articleConSku("p-1", "iPhone 15", "SKU-2"), 1);
 
@@ -460,7 +460,7 @@ describe("InMemoryArticleRepository: el rechazo no toca el índice", () => {
 
 describe("InMemoryArticleRepository: revisión por artículo (S2-S4, S6)", () => {
   it("guarda la revisión 1 en el alta y la sube a 2 en la actualización", async () => {
-    const repository = new InMemoryArticleRepository();
+    const repository = new InMemoryArticleRepository("catalogo-test");
     await repository.insert(articleConSku("p-1", "iPhone 14", "SKU-1"));
 
     expect((await repository.stateOf("p-1"))?.revision).toBe(1);
@@ -533,5 +533,153 @@ describe("InMemoryArticleRepository: revisión por artículo (S2-S4, S6)", () =>
     });
     expect((await repository.findByVariantSku("SKU-1"))?.id).toBe("p-1");
     expect((await repository.findByVariantSku("SKU-2"))?.id).toBe("p-2");
+  });
+});
+
+/** Un artículo de la categoría pedida: el filtro por subárbol sólo mira el id. */
+const articleInCategory = (id: string, name: string, categoryId: string): Article =>
+  new Article({
+    id,
+    name,
+    category: new Category(categoryId, categoryId, []),
+    attributes: [],
+    values: [],
+    variants: varianteBase(name, `SKU-${id}`),
+  });
+
+describe("InMemoryArticleRepository: filtro por pertenencia de categoría (S12)", () => {
+  /**
+   * Un artículo por rama: la lista de categorías llega ya resuelta por la
+   * aplicación, así que el adaptador sólo compara ids y no conoce el árbol.
+   */
+  const branches = async (): Promise<InMemoryArticleRepository> =>
+    repositoryWith([
+      articleInCategory("p-disp", "Dispositivo", "cat-disp"),
+      articleInCategory("p-pant", "Pantalla", "cat-pant"),
+      articleInCategory("p-tact", "Táctil", "cat-tact"),
+      articleInCategory("p-otro", "Otro", "cat-otros"),
+    ]);
+
+  it("devuelve sólo los artículos cuya categoría está en la lista", async () => {
+    const repository = await branches();
+
+    const page = await repository.search({
+      categoryIds: ["cat-disp", "cat-pant", "cat-tact"],
+      offset: 0,
+      limit: 20,
+      counts: "exact",
+    });
+
+    expect(idsOf(page)).toEqual(["p-disp", "p-pant", "p-tact"]);
+    expect(page.total).toBe(3);
+    // El catálogo completo no es el filtro: `catalogTotal` sigue contando todo (S7).
+    expect(page.catalogTotal).toBe(4);
+  });
+
+  it("cuenta el filtro completo y no la ventana", async () => {
+    const repository = await branches();
+
+    const page = await repository.search({
+      categoryIds: ["cat-disp", "cat-pant", "cat-tact"],
+      offset: 1,
+      limit: 1,
+      counts: "exact",
+    });
+
+    expect(idsOf(page)).toEqual(["p-pant"]);
+    expect(page.total).toBe(3);
+    expect(page.catalogTotal).toBe(4);
+  });
+
+  it("un arreglo vacío no devuelve ningún artículo y deja el total en cero", async () => {
+    const repository = await branches();
+
+    const page = await repository.search({ categoryIds: [], offset: 0, limit: 20 });
+
+    expect(page.items).toEqual([]);
+    expect(page.total).toBe(0);
+    expect(page.catalogTotal).toBe(4);
+  });
+
+  it("sin categoryIds no filtra: el comportamiento de antes sigue igual", async () => {
+    const repository = await branches();
+
+    const page = await repository.search({ offset: 0, limit: 20 });
+
+    expect(idsOf(page)).toEqual(["p-disp", "p-otro", "p-pant", "p-tact"]);
+    expect(page.total).toBe(4);
+  });
+
+  it("combina la pertenencia con el texto de la búsqueda", async () => {
+    const repository = await branches();
+
+    const inside = await repository.search({
+      text: "pant",
+      categoryIds: ["cat-disp", "cat-pant", "cat-tact"],
+      offset: 0,
+      limit: 20,
+    });
+    const outside = await repository.search({
+      text: "otro",
+      categoryIds: ["cat-disp", "cat-pant", "cat-tact"],
+      offset: 0,
+      limit: 20,
+    });
+
+    expect(idsOf(inside)).toEqual(["p-pant"]);
+    expect(inside.total).toBe(1);
+    expect(outside.items).toEqual([]);
+    expect(outside.total).toBe(0);
+  });
+
+  it("pagina con el cursor sin salir de la lista de categorías", async () => {
+    const repository = await branches();
+    const categoryIds = ["cat-disp", "cat-pant", "cat-tact"];
+
+    const first = await repository.search({ categoryIds, offset: 0, limit: 2 });
+    const second = await repository.search({
+      categoryIds,
+      offset: 0,
+      limit: 2,
+      cursor: { matchScore: null, nameFolded: "pantalla", id: "p-pant" },
+    });
+
+    expect(idsOf(first)).toEqual(["p-disp", "p-pant"]);
+    expect(first.nextCursor).not.toBeNull();
+    // La posición del cursor sigue por nombre e id sobre el subconjunto filtrado.
+    expect(idsOf(second)).toEqual(["p-tact"]);
+    expect(second.nextCursor).toBeNull();
+  });
+});
+
+describe("InMemoryArticleRepository: findByIds", () => {
+  it("devuelve los existentes en el orden pedido y deja afuera un id ausente en el medio", async () => {
+    const first = articleOf("p-1", "iPhone 14");
+    const second = articleOf("p-2", "iPhone 15");
+    const third = articleOf("p-3", "iPhone 16");
+    const repository = await repositoryWith([first, second, third]);
+
+    const found = await repository.findByIds(["p-3", "p-9", "p-1"]);
+
+    expect(found.map((article) => article.id)).toEqual(["p-3", "p-1"]);
+    expect(found[0]).toBe(third);
+    expect(found[1]).toBe(first);
+  });
+
+  it("devuelve una lista vacía para una lista vacía", async () => {
+    const repository = await repositoryWith([articleOf("p-1", "iPhone 14")]);
+
+    expect(await repository.findByIds([])).toEqual([]);
+  });
+
+  it("devuelve una sola vez el artículo de un id repetido", async () => {
+    const first = articleOf("p-1", "iPhone 14");
+    const second = articleOf("p-2", "iPhone 15");
+    const repository = await repositoryWith([first, second]);
+
+    const found = await repository.findByIds(["p-2", "p-1", "p-2"]);
+
+    expect(found.map((article) => article.id)).toEqual(["p-2", "p-1"]);
+    expect(found).toHaveLength(2);
   });
 });

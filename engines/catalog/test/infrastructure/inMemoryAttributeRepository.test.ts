@@ -5,7 +5,7 @@ import InMemoryAttributeRepository from "../../src/infrastructure/inMemoryAttrib
 
 describe("InMemoryAttributeRepository", () => {
   it("guarda y encuentra un atributo por id", async () => {
-    const repository = new InMemoryAttributeRepository();
+    const repository = new InMemoryAttributeRepository("catalogo-test");
     const attribute = new Attribute("at-1", "Marca");
 
     await repository.save(attribute);
@@ -14,11 +14,11 @@ describe("InMemoryAttributeRepository", () => {
   });
 
   it("devuelve null cuando no lo tiene", async () => {
-    expect(await new InMemoryAttributeRepository().findById("at-1")).toBeNull();
+    expect(await new InMemoryAttributeRepository("catalogo-test").findById("at-1")).toBeNull();
   });
 
   it("lista todos los atributos guardados", async () => {
-    const repository = new InMemoryAttributeRepository();
+    const repository = new InMemoryAttributeRepository("catalogo-test");
     await repository.save(new Attribute("at-1", "Marca"));
     await repository.save(new Attribute("at-2", "Color", true));
 
@@ -26,7 +26,7 @@ describe("InMemoryAttributeRepository", () => {
   });
 
   it("reemplaza el atributo que ya tenía ese id", async () => {
-    const repository = new InMemoryAttributeRepository();
+    const repository = new InMemoryAttributeRepository("catalogo-test");
     await repository.save(new Attribute("at-1", "Marca"));
 
     const updated = new Attribute("at-1", "Marca", true);
@@ -37,7 +37,7 @@ describe("InMemoryAttributeRepository", () => {
   });
 
   it("deja de encontrar el atributo eliminado", async () => {
-    const repository = new InMemoryAttributeRepository();
+    const repository = new InMemoryAttributeRepository("catalogo-test");
     await repository.save(new Attribute("at-1", "Marca"));
 
     await repository.remove("at-1");

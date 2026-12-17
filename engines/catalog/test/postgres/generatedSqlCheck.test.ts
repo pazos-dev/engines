@@ -22,6 +22,8 @@ const SOURCES = [
   "src/postgres/schemas/articles/indexes.sql",
   "src/postgres/schemas/compatibilities/tables.sql",
   "src/postgres/schemas/compatibilities/indexes.sql",
+  "src/postgres/schemas/services/tables.sql",
+  "src/postgres/schemas/services/indexes.sql",
 ];
 
 /**

@@ -183,6 +183,7 @@ describe("PostgresArticleRepository", () => {
         /select 1 from \w+\.articles/,
       ),
       harness.catalogName,
+      harness.companyId,
     );
 
     expect(await codeOf(late.insert(phone("p-a", "Celular A", "SKU-B")))).toBe(
@@ -206,6 +207,7 @@ describe("PostgresArticleRepository", () => {
         /not \(id = any/,
       ),
       harness.catalogName,
+      harness.companyId,
     );
 
     expect(await codeOf(late.insert(phone("p-a", "Celular A", "MISMO-SKU")))).toBe(
@@ -342,6 +344,7 @@ describe("PostgresArticleRepository", () => {
     const articles = Postgres.articles(
       racingPool(harness.pool, () => harness.articles.update(repainted(), 1)),
       harness.catalogName,
+      harness.companyId,
     );
 
     const found = await articles.findById("p-1");
@@ -357,6 +360,7 @@ describe("PostgresArticleRepository", () => {
     const articles = Postgres.articles(
       racingPool(harness.pool, () => harness.articles.update(repainted(), 1)),
       harness.catalogName,
+      harness.companyId,
     );
 
     const page = await articles.search({ offset: 0, limit: 10 });
@@ -727,9 +731,10 @@ describe("PostgresArticleRepository", () => {
       racingPool(
         harness.pool,
         () => harness.articles.update(renamed, 1),
-        /select article_id from \w+\.article_variants where sku/,
+        /select article_id from \w+\.article_variants/,
       ),
       harness.catalogName,
+      harness.companyId,
     );
 
     const found = await articles.findByVariantSku("REM-M");
@@ -749,6 +754,20 @@ describe("PostgresArticleRepository", () => {
 
     expect(variants.rowCount).toBe(0);
     expect(variantsValues.rowCount).toBe(0);
+  });
+
+  it("findByIds devuelve los existentes en el orden pedido y deja afuera los ausentes", async () => {
+    await harness.articles.insert(phone("p-1", "Bebida", "SKU-1"));
+    await harness.articles.insert(phone("p-2", "Aceite", "SKU-2"));
+
+    const found = await harness.articles.findByIds(["p-2", "p-9", "p-1"]);
+
+    expect(found.map((article) => article.id)).toEqual(["p-2", "p-1"]);
+    expect(found.map((article) => article.name)).toEqual(["Aceite", "Bebida"]);
+  });
+
+  it("findByIds devuelve una lista vacía para una lista vacía", async () => {
+    expect(await harness.articles.findByIds([])).toEqual([]);
   });
 
   it("no falla al quitar un artículo que no está", async () => {

@@ -13,6 +13,7 @@ import type ArticleRepository from "../../../../src/core/domain/article/articleR
 import type { ArticleState } from "../../../../src/core/domain/article/articleRepository.js";
 import Category from "../../../../src/core/domain/category/category.js";
 import InMemoryArticleRepository from "../../../../src/infrastructure/inMemoryArticleRepository.js";
+import InMemoryCategoryRepository from "../../../../src/infrastructure/inMemoryCategoryRepository.js";
 import InMemoryCompatibilityRepository from "../../../../src/infrastructure/inMemoryCompatibilityRepository.js";
 
 /** La categoría de los artículos de prueba: la búsqueda no la mira. */
@@ -24,6 +25,17 @@ const articleOf = (id: string, name: string): Article =>
     id,
     name,
     category: celulares,
+    attributes: [],
+    values: [],
+    variants: [{ id: `v-${id}`, name, sku: `SKU-${id}`, attributes: [] }],
+  });
+
+/** Un artículo de la categoría pedida: el filtro por subárbol sólo mira eso (S12). */
+const articleInCategory = (id: string, name: string, categoryId: string): Article =>
+  new Article({
+    id,
+    name,
+    category: new Category(categoryId, categoryId, []),
     attributes: [],
     values: [],
     variants: [{ id: `v-${id}`, name, sku: `SKU-${id}`, attributes: [] }],
@@ -46,6 +58,10 @@ class RecordingArticleRepository implements ArticleRepository {
 
   async findById(id: string): Promise<Article | null> {
     return this.inner.findById(id);
+  }
+
+  async findByIds(ids: readonly string[]): Promise<readonly Article[]> {
+    return this.inner.findByIds(ids);
   }
 
   async stateOf(id: string): Promise<ArticleState | null> {
@@ -107,7 +123,7 @@ const catalog = (): readonly Article[] => [
 
 /** El motor y el adaptador real, con la caché que se le pida. */
 const scenarioWith = async (cache?: ArticleSearchCountCache | null, ttlSeconds = 60) => {
-  const inner = new InMemoryArticleRepository();
+  const inner = new InMemoryArticleRepository("catalogo-test");
 
   for (const article of catalog()) {
     await inner.insert(article);
@@ -116,7 +132,9 @@ const scenarioWith = async (cache?: ArticleSearchCountCache | null, ttlSeconds =
   const repository = new RecordingArticleRepository(inner);
   const queries = new ArticleQueries(
     repository,
-    new InMemoryCompatibilityRepository(),
+    new InMemoryCompatibilityRepository("catalogo-test"),
+    // Sin `categoryId` en el pedido el puerto de categorías no se lee (S12).
+    new InMemoryCategoryRepository("catalogo-test"),
     // `undefined` deja la caché por omisión del motor; `null` la apaga (S8).
     cache === undefined ? undefined : cache === null ? null : { cache, ttlSeconds },
   );
@@ -265,6 +283,42 @@ describe("ArticleQueries: caché de conteos (S8)", () => {
 
     // Sin caché cada búsqueda cuenta: el motor no elige por su cuenta (S8).
     expect(repository.filters.map((filter) => filter.counts)).toEqual(["exact", "exact"]);
+  });
+
+  it("la clave incluye el filtro de categoría y no mezcla los totales", async () => {
+    const cache = new RecordingCountCache();
+    const categories = new InMemoryCategoryRepository("catalogo-test");
+
+    await categories.save(new Category("cat-a", "A", []));
+    await categories.save(new Category("cat-b", "B", []));
+
+    const inner = new InMemoryArticleRepository("catalogo-test");
+
+    await inner.insert(articleInCategory("p-1", "Disco A15", "cat-a"));
+    await inner.insert(articleInCategory("p-2", "Disco A02", "cat-b"));
+
+    const queries = new ArticleQueries(
+      inner,
+      new InMemoryCompatibilityRepository("catalogo-test"),
+      categories,
+      {
+        cache,
+        ttlSeconds: 60,
+      },
+    );
+
+    const all = await queries.search({ text: "dis", counts: "exact" });
+    const onlyA = await queries.search({ text: "dis", categoryId: "cat-a", counts: "exact" });
+    const onlyB = await queries.search({ text: "dis", categoryId: "cat-b", counts: "exact" });
+
+    expect(all.total).toBe(2);
+    expect(onlyA.total).toBe(1);
+    // Sin la categoría en la clave, la entrada de `cat-a` respondería por `cat-b`.
+    expect(onlyB.total).toBe(1);
+    expect(cache.writes).toHaveLength(3);
+    expect(new Set(cache.writes.map((write) => write.key)).size).toBe(3);
+    // La búsqueda sin filtro de categoría conserva la clave de siempre (S8).
+    expect(cache.writes[0]?.key).toBe("dis");
   });
 
   it("cachea la ventana y el cursor sin tocarlos", async () => {

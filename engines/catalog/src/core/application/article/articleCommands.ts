@@ -2,6 +2,7 @@ import type Attribute from "../../domain/attribute/attribute.js";
 import type AttributeRepository from "../../domain/attribute/attributeRepository.js";
 import type Category from "../../domain/category/category.js";
 import type CategoryRepository from "../../domain/category/categoryRepository.js";
+import type CompatibilityRepository from "../../domain/compatibility/compatibilityRepository.js";
 import Article, { type ArticleAttributeValue } from "../../domain/article/article.js";
 import type ArticleVariant from "../../domain/article/articleVariant.js";
 import type { ArticleVariantData } from "../../domain/article/articleVariant.js";
@@ -97,15 +98,18 @@ export default class ArticleCommands {
   private readonly _articleRepository: ArticleRepository;
   private readonly _categoryRepository: CategoryRepository;
   private readonly _attributeRepository: AttributeRepository;
+  private readonly _compatibilityRepository: CompatibilityRepository;
 
   constructor(
     articleRepository: ArticleRepository,
     categoryRepository: CategoryRepository,
     attributeRepository: AttributeRepository,
+    compatibilityRepository: CompatibilityRepository,
   ) {
     this._articleRepository = articleRepository;
     this._categoryRepository = categoryRepository;
     this._attributeRepository = attributeRepository;
+    this._compatibilityRepository = compatibilityRepository;
   }
 
   async create(input: CreateArticleInput): Promise<Article> {
@@ -276,6 +280,10 @@ export default class ArticleCommands {
 
   async remove(id: string): Promise<void> {
     await this.existing(id);
+    // Los enunciados de compatibilidad se van con el artículo: sin él no
+    // significan nada y quedarían contando en la búsqueda de compatibilidad.
+    // Van primero: si la baja del artículo falla, no queda un huérfano contado.
+    await this._compatibilityRepository.removeByArticleId(id);
     await this._articleRepository.remove(id);
   }
 

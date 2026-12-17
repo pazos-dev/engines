@@ -15,6 +15,13 @@ const tablesByDomain = {
   categories: ["categories", "category_attributes"],
   articles: ["articles", "article_values", "article_variants", "article_variant_values"],
   compatibilities: ["compatibilities", "compatibility_targets"],
+  services: [
+    "services",
+    "service_variants",
+    "service_variant_targets",
+    "service_spare_categories",
+    "service_spare_parts",
+  ],
 } as const;
 
 describe("Esquemas por dominio", () => {
@@ -40,6 +47,7 @@ describe("Esquemas por dominio", () => {
       schemaNameOf(harness.catalogName, "categories"),
       schemaNameOf(harness.catalogName, "articles"),
       schemaNameOf(harness.catalogName, "compatibilities"),
+      schemaNameOf(harness.catalogName, "services"),
     ]);
   });
 
@@ -67,6 +75,7 @@ describe("Esquemas por dominio", () => {
       categories: tablesByDomain.categories.toSorted(),
       articles: tablesByDomain.articles.toSorted(),
       compatibilities: tablesByDomain.compatibilities.toSorted(),
+      services: tablesByDomain.services.toSorted(),
     });
   });
 
@@ -88,6 +97,7 @@ describe("Esquemas por dominio", () => {
     const articles = schemaNameOf(harness.catalogName, "articles");
     const categories = schemaNameOf(harness.catalogName, "categories");
     const attributes = schemaNameOf(harness.catalogName, "attributes");
+    const services = schemaNameOf(harness.catalogName, "services");
 
     // "a" es NO ACTION: las dos sin cascada, para que la baja que dejaría un artículo
     // que no se puede reconstruir se rechace (S5).
@@ -96,12 +106,29 @@ describe("Esquemas por dominio", () => {
     expect(
       await deleteRuleOf(`${categories}.category_attributes`, `${attributes}.attributes`),
     ).toBe("a");
+
+    // El servicio se lee con su categoría, así que su baja se rechaza si la usan; los
+    // hijos del agregado caen con el servicio o con su variante.
+    expect(await deleteRuleOf(`${services}.services`, `${categories}.categories`)).toBe("a");
+
+    expect(await deleteRuleOf(`${services}.service_variants`, `${services}.services`)).toBe("c");
+
+    expect(
+      await deleteRuleOf(`${services}.service_variant_targets`, `${services}.service_variants`),
+    ).toBe("c");
+
+    expect(await deleteRuleOf(`${services}.service_spare_categories`, `${services}.services`)).toBe(
+      "c",
+    );
+
+    expect(await deleteRuleOf(`${services}.service_spare_parts`, `${services}.services`)).toBe("c");
   });
 
   it("lee y escribe a través de la puerta de entrada", async () => {
     const catalog = Catalog.open({
       connectionString: pgConnectionString(),
       catalogName: assertCatalogName(`catalog_test_entrada_${suffix()}`),
+      companyId: harness.companyId,
       poolSize: 2,
     });
 

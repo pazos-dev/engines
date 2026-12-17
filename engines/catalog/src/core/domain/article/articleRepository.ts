@@ -24,6 +24,14 @@ export default interface ArticleRepository {
   findById(id: string): Promise<Article | null>;
 
   /**
+   * Devuelve los artículos guardados con esos ids, sin repetir y en el orden pedido.
+   *
+   * Un id que no existe no es un error: queda afuera de la lista. Una lista vacía
+   * devuelve lista vacía. Es una sola lectura batch, no un `findById` por id.
+   */
+  findByIds(ids: readonly string[]): Promise<readonly Article[]>;
+
+  /**
    * El artículo guardado con su revisión, o `null`.
    *
    * La lee el que va a escribir, antes de mandar el `update`: la revisión es la

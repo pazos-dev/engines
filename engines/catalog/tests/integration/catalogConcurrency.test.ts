@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import Attribute from "../../src/core/domain/attribute/attribute.js";
 import Category from "../../src/core/domain/category/category.js";
 import { assertCatalogName, Catalog, PostgresConstraintError } from "../../src/postgres/index.js";
-import { pgConnectionString } from "./postgresHarness.js";
+import { pgConnectionString, TEST_COMPANY } from "./postgresHarness.js";
 
 /** Un sufijo propio: el catálogo de esta suite no se repite entre corridas. */
 const suffix = (): string => Math.random().toString(36).slice(2, 8).padEnd(6, "0");
@@ -13,6 +13,7 @@ const openCatalog = async (label: string): Promise<Catalog> => {
   const catalog = Catalog.open({
     connectionString: pgConnectionString(),
     catalogName: assertCatalogName(`catalog_test_concurrente_${label}_${suffix()}`),
+    companyId: TEST_COMPANY,
     poolSize: 2,
   });
 
@@ -113,6 +114,54 @@ describe("Dos transacciones concurrentes del mismo catálogo", () => {
       ).rejects.toThrow("corta");
 
       expect(catalog.pool.totalCount).toBe(catalog.pool.idleCount);
+    } finally {
+      await dropCatalog(catalog);
+      await catalog.close();
+    }
+  });
+
+  it("serializa dos reparentados que juntos cerrarían un ciclo", async () => {
+    const catalog = await openCatalog("ciclo");
+
+    try {
+      await catalog.categories().save(new Category("cat-a", "A"));
+      await catalog.categories().save(new Category("cat-b", "B"));
+
+      // Las dos transacciones se abren antes de escribir: la que llega segunda al lock
+      // de la jerarquía espera a que la primera commitee y recién entonces lee la
+      // cadena nueva, así que ve el ciclo que la otra acaba de dejar a medias (S5).
+      const ready = twoWayBarrier();
+
+      const reparent = (id: string, parentId: string): Promise<void> =>
+        catalog.transaction(async () => {
+          await ready();
+          await catalog.categories().save(new Category(id, id.toUpperCase(), [], { parentId }));
+        });
+
+      const results = await Promise.allSettled([
+        reparent("cat-a", "cat-b"),
+        reparent("cat-b", "cat-a"),
+      ]);
+
+      const rejected = results.filter((result) => result.status === "rejected");
+
+      expect(rejected.length).toBeGreaterThan(0);
+
+      for (const result of rejected) {
+        expect((result.reason as { code?: string }).code).toBe("CATEGORY_INVALID");
+      }
+
+      // El grafo guardado queda acíclico: subir por `parentId` siempre termina.
+      for (const id of ["cat-a", "cat-b"]) {
+        const seen = new Set<string>();
+        let current: string | null = id;
+
+        while (current !== null) {
+          expect(seen.has(current)).toBe(false);
+          seen.add(current);
+          current = (await catalog.categories().findById(current))?.parentId ?? null;
+        }
+      }
     } finally {
       await dropCatalog(catalog);
       await catalog.close();

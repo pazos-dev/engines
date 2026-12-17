@@ -12,7 +12,7 @@ import {
 import type CompatibilityRepository from "../../core/domain/compatibility/compatibilityRepository.js";
 import { assertSchemaName } from "../createSchema.js";
 import type { CatalogSchemas } from "../schemas/index.js";
-import type { SqlSession } from "../session.js";
+import type { CatalogSession } from "../session.js";
 import { PostgresConstraintError, uniqueViolation } from "../shared/index.js";
 import PostgresCompatibilityQueries, { pairKey } from "./queries.js";
 
@@ -60,7 +60,7 @@ export default class PostgresCompatibilityRepository implements CompatibilityRep
   private readonly own: string;
 
   constructor(
-    private readonly session: SqlSession,
+    private readonly session: CatalogSession,
     schemas: CatalogSchemas,
   ) {
     this.own = assertSchemaName(schemas.compatibilities);
@@ -68,29 +68,35 @@ export default class PostgresCompatibilityRepository implements CompatibilityRep
   }
 
   async findById(id: string): Promise<Compatibility | null> {
+    this.session.requireCompany();
     return this.queries.findById(id);
   }
 
   async findByArticleId(articleId: string): Promise<readonly Compatibility[]> {
+    this.session.requireCompany();
     return this.queries.findByArticleId(articleId);
   }
 
   async findMatching(values: readonly CompatibilityValue[]): Promise<readonly Compatibility[]> {
+    this.session.requireCompany();
     return this.queries.findMatching(values);
   }
 
   async insert(compatibility: Compatibility): Promise<void> {
+    const company = this.session.requireCompany().value;
+
     try {
       await this.session.transaction(async () => {
-        await this.ensureIsDeclarable(compatibility);
+        await this.ensureIsDeclarable(compatibility, company);
 
         const signature = signatureOf(compatibility);
 
         await this.session.query(
           `insert into ${this.own}.compatibilities
-           (id, article_id, effect, signature, signature_hash, target_count)
-         values ($1, $2, $3, $4::jsonb, $5, $6)`,
+           (company_id, id, article_id, effect, signature, signature_hash, target_count)
+         values ($1, $2, $3, $4, $5::jsonb, $6, $7)`,
           [
+            company,
             compatibility.id,
             compatibility.articleId,
             compatibility.effect,
@@ -100,7 +106,7 @@ export default class PostgresCompatibilityRepository implements CompatibilityRep
             compatibility.target.length,
           ],
         );
-        await this.writeTarget(compatibility);
+        await this.writeTarget(compatibility, company);
       });
     } catch (error) {
       throw this.translate(error, compatibility);
@@ -108,10 +114,12 @@ export default class PostgresCompatibilityRepository implements CompatibilityRep
   }
 
   async remove(id: string): Promise<void> {
+    const company = this.session.requireCompany().value;
+
     await this.session.transaction(async () => {
       const { rowCount } = await this.session.query(
-        `delete from ${this.own}.compatibilities where id = $1`,
-        [id],
+        `delete from ${this.own}.compatibilities where company_id = $1 and id = $2`,
+        [company, id],
       );
 
       if ((rowCount ?? 0) === 0) {
@@ -121,11 +129,14 @@ export default class PostgresCompatibilityRepository implements CompatibilityRep
   }
 
   async removeByArticleId(articleId: string): Promise<void> {
+    const company = this.session.requireCompany().value;
+
     // Sin error cuando el artículo no declaró nada: es la limpieza de una baja.
     await this.session.transaction(async () => {
-      await this.session.query(`delete from ${this.own}.compatibilities where article_id = $1`, [
-        articleId,
-      ]);
+      await this.session.query(
+        `delete from ${this.own}.compatibilities where company_id = $1 and article_id = $2`,
+        [company, articleId],
+      );
     });
   }
 
@@ -137,16 +148,16 @@ export default class PostgresCompatibilityRepository implements CompatibilityRep
    * y compara la firma completa, así que un choque de resumen no inventa un
    * duplicado ni deja pasar el de verdad.
    */
-  private async ensureIsDeclarable(compatibility: Compatibility): Promise<void> {
+  private async ensureIsDeclarable(compatibility: Compatibility, company: string): Promise<void> {
     const signature = signatureOf(compatibility);
     const { rows } = await this.session.query<{
       id: string;
       same_signature: boolean;
     }>(
-      `select id, signature = $2::jsonb as same_signature
+      `select id, signature = $3::jsonb as same_signature
          from ${this.own}.compatibilities
-        where id = $1 or signature_hash = $3`,
-      [compatibility.id, signature, hashOf(signature)],
+        where company_id = $1 and (id = $2 or signature_hash = $4)`,
+      [company, compatibility.id, signature, hashOf(signature)],
     );
 
     if (rows.some((row) => row.id === compatibility.id || row.same_signature)) {
@@ -164,18 +175,19 @@ export default class PostgresCompatibilityRepository implements CompatibilityRep
   }
 
   /** Guarda el objetivo con sus pares plegados, en el orden declarado. */
-  private async writeTarget(compatibility: Compatibility): Promise<void> {
+  private async writeTarget(compatibility: Compatibility, company: string): Promise<void> {
     if (compatibility.target.length === 0) {
       return;
     }
 
     await this.session.query(
       `insert into ${this.own}.compatibility_targets
-         (compatibility_id, position, attribute_id, value, value_folded)
-       select $1, (position - 1)::int, attribute_id, value, value_folded
-         from unnest($2::text[], $3::text[], $4::text[]) with ordinality
+         (company_id, compatibility_id, position, attribute_id, value, value_folded)
+       select $1, $2, (position - 1)::int, attribute_id, value, value_folded
+         from unnest($3::text[], $4::text[], $5::text[]) with ordinality
            as declared (attribute_id, value, value_folded, position)`,
       [
+        company,
         compatibility.id,
         compatibility.target.map((pair) => pair.attributeId),
         compatibility.target.map((pair) => pair.value),
