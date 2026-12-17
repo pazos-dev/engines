@@ -1,11 +1,7 @@
-import { formatScaledDecimal, DECIMAL_PATTERN, splitDecimalLiteral } from "./decimal-text.js";
-import { describeValue } from "./describe-value.js";
-import { MoneyError } from "./money-errors.js";
-import { requireRoundingMode, roundQuotient } from "./rounding.js";
-import type { RoundingMode } from "./rounding.js";
-
-const MAX_DECIMALS = 12;
-const MIN_SCALE = 0;
+import { describeValue, formatScaledDecimal, RoundingRules } from "../shared/index.js";
+import type { RoundingMode } from "../shared/index.js";
+import { MoneyError } from "../errors/index.js";
+import { DecimalRules, MAX_DECIMALS } from "./rules.js";
 
 /**
  * Decimal exacto inmutable con hasta 12 dígitos fraccionarios: coeficiente bigint y escala.
@@ -28,22 +24,9 @@ export class Decimal {
    * izquierda, exponentes, comas y más de 12 decimales.
    */
   static fromDecimal(text: string): Decimal {
-    if (typeof text !== "string" || !DECIMAL_PATTERN.test(text)) {
-      throw MoneyError.invalidDecimal(
-        `decimal ${describeValue(text)} must match ${DECIMAL_PATTERN.source}`,
-      );
-    }
+    const { coefficient, scale } = DecimalRules.literal(text);
 
-    const { negative, integerPart, fractionPart } = splitDecimalLiteral(text);
-    if (fractionPart.length > MAX_DECIMALS) {
-      throw MoneyError.invalidDecimal(
-        `decimal ${describeValue(text)} has more than ${MAX_DECIMALS} decimal places`,
-      );
-    }
-
-    const magnitude = BigInt(`${integerPart}${fractionPart}`);
-
-    return new Decimal(negative ? -magnitude : magnitude, fractionPart.length);
+    return new Decimal(coefficient, scale);
   }
 
   /** Coeficiente: el entero exacto formado por los dígitos significativos. */
@@ -92,8 +75,8 @@ export class Decimal {
    */
   divide(other: Decimal, targetScale: number, mode?: RoundingMode): Decimal {
     const right = requireDecimal(other);
-    const scale = requireTargetScale(targetScale);
-    const roundingMode = requireRoundingMode(mode);
+    const scale = DecimalRules.targetScale(targetScale);
+    const roundingMode = RoundingRules.mode(mode);
     if (right.#coefficient === 0n) {
       throw MoneyError.divisionByZero("a divisor cannot be zero");
     }
@@ -105,19 +88,19 @@ export class Decimal {
       denominator = -denominator;
     }
 
-    return new Decimal(roundQuotient(numerator, denominator, roundingMode), scale);
+    return new Decimal(RoundingRules.quotient(numerator, denominator, roundingMode), scale);
   }
 
   /** Redondea a `scale` decimales; agrandar la escala agrega ceros sin cambiar el valor. */
   round(scale: number, mode?: RoundingMode): Decimal {
-    const target = requireTargetScale(scale);
-    const roundingMode = requireRoundingMode(mode);
+    const target = DecimalRules.targetScale(scale);
+    const roundingMode = RoundingRules.mode(mode);
     if (target >= this.#scale) {
       return new Decimal(this.#coefficient * 10n ** BigInt(target - this.#scale), target);
     }
 
     const divisor = 10n ** BigInt(this.#scale - target);
-    return new Decimal(roundQuotient(this.#coefficient, divisor, roundingMode), target);
+    return new Decimal(RoundingRules.quotient(this.#coefficient, divisor, roundingMode), target);
   }
 
   negate(): Decimal {
@@ -160,18 +143,4 @@ function requireDecimal(value: unknown): Decimal {
     throw MoneyError.invalidDecimal(`expected a Decimal operand, received ${describeValue(value)}`);
   }
   return value;
-}
-
-function requireTargetScale(scale: unknown): number {
-  if (
-    typeof scale !== "number" ||
-    !Number.isInteger(scale) ||
-    scale < MIN_SCALE ||
-    scale > MAX_DECIMALS
-  ) {
-    throw MoneyError.invalidDecimal(
-      `scale ${describeValue(scale)} must be an integer between ${MIN_SCALE} and ${MAX_DECIMALS}`,
-    );
-  }
-  return scale;
 }

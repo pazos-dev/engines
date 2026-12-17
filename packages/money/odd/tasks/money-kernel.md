@@ -204,3 +204,17 @@ compra. El kernel es una librería pura sin dependencias runtime ni de Node/HTTP
   invocación. Verificación observada: `pnpm --filter @pazos-dev/money run build|typecheck|test` → 79
   tests, 79 pass, 0 fail; `oxlint packages/money` y `prettier --check` del paquete limpios; desde la
   raíz `pnpm check` (todos los motores, money 79/79), `pnpm lint` y `pnpm format:check` → exit 0.
+
+- **L6** — Reorganización por carpetas con patrón rules/guards (pedido del dueño, 2026-12-17, rama
+  `feat/money-kernel`): `src/` quedó dividido en `errors/`, `shared/`, `currency/`, `decimal/`,
+  `money/` y `exchange-rate/`, cada uno con su barril `index.ts`; la validación se extrajo a clases
+  de reglas estáticas (`CurrencyRules`, `DecimalRules`, `MoneyRules`, `ExchangeRateRules` y
+  `RoundingRules`) con constructor privado que validan y lanzan `MoneyError`, y los guards de
+  operando quedaron en su clase (`#compatibleMinorUnits` en `Money`, `requireDecimal` privado en
+  `decimal.ts`) para evitar ciclos. El catálogo ISO 4217 se movió a
+  `src/currency/currency-catalog.ts` y el script `sync:iso4217` apunta ahí. La superficie pública
+  del barril raíz y las claves del objeto `money` no cambiaron; los mensajes de error son idénticos.
+  Verificación observada: build, typecheck y test del paquete → 79 tests, 79 pass, 0 fail;
+  `oxlint packages/money`, `prettier --check` del paquete y `node --check` del generador limpios;
+  desde la raíz `pnpm check` (todos los motores, money 79/79), `pnpm lint` y `pnpm format:check`
+  → exit 0.

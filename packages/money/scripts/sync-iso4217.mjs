@@ -1,4 +1,4 @@
-// Regenera src/currency-catalog.ts desde la lista oficial ISO 4217.
+// Regenera src/currency/currency-catalog.ts desde la lista oficial ISO 4217.
 // Uso:
 //   pnpm sync:iso4217                        descarga la lista actual de SIX Group
 //   pnpm sync:iso4217 --input <archivo.xml>  usa una copia ya descargada
@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 const SOURCE_URL =
   "https://www.six-group.com/dam/download/financial-information/data-center/iso-currrency/lists/list-one.xml";
-const OUTPUT = fileURLToPath(new URL("../src/currency-catalog.ts", import.meta.url));
+const OUTPUT = fileURLToPath(new URL("../src/currency/currency-catalog.ts", import.meta.url));
 const NO_MINOR_UNIT = "N.A.";
 const NO_UNIVERSAL_CURRENCY = "No universal currency";
 const UNITS_PATTERN = /^(?:N\.A\.|[0-6])$/;

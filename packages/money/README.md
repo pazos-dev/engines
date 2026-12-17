@@ -130,6 +130,26 @@ estáticos (`MoneyError.invalidMoney(...)`, `MoneyError.invalidDecimal(...)`, et
 `INVALID_FACTOR` se conserva para el adaptador `MoneyFactor` de Contabilidad (T13); el kernel no
 exporta `MoneyFactor`.
 
+## Estructura
+
+`src/` agrupa por concepto, con un barril `index.ts` por carpeta y las reglas de validación en
+`rules.ts` junto a su value object:
+
+| Carpeta | Contenido |
+| --- | --- |
+| `src/currency/` | `Currency`, `CurrencyRules`, catálogo ISO 4217 generado y `CurrencyJSON`. |
+| `src/decimal/` | `Decimal` y `DecimalRules` (gramática y escala). |
+| `src/money/` | `Money`, `MoneyRules` y `MoneyJSON`. |
+| `src/exchange-rate/` | `ExchangeRate` y `ExchangeRateRules`. |
+| `src/errors/` | `MoneyError` con constructores con nombre y `MoneyErrorCode`. |
+| `src/shared/` | Helpers internos: gramática decimal, formato escalado, `RoundingRules` y descripción de valores. |
+| `src/kernel.ts` | Objeto congelado `money` que agrupa la superficie pública de valores. |
+
+Las reglas validan y fallan con el error del concepto; los value objects no mutan y los guards de
+operando viven dentro de su propia clase para no crear ciclos de imports. El barril raíz
+`src/index.ts` es la única superficie pública; los helpers de `shared` y las clases de reglas no se
+re-exportan desde la raíz.
+
 ## Desarrollo
 
 ```sh

@@ -1,10 +1,7 @@
-import { describeValue } from "./describe-value.js";
-import { Currency } from "./currency.js";
-import { Decimal } from "./decimal.js";
-import type { CurrencyJSON } from "./dto/currency-dto.js";
-import { MoneyError } from "./money-errors.js";
-
-const ZERO = Decimal.fromDecimal("0");
+import type { Currency } from "../currency/index.js";
+import type { CurrencyJSON } from "../currency/index.js";
+import type { Decimal } from "../decimal/index.js";
+import { ExchangeRateRules } from "./rules.js";
 
 /** Tasa serializada: ambas monedas y el factor decimal exacto como texto, nunca un número. */
 export interface ExchangeRateJSON {
@@ -43,19 +40,8 @@ export class ExchangeRate {
     readonly to: Currency;
     readonly factor: Decimal;
   }): ExchangeRate {
-    if (typeof input !== "object" || input === null) {
-      throw MoneyError.invalidExchangeRate(
-        `expected an input object, received ${describeValue(input)}`,
-      );
-    }
-
-    const from = requireCurrency(input.from, "from");
-    const to = requireCurrency(input.to, "to");
-    if (from.equals(to)) {
-      throw MoneyError.invalidExchangeRate(`${currencyText(from)} into itself converts nothing`);
-    }
-
-    return new ExchangeRate(from, to, requirePositiveFactor(input.factor, from, to));
+    const { from, to, factor } = ExchangeRateRules.input(input);
+    return new ExchangeRate(from, to, factor);
   }
 
   get from(): Currency {
@@ -84,32 +70,4 @@ export class ExchangeRate {
   toJSON(): ExchangeRateJSON {
     return { from: this.#from.toJSON(), to: this.#to.toJSON(), factor: this.#factor.toDecimal() };
   }
-}
-
-function requireCurrency(value: unknown, field: string): Currency {
-  if (!(value instanceof Currency)) {
-    throw MoneyError.invalidExchangeRate(
-      `${field} must be a Currency, received ${describeValue(value)}`,
-    );
-  }
-  return value;
-}
-
-/** Una tasa vale algo: cero y negativos se rechazan en vez de invertir un importe. */
-function requirePositiveFactor(value: unknown, from: Currency, to: Currency): Decimal {
-  if (!(value instanceof Decimal)) {
-    throw MoneyError.invalidExchangeRate(
-      `factor must be a Decimal, received ${describeValue(value)}`,
-    );
-  }
-  if (value.compare(ZERO) <= 0) {
-    throw MoneyError.invalidExchangeRate(
-      `factor ${value.toDecimal()} from ${currencyText(from)} to ${currencyText(to)} is not positive`,
-    );
-  }
-  return value;
-}
-
-function currencyText(currency: Currency): string {
-  return `${currency.code}/${currency.scale}`;
 }
