@@ -27,8 +27,9 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` hecho · `[!]` bloqueado.
 
 ## Próximo paso
 
-- **T1.1** · `feat(money): scaffold shared money kernel package` — Money kernel
-  (`packages/money/odd/tasks/money-kernel.md`).
+- **T13** · Contabilidad adopta el kernel Money — `engines/contability/odd/tasks/money-kernel-adoption.md`
+  (dependencia T1 cumplida). En paralelo queda disponible **T2** · Arquitectura transversal
+  (`docs/odd/tasks/arquitectura-transversal.md`).
 
 ## Orden por fases
 
@@ -56,7 +57,7 @@ ninguno.
 - [x] **T1.2** · `feat(money): add currency and iso 4217 catalog` — `Currency`, `MoneyError` y `currency-catalog.ts` extraídos, script `sync:iso4217` reubicado, DTO `CurrencyJSON`, tests IC01–IC12 y validaciones de `Currency`. — hecho 2026-12-17 · commit b44f011
 - [x] **T1.3** · `feat(money): add exact decimal arithmetic` — `MoneyError` (con `INVALID_DECIMAL`), `Decimal` completo y helper de redondeo compartido; tests de aritmética, redondeo, división, negativos, `bigint` grande y rechazos. — hecho 2026-12-17 · commit e028063
 - [x] **T1.4** · `feat(money): add exact money, rounding and exchange rate` — `Money` con `multiply(Decimal, modo?)`, `ExchangeRate` con `factor: Decimal`, DTO `MoneyJSON`, barril final (sin `MoneyFactor` en el kernel); tests M01–M15, RD01–RD20, regresiones y ExchangeRate. — hecho 2026-12-17 · commit b82a0fc
-- [~] **T1.5** · `docs(money): document kernel api and extracted rules` — README con API, invariantes, procedencia de la extracción, script del catálogo y verificación final de gates. — en curso 2026-12-17
+- [x] **T1.5** · `docs(money): document kernel api and extracted rules` — README con API, invariantes, procedencia de la extracción, script del catálogo y verificación final de gates. — hecho 2026-12-17 · commit 5d86d6a
 
 ## T2 · Arquitectura transversal — `docs/**`
 
