@@ -262,14 +262,22 @@ A port per aggregate. Every port ships an in-memory implementation under
   adapter keeps an `article → ids` index, a `pair → ids` index, a `signature → id`
   index for the duplicate and the set of empty targets, so no read walks the whole
   catalog.
-- `ServiceRepository` — `findById`, `findAll`, `save`, `remove`, `search`. `save`
-  is an upsert of the service with that id, with no optimistic revision, and
-  `remove` is idempotent: removing an absent id does not fail. `search` takes a
-  `ServiceFilter` — `text`, `categoryIds`, `includeGlobal`, `cursor` and `limit` —
-  and answers the page plus the `total` of the whole filter; the order is
-  `(nameFolded, id)`, `nextCursor` is `null` on the last page and otherwise an
-  opaque cursor with the position of the last delivered row. The in-memory adapter
-  `InMemoryServiceRepository` is exported from `catalog/in-memory`.
+- `ServiceRepository` — `findById`, `stateOf`, `findAll`, `insert`, `update`,
+  `remove`, `search`. Every stored service carries a **revision** of the whole
+  aggregate: `stateOf(id)` answers `ServiceState` (`{ service, revision }`) or
+  `null`, for whoever is about to write, while `findById` stays for readers.
+  `insert` stores a new service in revision 1 and refuses with
+  `SERVICE_ALREADY_EXISTS` when the id is already stored, without writing anything.
+  `update(service, expectedRevision)` demands the revision the writer read: an
+  absent id is `SERVICE_NOT_FOUND`, a stored revision that is not the expected one
+  is `SERVICE_STALE`, and with the revision up to date the service is stored in
+  `expectedRevision + 1` by compare-and-swap. `remove` is idempotent: removing an
+  absent id does not fail. `search` takes a `ServiceFilter` — `text`,
+  `categoryIds`, `includeGlobal`, `cursor` and `limit` — and answers the page plus
+  the `total` of the whole filter; the order is `(nameFolded, id)`, `nextCursor` is
+  `null` on the last page and otherwise an opaque cursor with the position of the
+  last delivered row. The in-memory adapter `InMemoryServiceRepository` is exported
+  from `catalog/in-memory`.
 
 A port returns promises: a real adapter (SQL, file, HTTP) does not answer on the
 spot, so every method is `await`ed.
@@ -425,7 +433,8 @@ to their parent and are deleted with it.
 The `services` schema keeps the aggregate in five tables: `services`,
 `service_variants`, `service_variant_targets`, `service_spare_categories` and
 `service_spare_parts`. `services` holds `id`, `name`, `name_folded`, nullable
-`category_id` and nullable `estimated_time_min`; `service_variants` holds its own
+`category_id`, nullable `estimated_time_min` and `revision` (`integer not null`);
+`service_variants` holds its own
 `id`, `service_id`, `position`, `name` and `estimated_time_min`, and each child
 list keeps its position. `service_variants.service_id` cascades from the service, and
 so do `service_variant_targets` from its variant and both spare lists from the
@@ -436,10 +445,13 @@ attribute id, and the child lists keep their declared order in `position`; the
 attribute, category and article ids inside those lists are text validated by the
 application, with no foreign key. `services_name_folded` indexes `(name_folded
 collate "C", id collate "C")` and `services_category` indexes `category_id`.
-`save` replaces the service row and rewrites every child list inside one
-transaction, so a rejection reverts all of it; `remove` deletes the service and its
-cascades. The adapter translates foreign-key and unique-constraint rejections to
-`PostgresConstraintError` with the driver error as `cause`. Search filters the
+`insert` writes the row in revision 1 and `update` runs the compare-and-swap
+(`where id = $1 and revision = $2`, setting `revision = revision + 1`), rewriting
+every child list inside the same transaction, so a rejection reverts all of it;
+`remove` deletes the service and its cascades. A `services_pkey` violation on
+`insert` is translated to `SERVICE_ALREADY_EXISTS` with the driver error as
+`cause`, and the other foreign-key and unique-constraint rejections become
+`PostgresConstraintError` with `cause`. Search filters the
 folded name with `strpos`, not `like`, so `%` and `_` are literal, and its keyset
 comparison pins `collate "C"` on the parameters, matching the index and the order.
 
@@ -757,30 +769,73 @@ written.
 `ServiceCommands` is the use-case layer for the service aggregate — create, update
 and remove — and receives `(serviceRepository, categoryRepository,
 attributeRepository, articleRepository)`. `create` takes an optional `id`; without
-it the engine generates one, and an explicit id that already exists throws
-`ServiceAlreadyExistsError` before anything is written. Unlike an article create,
-there is no retry-by-content idempotency for services: the same explicit id always
-fails with `SERVICE_ALREADY_EXISTS`. `update` keeps every omitted field and treats
+it the engine generates one and always inserts. With an explicit `id`, a create is
+idempotent by content: a retry of the same request — same name, category, estimated
+time, variants by target/name/time and the variant ids the caller informed, and
+spares in the same order — returns the stored service and writes nothing, while
+the same id with a different content fails with `ServiceAlreadyExistsError`
+(`SERVICE_ALREADY_EXISTS`) before writing. The comparison does not demand generated
+variant ids the caller did not inform. `update(id, input, { expectedRevision })`
+demands the revision the editor read; it keeps every omitted field and treats
 `null` as a value that clears `categoryId` or `estimatedTimeMin`; an informed
 `variants`, `spareCategoryIds` or `sparePartIds` replaces the whole list, and an
 empty list clears it. A variant informed without `id` gets a generated one on each
-call; an informed `id` is used as given. `remove` is `SERVICE_NOT_FOUND` when the id
-does not exist, and otherwise deletes it.
+call; an informed `id` is used as given. A stored revision that is not the expected
+one is not always a conflict: if the candidate rebuilt from the fresh snapshot
+equals the stored service, the same update already landed, so the command returns
+the stored service and writes nothing; otherwise it throws `ServiceStaleError`
+(`SERVICE_STALE`). `remove(id)` is `SERVICE_NOT_FOUND` when the id does not exist,
+and otherwise deletes it.
 
 Every reference is validated against the catalog with at most one read per port:
-the target category and `spareCategoryIds` share a single
-`categoryRepository.findAll()` (skipped when there is no target category and no
-spare category), the target attributes of every variant share one
-`attributeRepository.findAll()` (skipped when the service has no variants), and
-`sparePartIds` uses one `articleRepository.findByIds` call (skipped when empty). A
-missing category is `CATEGORY_NOT_FOUND`, a missing target attribute is
-`ATTRIBUTE_NOT_FOUND` and a missing extra article is `ARTICLE_NOT_FOUND`. The
+when the service has no `spareCategoryIds`, a non-null target category is checked
+with a single `categoryRepository.findById` (and if there is no target category and
+no spare category, categories are not read at all); when there are
+`spareCategoryIds`, a single `categoryRepository.findAll()` validates them together
+with the target category when it is not `null`. The target attributes of every
+variant share one `attributeRepository.findAll()` (skipped when the service has no
+variants), and `sparePartIds` uses one `articleRepository.findByIds` call (skipped
+when empty). A missing category is `CATEGORY_NOT_FOUND`, a missing target attribute
+is `ATTRIBUTE_NOT_FOUND` and a missing extra article is `ARTICLE_NOT_FOUND`. The
 aggregate is built — the single domain validation — before the commands write
 anything, and the input is copied before the first `await`, so a rejection leaves
-nothing half-written and a caller cannot mutate the request mid-flight. Services
-have no optimistic revision: `save` is an upsert and the last write wins. The read
-side lives in `ServiceQueries` (`search`, `offeredTo`, `resolveFor`, described
-under Queries).
+nothing half-written and a caller cannot mutate the request mid-flight. Like an
+article, a service carries an aggregate-wide revision: `update` compares the
+expected revision and writes in the same tick, so a concurrent writer cannot be
+lost. The read side lives in `ServiceQueries` (`search`, `offeredTo`, `resolveFor`,
+described under Queries).
+
+```ts
+import { ServiceCommands } from "catalog";
+import {
+  InMemoryArticleRepository,
+  InMemoryAttributeRepository,
+  InMemoryCategoryRepository,
+  InMemoryServiceRepository,
+} from "catalog/in-memory";
+
+const serviceRepository = new InMemoryServiceRepository();
+const serviceCommands = new ServiceCommands(
+  serviceRepository,
+  new InMemoryCategoryRepository(),
+  new InMemoryAttributeRepository(),
+  new InMemoryArticleRepository(),
+);
+
+await serviceCommands.create({ id: "s-screen", name: "Screen replacement" });
+
+// the editor reads the state — the service and its revision — and demands it
+const state = await serviceRepository.stateOf("s-screen");
+if (state !== null) {
+  await serviceCommands.update(
+    "s-screen",
+    { estimatedTimeMin: 45 },
+    { expectedRevision: state.revision },
+  );
+}
+
+await serviceCommands.remove("s-screen");
+```
 
 ### Contract with other engines
 
@@ -1154,6 +1209,7 @@ subclass with a stable `code`, and the message says what is wrong in Spanish.
 | `ArticleStaleError`                   | `ARTICLE_STALE`                | application |
 | `ServiceNotFoundError`                | `SERVICE_NOT_FOUND`            | application |
 | `ServiceAlreadyExistsError`           | `SERVICE_ALREADY_EXISTS`       | application |
+| `ServiceStaleError`                   | `SERVICE_STALE`                | application |
 | `AttributeNotFoundError`              | `ATTRIBUTE_NOT_FOUND`          | application |
 | `VariantNotFoundError`                | `VARIANT_NOT_FOUND`            | application |
 | `SkuAlreadyExistsError`               | `SKU_ALREADY_EXISTS`           | domain      |
@@ -1172,8 +1228,11 @@ category from itself or from a descendant (a cycle).
 blank category id, a non-integer or non-positive estimated time, a malformed target,
 an empty variant target, a repeated attribute in a target, two variants of one
 service with the same folded target in any order, and a blank entry in a spare id
-list (repeated ids are deduplicated keeping their first occurrence). `ServiceCommands`
-and `ServiceQueries` reuse the existing
+list (repeated ids are deduplicated keeping their first occurrence).
+`SERVICE_STALE` covers an update whose expected revision is no longer the stored
+one and whose candidate differs from what is stored; when the candidate matches,
+the command treats it as a retry and returns the stored service.
+`ServiceCommands` and `ServiceQueries` reuse the existing
 `CategoryNotFoundError` (`CATEGORY_NOT_FOUND`), `AttributeNotFoundError`
 (`ATTRIBUTE_NOT_FOUND`) and `ArticleNotFoundError` (`ARTICLE_NOT_FOUND`) from their
 own layers instead of defining duplicates.
@@ -1194,9 +1253,9 @@ its subclasses.
 | `PostgresTransactionCloseError`  | `POSTGRES_TRANSACTION_CLOSE`  | infrastructure |
 
 The business rejections the adapter throws while translating keep their own code
-—`ARTICLE_ALREADY_EXISTS`, `SKU_ALREADY_EXISTS`, `COMPATIBILITY_ALREADY_EXISTS`—
-and now carry the driver error as `cause` too, so a translation never loses the
-original.
+—`ARTICLE_ALREADY_EXISTS`, `SKU_ALREADY_EXISTS`, `COMPATIBILITY_ALREADY_EXISTS`,
+`SERVICE_ALREADY_EXISTS`— and now carry the driver error as `cause` too, so a
+translation never loses the original.
 
 The in-memory article adapter imports the two id errors from the application layer
 to throw them: the owner accepted that dependency rather than moving the classes

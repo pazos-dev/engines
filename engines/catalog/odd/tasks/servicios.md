@@ -59,6 +59,17 @@ cada tarea y `## Log` con la evidencia de verificación.**
   `ServiceVariant.estimatedTimeMin` son enteros positivos cuando se declaran y `null` (u omitidos)
   cuando no hay estimación. La variante sin estimación hereda la del servicio; si ninguno declara, el
   tiempo efectivo es `null`. El catálogo no aplica defaults inventados.
+- **S11** — Persistencia e idempotencia de servicios como en artículo: el almacén guarda una revisión
+  por servicio (`insert` en revisión 1, cada `update` guarda la siguiente y exige la revisión
+  esperada). El alta con id explícito es idempotente por contenido: un reintento idéntico devuelve lo
+  guardado sin escribir y solo un contenido distinto es `SERVICE_ALREADY_EXISTS`. Un reintento de la
+  misma actualización no es conflicto: con la revisión vencida se reconoce por contenido y devuelve lo
+  guardado sin escribir; una actualización distinta con revisión vencida es `SERVICE_STALE`.
+- **S12** — Revisión pragmática: los puertos y los contratos de lectura (filtro, página, cursor) viven
+  en `application`, no en `domain`; las reglas de negocio con nombre y las guardas se reutilizan sin
+  duplicar predicados; la solución es la más chica y los comentarios solo explican lo que el código no
+  dice. Los comandos (`create`, `update`, `remove`) y las consultas (`search`, `offeredTo`,
+  `resolveFor`) quedan completos y revisados.
 
 ## Tasks
 
@@ -77,6 +88,11 @@ cada tarea y `## Log` con la evidencia de verificación.**
 - **T5** · S1–S10 · inline · `docs(catalog): document services and work-order contract` — README
   (modelo, puertos, esquema, consultas, errores) y la nota de contrato con órdenes de trabajo y
   facturación (ids opacos y snapshot); verificación de gates — commit `2619a9b`.
+- **T6** · S11, S12 · inline · `refactor(catalog): apply pragmatic engineering to services` y
+  `feat(catalog): add service revision and idempotent writes` — capas, reglas/guardas, optimización,
+  persistencia con revisión, idempotencia de comandos, comentarios y docs actualizados — commits
+  `3aff78a` (T6a), `2a50972` (T6b), `8f37134` (fix de lint) y el commit de cierre
+  `docs(catalog): document service revision and idempotency`.
 
 ## Plan de implementación
 
@@ -293,3 +309,34 @@ aplicación, consultas, errores, contrato con pricing/órdenes de trabajo/invent
 Nota de revisión: el diff acumulado de la rama supera el slice de ~400 líneas (histórico de
 `feat/jerarquia-de-categorias` + baseline + T1–T5 + docs); sin push ni PR, la partición de entrega se
 decide al publicar.
+
+L15. Revisión del dueño (verbatim): "aver usa las skill de pragmatig progrmaing que ko la usas te
+metiiste comand y query en domain no paalicastw rule ni guar y no optimizaste. no veo persistencia ni
+idempocia revisa el codigo demaciados cometarios y loa comando solonesta create ko hay los demas
+comandos y reviaa las query tmabien". Decidido: T6 aplica la skill `pragmatic-engineering` sobre
+servicios — mueve puerto, filtro, página y cursor a `application/service` (el dominio queda puro),
+agrega `serviceRules.ts` y hace que las guardas y el agregado la reutilicen, optimiza (objetivo
+plegado precalculado en `ServiceVariant`, índices en memoria por nombre plegado y categoría,
+validación de categoría con `findById` cuando no hay categorías de repuesto), implementa persistencia
+con revisión e idempotencia como artículo (`SERVICE_STALE`, alta idempotente por contenido, reintento
+de actualización reconocido por contenido), recorta comentarios y revisa comandos y consultas. Esta
+corrección reemplaza la nota del plan «Sin revisión optimista (como categoría)».
+
+L16. T6 implementado y verificado: `3aff78a refactor(catalog): apply pragmatic engineering to services`
+(T6a: puerto/filtro/página/cursor movidos a `application/service`; `serviceRules.ts` reutilizado por
+`serviceGuard.ts`, `Service`, `ServiceVariant` y las consultas; objetivo plegado y firma precalculados
+en `ServiceVariant` con `matches`; `InMemoryServiceRepository` con clave plegada guardada e índice por
+categoría; `ServiceCommands` valida categoría con `findById` cuando no hay repuestos; comentarios
+recortados; 218 tests unitarios y 23 de integración verdes). `2a50972 feat(catalog): add service
+revision and idempotent writes` (T6b: puerto `ServiceRepository` con `ServiceState`, `stateOf`,
+`insert`, `update(service, expectedRevision)` y sin `save`; `ServiceStaleError` `SERVICE_STALE`; alta
+idempotente por contenido y reintento de actualización reconocido por contenido en
+`serviceIdempotency.ts`; adaptadores en memoria y Postgres con revisión y compare-and-swap; columna
+`revision integer not null` en `services` y SQL regenerado; 241 unitarios, 45 de integración y suite
+completa del catálogo 57 archivos / 853 tests verdes). `8f37134 fix(catalog): satisfy lint in service
+domain and idempotency tests` corrige dos hallazgos de oxlint (`consistent-type-imports` en
+`service.ts` y `no-shadow` en `serviceIdempotency.test.ts`) tras los cuales `pnpm lint` queda en 0
+errores, con tests focales (125) y typecheck verdes. Gates de la raíz sobre el árbol final: `pnpm
+check` verde (57 archivos / 853 tests en catálogo y el resto de los motores), `pnpm lint` verde y
+`pnpm format:check` verde. `README.md` actualizado con revisión, idempotencia, `SERVICE_STALE`,
+validación de categorías y compare-and-swap de Postgres.
