@@ -11,7 +11,7 @@ import Category from "../../core/domain/category/category.js";
 import { ordersByMatchScore, searchTokens } from "../../core/domain/shared/searchTokens.js";
 import { assertSchemaName } from "../createSchema.js";
 import type { CatalogSchemas } from "../schemas/index.js";
-import { inSnapshot, type SqlSession } from "../session.js";
+import { inSnapshot, type CatalogSession } from "../session.js";
 import { groupRows, PostgresStoreInconsistentError } from "../shared/index.js";
 
 /** La fila del artículo: sus datos fijos y la revisión guardada (S6). */
@@ -101,8 +101,8 @@ const likePatternOf = (token: string): string =>
  * categoría ausente: el esquema rechaza la baja que la dejaría así (S13), y la
  * comprobación de `rebuild` queda como red, no como sostén.
  *
- * Cada sentencia nombra el esquema de su dominio —el del artículo, el de la categoría o
- * el del atributo—, así que ninguna depende del `search_path` de la conexión.
+ * Cada sentencia nombra el esquema de su dominio y filtra por compañía (S6), así que
+ * ninguna depende del `search_path` de la conexión.
  */
 export default class PostgresArticleQueries {
   /** El esquema de los artículos, ya validado como identificador. */
@@ -113,7 +113,7 @@ export default class PostgresArticleQueries {
   private readonly attributes: string;
 
   constructor(
-    private readonly session: SqlSession,
+    private readonly session: CatalogSession,
     schemas: CatalogSchemas,
   ) {
     this.own = assertSchemaName(schemas.articles);
@@ -122,22 +122,47 @@ export default class PostgresArticleQueries {
   }
 
   async findById(id: string): Promise<Article | null> {
+    this.session.requireCompany();
     return (await this.stateOf(id))?.article ?? null;
   }
 
-  async stateOf(id: string): Promise<ArticleState | null> {
+  async findByIds(ids: readonly string[]): Promise<readonly Article[]> {
+    const company = this.session.requireCompany().value;
+    const uniqueIds = [...new Set(ids)];
+
+    if (uniqueIds.length === 0) {
+      return [];
+    }
+
     return inSnapshot(this.session, async () => {
-      const states = await this.statesOf([id]);
+      const states = await this.statesOfFor(uniqueIds, company);
+
+      return uniqueIds.flatMap((id) => {
+        const state = states.get(id);
+
+        return state === undefined ? [] : [state.article];
+      });
+    });
+  }
+
+  async stateOf(id: string): Promise<ArticleState | null> {
+    const company = this.session.requireCompany().value;
+
+    return inSnapshot(this.session, async () => {
+      const states = await this.statesOfFor([id], company);
 
       return states.get(id) ?? null;
     });
   }
 
   async findByVariantSku(sku: string): Promise<Article | null> {
+    const company = this.session.requireCompany().value;
+
     return inSnapshot(this.session, async () => {
       const { rows } = await this.session.query<{ article_id: string }>(
-        `select article_id from ${this.own}.article_variants where sku = $1`,
-        [sku],
+        `select article_id from ${this.own}.article_variants
+          where company_id = $1 and sku = $2`,
+        [company, sku],
       );
       const owner = rows[0];
 
@@ -147,13 +172,14 @@ export default class PostgresArticleQueries {
 
       // El dueño y el artículo se leen en la misma foto: si el sku se movió en el
       // medio, la lectura no inventa un artículo que ya no lo tiene.
-      const states = await this.statesOf([owner.article_id]);
+      const states = await this.statesOfFor([owner.article_id], company);
 
       return states.get(owner.article_id)?.article ?? null;
     });
   }
 
   async search(filter: ArticleFilter): Promise<ArticlePage> {
+    const company = this.session.requireCompany().value;
     const tokens = searchTokens(filter.text);
     const counts = filter.counts ?? "exact";
     // Con un solo token el score no discrimina: se ordena por nombre (S3, enmendada).
@@ -161,14 +187,17 @@ export default class PostgresArticleQueries {
 
     return inSnapshot(this.session, async () => {
       // En serie: la conexión de la foto corre una consulta por vez.
-      const window = this.windowOf(tokens, filter);
+      const window = this.windowOf(tokens, filter, company);
       const page = await this.session.query<WindowRow>(window.text, [...window.params]);
       // Se pidió una fila de más: si vino, hay página siguiente (S5).
       const delivered = page.rows.slice(0, filter.limit);
       const last = delivered[delivered.length - 1];
       // Los estados salen de la misma foto que la ventana.
-      const states = await this.statesOf(delivered.map((row) => row.id));
-      const counted = counts === "exact" ? await this.countOf(tokens, filter) : null;
+      const states = await this.statesOfFor(
+        delivered.map((row) => row.id),
+        company,
+      );
+      const counted = counts === "exact" ? await this.countOf(tokens, filter, company) : null;
 
       return {
         // La ventana conserva el orden de la consulta, no el del mapa.
@@ -197,16 +226,16 @@ export default class PostgresArticleQueries {
    * El SQL de la ventana: tokens, pertenencia, orden por coincidencias y cursor keyset
    * (S2-S5, S12).
    *
-   * Los patrones de `LIKE` ocupan los primeros parámetros; después va el arreglo de
-   * categorías —si el filtro lo trae—, luego los del cursor y al final el límite —y el
-   * desplazamiento, cuando no hay cursor—. La comparación keyset lleva `collate "C"` en
+   * La compañía ocupa el primer parámetro; los patrones de `LIKE` van después, luego el
+   * arreglo de categorías —si el filtro lo trae—, los del cursor y al final el límite —y
+   * el desplazamiento, cuando no hay cursor—. La comparación keyset lleva `collate "C"` en
    * los parámetros porque es la colación del índice: sin ella el planificador no lo usa
    * como rango (S4, L7).
    */
-  private windowOf(tokens: readonly string[], filter: ArticleFilter): WindowQuery {
+  private windowOf(tokens: readonly string[], filter: ArticleFilter, company: string): WindowQuery {
     const patterns = tokens.map(likePatternOf);
     const scored = ordersByMatchScore(tokens);
-    const params: unknown[] = [...patterns];
+    const params: unknown[] = [company, ...patterns];
     // Un solo arreglo para todo el subárbol: no hay una consulta por categoría (S12).
     const categoryAt = this.categoryParamOf(filter, params);
     const keyset =
@@ -249,34 +278,35 @@ export default class PostgresArticleQueries {
   }
 
   /**
-   * La subconsulta que filtra por tokens, pertenencia y calcula `match_score` (S2, S3,
-   * S12).
+   * La subconsulta que filtra por compañía, tokens y pertenencia, y calcula `match_score`
+   * (S2, S3, S12).
    *
    * Sin tokens no hay subconsulta que valga: el score es cero y entran todos los que
-   * pasen la pertenencia. Con tokens, el `or` de los `LIKE` es la semántica de la
-   * búsqueda y el índice trigram la acelera; el score cuenta cuántos de esos `or`
-   * coincidieron. Sin filtro de categoría la sentencia es la de siempre, sin paréntesis
-   * extra.
+   * pasen la compañía y la pertenencia. Con tokens, el `or` de los `LIKE` es la semántica
+   * de la búsqueda y el índice trigram la acelera; el score cuenta cuántos de esos `or`
+   * coincidieron.
    */
   private matchedOf(patterns: readonly string[], categoryAt: number | null): string {
     const membership = categoryAt === null ? [] : [`category_id = any($${categoryAt}::text[])`];
 
     if (patterns.length === 0) {
+      const conditions = [`company_id = $1`, ...membership];
+
       return [
         `select id, name_folded, 0::int as match_score from ${this.own}.articles`,
-        ...(membership.length === 0 ? [] : [`       where ${membership[0]}`]),
+        `       where ${conditions.join(" and ")}`,
       ].join("\n");
     }
 
-    const score = patterns.map((_, index) => `(name_folded like $${index + 1})::int`).join(" + ");
-    const any = patterns.map((_, index) => `name_folded like $${index + 1}`).join(" or ");
+    const score = patterns.map((_, index) => `(name_folded like $${index + 2})::int`).join(" + ");
+    const any = patterns.map((_, index) => `name_folded like $${index + 2}`).join(" or ");
     // El `or` de los tokens se agrupa antes de sumar la pertenencia: sin paréntesis el
     // `and` se comería sólo el último `like`.
-    const condition = membership.length === 0 ? any : `(${any}) and ${membership[0]}`;
+    const conditions = [`company_id = $1`, `(${any})`, ...membership];
 
     return [
       `select id, name_folded, (${score})::int as match_score from ${this.own}.articles`,
-      `       where ${condition}`,
+      `       where ${conditions.join(" and ")}`,
     ].join("\n");
   }
 
@@ -307,31 +337,33 @@ export default class PostgresArticleQueries {
    * Los dos conteos en una sola pasada, sin la ventana (S7, S12).
    *
    * Sin filtro de categoría los dos totales valen lo mismo; con texto o con subárbol,
-   * el del catálogo sigue siendo el total de todas las filas. Esta consulta es justo la
+   * el del catálogo cuenta todos los artículos de la compañía. Esta consulta es justo la
    * que `counts: "none"` evita. La pertenencia viaja en un solo arreglo, igual que en la
    * ventana: no hay una pasada por categoría.
    */
-  private async countOf(tokens: readonly string[], filter: ArticleFilter): Promise<CountRow> {
+  private async countOf(
+    tokens: readonly string[],
+    filter: ArticleFilter,
+    company: string,
+  ): Promise<CountRow> {
     const patterns = tokens.map(likePatternOf);
-    const any = patterns.map((_, index) => `name_folded like $${index + 1}`).join(" or ");
-    const params: unknown[] = [...patterns];
+    const any = patterns.map((_, index) => `name_folded like $${index + 2}`).join(" or ");
+    const params: unknown[] = [company, ...patterns];
     const categoryAt = this.categoryParamOf(filter, params);
     // El `or` de los tokens se agrupa antes de sumar la pertenencia (S12).
-    const condition =
-      categoryAt === null
-        ? any
-        : [
-            ...(patterns.length === 0 ? [] : [`(${any})`]),
-            `category_id = any($${categoryAt}::text[])`,
-          ].join(" and ");
+    const filtered = [
+      ...(patterns.length === 0 ? [] : [`(${any})`]),
+      ...(categoryAt === null ? [] : [`category_id = any($${categoryAt}::text[])`]),
+    ];
+    const total =
+      filtered.length === 0
+        ? "count(*)::int as total"
+        : `count(*) filter (where ${filtered.join(" and ")})::int as total`;
 
     const { rows } = await this.session.query<CountRow>(
-      `select count(*)::int as catalog_total,${
-        condition === ""
-          ? " count(*)::int as total"
-          : ` count(*) filter (where ${condition})::int as total`
-      }
-         from ${this.own}.articles`,
+      `select count(*)::int as catalog_total, ${total}
+         from ${this.own}.articles
+        where company_id = $1`,
       params,
     );
 
@@ -349,6 +381,15 @@ export default class PostgresArticleQueries {
    * paga una consulta por cada resultado.
    */
   async statesOf(ids: readonly string[]): Promise<Map<string, ArticleState>> {
+    const company = this.session.requireCompany().value;
+
+    return this.statesOfFor(ids, company);
+  }
+
+  private async statesOfFor(
+    ids: readonly string[],
+    company: string,
+  ): Promise<Map<string, ArticleState>> {
     const states = new Map<string, ArticleState>();
 
     if (ids.length === 0) {
@@ -358,16 +399,17 @@ export default class PostgresArticleQueries {
     const { rows } = await this.session.query<ArticleRow>(
       `select a.id, a.name, a.category_id, a.revision, c.name as category_name
          from ${this.own}.articles a
-         join ${this.categories}.categories c on c.id = a.category_id
-        where a.id = any($1::text[])`,
-      [ids],
+         join ${this.categories}.categories c
+           on c.company_id = a.company_id and c.id = a.category_id
+        where a.company_id = $1 and a.id = any($2::text[])`,
+      [company, ids],
     );
 
     if (rows.length === 0) {
       return states;
     }
 
-    const articles = await this.rebuild(rows);
+    const articles = await this.rebuild(rows, company);
 
     for (const row of rows) {
       const article = articles.get(row.id);
@@ -381,15 +423,18 @@ export default class PostgresArticleQueries {
   }
 
   /** Reconstruye los agregados de esas filas con sus listas ordenadas. */
-  private async rebuild(rows: readonly ArticleRow[]): Promise<Map<string, Article>> {
+  private async rebuild(
+    rows: readonly ArticleRow[],
+    company: string,
+  ): Promise<Map<string, Article>> {
     const articleIds = rows.map((row) => row.id);
     const categoryIds = [...new Set(rows.map((row) => row.category_id))];
 
     // En serie: la conexión de la foto corre una consulta por vez.
-    const declared = await this.declaredAttributes(categoryIds);
-    const values = await this.valuesOf(articleIds);
-    const variants = await this.variantsOf(articleIds);
-    const attributes = await this.attributesOf(declared);
+    const declared = await this.declaredAttributes(categoryIds, company);
+    const values = await this.valuesOf(articleIds, company);
+    const variants = await this.variantsOf(articleIds, company);
+    const attributes = await this.attributesOf(declared, company);
     const articleOf = new Map<string, Article>();
 
     for (const row of rows) {
@@ -425,12 +470,13 @@ export default class PostgresArticleQueries {
   /** Los atributos que declara cada categoría, en orden. */
   private async declaredAttributes(
     categoryIds: readonly string[],
+    company: string,
   ): Promise<Map<string, readonly string[]>> {
     const { rows } = await this.session.query<DeclaredRow>(
       `select category_id, attribute_id from ${this.categories}.category_attributes
-        where category_id = any($1::text[])
+        where company_id = $1 and category_id = any($2::text[])
         order by category_id, position`,
-      [categoryIds],
+      [company, categoryIds],
     );
 
     return groupRows(
@@ -443,6 +489,7 @@ export default class PostgresArticleQueries {
   /** Las definiciones de esos atributos, por id. */
   private async attributesOf(
     declared: Map<string, readonly string[]>,
+    company: string,
   ): Promise<Map<string, Attribute>> {
     const ids = [...new Set([...declared.values()].flat())];
 
@@ -451,8 +498,9 @@ export default class PostgresArticleQueries {
     }
 
     const { rows } = await this.session.query<AttributeRow>(
-      `select id, name, creates_variant from ${this.attributes}.attributes where id = any($1::text[])`,
-      [ids],
+      `select id, name, creates_variant from ${this.attributes}.attributes
+        where company_id = $1 and id = any($2::text[])`,
+      [company, ids],
     );
 
     return new Map(
@@ -463,12 +511,13 @@ export default class PostgresArticleQueries {
   /** Los valores fijos de esos artículos, en orden. */
   private async valuesOf(
     articleIds: readonly string[],
+    company: string,
   ): Promise<Map<string, readonly ArticleAttributeValue[]>> {
     const { rows } = await this.session.query<ValueRow>(
       `select article_id, attribute_id, value from ${this.own}.article_values
-        where article_id = any($1::text[])
+        where company_id = $1 and article_id = any($2::text[])
         order by article_id, position`,
-      [articleIds],
+      [company, articleIds],
     );
 
     return groupRows(
@@ -481,19 +530,23 @@ export default class PostgresArticleQueries {
   /** Las variantes de esos artículos con sus valores, en orden. */
   private async variantsOf(
     articleIds: readonly string[],
+    company: string,
   ): Promise<Map<string, readonly ArticleVariantData[]>> {
     const { rows } = await this.session.query<VariantRow>(
       `select id, article_id, name, sku from ${this.own}.article_variants
-        where article_id = any($1::text[])
+        where company_id = $1 and article_id = any($2::text[])
         order by article_id, position`,
-      [articleIds],
+      [company, articleIds],
     );
 
     if (rows.length === 0) {
       return new Map();
     }
 
-    const valuesOf = await this.variantValuesOf(rows.map((row) => row.id));
+    const valuesOf = await this.variantValuesOf(
+      rows.map((row) => row.id),
+      company,
+    );
 
     return groupRows(
       rows,
@@ -510,12 +563,13 @@ export default class PostgresArticleQueries {
   /** Los valores de esas variantes, en orden. */
   private async variantValuesOf(
     variantIds: readonly string[],
+    company: string,
   ): Promise<Map<string, readonly ArticleAttributeValue[]>> {
     const { rows } = await this.session.query<VariantValueRow>(
       `select variant_id, attribute_id, value from ${this.own}.article_variant_values
-        where variant_id = any($1::text[])
+        where company_id = $1 and variant_id = any($2::text[])
         order by variant_id, position`,
-      [variantIds],
+      [company, variantIds],
     );
 
     return groupRows(

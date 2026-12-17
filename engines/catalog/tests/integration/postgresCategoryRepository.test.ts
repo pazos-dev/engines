@@ -135,6 +135,7 @@ describe("PostgresCategoryRepository", () => {
         harness.categories.save(new Category("cat-ropa", "Indumentaria", ["a-color"])),
       ),
       harness.catalogName,
+      harness.companyId,
     );
 
     const found = await categories.findById("cat-ropa");
@@ -154,6 +155,7 @@ describe("PostgresCategoryRepository", () => {
         harness.categories.save(new Category("cat-ropa", "Indumentaria", ["a-color"])),
       ),
       harness.catalogName,
+      harness.companyId,
     );
 
     const page = await categories.search({ offset: 0, limit: 10 });

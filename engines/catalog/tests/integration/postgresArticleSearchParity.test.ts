@@ -155,7 +155,7 @@ describe("Contrato de la búsqueda: memoria y PostgreSQL contestan igual (S10)",
     await harness.reset();
     await harness.categories.save(celulares);
 
-    inMemory = new InMemoryArticleRepository();
+    inMemory = new InMemoryArticleRepository("catalogo-test");
 
     for (const [id, name] of seeds) {
       await harness.articles.insert(articleOf(id, name));
@@ -166,12 +166,12 @@ describe("Contrato de la búsqueda: memoria y PostgreSQL contestan igual (S10)",
     // Ningún pedido de esta suite filtra por categoría: el puerto se pasa igual (S12).
     memory = new ArticleQueries(
       inMemory,
-      new InMemoryCompatibilityRepository(),
-      new InMemoryCategoryRepository(),
+      new InMemoryCompatibilityRepository("catalogo-test"),
+      new InMemoryCategoryRepository("catalogo-test"),
     );
     postgres = new ArticleQueries(
       harness.articles,
-      new InMemoryCompatibilityRepository(),
+      new InMemoryCompatibilityRepository("catalogo-test"),
       harness.categories,
     );
   });

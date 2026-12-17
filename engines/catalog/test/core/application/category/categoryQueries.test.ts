@@ -22,7 +22,7 @@ interface Scenario {
 }
 
 const scenario = async (seeds: readonly Seed[]): Promise<Scenario> => {
-  const repository = new InMemoryCategoryRepository();
+  const repository = new InMemoryCategoryRepository("catalogo-test");
   const categories = seeds.map(
     (seed) =>
       new Category(seed.id, seed.name, seed.attributes ?? [], {

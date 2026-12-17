@@ -24,12 +24,12 @@ interface Scenario {
 }
 
 const scenario = async (): Promise<Scenario> => {
-  const attributes = new InMemoryAttributeRepository();
+  const attributes = new InMemoryAttributeRepository("catalogo-test");
   await attributes.save(new Attribute("at-marca", "Marca"));
   await attributes.save(new Attribute("at-modelo", "Modelo", true));
 
-  const articles = new InMemoryArticleRepository();
-  const compatibility = new InMemoryCompatibilityRepository();
+  const articles = new InMemoryArticleRepository("catalogo-test");
+  const compatibility = new InMemoryCompatibilityRepository("catalogo-test");
 
   return {
     articles,

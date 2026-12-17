@@ -92,8 +92,8 @@ export const assertCatalogName = (name: string): string => {
  * Crea el catálogo desde cero: borra sus esquemas si existen y los vuelve a armar
  * enteros (S3, S4, S7).
  *
- * Un catálogo es un esquema por dominio —`attributes`, `categories`, `articles` y
- * `compatibilities`— nombrados `<base>_<dominio>` (S2). El DDL de cada dominio se
+ * Un catálogo es un esquema por dominio —`attributes`, `categories`, `articles`,
+ * `compatibilities` y `services`— nombrados `<base>_<dominio>` (S2). El DDL de cada dominio se
  * aplica con el `search_path` puesto en su esquema, así que las sentencias van sin
  * calificar y las referencias entre dominios resuelven al esquema hermano ya creado
  * (S5, S6).
@@ -104,7 +104,7 @@ export const assertCatalogName = (name: string): string => {
  * `confirmDestructiveReset` (S16). `public` y los esquemas del sistema se rechazan
  * siempre.
  *
- * Antes de borrar se comprueba que el pool resuelva los cuatro esquemas, en orden, con
+ * Antes de borrar se comprueba que el pool resuelva los cinco esquemas, en orden, con
  * las primeras entradas de su `search_path`. Se hace antes y no después: el borrado es
  * irreversible, así que una comprobación posterior llegaría tarde. El DDL del reinicio
  * va sin calificar y cae donde apunta el `search_path`, así que escribir en otro
@@ -233,7 +233,7 @@ const ensureTrigramExtension = async (client: PoolClient): Promise<void> => {
  *
  * No se usa `current_schema()`: devuelve `null` cuando el esquema todavía no existe,
  * que es justo el caso del primer arranque. Lo que decide dónde caen los nombres sin
- * calificar son las primeras entradas del `search_path`, y tienen que ser los cuatro
+ * calificar son las primeras entradas del `search_path`, y tienen que ser los cinco
  * esquemas del catálogo, en orden de creación.
  */
 const assertPoolResolvesTo = async (
@@ -254,7 +254,7 @@ const assertPoolResolvesTo = async (
 
   throw new PostgresSchemaMismatchError(
     `el pool resuelve "${resolved.join(", ")}", no "${expected.join(", ")}": createSchema no borró nada. ` +
-      `Armá las conexiones con Catalog.open({ connectionString }), que pone los cuatro esquemas en el search_path, ` +
+      `Armá las conexiones con Catalog.open({ connectionString }), que pone los cinco esquemas en el search_path, ` +
       `o pasá options: "-c search_path=${expected.join(",")}" al Pool.`,
   );
 };

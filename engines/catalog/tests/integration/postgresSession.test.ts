@@ -7,26 +7,32 @@ import type AttributeRepository from "../../src/core/domain/attribute/attributeR
 import Category from "../../src/core/domain/category/category.js";
 import type CategoryRepository from "../../src/core/domain/category/categoryRepository.js";
 import type CompatibilityRepository from "../../src/core/domain/compatibility/compatibilityRepository.js";
+import type ServiceRepository from "../../src/core/application/service/serviceRepository.js";
 import PostgresArticleRepository from "../../src/postgres/articles/repository.js";
 import PostgresAttributeRepository from "../../src/postgres/attributes/repository.js";
 import PostgresCategoryRepository from "../../src/postgres/categories/repository.js";
 import PostgresCompatibilityRepository from "../../src/postgres/compatibilities/repository.js";
+import PostgresServiceRepository from "../../src/postgres/services/repository.js";
 import { catalogSchemasOf } from "../../src/postgres/index.js";
-import PostgresSession, { type SqlSession } from "../../src/postgres/session.js";
+import PostgresSession, {
+  type CatalogSession,
+  type SqlSession,
+} from "../../src/postgres/session.js";
 import { rejectionOf } from "./codeOf.js";
 import { openHarness, pgConnectionString, type PostgresHarness } from "./postgresHarness.js";
 
 const brand = new Attribute("a-marca", "Marca");
 
-/** Los cuatro puertos de un catálogo, todos sobre la misma sesión. */
+/** Los cinco puertos de un catálogo, todos sobre la misma sesión. */
 const portsOf = (
-  session: SqlSession,
+  session: CatalogSession,
   catalogName: string,
 ): {
   readonly articles: ArticleRepository;
   readonly attributes: AttributeRepository;
   readonly categories: CategoryRepository;
   readonly compatibilities: CompatibilityRepository;
+  readonly services: ServiceRepository;
 } => {
   const schemas = catalogSchemasOf(catalogName);
 
@@ -35,6 +41,7 @@ const portsOf = (
     attributes: new PostgresAttributeRepository(session, schemas),
     categories: new PostgresCategoryRepository(session, schemas),
     compatibilities: new PostgresCompatibilityRepository(session, schemas),
+    services: new PostgresServiceRepository(session, schemas),
   };
 };
 
@@ -108,7 +115,7 @@ describe("sesión de PostgreSQL", () => {
   });
 
   it("guarda las dos escrituras de una transacción cuando commitea", async () => {
-    const session = new PostgresSession(harness.pool);
+    const session = new PostgresSession(harness.pool, { companyId: harness.companyId });
     const ports = portsOf(session, harness.catalogName);
 
     await session.transaction(async () => {
@@ -121,7 +128,7 @@ describe("sesión de PostgreSQL", () => {
   });
 
   it("no deja nada guardado cuando la transacción falla", async () => {
-    const session = new PostgresSession(harness.pool);
+    const session = new PostgresSession(harness.pool, { companyId: harness.companyId });
     const ports = portsOf(session, harness.catalogName);
 
     await expect(
@@ -156,8 +163,8 @@ describe("sesión de PostgreSQL", () => {
   });
 
   it("no muestra lo que la otra sesión todavía no commiteó", async () => {
-    const writer = new PostgresSession(harness.pool);
-    const reader = new PostgresSession(harness.pool);
+    const writer = new PostgresSession(harness.pool, { companyId: harness.companyId });
+    const reader = new PostgresSession(harness.pool, { companyId: harness.companyId });
 
     await writer.transaction(async () => {
       await portsOf(writer, harness.catalogName).attributes.save(new Attribute("a-color", "Color"));
@@ -268,8 +275,8 @@ describe("sesión de PostgreSQL", () => {
       session.transaction(
         async () => {
           await session.query(
-            "insert into attributes (id, name, creates_variant) values ($1, $2, false)",
-            ["a-color", "Color"],
+            "insert into attributes (company_id, id, name, creates_variant) values ($1, $2, $3, false)",
+            [harness.companyId, "a-color", "Color"],
           );
         },
         { readOnly: true },

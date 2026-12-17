@@ -10,6 +10,7 @@ import Category from "../../../../src/core/domain/category/category.js";
 import InMemoryArticleRepository from "../../../../src/infrastructure/inMemoryArticleRepository.js";
 import InMemoryAttributeRepository from "../../../../src/infrastructure/inMemoryAttributeRepository.js";
 import InMemoryCategoryRepository from "../../../../src/infrastructure/inMemoryCategoryRepository.js";
+import InMemoryCompatibilityRepository from "../../../../src/infrastructure/inMemoryCompatibilityRepository.js";
 
 const MARCA = new Attribute("a-marca", "Marca");
 const COLOR = new Attribute("a-color", "Color", true);
@@ -37,9 +38,9 @@ const revisionOf = async (
 };
 
 const scenario = async () => {
-  const attributes = new InMemoryAttributeRepository();
-  const categories = new InMemoryCategoryRepository();
-  const articles = new InMemoryArticleRepository();
+  const attributes = new InMemoryAttributeRepository("catalogo-test");
+  const categories = new InMemoryCategoryRepository("catalogo-test");
+  const articles = new InMemoryArticleRepository("catalogo-test");
 
   await attributes.save(MARCA);
   await attributes.save(COLOR);
@@ -50,7 +51,12 @@ const scenario = async () => {
 
   return {
     articles,
-    commands: new ArticleCommands(articles, categories, attributes),
+    commands: new ArticleCommands(
+      articles,
+      categories,
+      attributes,
+      new InMemoryCompatibilityRepository("catalogo-test"),
+    ),
   };
 };
 

@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Catalog · Servicios · Playground</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="top-title">
+        <h1>Catalog · Servicios · Playground</h1>
+        <p id="backend-info" class="hint">Cargando estado…</p>
+      </div>
+      <div class="card backend-panel">
+        <div class="row wrap">
+          <label for="backend-select">Backend</label>
+          <select id="backend-select">
+            <option value="memory">Memoria</option>
+            <option value="postgres">Postgres</option>
+          </select>
+          <button id="backend-button" type="button">Cambiar backend</button>
+          <button id="reset-button" type="button" class="secondary">Reiniciar datos</button>
+        </div>
+        <div class="chips">
+          <span class="chip">compañía <strong id="company-name">–</strong></span>
+          <span class="chip">servicios <strong id="count-services">–</strong></span>
+          <span class="chip">categorías <strong id="count-categories">–</strong></span>
+          <span class="chip">atributos <strong id="count-attributes">–</strong></span>
+          <span class="chip">artículos <strong id="count-articles">–</strong></span>
+        </div>
+      </div>
+    </header>
+
+    <main class="grid">
+      <div class="column">
+        <section class="card" id="seed-panel">
+          <h2>Sembrar datos</h2>
+          <p class="hint">Genera datos coherentes en el backend activo.</p>
+          <div class="row wrap">
+            <label for="seed-kind">Tipo</label>
+            <select id="seed-kind">
+              <option value="services">Servicios</option>
+              <option value="articles">Artículos (repuestos)</option>
+              <option value="categories">Categorías</option>
+              <option value="attributes">Atributos</option>
+            </select>
+            <label for="seed-amount">Cantidad</label>
+            <input id="seed-amount" type="number" value="100" min="1" max="5000" step="1" />
+            <button id="seed-button" type="button">Sembrar</button>
+          </div>
+          <div id="seed-result" class="result"></div>
+        </section>
+
+        <section class="card" id="service-panel">
+          <h2>Servicio</h2>
+          <p class="hint">Crear, cargar, actualizar y borrar servicios del catálogo.</p>
+          <div class="form-grid">
+            <label for="service-id">id</label>
+            <input id="service-id" type="text" placeholder="vacío en Crear: lo genera el motor" />
+            <label for="service-name">nombre</label>
+            <input id="service-name" type="text" placeholder="Cambio de pantalla" />
+            <label for="service-category">categoría</label>
+            <select id="service-category">
+              <option value="">Todo el catálogo (null)</option>
+            </select>
+            <label for="service-time">tiempo estimado (min)</label>
+            <input id="service-time" type="number" min="1" step="1" placeholder="opcional" />
+            <label for="service-variants">variantes (JSON)</label>
+            <textarea
+              id="service-variants"
+              rows="3"
+              placeholder='[{"name":"Pantalla Samsung","target":[{"attributeId":"a-marca","value":"Samsung"}],"estimatedTimeMin":60}]'
+            ></textarea>
+            <label for="service-spare-categories">categorías de repuesto</label>
+            <select id="service-spare-categories" multiple size="4"></select>
+            <label for="service-spare-parts">repuestos extra (CSV de ids)</label>
+            <input id="service-spare-parts" type="text" placeholder="art-pantalla-1, art-bateria-1" />
+            <label for="service-revision">revisión esperada</label>
+            <input id="service-revision" type="number" min="1" step="1" value="1" />
+          </div>
+          <div class="row wrap">
+            <button id="service-create" type="button">Crear</button>
+            <button id="service-load" type="button" class="secondary">Cargar</button>
+            <button id="service-update" type="button" class="secondary">Actualizar</button>
+            <button id="service-delete" type="button" class="danger">Borrar</button>
+          </div>
+          <p id="service-status" class="result"></p>
+        </section>
+      </div>
+
+      <div class="column">
+        <section class="card" id="queries-panel">
+          <h2>Consultas</h2>
+
+          <div class="subpanel">
+            <h3>Buscar servicios</h3>
+            <div class="row wrap">
+              <label for="search-text">texto</label>
+              <input id="search-text" type="text" placeholder="pantalla" />
+              <label for="search-limit">límite</label>
+              <input id="search-limit" type="number" value="20" min="1" max="100" step="1" />
+              <label for="search-cursor">cursor</label>
+              <input id="search-cursor" type="text" placeholder="opcional" />
+              <button id="search-button" type="button">Buscar</button>
+            </div>
+            <p id="search-summary" class="hint"></p>
+            <ul id="search-items" class="items"></ul>
+          </div>
+
+          <div class="subpanel">
+            <h3>Ofrecidos a categoría</h3>
+            <div class="row wrap">
+              <label for="offered-category">categoría</label>
+              <select id="offered-category"></select>
+              <label for="offered-limit">límite</label>
+              <input id="offered-limit" type="number" value="20" min="1" max="100" step="1" />
+              <label for="offered-cursor">cursor</label>
+              <input id="offered-cursor" type="text" placeholder="opcional" />
+              <button id="offered-button" type="button">Ofrecidos</button>
+            </div>
+            <p id="offered-summary" class="hint"></p>
+            <ul id="offered-items" class="items"></ul>
+          </div>
+
+          <div class="subpanel">
+            <h3>Resolver variante</h3>
+            <div class="row wrap">
+              <label for="resolve-service">serviceId</label>
+              <input id="resolve-service" type="text" placeholder="svc-ui-1" />
+            </div>
+            <label for="resolve-values">valores (JSON)</label>
+            <textarea
+              id="resolve-values"
+              rows="2"
+              placeholder='[{"attributeId":"a-marca","value":"Samsung"}]'
+            ></textarea>
+            <div class="row wrap">
+              <button id="resolve-button" type="button">Resolver</button>
+            </div>
+            <div id="resolve-result" class="result"></div>
+          </div>
+        </section>
+
+        <section class="card" id="log-panel">
+          <div class="row space-between">
+            <h2>Respuestas del motor</h2>
+            <button id="log-clear" type="button" class="secondary">Limpiar</button>
+          </div>
+          <p class="hint">Cada request queda registrado con su estado HTTP y el JSON devuelto.</p>
+          <div id="log-entries" class="log"></div>
+        </section>
+      </div>
+    </main>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

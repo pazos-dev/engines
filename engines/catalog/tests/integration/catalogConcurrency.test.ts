@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import Attribute from "../../src/core/domain/attribute/attribute.js";
 import Category from "../../src/core/domain/category/category.js";
 import { assertCatalogName, Catalog, PostgresConstraintError } from "../../src/postgres/index.js";
-import { pgConnectionString } from "./postgresHarness.js";
+import { pgConnectionString, TEST_COMPANY } from "./postgresHarness.js";
 
 /** Un sufijo propio: el catálogo de esta suite no se repite entre corridas. */
 const suffix = (): string => Math.random().toString(36).slice(2, 8).padEnd(6, "0");
@@ -13,6 +13,7 @@ const openCatalog = async (label: string): Promise<Catalog> => {
   const catalog = Catalog.open({
     connectionString: pgConnectionString(),
     catalogName: assertCatalogName(`catalog_test_concurrente_${label}_${suffix()}`),
+    companyId: TEST_COMPANY,
     poolSize: 2,
   });
 

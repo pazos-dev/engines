@@ -86,8 +86,8 @@ describe("Búsqueda por subárbol de categorías: memoria y PostgreSQL (S12)", (
   beforeEach(async () => {
     await harness.reset();
 
-    memoryCategories = new InMemoryCategoryRepository();
-    const inMemory = new InMemoryArticleRepository();
+    memoryCategories = new InMemoryCategoryRepository("catalogo-test");
+    const inMemory = new InMemoryArticleRepository("catalogo-test");
 
     // El árbol se guarda entero en los dos adaptadores: el padre antes que la hija.
     for (const category of hierarchy()) {
@@ -101,10 +101,14 @@ describe("Búsqueda por subárbol de categorías: memoria y PostgreSQL (S12)", (
     }
 
     // El puerto de compatibilidad no se lee: ningún pedido pide equipo (S24).
-    memory = new ArticleQueries(inMemory, new InMemoryCompatibilityRepository(), memoryCategories);
+    memory = new ArticleQueries(
+      inMemory,
+      new InMemoryCompatibilityRepository("catalogo-test"),
+      memoryCategories,
+    );
     postgres = new ArticleQueries(
       harness.articles,
-      new InMemoryCompatibilityRepository(),
+      new InMemoryCompatibilityRepository("catalogo-test"),
       harness.categories,
     );
   });

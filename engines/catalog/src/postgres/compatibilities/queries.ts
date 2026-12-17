@@ -4,7 +4,7 @@ import Compatibility, {
 } from "../../core/domain/compatibility/compatibility.js";
 import { assertSchemaName } from "../createSchema.js";
 import type { CatalogSchemas } from "../schemas/index.js";
-import { inSnapshot, type SqlSession } from "../session.js";
+import { inSnapshot, type CatalogSession } from "../session.js";
 import { groupRows } from "../shared/index.js";
 
 /** La fila del enunciado, sin su objetivo. */
@@ -48,8 +48,8 @@ export const pairKey = (pair: CompatibilityValue): string =>
  * cualquier equipo y cambia la decisión de include/exclude. La consulta de ids y la
  * carga van en la misma foto.
  *
- * Cada sentencia nombra el esquema de las compatibilidades, así que ninguna depende del
- * `search_path` de la conexión.
+ * Cada sentencia nombra el esquema de las compatibilidades y filtra por compañía (S6),
+ * así que ninguna depende del `search_path` de la conexión.
  */
 export default class PostgresCompatibilityQueries {
   /** Las columnas de la tabla, en el orden de la fila. */
@@ -58,34 +58,42 @@ export default class PostgresCompatibilityQueries {
   private readonly own: string;
 
   constructor(
-    private readonly session: SqlSession,
+    private readonly session: CatalogSession,
     schemas: CatalogSchemas,
   ) {
     this.own = assertSchemaName(schemas.compatibilities);
   }
 
   async findById(id: string): Promise<Compatibility | null> {
+    const company = this.session.requireCompany().value;
+
     return inSnapshot(this.session, async () => {
-      const found = await this.load([id]);
+      const found = await this.load([id], company);
 
       return found[0] ?? null;
     });
   }
 
   async findByArticleId(articleId: string): Promise<readonly Compatibility[]> {
+    const company = this.session.requireCompany().value;
+
     return inSnapshot(this.session, async () => {
       const { rows } = await this.session.query<{ id: string }>(
         `select id from ${this.own}.compatibilities
-          where article_id = $1
+          where company_id = $1 and article_id = $2
           order by declared_at, id collate "C"`,
-        [articleId],
+        [company, articleId],
       );
 
-      return this.load(rows.map((row) => row.id));
+      return this.load(
+        rows.map((row) => row.id),
+        company,
+      );
     });
   }
 
   async findMatching(values: readonly CompatibilityValue[]): Promise<readonly Compatibility[]> {
+    const company = this.session.requireCompany().value;
     // Un equipo repite pares cuando el llamador los repite: se deduplican antes
     // de contar, porque un par contado dos veces completaría un objetivo ajeno.
     const equipment = [...new Map(values.map((pair) => [pairKey(pair), pair])).values()];
@@ -93,49 +101,58 @@ export default class PostgresCompatibilityQueries {
     return inSnapshot(this.session, async () => {
       const { rows } = await this.session.query<{ id: string }>(
         `with equipment as (
-           select * from unnest($1::text[], $2::text[])
+           select * from unnest($2::text[], $3::text[])
              as pair (attribute_id, value_folded)
          ), hits as (
-           select t.compatibility_id, count(*)::int as covered
+           select t.company_id, t.compatibility_id, count(*)::int as covered
              from ${this.own}.compatibility_targets t
              join equipment e
                on e.attribute_id = t.attribute_id
               and e.value_folded = t.value_folded
-            group by t.compatibility_id
+            where t.company_id = $1
+            group by t.company_id, t.compatibility_id
          )
          select id from (
-           -- El objetivo vacío cubre cualquier equipo, también el vacío.
-           select c.id from ${this.own}.compatibilities c where c.target_count = 0
+           -- El objetivo vacío de la compañía cubre cualquier equipo, también el vacío.
+           select c.id from ${this.own}.compatibilities c
+            where c.company_id = $1 and c.target_count = 0
            union all
            -- Con pares, cubre cuando los del objetivo están todos.
            select c.id from ${this.own}.compatibilities c
              join hits h
-               on h.compatibility_id = c.id
+               on h.company_id = c.company_id
+              and h.compatibility_id = c.id
               and h.covered = c.target_count
+            where c.company_id = $1
          ) matched
          order by id collate "C"`,
         [
+          company,
           equipment.map((pair) => pair.attributeId),
           equipment.map((pair) => comparableValue(pair.value)),
         ],
       );
 
-      return this.load(rows.map((row) => row.id));
+      return this.load(
+        rows.map((row) => row.id),
+        company,
+      );
     });
   }
 
   /** Los enunciados de esos ids, con su objetivo, en el orden pedido. */
-  private async load(ids: readonly string[]): Promise<readonly Compatibility[]> {
+  private async load(ids: readonly string[], company: string): Promise<readonly Compatibility[]> {
     if (ids.length === 0) {
       return [];
     }
 
     const { rows } = await this.session.query<CompatibilityRow>(
-      `select ${this.columns} from ${this.own}.compatibilities where id = any($1::text[])`,
-      [ids],
+      `select ${this.columns} from ${this.own}.compatibilities
+        where company_id = $1 and id = any($2::text[])`,
+      [company, ids],
     );
     const found = new Map(rows.map((row) => [row.id, row]));
-    const targets = await this.targetsOf(ids);
+    const targets = await this.targetsOf(ids, company);
 
     return ids.flatMap((id) => {
       const row = found.get(id);
@@ -156,12 +173,13 @@ export default class PostgresCompatibilityQueries {
   /** Los pares del objetivo de cada enunciado, en su orden. */
   private async targetsOf(
     ids: readonly string[],
+    company: string,
   ): Promise<Map<string, readonly CompatibilityValue[]>> {
     const { rows } = await this.session.query<TargetRow>(
       `select compatibility_id, attribute_id, value from ${this.own}.compatibility_targets
-        where compatibility_id = any($1::text[])
+        where company_id = $1 and compatibility_id = any($2::text[])
         order by compatibility_id, position`,
-      [ids],
+      [company, ids],
     );
     const byCompatibility = groupRows(
       rows,

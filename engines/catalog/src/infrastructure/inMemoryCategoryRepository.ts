@@ -9,6 +9,7 @@ import {
 } from "../core/domain/category/categoryHierarchy.js";
 import type { CategoryFilter, CategoryPage } from "../core/domain/category/categoryQuery.js";
 import type CategoryRepository from "../core/domain/category/categoryRepository.js";
+import CompanyId from "../core/domain/shared/companyId.js";
 import { foldText } from "../core/domain/shared/foldText.js";
 
 /** Categoría con su nombre ya plegado: se pliega una vez y se reusa. */
@@ -62,8 +63,18 @@ const sameIds = (left: readonly string[], right: readonly string[]): boolean =>
  * de tocar el mapa, así que un rechazo no deja nada escrito a medias.
  */
 export default class InMemoryCategoryRepository implements CategoryRepository {
+  private readonly _company: CompanyId;
   /** Lo persistido: cada categoría con su padre y sus atributos propios. */
   private readonly stored = new Map<string, Category>();
+
+  constructor(companyId: string) {
+    this._company = new CompanyId(companyId);
+  }
+
+  /** La compañía de esta instancia: el aislamiento en memoria es por repositorio. */
+  get company(): CompanyId {
+    return this._company;
+  }
 
   async findById(id: string): Promise<Category | null> {
     const category = this.stored.get(id);

@@ -7,7 +7,7 @@ import type { CategoryFilter, CategoryPage } from "../../core/domain/category/ca
 import { foldText } from "../../core/domain/shared/foldText.js";
 import { assertSchemaName } from "../createSchema.js";
 import type { CatalogSchemas } from "../schemas/index.js";
-import { inSnapshot, type SqlSession } from "../session.js";
+import { inSnapshot, type CatalogSession } from "../session.js";
 import { groupRows } from "../shared/index.js";
 
 /** La fila tal como la devuelve Postgres: una categoría guardada. */
@@ -43,8 +43,8 @@ type ChainRow = {
  * corre entera en una sola foto (S14): leerlas sueltas devolvería el nombre viejo
  * con los atributos nuevos, o una categoría ya borrada con su lista.
  *
- * Cada sentencia nombra el esquema de su dominio, así que no dependen del `search_path`
- * de la conexión.
+ * Cada sentencia nombra el esquema de su dominio y filtra por compañía (S6), así que
+ * no dependen del `search_path` de la conexión.
  */
 export default class PostgresCategoryQueries {
   /** Las columnas de la tabla, en el orden de la fila. */
@@ -53,17 +53,20 @@ export default class PostgresCategoryQueries {
   private readonly own: string;
 
   constructor(
-    private readonly session: SqlSession,
+    private readonly session: CatalogSession,
     schemas: CatalogSchemas,
   ) {
     this.own = assertSchemaName(schemas.categories);
   }
 
   async findById(id: string): Promise<Category | null> {
+    const company = this.session.requireCompany().value;
+
     return inSnapshot(this.session, async () => {
       const { rows } = await this.session.query<CategoryRow>(
-        `select ${this.columns} from ${this.own}.categories where id = $1`,
-        [id],
+        `select ${this.columns} from ${this.own}.categories
+          where company_id = $1 and id = $2`,
+        [company, id],
       );
       const row = rows[0];
 
@@ -71,32 +74,39 @@ export default class PostgresCategoryQueries {
         return null;
       }
 
-      const [resolved] = await this.resolved([row]);
+      const [resolved] = await this.resolved([row], company);
 
       return resolved ?? null;
     });
   }
 
   async findAll(): Promise<readonly Category[]> {
+    const company = this.session.requireCompany().value;
+
     return inSnapshot(this.session, async () => {
       const { rows } = await this.session.query<CategoryRow>(
-        `select ${this.columns} from ${this.own}.categories order by id collate "C"`,
+        `select ${this.columns} from ${this.own}.categories
+          where company_id = $1
+          order by id collate "C"`,
+        [company],
       );
 
-      return this.resolved(rows);
+      return this.resolved(rows, company);
     });
   }
 
   async search(filter: CategoryFilter): Promise<CategoryPage> {
+    const company = this.session.requireCompany().value;
     // `null` desactiva el filtro de texto: una sola consulta sirve para los dos casos.
     const folded = filter.text === undefined ? null : foldText(filter.text);
     // Omitido es todas, `null` son las raíces y un id son las hijas directas (S11).
     const rootsOnly = filter.parentId === null;
     const parentId =
       filter.parentId === undefined || filter.parentId === null ? null : filter.parentId;
-    const where = `($1::text is null or strpos(name_folded, $1) > 0)
-          and (not $2::boolean or parent_id is null)
-          and ($3::text is null or parent_id = $3)`;
+    const where = `company_id = $1
+          and ($2::text is null or strpos(name_folded, $2) > 0)
+          and (not $3::boolean or parent_id is null)
+          and ($4::text is null or parent_id = $4)`;
 
     return inSnapshot(this.session, async () => {
       // En serie: la conexión de la foto corre una consulta por vez.
@@ -104,16 +114,16 @@ export default class PostgresCategoryQueries {
         `select ${this.columns} from ${this.own}.categories
           where ${where}
           order by name_folded collate "C", id collate "C"
-          limit $4 offset $5`,
-        [folded, rootsOnly, parentId, filter.limit, filter.offset],
+          limit $5 offset $6`,
+        [company, folded, rootsOnly, parentId, filter.limit, filter.offset],
       );
       const count = await this.session.query<{ total: number }>(
         `select count(*)::int as total from ${this.own}.categories where ${where}`,
-        [folded, rootsOnly, parentId],
+        [company, folded, rootsOnly, parentId],
       );
 
       return {
-        items: await this.resolved(page.rows),
+        items: await this.resolved(page.rows, company),
         // Total del filtro completo, no el de la ventana devuelta.
         total: count.rows[0]?.total ?? 0,
       };
@@ -121,27 +131,30 @@ export default class PostgresCategoryQueries {
   }
 
   async findSubtree(categoryId: string): Promise<readonly Category[]> {
+    const company = this.session.requireCompany().value;
+
     return inSnapshot(this.session, async () => {
       // En ancho y sin tope de profundidad: la categoría pedida primero y después
       // cada nivel, con las hermanas en orden de id (S13).
       const { rows } = await this.session.query<CategoryRow & { depth: number }>(
         `with recursive subtree as (
-           select c.id, c.name, c.parent_id, array[c.id] as path
+           select c.company_id, c.id, c.name, c.parent_id, array[c.id] as path
              from ${this.own}.categories c
-            where c.id = $1
+            where c.company_id = $2 and c.id = $1
             union all
-           select child.id, child.name, child.parent_id, subtree.path || child.id
+           select child.company_id, child.id, child.name, child.parent_id, subtree.path || child.id
              from subtree
-             join ${this.own}.categories child on child.parent_id = subtree.id
+             join ${this.own}.categories child
+               on child.company_id = subtree.company_id and child.parent_id = subtree.id
             where not child.id = any(subtree.path)
          )
          select id, name, parent_id, array_length(subtree.path, 1) as depth
            from subtree
           order by depth, subtree.id collate "C"`,
-        [categoryId],
+        [categoryId, company],
       );
 
-      return this.resolved(rows);
+      return this.resolved(rows, company);
     });
   }
 
@@ -152,12 +165,18 @@ export default class PostgresCategoryQueries {
    * eslabones se leen en bloque: la lista efectiva la resuelve la regla pura de
    * dominio, no una copia de la regla en el adaptador (S7, S13).
    */
-  private async resolved(rows: readonly CategoryRow[]): Promise<readonly Category[]> {
+  private async resolved(
+    rows: readonly CategoryRow[],
+    company: string,
+  ): Promise<readonly Category[]> {
     if (rows.length === 0) {
       return [];
     }
 
-    const chains = await this.chainsOf(rows.map((row) => row.id));
+    const chains = await this.chainsOf(
+      rows.map((row) => row.id),
+      company,
+    );
     const nodeIds = new Set<string>();
 
     for (const chain of chains.values()) {
@@ -166,7 +185,7 @@ export default class PostgresCategoryQueries {
       }
     }
 
-    const ownByCategory = await this.ownAttributeIdsOf([...nodeIds]);
+    const ownByCategory = await this.ownAttributeIdsOf([...nodeIds], company);
 
     return rows.map((row) => {
       const chain = chains.get(row.id) ?? [];
@@ -193,22 +212,26 @@ export default class PostgresCategoryQueries {
    * El camino corta si la cadena se cerrara, así la lectura tampoco se cuelga con
    * un árbol inconsistente (S13).
    */
-  private async chainsOf(ids: readonly string[]): Promise<Map<string, readonly ChainRow[]>> {
+  private async chainsOf(
+    ids: readonly string[],
+    company: string,
+  ): Promise<Map<string, readonly ChainRow[]>> {
     const { rows } = await this.session.query<ChainRow & { depth: number }>(
       `with recursive chain as (
-         select c.id as target_id, c.id as node_id, c.parent_id, array[c.id] as path
+         select c.company_id, c.id as target_id, c.id as node_id, c.parent_id, array[c.id] as path
            from ${this.own}.categories c
-          where c.id = any($1::text[])
+          where c.company_id = $1 and c.id = any($2::text[])
           union all
-         select chain.target_id, parent.id, parent.parent_id, chain.path || parent.id
+         select chain.company_id, chain.target_id, parent.id, parent.parent_id, chain.path || parent.id
            from chain
-           join ${this.own}.categories parent on parent.id = chain.parent_id
+           join ${this.own}.categories parent
+             on parent.company_id = chain.company_id and parent.id = chain.parent_id
           where not parent.id = any(chain.path)
        )
        select target_id, node_id, parent_id
          from chain
         order by chain.target_id collate "C", array_length(chain.path, 1) desc`,
-      [ids],
+      [company, ids],
     );
 
     return groupRows(
@@ -221,12 +244,13 @@ export default class PostgresCategoryQueries {
   /** Los atributos propios de todas las categorías pedidas, en el orden declarado. */
   private async ownAttributeIdsOf(
     categoryIds: readonly string[],
+    company: string,
   ): Promise<Map<string, readonly string[]>> {
     const { rows } = await this.session.query<{ category_id: string; attribute_id: string }>(
       `select category_id, attribute_id from ${this.own}.category_attributes
-        where category_id = any($1::text[])
+        where company_id = $1 and category_id = any($2::text[])
         order by category_id, position`,
-      [categoryIds],
+      [company, categoryIds],
     );
 
     return groupRows(

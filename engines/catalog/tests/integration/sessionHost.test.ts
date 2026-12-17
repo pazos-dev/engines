@@ -8,7 +8,7 @@ import {
   PostgresSession,
   schemaNamesOf,
 } from "../../src/postgres/index.js";
-import { pgConnectionString } from "./postgresHarness.js";
+import { pgConnectionString, TEST_COMPANY } from "./postgresHarness.js";
 
 /** Un sufijo propio: los catálogos de esta suite no se repiten entre corridas. */
 const suffix = (): string => Math.random().toString(36).slice(2, 8).padEnd(6, "0");
@@ -21,6 +21,7 @@ const openCatalog = async (label: string): Promise<Catalog> => {
   const catalog = Catalog.open({
     connectionString: pgConnectionString(),
     catalogName: nameOf(label),
+    companyId: TEST_COMPANY,
     poolSize: 1,
   });
 
@@ -93,6 +94,7 @@ describe("La apertura a la base, en un solo lugar", () => {
     });
     const shared = Catalog.withSession(session, {
       catalogName: catalog.catalogName,
+      companyId: TEST_COMPANY,
     });
 
     const brand = (): Attribute => new Attribute("a-marca", "Marca");
@@ -140,9 +142,11 @@ describe("Dos catálogos en una sola sesión", () => {
     });
     const first = Catalog.withSession(session, {
       catalogName: left.catalogName,
+      companyId: TEST_COMPANY,
     });
     const second = Catalog.withSession(session, {
       catalogName: right.catalogName,
+      companyId: TEST_COMPANY,
     });
     const brandOf = (name: string): Attribute => new Attribute("a-marca", name);
     const leftBrand = () => brandOf("Marca de la izquierda");

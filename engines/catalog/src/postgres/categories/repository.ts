@@ -13,7 +13,7 @@ import type CategoryRepository from "../../core/domain/category/categoryReposito
 import { foldText } from "../../core/domain/shared/foldText.js";
 import { assertSchemaName } from "../createSchema.js";
 import type { CatalogSchemas } from "../schemas/index.js";
-import { diagnoseRows, type SqlSession } from "../session.js";
+import { diagnoseRows, type CatalogSession } from "../session.js";
 import { foreignKeyViolation, groupRows, PostgresConstraintError } from "../shared/index.js";
 import PostgresCategoryQueries from "./queries.js";
 
@@ -87,7 +87,7 @@ export default class PostgresCategoryRepository implements CategoryRepository {
   private readonly attributes: string;
 
   constructor(
-    private readonly session: SqlSession,
+    private readonly session: CatalogSession,
     schemas: CatalogSchemas,
   ) {
     this.own = assertSchemaName(schemas.categories);
@@ -96,70 +96,81 @@ export default class PostgresCategoryRepository implements CategoryRepository {
   }
 
   async findById(id: string): Promise<Category | null> {
+    this.session.requireCompany();
     return this.queries.findById(id);
   }
 
   async findAll(): Promise<readonly Category[]> {
+    this.session.requireCompany();
     return this.queries.findAll();
   }
 
   async findSubtree(categoryId: string): Promise<readonly Category[]> {
+    this.session.requireCompany();
     return this.queries.findSubtree(categoryId);
   }
 
   async save(category: Category): Promise<void> {
+    const company = this.session.requireCompany().value;
+
     try {
       await this.session.transaction(async () => {
         await this.lockHierarchy();
 
         // Todo se valida antes de escribir: un rechazo no deja nada a medias (S5, S6).
-        const effective = await this.effectiveOf(category);
-        await this.ensureDescendantsAccept(category.id, effective);
+        const effective = await this.effectiveOf(category, company);
+        await this.ensureDescendantsAccept(category.id, effective, company);
 
         await this.session.query(
-          `insert into ${this.own}.categories (id, name, name_folded, parent_id)
-         values ($1, $2, $3, $4)
-         on conflict (id) do update
+          `insert into ${this.own}.categories (company_id, id, name, name_folded, parent_id)
+         values ($1, $2, $3, $4, $5)
+         on conflict (company_id, id) do update
            set name = excluded.name,
                name_folded = excluded.name_folded,
                parent_id = excluded.parent_id`,
-          [category.id, category.name, foldText(category.name), category.parentId],
+          [company, category.id, category.name, foldText(category.name), category.parentId],
         );
 
         // La lista se reemplaza entera con lo que la categoría declara: lo heredado
         // no se guarda, se resuelve al leer (S2). El orden lo declara la categoría.
         await this.session.query(
-          `delete from ${this.own}.category_attributes where category_id = $1`,
-          [category.id],
+          `delete from ${this.own}.category_attributes where company_id = $1 and category_id = $2`,
+          [company, category.id],
         );
         await this.session.query(
-          `insert into ${this.own}.category_attributes (category_id, position, attribute_id)
-         select $1, (position - 1)::int, attribute_id
-           from unnest($2::text[]) with ordinality as declared (attribute_id, position)`,
-          [category.id, category.ownAttributeIds],
+          `insert into ${this.own}.category_attributes (company_id, category_id, position, attribute_id)
+         select $1, $2, (position - 1)::int, attribute_id
+           from unnest($3::text[]) with ordinality as declared (attribute_id, position)`,
+          [company, category.id, category.ownAttributeIds],
         );
       });
     } catch (error) {
-      throw await this.translate(error, category);
+      throw await this.translate(error, category, company);
     }
   }
 
   async remove(id: string): Promise<void> {
+    const company = this.session.requireCompany().value;
+
     try {
       await this.session.transaction(async () => {
         await this.lockHierarchy();
 
         // Con hijas la baja no procede: el árbol quedaría partido (S10).
         const children = await this.session.query(
-          `select 1 from ${this.own}.categories where parent_id = $1 limit 1`,
-          [id],
+          `select 1 from ${this.own}.categories
+            where company_id = $1 and parent_id = $2 limit 1`,
+          [company, id],
         );
 
         if ((children.rowCount ?? 0) > 0) {
           throw new CategoryHasChildrenError(id);
         }
 
-        await this.session.query(`delete from ${this.own}.categories where id = $1`, [id]);
+        await this.session.query(
+          `delete from ${this.own}.categories where company_id = $1 and id = $2`,
+          [company, id],
+        );
       });
     } catch (error) {
       throw this.translateRemoval(error, id);
@@ -167,6 +178,7 @@ export default class PostgresCategoryRepository implements CategoryRepository {
   }
 
   async search(filter: CategoryFilter): Promise<CategoryPage> {
+    this.session.requireCompany();
     return this.queries.search(filter);
   }
 
@@ -189,9 +201,9 @@ export default class PostgresCategoryRepository implements CategoryRepository {
    * cadena no puede cerrar un ciclo y ningún eslabón puede repetir un atributo que
    * ya hereda.
    */
-  private async effectiveOf(category: Category): Promise<readonly string[]> {
+  private async effectiveOf(category: Category, company: string): Promise<readonly string[]> {
     const chain: readonly CategoryHierarchyNode[] = [
-      ...(await this.ancestorsOf(category)),
+      ...(await this.ancestorsOf(category, company)),
       {
         id: category.id,
         parentId: category.parentId,
@@ -210,20 +222,24 @@ export default class PostgresCategoryRepository implements CategoryRepository {
    * Una sola CTE recursiva sube por `parent_id` sin tope de profundidad y trae los
    * atributos propios de cada eslabón.
    */
-  private async ancestorsOf(category: Category): Promise<readonly CategoryHierarchyNode[]> {
+  private async ancestorsOf(
+    category: Category,
+    company: string,
+  ): Promise<readonly CategoryHierarchyNode[]> {
     if (category.parentId === null) {
       return [];
     }
 
     const { rows } = await this.session.query<AncestorRow>(
       `with recursive chain as (
-         select c.id as node_id, c.parent_id, array[c.id] as path
+         select c.company_id, c.id as node_id, c.parent_id, array[c.id] as path
            from ${this.own}.categories c
-          where c.id = $1
+          where c.company_id = $2 and c.id = $1
           union all
-         select parent.id, parent.parent_id, chain.path || parent.id
+         select parent.company_id, parent.id, parent.parent_id, chain.path || parent.id
            from chain
-           join ${this.own}.categories parent on parent.id = chain.parent_id
+           join ${this.own}.categories parent
+             on parent.company_id = chain.company_id and parent.id = chain.parent_id
           where not parent.id = any(chain.path)
        )
        select chain.node_id,
@@ -231,12 +247,13 @@ export default class PostgresCategoryRepository implements CategoryRepository {
               coalesce(
                 (select array_agg(declared.attribute_id order by declared.position)
                    from ${this.own}.category_attributes declared
-                  where declared.category_id = chain.node_id),
+                  where declared.company_id = chain.company_id
+                    and declared.category_id = chain.node_id),
                 array[]::text[]
               ) as own_attribute_ids
          from chain
         order by array_length(chain.path, 1) desc`,
-      [category.parentId],
+      [category.parentId, company],
     );
 
     if (rows.length === 0) {
@@ -268,16 +285,18 @@ export default class PostgresCategoryRepository implements CategoryRepository {
   private async ensureDescendantsAccept(
     categoryId: string,
     effective: readonly string[],
+    company: string,
   ): Promise<void> {
     const { rows } = await this.session.query<DescendantRow>(
       `with recursive subtree as (
-         select c.id, c.parent_id, array[c.id] as path
+         select c.company_id, c.id, c.parent_id, array[c.id] as path
            from ${this.own}.categories c
-          where c.parent_id = $1
+          where c.company_id = $1 and c.parent_id = $2
           union all
-         select child.id, child.parent_id, subtree.path || child.id
+         select child.company_id, child.id, child.parent_id, subtree.path || child.id
            from subtree
-           join ${this.own}.categories child on child.parent_id = subtree.id
+           join ${this.own}.categories child
+             on child.company_id = subtree.company_id and child.parent_id = subtree.id
           where not child.id = any(subtree.path)
        )
        select subtree.id,
@@ -285,12 +304,13 @@ export default class PostgresCategoryRepository implements CategoryRepository {
               coalesce(
                 (select array_agg(declared.attribute_id order by declared.position)
                    from ${this.own}.category_attributes declared
-                  where declared.category_id = subtree.id),
+                  where declared.company_id = subtree.company_id
+                    and declared.category_id = subtree.id),
                 array[]::text[]
               ) as own_attribute_ids
          from subtree
         order by array_length(subtree.path, 1)`,
-      [categoryId],
+      [company, categoryId],
     );
 
     const ownByCategory = new Map(rows.map((row) => [row.id, row.own_attribute_ids]));
@@ -330,7 +350,7 @@ export default class PostgresCategoryRepository implements CategoryRepository {
    * declara: se busca cuál para nombrarlo. El rollback ya dejó la categoría como
    * estaba, así que no queda una fila a medias.
    */
-  private async translate(error: unknown, category: Category): Promise<unknown> {
+  private async translate(error: unknown, category: Category, company: string): Promise<unknown> {
     if (!foreignKeyViolation(error)) {
       return error;
     }
@@ -343,8 +363,9 @@ export default class PostgresCategoryRepository implements CategoryRepository {
 
     const rows = await diagnoseRows(() =>
       this.session.query<{ id: string }>(
-        `select id from ${this.attributes}.attributes where id = any($1::text[])`,
-        [category.ownAttributeIds],
+        `select id from ${this.attributes}.attributes
+          where company_id = $1 and id = any($2::text[])`,
+        [company, category.ownAttributeIds],
       ),
     );
     const saved = new Set(rows.map((row) => row.id));
