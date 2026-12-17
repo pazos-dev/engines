@@ -1,0 +1,169 @@
+# Kernel Money — `@pazos-dev/money`
+
+Documento de sesión de la tarea T1 del plan maestro `odd/tasks/erp-modular.md`: extraer el módulo
+`Money` que ya está implementado en Contabilidad a un paquete kernel compartido y agregar la
+aritmética decimal exacta general. Estado: plan detallado, sin código.
+
+## Cómo retomar
+
+- Tarea **T1** · Spec **S11** · Fase 1 · sin dependencias.
+- Superficie de edición: `packages/money/**` y `pnpm-workspace.yaml` (agregar `packages/*`). No se toca
+  Contabilidad acá: su adopción del kernel es T13
+  (`engines/contability/odd/tasks/money-kernel-adoption.md`).
+- Leer este documento completo hasta `## Log`. Si una tarea choca con una decisión, se pregunta; no se
+  re-decide en silencio.
+- Tablero: al arrancar y al cerrar cada task, marcá su estado en `odd/tasks/estado.md` (regla y leyenda en el tablero).
+- Gates: `pnpm -r --filter @pazos-dev/money run build`, `typecheck`, `test`; desde la raíz
+  `pnpm check`, `pnpm lint`, `pnpm format:check`.
+
+## Specs
+
+- **S11** — Kernel Money con aritmética exacta y redondeo configurable:
+  > "`@pazos-dev/money` debería contener únicamente conceptos monetarios fundamentales: `Money`,
+  > `Currency`, operaciones aritméticas, precisión y estrategias de redondeo."
+  > "Para cantidades fraccionarias, impuestos y cotizaciones también necesitarás aritmética decimal
+  > exacta. Los importes finales pueden representarse mediante unidades monetarias menores con
+  > `bigint`."
+  > "La regla de redondeo de un documento fiscal deberá poder configurarse según sus requisitos;
+  > compartir la aritmética no implica que todos los motores deban redondear en el mismo momento."
+  > "Debe saber redondear, pero no decidir en qué momento una factura necesita redondearse."
+  > "Debe saber repartir dinero, pero no decidir cómo distribuir los costos de una compra."
+  > "Esas decisiones pertenecen a los motores que consumen la librería."
+
+## Decisiones heredadas del plan maestro
+
+- **D3** — Kernel `@pazos-dev/money` como paquete raíz `packages/money`, extraído del módulo
+  `shared/money` ya implementado en Contabilidad más `Decimal` exacto general; Contabilidad lo adopta
+  en T13. La política de redondeo (momento y modo) es configuración por tipo de comprobante en
+  Billing; el kernel no impone una política global.
+- **D16** — Superficies disjuntas: esta sesión solo edita `packages/money/**` y
+  `pnpm-workspace.yaml`.
+- **D17** — Gates y verificación; sin `number` para dinero en ningún camino.
+
+## Revisión del Money existente en Contabilidad
+
+El módulo vive en
+`engines/contability/packages/core/src/core/domain/shared/money/` y está implementado y probado
+(README propio, specs `docs/specs/money.md`, `rounding.md`, `currency-catalog.md`, tests M01–M15,
+RD01–RD20, IC01–IC14 y regresiones). **Se reutiliza tal cual su semántica y sus vectores.**
+
+| Archivo actual | Qué aporta | Decisión |
+| --- | --- | --- |
+| `currency.ts` | `Currency { code, scale }`; código `^[A-Z]{3}$`; escala entero 0..6; ISO con unidad menor decimal fija la escala oficial; ISO sin unidad menor se rechaza; código ausente del catálogo es moneda propia con escala declarada; `create`/`fromJSON`/`toJSON`/`equals`. | Extraer sin cambios. |
+| `currency-catalog.ts` | Catálogo ISO 4217 generado (publicación, escalas, códigos sin unidad menor) y listas de consulta. | Extraer con su script generador. |
+| `dto/currency-dto.ts`, `dto/money-dto.ts` | `CurrencyJSON { code, scale }`, `MoneyJSON { minorUnits: string, currency }`. | Extraer. |
+| `rounding-mode.ts` | `RoundingMode` (`HALF_UP`, `HALF_EVEN`, `DOWN`) y `DEFAULT_ROUNDING_MODE = "HALF_UP"`. | Extraer. |
+| `factor.ts` | `MoneyFactor` decimal exacto (numerador / potencia de diez), `fromDecimal`, `toDecimal` conserva el literal, tope de 12 decimales. | Su semántica pasa a `Decimal`; en T13 `MoneyFactor` queda como capa de compatibilidad. |
+| `money.ts` | `Money { minorUnits: bigint, currency }`; `fromMinorUnits`, `fromDecimal` estricto, `fromJSON`/`toJSON`, `add`, `subtract`, `multiply(factor, mode?)`, `divide(bigint, mode?)`, `allocate`, `compare`, `equals`, `toDecimal`; redondeo simétrico por signo; reparto por mayor residuo con empate por orden de entrada. | Extraer; `multiply` acepta `Decimal`. |
+| `exchange-rate.ts` | `ExchangeRate { from, to, factor }`; factor estrictamente positivo; rechaza misma moneda; sin fecha, fuente ni historial; `equals` por valor; `toJSON`. | Extraer sin cambios. |
+| `money-errors.ts` | `MoneyError` con códigos estables (`INVALID_CURRENCY`, `INVALID_MONEY`, `CURRENCY_MISMATCH`, `INVALID_FACTOR`, `DIVISION_BY_ZERO`, `INVALID_ROUNDING_MODE`, `INVALID_EXCHANGE_RATE`). | Extraer; `Decimal` agrega `INVALID_DECIMAL`. |
+| `scripts/sync-iso4217.mjs` | Regenera el catálogo desde la lista oficial (o `--input <xml>`), con validación de truncado y procedencia. | Mover al paquete nuevo y ajustar `OUTPUT`; exponer `pnpm sync:iso4217`. |
+| `packages/core/tests/domain/shared/money/*` | Vectores de money, rounding, regresiones y catálogo; tests de `foreign-currency*`. | Portar/duplicar como tests del kernel; T13 valida que Contabilidad siga verde. |
+
+### Qué falta agregar
+
+1. **Paquete `packages/money`** con `package.json` publicable (`@pazos-dev/money`), ESM `NodeNext`,
+   TypeScript estricto, `exports`, script de build/typecheck/test con la convención del repo, barril
+   `index.ts` y `README.md`. Agregar `packages/*` a `pnpm-workspace.yaml`.
+2. **`Decimal`**: aritmética decimal exacta general (hoy `MoneyFactor` solo parsea, expone
+   numerador/denominador y `toDecimal`; no suma, resta, compara ni redondea). Representación
+   `coeficiente bigint + escala` 0..12; `fromDecimal(text)` con el mismo patrón estricto, sin espacios,
+   prefijos de signo, ceros a la izquierda, exponentes ni comas; `add`, `subtract`, `multiply`,
+   `divide(escalaObjetivo, modo)`, `compare`, `equals` por valor, `negate`, `round(escala, modo)`,
+   `toDecimal()` que conserva la escala del literal de origen; errores `INVALID_DECIMAL` y
+   `DIVISION_BY_ZERO`; nunca `number`.
+3. **Unificación de factor con decimal**: `Money.multiply` y `ExchangeRate` usan `Decimal` como tipo
+   de factor y el kernel no exporta `MoneyFactor`. En T13, `MoneyFactor` de Contabilidad se conserva
+   como adaptador/alias sobre `Decimal` (su código `INVALID_FACTOR` queda en el catálogo del kernel
+   para T13). T1 no toca Contabilidad.
+4. **Tests nuevos de Decimal** además de los vectores heredados: suma/resta con escalas distintas,
+   multiplicación (tope de 12 decimales), división con cada modo, negativos, `bigint` grande, rechazo
+   de floats y literales inválidos.
+
+### Qué NO se agrega
+
+Impuestos, políticas de redondeo por documento o por libro, formateo localizado, lookup o historial
+de cotizaciones, cuentas, persistencia, puertos, repositorios o cualquier workflow de negocio. El
+kernel sabe redondear (modo y operación) pero no decide en qué momento una factura necesita
+redondearse; sabe repartir dinero por mayor residuo pero no decide cómo distribuir los costos de una
+compra. El kernel es una librería pura sin dependencias runtime ni de Node/HTTP/base/framework.
+
+## Diseño cerrado
+
+- **`Currency`** — `{ code, scale }`; `code` `^[A-Z]{3}$`; `scale` entero 0..6; reglas del catálogo
+  ISO tal como están implementadas y probadas; `create`, `fromJSON`, `toJSON`, `equals`.
+- **`Decimal`** — `coeficiente bigint + escala` 0..12; `fromDecimal(text)`; `add`, `subtract`,
+  `multiply`, `divide(targetScale, mode)`, `compare`, `equals` por valor, `negate`, `round(scale, mode)`,
+  `toDecimal()`; `INVALID_DECIMAL` para literal inválido y `DIVISION_BY_ZERO` para divisor cero.
+  Multiplicar conserva exactitud y permite redondear en la operación que corresponda.
+- **`Money`** — `{ minorUnits: bigint, currency: Currency }`; la escala es siempre `currency.scale`
+  (no se duplica campo). `fromMinorUnits`, `fromDecimal(text, currency)` (rechaza más decimales que la
+  escala aunque sean ceros), `fromJSON`/`toJSON` (`minorUnits` como string entero canónico y
+  `currency`), `add`, `subtract`, `multiply(Decimal, modo?)` (multiplica exacto y redondea una sola
+  vez al final), `divide(bigint, modo?)` (divisor entero, nunca Money/Money), `allocate(partes |
+  pesos)` (mayor residuo, empate por orden de entrada, suma exacta, acepta número de partes o lista
+  de pesos `bigint` positivos), `compare`, `equals`, `toDecimal()`.
+- **`RoundingMode`** — `HALF_UP | HALF_EVEN | DOWN`; `DEFAULT_ROUNDING_MODE = "HALF_UP"`. Redondeo
+  simétrico por magnitud y signo preservado: `HALF_UP` en empate se aleja del cero; `HALF_EVEN` en
+  empate solo si el cociente truncado es impar; `DOWN` trunca hacia cero. El modo es opcional en
+  operaciones con fracción (default explícito) y nunca se deduce de la moneda. El kernel no decide el
+  momento del redondeo de un documento fiscal.
+- **`ExchangeRate`** — `{ from, to, factor: Decimal }` con factor estrictamente positivo y monedas
+  distintas; sin fecha ni fuente ni historial; conserva API y semántica actuales.
+- **`MoneyError`** — códigos estables existentes; `Decimal` usa `INVALID_DECIMAL`. `MoneyFactor` y su
+  código `INVALID_FACTOR` se conservan en T13.
+- **Serialización** — JSON y texto son los únicos bordes; `minorUnits` como string entero canónico;
+  nunca `number`.
+
+## Tasks
+
+- **T1.1** · S11 · worker · `feat(money): scaffold shared money kernel package` — `packages/money`
+  (`package.json`, tsconfigs, script de tests, `RoundingMode`, barril, `README.md` esqueleto),
+  `packages/*` en `pnpm-workspace.yaml`, `tests/public-api.test.mjs`.
+- **T1.2** · S11 · worker · `feat(money): add currency and iso 4217 catalog` — `Currency` y
+  `currency-catalog.ts` extraídos, script `sync:iso4217` reubicado, DTO `CurrencyJSON`, tests IC.
+- **T1.3** · S11 · worker · `feat(money): add exact decimal arithmetic` — `MoneyError` (con
+  `INVALID_DECIMAL`), `Decimal` completo; tests de aritmética, redondeo, división, negativos,
+  `bigint` grande, rechazo de floats y literales inválidos.
+- **T1.4** · S11 · worker · `feat(money): add exact money, rounding and exchange rate` — `Money`
+  con `multiply(Decimal, modo?)`, `ExchangeRate` con `factor: Decimal`, DTO `MoneyJSON`, barril
+  final (sin `MoneyFactor` en el kernel); tests M01–M15, RD01–RD20, regresiones y reglas de
+  ExchangeRate portadas.
+- **T1.5** · S11 · worker · `docs(money): document kernel api and extracted rules` — README con API,
+  invariantes, procedencia de la extracción, script del catálogo y verificación final de gates.
+
+## Abiertos
+
+- El tope de 12 decimales para `Decimal` se hereda de `MoneyFactor`; subirlo no cambia resultados,
+  solo amplía lo aceptado.
+- No hay decisiones de producto abiertas para T1. La cuestión `MoneyFactor` quedó resuelta en L3:
+  `Decimal` primero (T1.3), `Money`/`ExchangeRate` con `Decimal` (T1.4) y el kernel no exporta
+  `MoneyFactor`.
+
+## Log
+
+- **L1** — Sesión habilitada por el dueño (verbatim):
+  > "en t1 contability ya tiene un Money vamos a extraerlo y ver que podemos usar y anadir revisa
+  > vamos acrear la carpeta de cada motor con los .md de cada plan por separado para abrir sesiones en
+  > cada uno"
+
+- **L2** — Pedido original, revisión y decisiones de arquitectura: ver `odd/tasks/erp-modular.md`
+  (`## Log`, L1–L5). Esta sesión retoma T1 con la revisión del módulo existente en Contabilidad y la
+  confirmación de que se extrae su semántica y sus vectores, agregando `Decimal`.
+
+- **L3** — Revisión del plan y aprobación con ajustes (verbatim):
+  > "Debe saber redondear, pero no decidir en qué momento una factura necesita redondearse.
+  > Debe saber repartir dinero, pero no decidir cómo distribuir los costos de una compra.
+  > Esas decisiones pertenecen a los motores que consumen la librería.
+  > Mi conclusión
+  > Yo aprobaría el plan con esos pequeños ajustes.
+  > Estás construyendo un Shared Kernel monetario, no otro motor de negocio. Una librería pequeña,
+  > independiente, determinista, sin base de datos y sin dependencias externas de ejecución
+  > innecesarias.
+  > Y lo mejor es que, cuando mejores o corrijas la lógica monetaria, podrás beneficiar a todos tus
+  > motores desde una única implementación.
+  > Mi evaluación se basa en el plan que me has compartido, no en una nueva revisión directa del
+  > repositorio."
+
+  Decisión adoptada: los dos límites de responsabilidad quedan en S11 y en «Qué NO se agrega»; el
+  orden de tasks queda T1.3 `Decimal` y T1.4 `Money`/`ExchangeRate`, sin `MoneyFactor` en el kernel.

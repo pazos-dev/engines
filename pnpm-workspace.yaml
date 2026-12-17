@@ -9,6 +9,8 @@ packages:
   - "engines/*/packages/*"
   - "engines/*/bench"
   - "engines/catalog"
+  # Kernels compartidos entre motores, como el kernel monetario.
+  - "packages/*"
 
 # `@parcel/watcher` llega por `skott`, una herramienta de desarrollo del catalogo. Su build es nativo y
 # pnpm 12 lo pide aprobar o rechazar de forma explicita: se aprueba, porque es una dependencia de
