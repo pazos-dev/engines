@@ -2,7 +2,7 @@
 
 Documento de sesión de la tarea T1 del plan maestro `odd/tasks/erp-modular.md`: extraer el módulo
 `Money` que ya está implementado en Contabilidad a un paquete kernel compartido y agregar la
-aritmética decimal exacta general. Estado: plan detallado, sin código.
+aritmética decimal exacta general. Estado: T1.1–T1.5 implementado y verificado (2026-12-17) en la rama `feat/money-kernel`; ver evidencia en `## Log` L4.
 
 ## Cómo retomar
 
@@ -119,18 +119,18 @@ compra. El kernel es una librería pura sin dependencias runtime ni de Node/HTTP
 
 - **T1.1** · S11 · worker · `feat(money): scaffold shared money kernel package` — `packages/money`
   (`package.json`, tsconfigs, script de tests, `RoundingMode`, barril, `README.md` esqueleto),
-  `packages/*` en `pnpm-workspace.yaml`, `tests/public-api.test.mjs`.
+  `packages/*` en `pnpm-workspace.yaml`, `tests/public-api.test.mjs` · commit 18e0986.
 - **T1.2** · S11 · worker · `feat(money): add currency and iso 4217 catalog` — `Currency`,
   `MoneyError` (códigos estables existentes) y `currency-catalog.ts` extraídos, script
   `sync:iso4217` reubicado, DTO `CurrencyJSON`, tests IC01–IC12 y validaciones de `Currency`
-  (IC13–IC14 dependen de `Money` y se portan en T1.4).
+  (IC13–IC14 dependen de `Money` y se portan en T1.4) · commit b44f011.
 - **T1.3** · S11 · worker · `feat(money): add exact decimal arithmetic` — `MoneyError` (con
   `INVALID_DECIMAL`), `Decimal` completo; tests de aritmética, redondeo, división, negativos,
-  `bigint` grande, rechazo de floats y literales inválidos.
+  `bigint` grande, rechazo de floats y literales inválidos · commit e028063.
 - **T1.4** · S11 · worker · `feat(money): add exact money, rounding and exchange rate` — `Money`
   con `multiply(Decimal, modo?)`, `ExchangeRate` con `factor: Decimal`, DTO `MoneyJSON`, barril
   final (sin `MoneyFactor` en el kernel); tests M01–M15, RD01–RD20, regresiones y reglas de
-  ExchangeRate portadas.
+  ExchangeRate portadas · commit b82a0fc.
 - **T1.5** · S11 · worker · `docs(money): document kernel api and extracted rules` — README con API,
   invariantes, procedencia de la extracción, script del catálogo y verificación final de gates.
 
@@ -169,3 +169,23 @@ compra. El kernel es una librería pura sin dependencias runtime ni de Node/HTTP
 
   Decisión adoptada: los dos límites de responsabilidad quedan en S11 y en «Qué NO se agrega»; el
   orden de tasks queda T1.3 `Decimal` y T1.4 `Money`/`ExchangeRate`, sin `MoneyFactor` en el kernel.
+
+- **L4** — Ejecución de T1.1–T1.5 en la rama `feat/money-kernel` (base `main`): commits `18e0986`
+  (T1.1), `b44f011` (T1.2), `e028063` (T1.3), `b82a0fc` (T1.4) y el commit de cierre de T1.5.
+  El paquete `packages/money` (`@pazos-dev/money`) exporta `RoundingMode`/`DEFAULT_ROUNDING_MODE`,
+  `Currency` + catálogo ISO 4217, `MoneyError` + `INVALID_DECIMAL`, `Decimal` (coeficiente bigint
+  + escala 0..12), `Money` con `multiply(Decimal, modo?)`, `ExchangeRate` con `factor: Decimal` y
+  los DTOs; sin `MoneyFactor` en el kernel. `MoneyFactor` e `INVALID_FACTOR` quedan para el
+  adaptador de Contabilidad en T13.
+  - Verificación observada: `pnpm --filter @pazos-dev/money run build|typecheck|test` → 78 tests,
+    78 pass, 0 fail (M01–M15, RD01–RD20, RB1–RB5, IC01–IC14 portados + D01–D10 de `Decimal`);
+    `oxlint packages/money` y `prettier --check` del paquete limpios; desde la raíz `pnpm check`
+    (todos los motores en verde, money 78/78), `pnpm lint` y `pnpm format:check` → exit 0.
+  - Límites de slice: T1.1 (~503 líneas con el plan) y T1.2 (~1324 acumuladas) pasan ~400 líneas
+    porque incluyen el catálogo ISO generado y los vectores de prueba portados verbatim; T1.3, T1.4
+    y T1.5 son slices chicos. Forma de entrega: una rama/PR para `packages/money`; el catálogo
+    generado y los tests portados dominan el diff.
+  - Bookkeeping fuera de la superficie D16: `pnpm-lock.yaml` (importer de `packages/money`) y
+    `odd/tasks/estado.md`. El cambio local previo en
+    `engines/catalog/odd/tasks/plan-servicios-implementacion.md` quedó guardado en `git stash`
+    (`wip catalog plan servicios (temporal por branch money)`) al crear esta rama desde `main`.
