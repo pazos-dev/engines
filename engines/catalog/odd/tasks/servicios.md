@@ -385,3 +385,8 @@ códigos y tiempos. Smoke real de la UI en memoria y Postgres (crear/cargar/actu
 borrar, sembrar, buscar, ofrecidos, resolver, `SERVICE_INVALID`, `INVALID_JSON`, 404/405, cambio de
 backend y reset); verificado también desde el padre con `node ui/server.mjs --port 4199 --target
 memory` (estático, state base 0/8/2/12, seed 3, create, update, offered, resolve, delete).
+
+L19. Gates de la raíz sobre el árbol final (T7): `pnpm check` verde — catálogo 57 archivos / 853
+tests y el resto de los motores; `pnpm lint` verde con 0 errores (solo warnings preexistentes de
+`max-lines`); `pnpm format:check` verde. Bench y UI no agregaron dependencias; los `.mjs`/`.js` nuevos
+quedaron cubiertos por prettier y oxlint.
