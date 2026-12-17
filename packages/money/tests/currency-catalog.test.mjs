@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import {
   Currency,
+  Money,
   MoneyError,
   ISO_4217_PUBLISHED,
   listIsoCurrencies,
@@ -186,4 +187,30 @@ test("IC12: an own currency is accepted at both ends of the scale range", () => 
       `scale: ${String(scale)}`,
     );
   }
+});
+
+test("IC13: the same own code with two scales is two different currencies", () => {
+  const whole = Currency.create("XBT", 0);
+  const fractional = Currency.create("XBT", 6);
+
+  assert.equal(whole.equals(fractional), false);
+  assert.throws(
+    () => Money.fromDecimal("1", whole).add(Money.fromDecimal("1", fractional)),
+    (error) => {
+      assert.equal(error.code, "CURRENCY_MISMATCH");
+      return true;
+    },
+  );
+});
+
+// A code ISO retired leaves the catalog and falls into the own-currency regime, so the
+// persisted scale becomes the only authority and the historical amount stays readable.
+test("IC14: a code retired by ISO is read with the scale that was persisted", () => {
+  const hrk = Currency.fromJSON({ code: "HRK", scale: 2 });
+
+  assert.equal(hrk.scale, 2);
+  assert.equal(
+    Money.fromJSON({ minorUnits: "1050", currency: { code: "HRK", scale: 2 } }).toDecimal(),
+    "10.50",
+  );
 });

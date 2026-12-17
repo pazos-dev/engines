@@ -7,7 +7,9 @@ const expectedValueExports = [
   "Currency",
   "DEFAULT_ROUNDING_MODE",
   "Decimal",
+  "ExchangeRate",
   "ISO_4217_PUBLISHED",
+  "Money",
   "MoneyError",
   "listIsoCurrencies",
   "listIsoCurrenciesWithoutMinorUnit",
@@ -31,7 +33,14 @@ test("API: el barril publica sus tipos en la declaración emitida", () => {
         .filter((name) => name.length > 0),
   );
 
-  for (const type of ["CurrencyJSON", "IsoCurrencyEntry", "MoneyErrorCode", "RoundingMode"]) {
+  for (const type of [
+    "CurrencyJSON",
+    "ExchangeRateJSON",
+    "IsoCurrencyEntry",
+    "MoneyErrorCode",
+    "MoneyJSON",
+    "RoundingMode",
+  ]) {
     assert.ok(exportedTypes.includes(type), `el barril debe exportar el tipo ${type}`);
   }
 });
