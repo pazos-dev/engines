@@ -117,6 +117,28 @@ describe("ServiceVariant", () => {
     expect(built.specificity).toBe(2);
   });
 
+  it("cubre un equipo plegado cuando todos los pares del objetivo coinciden", () => {
+    const variant = variantOf("v-1", [pair("at-marca", "  SAMSÚNG "), pair("at-modelo", "A02")]);
+
+    expect(
+      variant.matches(
+        new Map([
+          ["at-marca", "samsung"],
+          ["at-modelo", "a02"],
+        ]),
+      ),
+    ).toBe(true);
+    expect(variant.matches(new Map([["at-marca", "samsung"]]))).toBe(false);
+    expect(
+      variant.matches(
+        new Map([
+          ["at-marca", "samsung"],
+          ["at-modelo", "a03"],
+        ]),
+      ),
+    ).toBe(false);
+  });
+
   it("calcula una firma plegada estable e independiente del orden de los pares", () => {
     const left = new ServiceVariant({
       id: "v-1",

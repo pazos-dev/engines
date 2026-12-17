@@ -4,7 +4,7 @@ import type ArticleRepository from "../core/domain/article/articleRepository.js"
 import type AttributeRepository from "../core/domain/attribute/attributeRepository.js";
 import type CategoryRepository from "../core/domain/category/categoryRepository.js";
 import type CompatibilityRepository from "../core/domain/compatibility/compatibilityRepository.js";
-import type ServiceRepository from "../core/domain/service/serviceRepository.js";
+import type ServiceRepository from "../core/application/service/serviceRepository.js";
 import createSchema, { assertCatalogName, type CreateSchemaOptions } from "./createSchema.js";
 import PostgresArticleRepository from "./articles/repository.js";
 import PostgresAttributeRepository from "./attributes/repository.js";

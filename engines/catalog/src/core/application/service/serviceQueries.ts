@@ -1,9 +1,7 @@
 import type Category from "../../domain/category/category.js";
 import type CategoryRepository from "../../domain/category/categoryRepository.js";
 import type Service from "../../domain/service/service.js";
-import { decodeServiceCursor, type ServiceCursor } from "../../domain/service/serviceCursor.js";
-import type { ServicePage } from "../../domain/service/serviceQuery.js";
-import type ServiceRepository from "../../domain/service/serviceRepository.js";
+import ServiceRules from "../../domain/service/serviceRules.js";
 import {
   resolveServiceVariant,
   type ServiceTargetValue,
@@ -12,34 +10,29 @@ import type ServiceVariant from "../../domain/service/serviceVariant.js";
 import { CategoryNotFoundError } from "../category/categoryErrors.js";
 import { InvalidCursorError } from "../shared/invalidCursorError.js";
 import { resolvePage } from "../shared/searchPage.js";
+import { decodeServiceCursor, type ServiceCursor } from "./serviceCursor.js";
 import { ServiceNotFoundError } from "./serviceErrors.js";
+import type { ServicePage } from "./serviceQuery.js";
+import type ServiceRepository from "./serviceRepository.js";
 
-/** Pedido de búsqueda general de servicios. */
 export interface ServiceSearchInput {
   readonly text?: string;
   readonly cursor?: string;
   readonly limit?: number;
 }
 
-/** Pedido de servicios ofrecidos a una categoría. */
 export interface ServiceOfferedToInput {
   readonly cursor?: string;
   readonly limit?: number;
 }
 
-/** Resultado de resolver una variante para un equipo. */
 export interface ServiceResolution {
   readonly service: Service;
   readonly variant: ServiceVariant | null;
   readonly estimatedTimeMin: number | null;
 }
 
-/**
- * El alcance de una categoría: la propia más todos sus ancestros.
- *
- * Un padre ausente corta la cadena; un conjunto de visitados evita quedarse
- * colgado ante un ciclo en los datos guardados.
- */
+/** La categoría pedida y sus ancestros; un padre ausente o un ciclo cortan la cadena. */
 const categoryScopeOf = (
   categoryId: string,
   categories: readonly Category[],
@@ -70,13 +63,6 @@ const categoryScopeOf = (
   return scope;
 };
 
-/**
- * Consultas de servicio: solo lectura, sin mutar nada.
- *
- * `search` y `offeredTo` validan página y cursor antes de leer el puerto y
- * delegan la ventana al `ServiceRepository`; `resolveFor` elige la variante con
- * la regla pura del dominio y calcula el tiempo efectivo.
- */
 export default class ServiceQueries {
   private readonly _serviceRepository: ServiceRepository;
   private readonly _categoryRepository: CategoryRepository;
@@ -126,17 +112,16 @@ export default class ServiceQueries {
     }
 
     const variant = resolveServiceVariant(service, values);
-    const estimatedTimeMin = variant?.estimatedTimeMin ?? service.estimatedTimeMin ?? null;
+    const estimatedTimeMin = ServiceRules.effectiveEstimatedTimeMin(service, variant);
 
     return { service, variant, estimatedTimeMin };
   }
 
-  /** Resuelve el límite con la regla compartida de página. */
   private limitOf(limit: number | undefined): number {
     return resolvePage(limit === undefined ? {} : { limit }).limit;
   }
 
-  /** Decodifica el cursor antes de leer: uno inválido no llega al puerto. */
+  /** Se decodifica antes de leer: un cursor inválido no llega al puerto. */
   private cursorOf(text: string | undefined): ServiceCursor | undefined {
     if (text === undefined) {
       return undefined;

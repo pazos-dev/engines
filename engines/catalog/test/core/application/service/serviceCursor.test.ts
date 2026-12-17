@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   decodeServiceCursor,
   encodeServiceCursor,
-} from "../../../../src/core/domain/service/serviceCursor.js";
+} from "../../../../src/core/application/service/serviceCursor.js";
 
 /** Un cursor envuelto tal como lo emitiría el motor, para probar el rechazo. */
 const encoded = (payload: unknown): string => encodeURIComponent(JSON.stringify(payload));

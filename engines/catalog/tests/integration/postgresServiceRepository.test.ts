@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import Category from "../../src/core/domain/category/category.js";
 import Service from "../../src/core/domain/service/service.js";
-import { encodeServiceCursor } from "../../src/core/domain/service/serviceCursor.js";
+import { encodeServiceCursor } from "../../src/core/application/service/serviceCursor.js";
 import ServiceVariant from "../../src/core/domain/service/serviceVariant.js";
 import { PostgresConstraintError } from "../../src/postgres/index.js";
 import { causeCodeOf, rejectionOf } from "./codeOf.js";

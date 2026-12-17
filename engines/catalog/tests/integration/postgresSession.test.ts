@@ -7,7 +7,7 @@ import type AttributeRepository from "../../src/core/domain/attribute/attributeR
 import Category from "../../src/core/domain/category/category.js";
 import type CategoryRepository from "../../src/core/domain/category/categoryRepository.js";
 import type CompatibilityRepository from "../../src/core/domain/compatibility/compatibilityRepository.js";
-import type ServiceRepository from "../../src/core/domain/service/serviceRepository.js";
+import type ServiceRepository from "../../src/core/application/service/serviceRepository.js";
 import PostgresArticleRepository from "../../src/postgres/articles/repository.js";
 import PostgresAttributeRepository from "../../src/postgres/attributes/repository.js";
 import PostgresCategoryRepository from "../../src/postgres/categories/repository.js";

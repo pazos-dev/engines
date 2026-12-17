@@ -34,8 +34,8 @@ import type Service from "../../../../src/core/domain/service/service.js";
 import type {
   ServiceFilter,
   ServicePage,
-} from "../../../../src/core/domain/service/serviceQuery.js";
-import type ServiceRepository from "../../../../src/core/domain/service/serviceRepository.js";
+} from "../../../../src/core/application/service/serviceQuery.js";
+import type ServiceRepository from "../../../../src/core/application/service/serviceRepository.js";
 import InMemoryArticleRepository from "../../../../src/infrastructure/inMemoryArticleRepository.js";
 import InMemoryAttributeRepository from "../../../../src/infrastructure/inMemoryAttributeRepository.js";
 import InMemoryCategoryRepository from "../../../../src/infrastructure/inMemoryCategoryRepository.js";
@@ -632,6 +632,16 @@ describe("ServiceCommands.create", () => {
     expect(counting.articles.findByIdCalls).toBe(0);
     expect(counting.services.saveCalls).toBe(1);
     expect(counting.services.findByIdCalls).toBe(0);
+  });
+
+  it("con solo categoryId valida con findById una vez y no lee findAll", async () => {
+    const counting = await countingScenario();
+
+    await counting.commands.create({ name: "Cambio", categoryId: "cat-pantalla" });
+
+    expect(counting.categories.findByIdCalls).toBe(1);
+    expect(counting.categories.findAllCalls).toBe(0);
+    expect(counting.services.saveCalls).toBe(1);
   });
 
   it("no lee ningún puerto cuando no hay referencias que validar", async () => {

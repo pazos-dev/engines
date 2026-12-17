@@ -8,9 +8,12 @@ import Service from "../../src/core/domain/service/service.js";
 import {
   decodeServiceCursor,
   type ServiceCursor,
-} from "../../src/core/domain/service/serviceCursor.js";
-import type { ServiceFilter, ServicePage } from "../../src/core/domain/service/serviceQuery.js";
-import type ServiceRepository from "../../src/core/domain/service/serviceRepository.js";
+} from "../../src/core/application/service/serviceCursor.js";
+import type {
+  ServiceFilter,
+  ServicePage,
+} from "../../src/core/application/service/serviceQuery.js";
+import type ServiceRepository from "../../src/core/application/service/serviceRepository.js";
 import ServiceVariant, {
   type ServiceTargetValue,
 } from "../../src/core/domain/service/serviceVariant.js";
@@ -35,11 +38,7 @@ const pair = (attributeId: string, value: string): ServiceTargetValue => ({
   value,
 });
 
-/**
- * El catálogo de la paridad: nombres con mayúsculas, acentos y comodines, nombres
- * plegados iguales con distinto id, globales y servicios de varias categorías, con
- * variantes y tiempos opcionales.
- */
+/** Catálogo con nombres plegados repetidos, comodines, globales, variantes y tiempos opcionales. */
 const seeds = (): readonly Service[] => [
   new Service({
     id: "srv-1",

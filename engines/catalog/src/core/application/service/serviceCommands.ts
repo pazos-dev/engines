@@ -4,13 +4,12 @@ import type CategoryRepository from "../../domain/category/categoryRepository.js
 import Service from "../../domain/service/service.js";
 import { InvalidServiceError } from "../../domain/service/serviceErrors.js";
 import ServiceVariant, { type ServiceTargetValue } from "../../domain/service/serviceVariant.js";
-import type ServiceRepository from "../../domain/service/serviceRepository.js";
 import { AttributeNotFoundError, ArticleNotFoundError } from "../article/articleErrors.js";
 import { CategoryNotFoundError } from "../category/categoryErrors.js";
 import { newId } from "../shared/newId.js";
 import { ServiceAlreadyExistsError, ServiceNotFoundError } from "./serviceErrors.js";
+import type ServiceRepository from "./serviceRepository.js";
 
-/** Datos de una variante en el alta o en la actualización. */
 export interface ServiceVariantInput {
   readonly id?: string;
   readonly name: string;
@@ -18,7 +17,6 @@ export interface ServiceVariantInput {
   readonly estimatedTimeMin?: number | null;
 }
 
-/** Datos para dar de alta un servicio. */
 export interface CreateServiceInput {
   readonly id?: string;
   readonly name: string;
@@ -29,7 +27,6 @@ export interface CreateServiceInput {
   readonly sparePartIds?: readonly string[];
 }
 
-/** Cambios de un servicio; lo omitido conserva y `null` limpia los opcionales. */
 export interface UpdateServiceInput {
   readonly name?: string;
   readonly categoryId?: string | null;
@@ -43,13 +40,11 @@ export interface UpdateServiceInput {
 const copiedList = (ids: readonly string[] | undefined): readonly string[] | undefined =>
   ids === undefined ? undefined : Array.isArray(ids) ? [...ids] : ids;
 
-/** Copia los pares del objetivo; una entrada no-lista pasa tal cual al guard del dominio. */
 const copiedTarget = (target: readonly ServiceTargetValue[]): readonly ServiceTargetValue[] =>
   Array.isArray(target)
     ? target.map((pair) => ({ attributeId: pair.attributeId, value: pair.value }))
     : target;
 
-/** Copia las variantes informadas con sus objetivos, antes de la primera espera. */
 const copiedVariants = (
   variants: readonly ServiceVariantInput[] | undefined,
 ): readonly ServiceVariantInput[] | undefined => {
@@ -71,7 +66,6 @@ const copiedVariants = (
   }));
 };
 
-/** Construye las variantes del agregado; un no-lista lo rechaza el constructor de `Service`. */
 const builtVariants = (
   requested: readonly ServiceVariantInput[] | undefined,
 ): readonly ServiceVariant[] => {
@@ -96,12 +90,6 @@ const builtVariants = (
   );
 };
 
-/**
- * Casos de uso de servicio: alta, actualización y baja.
- *
- * El agregado se construye antes de la primera espera y las referencias se
- * validan con una sola lectura por puerto: un rechazo nunca deja nada escrito.
- */
 export default class ServiceCommands {
   private readonly _serviceRepository: ServiceRepository;
   private readonly _categoryRepository: CategoryRepository;
@@ -131,8 +119,6 @@ export default class ServiceCommands {
       sparePartIds,
     } = input;
     const id = requestedId === undefined ? newId() : requestedId;
-    // El agregado se construye antes de cualquier espera: la entrada ya quedó
-    // copiada y una entrada inválida no llega a consultar ningún puerto.
     const service = new Service({
       id,
       name,
@@ -168,7 +154,6 @@ export default class ServiceCommands {
       spareCategoryIds: requestedSpareCategoryIds,
       sparePartIds: requestedSparePartIds,
     } = input;
-    // Se copia la entrada antes de la primera espera, igual que en el alta.
     const variantsCopy = copiedVariants(requestedVariants);
     const spareCategoryIdsCopy = copiedList(requestedSpareCategoryIds);
     const sparePartIdsCopy = copiedList(requestedSparePartIds);
@@ -201,7 +186,6 @@ export default class ServiceCommands {
     await this._serviceRepository.remove(id);
   }
 
-  /** Devuelve el servicio o corta el caso de uso si no existe. */
   private async existing(id: string): Promise<Service> {
     const service = await this._serviceRepository.findById(id);
 
@@ -212,27 +196,35 @@ export default class ServiceCommands {
     return service;
   }
 
-  /** Valida categoría objetivo y categorías de repuesto con una sola lectura. */
   private async validateCategories(service: Service): Promise<void> {
-    if (service.categoryId === null && service.spareCategoryIds.length === 0) {
+    const { categoryId, spareCategoryIds } = service;
+
+    if (spareCategoryIds.length === 0) {
+      if (categoryId === null) {
+        return;
+      }
+
+      if ((await this._categoryRepository.findById(categoryId)) === null) {
+        throw new CategoryNotFoundError(categoryId);
+      }
+
       return;
     }
 
     const categories = await this._categoryRepository.findAll();
     const existing = new Set(categories.map((category) => category.id));
 
-    if (service.categoryId !== null && !existing.has(service.categoryId)) {
-      throw new CategoryNotFoundError(service.categoryId);
+    if (categoryId !== null && !existing.has(categoryId)) {
+      throw new CategoryNotFoundError(categoryId);
     }
 
-    for (const categoryId of service.spareCategoryIds) {
-      if (!existing.has(categoryId)) {
-        throw new CategoryNotFoundError(categoryId);
+    for (const spareCategoryId of spareCategoryIds) {
+      if (!existing.has(spareCategoryId)) {
+        throw new CategoryNotFoundError(spareCategoryId);
       }
     }
   }
 
-  /** Valida los atributos del objetivo de las variantes con una sola lectura. */
   private async validateAttributes(service: Service): Promise<void> {
     if (service.variants.length === 0) {
       return;
@@ -250,7 +242,6 @@ export default class ServiceCommands {
     }
   }
 
-  /** Valida los artículos extra con una sola lectura batch. */
   private async validateSpareParts(service: Service): Promise<void> {
     if (service.sparePartIds.length === 0) {
       return;

@@ -19,8 +19,8 @@ import {
 import type {
   ServiceFilter,
   ServicePage,
-} from "../../../../src/core/domain/service/serviceQuery.js";
-import type ServiceRepository from "../../../../src/core/domain/service/serviceRepository.js";
+} from "../../../../src/core/application/service/serviceQuery.js";
+import type ServiceRepository from "../../../../src/core/application/service/serviceRepository.js";
 import ServiceVariant, {
   type ServiceTargetValue,
 } from "../../../../src/core/domain/service/serviceVariant.js";

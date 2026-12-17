@@ -1,6 +1,6 @@
+import { encodeServiceCursor } from "../../core/application/service/serviceCursor.js";
+import type { ServiceFilter, ServicePage } from "../../core/application/service/serviceQuery.js";
 import Service from "../../core/domain/service/service.js";
-import { encodeServiceCursor } from "../../core/domain/service/serviceCursor.js";
-import type { ServiceFilter, ServicePage } from "../../core/domain/service/serviceQuery.js";
 import ServiceVariant, {
   type ServiceTargetValue,
 } from "../../core/domain/service/serviceVariant.js";
@@ -10,7 +10,6 @@ import type { CatalogSchemas } from "../schemas/index.js";
 import { inSnapshot, type SqlSession } from "../session.js";
 import { groupRows } from "../shared/index.js";
 
-/** La fila del servicio, sin sus listas. */
 type ServiceRow = {
   id: string;
   name: string;
@@ -18,7 +17,6 @@ type ServiceRow = {
   estimated_time_min: number | null;
 };
 
-/** Una variante guardada, sin su objetivo. */
 type VariantRow = {
   id: string;
   service_id: string;
@@ -26,49 +24,34 @@ type VariantRow = {
   estimated_time_min: number | null;
 };
 
-/** Un par del objetivo de una variante. */
 type TargetRow = {
   service_variant_id: string;
   attribute_id: string;
   value: string;
 };
 
-/** Una categoría de repuesto del servicio. */
 type SpareCategoryRow = {
   service_id: string;
   category_id: string;
 };
 
-/** Un repuesto extra del servicio. */
 type SparePartRow = {
   service_id: string;
   article_id: string;
 };
 
-/** Una fila de la ventana: el id y lo que el cursor necesita de ella (S7). */
 type WindowRow = {
   id: string;
   name_folded: string;
 };
 
 /**
- * Lee los servicios guardados en PostgreSQL y los reconstruye enteros.
+ * Lee servicios de PostgreSQL y reconstruye el agregado completo.
  *
- * Es la única forma de armar el agregado: el repositorio de escritura le delega las
- * lecturas, así no hay dos recorridos que puedan discrepar en cómo se juntan el
- * servicio, sus variantes, el objetivo de cada una y sus repuestos (S9).
- *
- * La búsqueda filtra y ordena por `name_folded`, la columna que escribe el repositorio
- * con `foldText`: la base no pliega, así que la regla es la misma que la del adaptador
- * en memoria. El filtro de texto usa `strpos` y no `like`, porque un nombre con `%` o
- * `_` no tiene por qué ser un comodín. La ventana y el total se leen en la misma foto
- * que el agregado (S9).
- *
- * Cada sentencia nombra el esquema de los servicios, así que ninguna depende del
- * `search_path` de la conexión.
+ * La búsqueda usa `name_folded` y `strpos` y no `like`, para que `%` y `_` sean texto
+ * literal.
  */
 export default class PostgresServiceQueries {
-  /** El esquema de los servicios, ya validado como identificador. */
   private readonly own: string;
 
   constructor(
@@ -113,7 +96,7 @@ export default class PostgresServiceQueries {
       const globalAt = baseParams.length;
 
       // Lista vacía sin `includeGlobal` no coincide con ninguno; con `includeGlobal`
-      // coincide solo con los globales, igual que el adaptador en memoria (S7).
+      // coincide solo con los globales.
       baseConditions.push(
         `(category_id = any($${categoryAt}::text[]) or ($${globalAt}::boolean and category_id is null))`,
       );
@@ -130,8 +113,7 @@ export default class PostgresServiceQueries {
         windowParams.push(filter.cursor.id);
         const idAt = windowParams.length;
 
-        // La comparación keyset lleva `collate "C"` en los parámetros porque es la
-        // colación del índice y del `ORDER BY`.
+        // La comparación keyset lleva `collate "C"` porque es la colación del índice y del orden.
         windowConditions.push(`(name_folded, id) > ($${nameAt} collate "C", $${idAt} collate "C")`);
       }
 
@@ -152,11 +134,8 @@ export default class PostgresServiceQueries {
       const last = delivered[delivered.length - 1];
 
       return {
-        // La ventana conserva el orden de la consulta, no el del mapa.
         items: await this.load(delivered.map((row) => row.id)),
-        // Total del filtro completo, no el de la ventana devuelta.
         total: count.rows[0]?.total ?? 0,
-        // La última página no emite cursor: no hay nada después.
         nextCursor:
           page.rows.length > filter.limit && last !== undefined
             ? encodeServiceCursor({ nameFolded: last.name_folded, id: last.id })
@@ -165,12 +144,10 @@ export default class PostgresServiceQueries {
     });
   }
 
-  /** La cláusula `where` con las condiciones dadas, o vacía si no hay ninguna. */
   private whereOf(conditions: readonly string[]): string {
     return conditions.length === 0 ? "" : `\n         where ${conditions.join(" and ")}`;
   }
 
-  /** Los servicios de esos ids, reconstruidos y en el orden pedido. */
   private async load(ids: readonly string[]): Promise<readonly Service[]> {
     if (ids.length === 0) {
       return [];
@@ -190,7 +167,6 @@ export default class PostgresServiceQueries {
     });
   }
 
-  /** Reconstruye los agregados de esas filas con sus listas ordenadas. */
   private async rebuild(rows: readonly ServiceRow[]): Promise<Map<string, Service>> {
     const serviceOf = new Map<string, Service>();
 
@@ -223,7 +199,6 @@ export default class PostgresServiceQueries {
     return serviceOf;
   }
 
-  /** Las variantes de esos servicios con su objetivo, en orden. */
   private async variantsOf(
     serviceIds: readonly string[],
   ): Promise<Map<string, readonly ServiceVariant[]>> {
@@ -253,7 +228,6 @@ export default class PostgresServiceQueries {
     );
   }
 
-  /** Los pares del objetivo de esas variantes, en su orden. */
   private async targetsOf(
     variantIds: readonly string[],
   ): Promise<Map<string, readonly ServiceTargetValue[]>> {
@@ -271,7 +245,6 @@ export default class PostgresServiceQueries {
     );
   }
 
-  /** Las categorías de repuesto de esos servicios, en orden. */
   private async spareCategoriesOf(
     serviceIds: readonly string[],
   ): Promise<Map<string, readonly string[]>> {
@@ -289,7 +262,6 @@ export default class PostgresServiceQueries {
     );
   }
 
-  /** Los repuestos extra de esos servicios, en orden. */
   private async sparePartsOf(
     serviceIds: readonly string[],
   ): Promise<Map<string, readonly string[]>> {

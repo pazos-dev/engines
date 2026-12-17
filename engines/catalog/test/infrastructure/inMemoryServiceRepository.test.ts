@@ -4,9 +4,9 @@ import {
   decodeServiceCursor,
   encodeServiceCursor,
   type ServiceCursor,
-} from "../../src/core/domain/service/serviceCursor.js";
+} from "../../src/core/application/service/serviceCursor.js";
 import Service from "../../src/core/domain/service/service.js";
-import type { ServicePage } from "../../src/core/domain/service/serviceQuery.js";
+import type { ServicePage } from "../../src/core/application/service/serviceQuery.js";
 import ServiceVariant from "../../src/core/domain/service/serviceVariant.js";
 import InMemoryServiceRepository from "../../src/infrastructure/inMemoryServiceRepository.js";
 
@@ -76,6 +76,34 @@ describe("InMemoryServiceRepository", () => {
     await repository.remove("srv-1");
 
     expect(await repository.findById("srv-1")).toBeNull();
+  });
+
+  it("actualiza el índice de categoría cuando el servicio reemplazado cambia de categoría", async () => {
+    const repository = await repositoryWith([
+      new Service({ id: "srv-1", name: "Cambio", categoryId: "cat-1" }),
+    ]);
+
+    await repository.save(new Service({ id: "srv-1", name: "Cambio", categoryId: "cat-2" }));
+
+    expect(idsOf(await repository.search({ categoryIds: ["cat-1"], limit: 20 }))).toEqual([]);
+    expect(idsOf(await repository.search({ categoryIds: ["cat-2"], limit: 20 }))).toEqual([
+      "srv-1",
+    ]);
+  });
+
+  it("saca el servicio eliminado de la búsqueda por categoría y global", async () => {
+    const repository = await repositoryWith([
+      new Service({ id: "srv-cat", name: "Cambio A", categoryId: "cat-1" }),
+      new Service({ id: "srv-global", name: "Cambio B" }),
+    ]);
+
+    await repository.remove("srv-cat");
+    await repository.remove("srv-global");
+
+    expect(idsOf(await repository.search({ categoryIds: ["cat-1"], limit: 20 }))).toEqual([]);
+    expect(
+      idsOf(await repository.search({ categoryIds: [], includeGlobal: true, limit: 20 })),
+    ).toEqual([]);
   });
 
   it("no falla al eliminar un servicio que no tiene", async () => {
