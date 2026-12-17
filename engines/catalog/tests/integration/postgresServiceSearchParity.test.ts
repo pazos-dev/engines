@@ -169,8 +169,8 @@ describe("Contrato de servicios: memoria y PostgreSQL contestan igual (S9)", () 
 
   beforeEach(async () => {
     await harness.reset();
-    inMemoryServices = new InMemoryServiceRepository();
-    inMemoryCategories = new InMemoryCategoryRepository();
+    inMemoryServices = new InMemoryServiceRepository("catalogo-test");
+    inMemoryCategories = new InMemoryCategoryRepository("catalogo-test");
 
     for (const category of categories()) {
       await inMemoryCategories.save(category);

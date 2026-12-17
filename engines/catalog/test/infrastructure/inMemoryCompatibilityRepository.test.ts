@@ -28,7 +28,7 @@ const statement = (
 const repositoryWith = async (
   statements: readonly Compatibility[],
 ): Promise<InMemoryCompatibilityRepository> => {
-  const repository = new InMemoryCompatibilityRepository();
+  const repository = new InMemoryCompatibilityRepository("catalogo-test");
 
   for (const each of statements) {
     await repository.insert(each);
@@ -58,7 +58,7 @@ const rejectionOf = async (operation: () => Promise<unknown>): Promise<Error> =>
 
 describe("InMemoryCompatibilityRepository", () => {
   it("guarda y encuentra un enunciado por id", async () => {
-    const repository = new InMemoryCompatibilityRepository();
+    const repository = new InMemoryCompatibilityRepository("catalogo-test");
     const declared = statement("com-1", "include", [pair("at-marca", "Samsung")]);
 
     await repository.insert(declared);
@@ -67,7 +67,7 @@ describe("InMemoryCompatibilityRepository", () => {
   });
 
   it("devuelve null cuando no lo tiene", async () => {
-    expect(await new InMemoryCompatibilityRepository().findById("com-1")).toBeNull();
+    expect(await new InMemoryCompatibilityRepository("catalogo-test").findById("com-1")).toBeNull();
   });
 
   it("devuelve los enunciados del artículo, sin los de otro", async () => {
@@ -158,7 +158,7 @@ describe("InMemoryCompatibilityRepository", () => {
   });
 
   it("rechaza quitar un enunciado que no existe", async () => {
-    const repository = new InMemoryCompatibilityRepository();
+    const repository = new InMemoryCompatibilityRepository("catalogo-test");
 
     const error = await rejectionOf(() => repository.remove("com-9"));
 
@@ -193,7 +193,7 @@ describe("InMemoryCompatibilityRepository", () => {
   });
 
   it("no falla al quitar los enunciados de un artículo que no declaró", async () => {
-    const repository = new InMemoryCompatibilityRepository();
+    const repository = new InMemoryCompatibilityRepository("catalogo-test");
 
     await expect(repository.removeByArticleId("art-9")).resolves.toBeUndefined();
   });

@@ -66,20 +66,20 @@ const articleOf = (id: string): Article =>
 
 /** Guarda las referencias base y devuelve el escenario completo. */
 const scenario = async (): Promise<Scenario> => {
-  const categories = new InMemoryCategoryRepository();
+  const categories = new InMemoryCategoryRepository("catalogo-test");
   await categories.save(new Category("cat-pantalla", "Pantallas", []));
   await categories.save(new Category("cat-repuesto", "Repuestos", []));
   await categories.save(new Category("cat-otra", "Otra", []));
 
-  const attributes = new InMemoryAttributeRepository();
+  const attributes = new InMemoryAttributeRepository("catalogo-test");
   await attributes.save(new Attribute("at-marca", "Marca"));
   await attributes.save(new Attribute("at-modelo", "Modelo", true));
 
-  const articles = new InMemoryArticleRepository();
+  const articles = new InMemoryArticleRepository("catalogo-test");
   await articles.insert(articleOf("art-1"));
   await articles.insert(articleOf("art-2"));
 
-  const services = new InMemoryServiceRepository();
+  const services = new InMemoryServiceRepository("catalogo-test");
 
   return {
     categories,

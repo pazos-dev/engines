@@ -100,7 +100,7 @@ interface Scenario {
 
 /** Arma el motor sobre el adaptador real. */
 const scenarioWith = async (seeds: readonly Article[]): Promise<Scenario> => {
-  const inner = new InMemoryArticleRepository();
+  const inner = new InMemoryArticleRepository("catalogo-test");
 
   for (const article of seeds) {
     await inner.insert(article);
@@ -113,8 +113,8 @@ const scenarioWith = async (seeds: readonly Article[]): Promise<Scenario> => {
     // Sin `categoryId` en el pedido el puerto de categorías no se lee (S12).
     queries: new ArticleQueries(
       repository,
-      new InMemoryCompatibilityRepository(),
-      new InMemoryCategoryRepository(),
+      new InMemoryCompatibilityRepository("catalogo-test"),
+      new InMemoryCategoryRepository("catalogo-test"),
     ),
   };
 };

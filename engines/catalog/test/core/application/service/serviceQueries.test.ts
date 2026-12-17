@@ -79,8 +79,8 @@ const scenarioWith = async (
   services: readonly Service[],
   categories: readonly Category[] = [],
 ): Promise<Scenario> => {
-  const serviceRepository = new InMemoryServiceRepository();
-  const categoryRepository = new InMemoryCategoryRepository();
+  const serviceRepository = new InMemoryServiceRepository("catalogo-test");
+  const categoryRepository = new InMemoryCategoryRepository("catalogo-test");
 
   for (const category of categories) {
     await categoryRepository.save(category);

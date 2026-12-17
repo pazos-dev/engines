@@ -17,7 +17,7 @@ import InMemoryServiceRepository from "../../src/infrastructure/inMemoryServiceR
 
 /** Guarda los servicios dados y devuelve el adaptador real ya cargado. */
 const repositoryWith = async (services: readonly Service[]): Promise<InMemoryServiceRepository> => {
-  const repository = new InMemoryServiceRepository();
+  const repository = new InMemoryServiceRepository("catalogo-test");
 
   for (const service of services) {
     await repository.insert(service);
@@ -57,7 +57,7 @@ const cursorOf = (text: string): ServiceCursor => {
 
 describe("InMemoryServiceRepository", () => {
   it("guarda y encuentra un servicio por id en revisión 1", async () => {
-    const repository = new InMemoryServiceRepository();
+    const repository = new InMemoryServiceRepository("catalogo-test");
     const service = new Service({ id: "srv-1", name: "Cambio de pantalla" });
 
     await repository.insert(service);
@@ -69,11 +69,11 @@ describe("InMemoryServiceRepository", () => {
   });
 
   it("stateOf devuelve null cuando no lo tiene", async () => {
-    expect(await new InMemoryServiceRepository().stateOf("srv-1")).toBeNull();
+    expect(await new InMemoryServiceRepository("catalogo-test").stateOf("srv-1")).toBeNull();
   });
 
   it("rechaza insertar un id repetido sin pisar el servicio guardado", async () => {
-    const repository = new InMemoryServiceRepository();
+    const repository = new InMemoryServiceRepository("catalogo-test");
     const stored = new Service({ id: "srv-1", name: "Cambio de pantalla", categoryId: "cat-1" });
     await repository.insert(stored);
 
@@ -92,11 +92,11 @@ describe("InMemoryServiceRepository", () => {
   });
 
   it("devuelve null cuando no lo tiene", async () => {
-    expect(await new InMemoryServiceRepository().findById("srv-1")).toBeNull();
+    expect(await new InMemoryServiceRepository("catalogo-test").findById("srv-1")).toBeNull();
   });
 
   it("reemplaza el servicio que ya tenía ese id y sube la revisión", async () => {
-    const repository = new InMemoryServiceRepository();
+    const repository = new InMemoryServiceRepository("catalogo-test");
     await repository.insert(new Service({ id: "srv-1", name: "Cambio de pantalla" }));
 
     const updated = new Service({
@@ -115,7 +115,7 @@ describe("InMemoryServiceRepository", () => {
   });
 
   it("rechaza actualizar un id inexistente con SERVICE_NOT_FOUND", async () => {
-    const repository = new InMemoryServiceRepository();
+    const repository = new InMemoryServiceRepository("catalogo-test");
 
     const rejection = await rejectionOf(
       repository.update(new Service({ id: "srv-9", name: "Nuevo" }), 1),
@@ -148,7 +148,7 @@ describe("InMemoryServiceRepository", () => {
   });
 
   it("deja de encontrar el servicio eliminado", async () => {
-    const repository = new InMemoryServiceRepository();
+    const repository = new InMemoryServiceRepository("catalogo-test");
     await repository.insert(new Service({ id: "srv-1", name: "Cambio de pantalla" }));
 
     await repository.remove("srv-1");
@@ -193,7 +193,7 @@ describe("InMemoryServiceRepository", () => {
   });
 
   it("no falla al eliminar un servicio que no tiene", async () => {
-    const repository = new InMemoryServiceRepository();
+    const repository = new InMemoryServiceRepository("catalogo-test");
 
     await expect(repository.remove("srv-9")).resolves.toBeUndefined();
     expect(await repository.findById("srv-9")).toBeNull();
@@ -212,11 +212,11 @@ describe("InMemoryServiceRepository", () => {
   });
 
   it("findAll devuelve una lista vacía cuando no hay servicios", async () => {
-    expect(await new InMemoryServiceRepository().findAll()).toEqual([]);
+    expect(await new InMemoryServiceRepository("catalogo-test").findAll()).toEqual([]);
   });
 
   it("findById devuelve el agregado completo", async () => {
-    const repository = new InMemoryServiceRepository();
+    const repository = new InMemoryServiceRepository("catalogo-test");
     const variant = new ServiceVariant({
       id: "var-1",
       name: "Pantalla Samsung A02",

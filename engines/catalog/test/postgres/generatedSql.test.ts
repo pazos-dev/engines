@@ -36,10 +36,24 @@ describe("DDL generado desde los .sql de cada dominio", () => {
     }
   });
 
-  it("no publica triggers ni vistas: sólo tablas, índices y claves foráneas", () => {
-    // S4: la estructura queda lista, pero nada nuevo se crea en la base.
+  it("no publica triggers ni vistas: sólo tablas, índices y la función de la política de RLS", () => {
+    // S4/S6: la estructura queda lista, pero nada nuevo se crea en la base salvo la
+    // función que leen las políticas de RLS, que vive en el primer esquema que se crea.
     for (const script of everyScript) {
-      expect(script).not.toMatch(/create\s+(or\s+replace\s+)?(trigger|view|function)\b/i);
+      expect(script).not.toMatch(/create\s+(or\s+replace\s+)?(trigger|view)\b/i);
+    }
+
+    const functionsOf = (script: string): readonly string[] =>
+      [...script.matchAll(/create\s+(?:or\s+replace\s+)?function\s+([a-z_][a-z0-9_]*)/gi)].map(
+        (match) => match[1] ?? "",
+      );
+
+    for (const domain of catalogDomains) {
+      const functions = scriptsOf(domain).flatMap(functionsOf);
+
+      // La única función permitida es `current_company` en el esquema de atributos, el
+      // primero que se crea: los demás la resuelven por `search_path`.
+      expect(functions).toEqual(domain === "attributes" ? ["current_company"] : []);
     }
   });
 

@@ -27,12 +27,12 @@ interface Scenario {
 }
 
 const scenario = async (): Promise<Scenario> => {
-  const attributes = new InMemoryAttributeRepository();
+  const attributes = new InMemoryAttributeRepository("catalogo-test");
   await attributes.save(new Attribute("at-marca", "Marca"));
   await attributes.save(new Attribute("at-modelo", "Modelo", true));
 
-  const articles = new InMemoryArticleRepository();
-  const compatibility = new InMemoryCompatibilityRepository();
+  const articles = new InMemoryArticleRepository("catalogo-test");
+  const compatibility = new InMemoryCompatibilityRepository("catalogo-test");
 
   return {
     compatibility,
@@ -190,8 +190,10 @@ describe("CompatibilityCommands.declare", () => {
 
   it("no lee el puerto de atributos cuando el objetivo es vacío", async () => {
     const { articles } = await scenario();
-    const attributes = new CountingAttributeRepository(new InMemoryAttributeRepository());
-    const compatibility = new InMemoryCompatibilityRepository();
+    const attributes = new CountingAttributeRepository(
+      new InMemoryAttributeRepository("catalogo-test"),
+    );
+    const compatibility = new InMemoryCompatibilityRepository("catalogo-test");
     const commands = new CompatibilityCommands(compatibility, articles, attributes);
     const articleId = await givenArticle(articles, "art-1", "Pin de carga");
 
@@ -205,7 +207,7 @@ describe("CompatibilityCommands.declare", () => {
     const { articles, attributes: inner } = await scenario();
     const attributes = new CountingAttributeRepository(inner);
     const commands = new CompatibilityCommands(
-      new InMemoryCompatibilityRepository(),
+      new InMemoryCompatibilityRepository("catalogo-test"),
       articles,
       attributes,
     );

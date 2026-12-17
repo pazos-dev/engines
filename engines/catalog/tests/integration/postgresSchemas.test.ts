@@ -128,6 +128,7 @@ describe("Esquemas por dominio", () => {
     const catalog = Catalog.open({
       connectionString: pgConnectionString(),
       catalogName: assertCatalogName(`catalog_test_entrada_${suffix()}`),
+      companyId: harness.companyId,
       poolSize: 2,
     });
 

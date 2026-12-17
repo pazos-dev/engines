@@ -89,6 +89,7 @@ describe("errores traducidos del adaptador Postgres", () => {
         /select 1 from \w+\.articles/,
       ),
       harness.catalogName,
+      harness.companyId,
     );
 
     const error = await rejectionOf(late.insert(phone("p-a", "SKU-B")));
@@ -106,6 +107,7 @@ describe("errores traducidos del adaptador Postgres", () => {
         /not \(id = any/,
       ),
       harness.catalogName,
+      harness.companyId,
     );
 
     const error = await rejectionOf(late.insert(phone("p-a", "MISMO-SKU")));
@@ -141,7 +143,9 @@ describe("errores traducidos del adaptador Postgres", () => {
       `alter table category_attributes drop constraint "${rows[0]?.name ?? ""}"`,
     );
     await harness.pool.query(
-      "insert into category_attributes (category_id, position, attribute_id) values ('cat-1', 1, 'a-fantasma')",
+      `insert into category_attributes (company_id, category_id, position, attribute_id)
+       values ($1, 'cat-1', 1, 'a-fantasma')`,
+      [harness.companyId],
     );
 
     const error = await rejectionOf(harness.articles.findById("p-1"));

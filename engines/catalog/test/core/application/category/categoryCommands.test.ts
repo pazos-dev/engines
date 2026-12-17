@@ -25,8 +25,8 @@ interface Scenario {
 }
 
 const scenario = async (...attributeNames: string[]): Promise<Scenario> => {
-  const attributes = new InMemoryAttributeRepository();
-  const categories = new InMemoryCategoryRepository();
+  const attributes = new InMemoryAttributeRepository("catalogo-test");
+  const categories = new InMemoryCategoryRepository("catalogo-test");
 
   for (const attributeName of attributeNames) {
     await attributes.save(new Attribute(`a-${attributeName.toLowerCase()}`, attributeName));
@@ -357,9 +357,12 @@ describe("CategoryCommands", () => {
   });
 
   it("resuelve tres atributos con una sola lectura del puerto", async () => {
-    const inner = new InMemoryAttributeRepository();
+    const inner = new InMemoryAttributeRepository("catalogo-test");
     const counting = new CountingAttributeRepository(inner);
-    const commands = new CategoryCommands(new InMemoryCategoryRepository(), counting);
+    const commands = new CategoryCommands(
+      new InMemoryCategoryRepository("catalogo-test"),
+      counting,
+    );
 
     await commands.create({
       name: "Celulares",
@@ -372,10 +375,10 @@ describe("CategoryCommands", () => {
   });
 
   it("espera la respuesta del puerto aunque no llegue en el acto", async () => {
-    const inner = new InMemoryAttributeRepository();
+    const inner = new InMemoryAttributeRepository("catalogo-test");
     await inner.save(new Attribute("a-marca", "Marca"));
     const commands = new CategoryCommands(
-      new InMemoryCategoryRepository(),
+      new InMemoryCategoryRepository("catalogo-test"),
       new DeferredAttributeRepository(inner),
     );
 
@@ -531,8 +534,13 @@ describe("CategoryCommands", () => {
   });
 
   it("rechaza una entrada inválida sin consultar si el id existe", async () => {
-    const categories = new CountingCategoryRepository(new InMemoryCategoryRepository());
-    const commands = new CategoryCommands(categories, new InMemoryAttributeRepository());
+    const categories = new CountingCategoryRepository(
+      new InMemoryCategoryRepository("catalogo-test"),
+    );
+    const commands = new CategoryCommands(
+      categories,
+      new InMemoryAttributeRepository("catalogo-test"),
+    );
 
     const rejection = await rejectionOf(() =>
       commands.create({ id: null as unknown as string, name: "Carnes" }),
@@ -556,8 +564,8 @@ describe("CategoryCommands", () => {
   });
 
   it("no pierde la comprobación de id repetido si el llamador muta la entrada", async () => {
-    const inner = new InMemoryAttributeRepository();
-    const categories = new InMemoryCategoryRepository();
+    const inner = new InMemoryAttributeRepository("catalogo-test");
+    const categories = new InMemoryCategoryRepository("catalogo-test");
     const commands = new CategoryCommands(categories, new DeferredAttributeRepository(inner));
     await commands.create({ id: "cat-1", name: "Carnes" });
 

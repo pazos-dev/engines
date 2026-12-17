@@ -74,15 +74,19 @@ const seeded = async (
 };
 
 const scenario = async (seeds: readonly Seed[]): Promise<Scenario> => {
-  const repository = new InMemoryArticleRepository();
-  const compatibility = new InMemoryCompatibilityRepository();
+  const repository = new InMemoryArticleRepository("catalogo-test");
+  const compatibility = new InMemoryCompatibilityRepository("catalogo-test");
   const articles = await seeded(repository, seeds);
 
   return {
     repository,
     compatibility,
     // Sin `categoryId` en el pedido el puerto de categorías no se lee (S12).
-    queries: new ArticleQueries(repository, compatibility, new InMemoryCategoryRepository()),
+    queries: new ArticleQueries(
+      repository,
+      compatibility,
+      new InMemoryCategoryRepository("catalogo-test"),
+    ),
     articles,
   };
 };
@@ -96,7 +100,7 @@ const scenario = async (seeds: readonly Seed[]): Promise<Scenario> => {
  *   Vacía (existe y no tiene artículos)
  */
 const hierarchy = async (): Promise<InMemoryCategoryRepository> => {
-  const categories = new InMemoryCategoryRepository();
+  const categories = new InMemoryCategoryRepository("catalogo-test");
 
   await categories.save(new Category("cat-disp", "Dispositivos", []));
   await categories.save(new Category("cat-pant", "Pantallas", [], { parentId: "cat-disp" }));
@@ -137,7 +141,7 @@ const treeScenario = async (
   given?: InMemoryCategoryRepository,
 ): Promise<TreeScenario> => {
   const categories = given ?? (await hierarchy());
-  const repository = new InMemoryArticleRepository();
+  const repository = new InMemoryArticleRepository("catalogo-test");
 
   for (const seed of seeds) {
     await repository.insert(articleIn(seed));
@@ -146,7 +150,11 @@ const treeScenario = async (
   return {
     categories,
     repository,
-    queries: new ArticleQueries(repository, new InMemoryCompatibilityRepository(), categories),
+    queries: new ArticleQueries(
+      repository,
+      new InMemoryCompatibilityRepository("catalogo-test"),
+      categories,
+    ),
   };
 };
 
@@ -503,12 +511,16 @@ describe("ArticleQueries", () => {
   });
 
   it("no lee la compatibilidad ni trae el campo cuando no se pide", async () => {
-    const articles = new InMemoryArticleRepository();
+    const articles = new InMemoryArticleRepository("catalogo-test");
     await seeded(articles, [{ id: "p-1", name: "Pantalla A02" }]);
-    const inner = new InMemoryCompatibilityRepository();
+    const inner = new InMemoryCompatibilityRepository("catalogo-test");
     await declare(inner, "c-1", "p-1", "include", []);
     const counting = new CountingCompatibilityRepository(inner);
-    const queries = new ArticleQueries(articles, counting, new InMemoryCategoryRepository());
+    const queries = new ArticleQueries(
+      articles,
+      counting,
+      new InMemoryCategoryRepository("catalogo-test"),
+    );
 
     const result = await queries.search({});
 
@@ -567,14 +579,18 @@ describe("ArticleQueries", () => {
   });
 
   it("lee el puerto de compatibilidad una sola vez por página", async () => {
-    const articles = new InMemoryArticleRepository();
+    const articles = new InMemoryArticleRepository("catalogo-test");
     await seeded(articles, manySeeds(5));
-    const inner = new InMemoryCompatibilityRepository();
+    const inner = new InMemoryCompatibilityRepository("catalogo-test");
     for (const seed of manySeeds(5)) {
       await declare(inner, `c-${seed.id}`, seed.id, "include", []);
     }
     const counting = new CountingCompatibilityRepository(inner);
-    const queries = new ArticleQueries(articles, counting, new InMemoryCategoryRepository());
+    const queries = new ArticleQueries(
+      articles,
+      counting,
+      new InMemoryCategoryRepository("catalogo-test"),
+    );
 
     const result = await queries.search({
       page: { limit: 5 },
@@ -586,14 +602,16 @@ describe("ArticleQueries", () => {
   });
 
   it("rechaza un equipo con un atributo repetido antes de leer", async () => {
-    const articles = new InMemoryArticleRepository();
+    const articles = new InMemoryArticleRepository("catalogo-test");
     await seeded(articles, [{ id: "p-1", name: "Pantalla A02" }]);
     const countingArticles = new CountingArticleRepository(articles);
-    const counting = new CountingCompatibilityRepository(new InMemoryCompatibilityRepository());
+    const counting = new CountingCompatibilityRepository(
+      new InMemoryCompatibilityRepository("catalogo-test"),
+    );
     const queries = new ArticleQueries(
       countingArticles,
       counting,
-      new InMemoryCategoryRepository(),
+      new InMemoryCategoryRepository("catalogo-test"),
     );
 
     const rejection = await rejectionOf(() =>
@@ -803,7 +821,7 @@ describe("ArticleQueries: filtro de artículos por subárbol (S12)", () => {
 
   it("resuelve el subárbol una sola vez por búsqueda, sin una lectura por descendiente", async () => {
     const categories = new CountingCategoryRepository(await hierarchy());
-    const repository = new InMemoryArticleRepository();
+    const repository = new InMemoryArticleRepository("catalogo-test");
 
     for (const seed of branches()) {
       await repository.insert(articleIn(seed));
@@ -811,7 +829,7 @@ describe("ArticleQueries: filtro de artículos por subárbol (S12)", () => {
 
     const queries = new ArticleQueries(
       repository,
-      new InMemoryCompatibilityRepository(),
+      new InMemoryCompatibilityRepository("catalogo-test"),
       categories,
     );
 

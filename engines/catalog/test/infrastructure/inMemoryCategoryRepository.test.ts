@@ -8,7 +8,7 @@ import InMemoryCategoryRepository from "../../src/infrastructure/inMemoryCategor
 const repositoryWith = async (
   categories: readonly Category[],
 ): Promise<InMemoryCategoryRepository> => {
-  const repository = new InMemoryCategoryRepository();
+  const repository = new InMemoryCategoryRepository("catalogo-test");
 
   for (const category of categories) {
     await repository.save(category);
@@ -24,7 +24,7 @@ const idsOf = (
 
 describe("InMemoryCategoryRepository", () => {
   it("guarda y encuentra una categoría por id", async () => {
-    const repository = new InMemoryCategoryRepository();
+    const repository = new InMemoryCategoryRepository("catalogo-test");
     const category = new Category("cat-1", "Carnes");
 
     await repository.save(category);
@@ -36,11 +36,11 @@ describe("InMemoryCategoryRepository", () => {
   });
 
   it("devuelve null cuando no la tiene", async () => {
-    expect(await new InMemoryCategoryRepository().findById("cat-1")).toBeNull();
+    expect(await new InMemoryCategoryRepository("catalogo-test").findById("cat-1")).toBeNull();
   });
 
   it("reemplaza la categoría que ya tenía ese id", async () => {
-    const repository = new InMemoryCategoryRepository();
+    const repository = new InMemoryCategoryRepository("catalogo-test");
     await repository.save(new Category("cat-1", "Carnes"));
 
     const updated = new Category("cat-1", "Bebidas", ["a1"]);
@@ -52,7 +52,7 @@ describe("InMemoryCategoryRepository", () => {
   });
 
   it("deja de encontrar la categoría eliminada", async () => {
-    const repository = new InMemoryCategoryRepository();
+    const repository = new InMemoryCategoryRepository("catalogo-test");
     await repository.save(new Category("cat-1", "Carnes"));
 
     await repository.remove("cat-1");
@@ -61,7 +61,7 @@ describe("InMemoryCategoryRepository", () => {
   });
 
   it("no falla al eliminar una categoría que no tiene", async () => {
-    const repository = new InMemoryCategoryRepository();
+    const repository = new InMemoryCategoryRepository("catalogo-test");
 
     await expect(repository.remove("cat-9")).resolves.toBeUndefined();
     expect(await repository.findById("cat-9")).toBeNull();
@@ -171,7 +171,7 @@ describe("InMemoryCategoryRepository", () => {
   });
 
   it("rechaza guardar una categoría con un padre inexistente", async () => {
-    const repository = new InMemoryCategoryRepository();
+    const repository = new InMemoryCategoryRepository("catalogo-test");
 
     await expect(
       repository.save(new Category("cat-hija", "Pantallas", [], { parentId: "cat-fantasma" })),
@@ -252,6 +252,6 @@ describe("InMemoryCategoryRepository", () => {
   });
 
   it("findAll devuelve una lista vacía cuando no hay categorías", async () => {
-    expect(await new InMemoryCategoryRepository().findAll()).toEqual([]);
+    expect(await new InMemoryCategoryRepository("catalogo-test").findAll()).toEqual([]);
   });
 });

@@ -24,9 +24,9 @@ interface Scenario {
  * aleatorios—, así la prueba puede nombrar la lista que espera.
  */
 const scenario = async (): Promise<Scenario> => {
-  const attributes = new InMemoryAttributeRepository();
-  const categories = new InMemoryCategoryRepository();
-  const articles = new InMemoryArticleRepository();
+  const attributes = new InMemoryAttributeRepository("catalogo-test");
+  const categories = new InMemoryCategoryRepository("catalogo-test");
+  const articles = new InMemoryArticleRepository("catalogo-test");
 
   await attributes.save(new Attribute("a-marca", "Marca"));
   await attributes.save(new Attribute("a-color", "Color"));
@@ -37,7 +37,7 @@ const scenario = async (): Promise<Scenario> => {
     articles,
     categories,
     attributes,
-    new InMemoryCompatibilityRepository(),
+    new InMemoryCompatibilityRepository("catalogo-test"),
   );
 
   await categoryCommands.create({

@@ -153,9 +153,10 @@ describe("PostgresCompatibilityRepository", () => {
       racingPool(
         harness.pool,
         () => harness.compatibilities.insert(statement("c-b", "p-1", "include", [modelo, marca])),
-        /signature_hash = \$3/,
+        /signature_hash = \$4/,
       ),
       harness.catalogName,
+      harness.companyId,
     );
 
     expect(await codeOf(late.insert(statement("c-a", "p-1", "include", [marca, modelo])))).toBe(
@@ -248,6 +249,7 @@ describe("PostgresCompatibilityRepository", () => {
     const compatibilities = Postgres.compatibilities(
       racingPool(harness.pool, () => harness.compatibilities.remove("c-1")),
       harness.catalogName,
+      harness.companyId,
     );
 
     const found = await compatibilities.findById("c-1");
@@ -262,6 +264,7 @@ describe("PostgresCompatibilityRepository", () => {
     const compatibilities = Postgres.compatibilities(
       racingPool(harness.pool, () => harness.compatibilities.remove("c-1")),
       harness.catalogName,
+      harness.companyId,
     );
 
     const found = await compatibilities.findByArticleId("p-1");
@@ -276,6 +279,7 @@ describe("PostgresCompatibilityRepository", () => {
     const compatibilities = Postgres.compatibilities(
       racingPool(harness.pool, () => harness.compatibilities.remove("c-1")),
       harness.catalogName,
+      harness.companyId,
     );
 
     const found = await compatibilities.findMatching([marca]);

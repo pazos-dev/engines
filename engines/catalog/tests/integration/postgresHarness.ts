@@ -23,6 +23,8 @@ import { assertCatalogName, Catalog } from "../../src/postgres/index.js";
 export interface PostgresHarness {
   readonly pool: Pool;
   readonly catalogName: string;
+  /** La compañía del alcance con la que se abrió el catálogo de prueba. */
+  readonly companyId: string;
   /** Los cinco esquemas del catálogo, en orden de creación (S2). */
   readonly schemas: readonly string[];
   /** El `search_path` del pool, para armar otro pool que resuelva el mismo catálogo. */
@@ -40,6 +42,9 @@ export interface PostgresHarness {
 const connectionString = (): string =>
   process.env["CATALOG_PG_URL"] ?? "postgresql://postgres:postgres@127.0.0.1:5432/postgres";
 
+/** La compañía de prueba de las suites de integración: todo catálogo se abre acotado a una. */
+export const TEST_COMPANY = "catalogo-test";
+
 /** La conexión de prueba, para las suites que arman su propio pool. */
 export const pgConnectionString = (): string => connectionString();
 
@@ -51,6 +56,7 @@ export const openHarness = async (label: string): Promise<PostgresHarness> => {
   const catalog = Catalog.open({
     connectionString: connectionString(),
     catalogName,
+    companyId: TEST_COMPANY,
     poolSize: 4,
   });
 
@@ -59,6 +65,7 @@ export const openHarness = async (label: string): Promise<PostgresHarness> => {
   return {
     pool: catalog.pool,
     catalogName,
+    companyId: TEST_COMPANY,
     schemas: catalog.schemas,
     searchPath: catalog.schemas.join(","),
     articles: catalog.articles(),

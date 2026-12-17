@@ -325,7 +325,7 @@ describe("PostgresCategoryRepository: jerarquía de categorías", () => {
     ];
 
     await saveAttributes(...seeds.map((seed) => seed.attribute));
-    const memory = new InMemoryCategoryRepository();
+    const memory = new InMemoryCategoryRepository("catalogo-test");
 
     for (const seed of seeds) {
       const category = new Category(seed.id, seed.name, [`a-${seed.attribute}`], {

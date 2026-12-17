@@ -38,9 +38,9 @@ const revisionOf = async (
 };
 
 const scenario = async () => {
-  const attributes = new InMemoryAttributeRepository();
-  const categories = new InMemoryCategoryRepository();
-  const articles = new InMemoryArticleRepository();
+  const attributes = new InMemoryAttributeRepository("catalogo-test");
+  const categories = new InMemoryCategoryRepository("catalogo-test");
+  const articles = new InMemoryArticleRepository("catalogo-test");
 
   await attributes.save(MARCA);
   await attributes.save(COLOR);
@@ -55,7 +55,7 @@ const scenario = async () => {
       articles,
       categories,
       attributes,
-      new InMemoryCompatibilityRepository(),
+      new InMemoryCompatibilityRepository("catalogo-test"),
     ),
   };
 };

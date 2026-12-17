@@ -123,7 +123,7 @@ const catalog = (): readonly Article[] => [
 
 /** El motor y el adaptador real, con la caché que se le pida. */
 const scenarioWith = async (cache?: ArticleSearchCountCache | null, ttlSeconds = 60) => {
-  const inner = new InMemoryArticleRepository();
+  const inner = new InMemoryArticleRepository("catalogo-test");
 
   for (const article of catalog()) {
     await inner.insert(article);
@@ -132,9 +132,9 @@ const scenarioWith = async (cache?: ArticleSearchCountCache | null, ttlSeconds =
   const repository = new RecordingArticleRepository(inner);
   const queries = new ArticleQueries(
     repository,
-    new InMemoryCompatibilityRepository(),
+    new InMemoryCompatibilityRepository("catalogo-test"),
     // Sin `categoryId` en el pedido el puerto de categorías no se lee (S12).
-    new InMemoryCategoryRepository(),
+    new InMemoryCategoryRepository("catalogo-test"),
     // `undefined` deja la caché por omisión del motor; `null` la apaga (S8).
     cache === undefined ? undefined : cache === null ? null : { cache, ttlSeconds },
   );
@@ -287,20 +287,25 @@ describe("ArticleQueries: caché de conteos (S8)", () => {
 
   it("la clave incluye el filtro de categoría y no mezcla los totales", async () => {
     const cache = new RecordingCountCache();
-    const categories = new InMemoryCategoryRepository();
+    const categories = new InMemoryCategoryRepository("catalogo-test");
 
     await categories.save(new Category("cat-a", "A", []));
     await categories.save(new Category("cat-b", "B", []));
 
-    const inner = new InMemoryArticleRepository();
+    const inner = new InMemoryArticleRepository("catalogo-test");
 
     await inner.insert(articleInCategory("p-1", "Disco A15", "cat-a"));
     await inner.insert(articleInCategory("p-2", "Disco A02", "cat-b"));
 
-    const queries = new ArticleQueries(inner, new InMemoryCompatibilityRepository(), categories, {
-      cache,
-      ttlSeconds: 60,
-    });
+    const queries = new ArticleQueries(
+      inner,
+      new InMemoryCompatibilityRepository("catalogo-test"),
+      categories,
+      {
+        cache,
+        ttlSeconds: 60,
+      },
+    );
 
     const all = await queries.search({ text: "dis", counts: "exact" });
     const onlyA = await queries.search({ text: "dis", categoryId: "cat-a", counts: "exact" });
