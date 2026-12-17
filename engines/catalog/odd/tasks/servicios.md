@@ -75,6 +75,11 @@ cada tarea y `## Log` con la evidencia de verificación.**
   UI local básica para ingresar, borrar y aplicar comandos de servicio y sembrar la cantidad y el tipo
   de datos que se elija, mostrando qué devuelve el motor (resultado o error con su código), con
   backend en memoria o en base de datos.
+- **S14** — Aislamiento por compañía: `Service` y sus tablas (`services`, `service_variants`,
+  `service_variant_targets`, `service_spare_categories`, `service_spare_parts`) llevan `company_id`,
+  claves compuestas y únicos por compañía, con RLS forzada; la compañía es alcance de la instancia
+  (`Catalog`/`Postgres`/sesión/adaptadores en memoria) y no viaja en puertos, comandos ni DTOs (S6/T2
+  de `v2-gaps.md`).
 
 ## Tasks
 
@@ -103,6 +108,13 @@ cada tarea y `## Log` con la evidencia de verificación.**
   idempotencia/concurrencia/carga y reporte; `ui/` con servidor local, API y pantalla para comandos,
   consultas y siembra — commits `facaefd` (T7a), `bec75a4` (T7b) y `docs(catalog): document services
   bench and local UI`.
+- **T8** · S14 · inline · `feat(catalog): add company scope to catalog session and schema`,
+  `feat(catalog): filter every postgres adapter by company`,
+  `feat(catalog): scope benchmark and playground UI by company` y
+  `test(catalog): cover multi-company isolation across adapters` — multiempresa por `company_id` en las
+  14 tablas con RLS forzada (S6/T2 de `v2-gaps.md`), alcance de instancia en
+  `Catalog`/`Postgres`/sesión/adaptadores en memoria, suites de aislamiento/RLS y bench/UI con
+  `--company` — commits `f813956` (A1), `ac805fc` (A2), `17793ba` (C2) y `039af77` (C1).
 
 ## Plan de implementación
 
@@ -228,8 +240,8 @@ focales y no avanza si el typecheck falla.
 - **Vocabulario canónico.** Los valores de `Marca`/`Modelo` de las variantes son texto libre hasta que
   aterrice el vocabulario canónico de `v2-gaps.md` (S3/T4); sin él un typo deja una variante que nunca
   coincide.
-- **Baja lógica y aislamiento por compañía.** Siguen los planes de `v2-gaps.md` (S5/T5 y S6/T2): si
-  servicios se implementa antes, nace como el resto de las tablas y esas tareas lo migran.
+- **Baja lógica.** Sigue el plan de `v2-gaps.md` (S5/T5). El aislamiento por compañía ya está
+  implementado para todo el catálogo incluido `Service` (S6/T2 de `v2-gaps.md`; ver S14/T8 y L20).
 
 ## Log
 
@@ -390,3 +402,26 @@ L19. Gates de la raíz sobre el árbol final (T7): `pnpm check` verde — catál
 tests y el resto de los motores; `pnpm lint` verde con 0 errores (solo warnings preexistentes de
 `max-lines`); `pnpm format:check` verde. Bench y UI no agregaron dependencias; los `.mjs`/`.js` nuevos
 quedaron cubiertos por prettier y oxlint.
+
+L20. Pedido del dueño (verbatim): "actualiza el plan para ahora cons ervice e implementalo". Decidido e
+implementado: T2/S6 de `v2-gaps.md` (multiempresa por `company_id`, patrón espejo de
+`engines/inventory/odd/tasks/multiempresa.md`) aplicado a los cinco dominios incluido `Service`:
+`CompanyId` (`InvalidCompanyIdError`), `CatalogSession`/`CompanySession`/`scopeSession`,
+`Catalog.open/withPool/withSession` y `Postgres.*` con `companyId` obligatorio, `PostgresSession`
+fijando `app.company_id` por transacción con `set_config(..., true)`, repositorios en memoria con
+compañía en el constructor, DDL con `company_id` en las 14 tablas, PK/FK compuestas, únicos por
+compañía, índices con `company_id` adelante y RLS forzada con `current_company()` en el esquema
+`attributes`; adaptadores Postgres filtran/escriben `company_id` en cada sentencia. Evidencia:
+`pnpm typecheck` verde; suite completa del catálogo 62 archivos / 880 tests verdes (incluidas
+`postgresCompanyIsolation` —mismos ids/sku/firma en `alfa`/`beta`—, `postgresCompanyScope` —falla
+cerrada `COMPANY_SCOPE_REQUIRED` y conflicto `COMPANY_SCOPE_CONFLICT`—, `postgresCompanyRls` —rol no
+dueño sin `app.company_id` lee 0 filas y alta rechazada 42501, con alcance solo ve su compañía—,
+`companyId` e `inMemoryCompanyScope`); bench focal memoria/Postgres PASS con `--company alfa` y smokes
+UI memoria/Postgres con `--company alfa`/`beta`; prettier y lint (0 errores) verdes. `v2-gaps.md`
+actualizado (S6/T2 con servicios, Estado y Log L1/L2). La migración versionada de schemas vivos sigue
+pendiente en `v2-gaps` T1.
+
+L21. Gates finales de la raíz sobre el árbol con multiempresa: `pnpm check` verde (catálogo 62
+archivos / 880 tests y el resto de los motores), `pnpm lint` verde con 0 errores (solo warnings
+preexistentes de `max-lines`) y `pnpm format:check` verde. `README.md` documenta el alcance de compañía
+(`CompanyId`, RLS, claves compuestas, `--company` en bench/UI y errores de alcance). Sin push ni PR.

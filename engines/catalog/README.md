@@ -47,9 +47,9 @@ ports, one per aggregate.
   of its own; the commercial code lives in each variant, also in the single
   variant of a simple article.
 - A variant `sku` cannot be empty and cannot repeat inside the same article. Being
-  unique across the whole catalog is the repository's guarantee: the adapter
+  unique inside the company's catalog is the repository's guarantee: the adapter
   rejects the write with `SkuAlreadyExistsError` when the sku already belongs to
-  another article.
+  another article of the same company.
 - `Compatibility` states which equipment an article serves. `effect` is
   `"include"` or `"exclude"` and `target` is a list of `{ attributeId, value }`
   pairs that must **all** match, so `[{Marca, Samsung}, {Modelo, A02}]` does not
@@ -61,7 +61,7 @@ ports, one per aggregate.
 - `Service` is an aggregate of its own, separate from `Article`: it has no article
   commercial variants, no sku, no category attributes or values, no article
   compatibility and no stock (S1). It has an immutable `id` and `name` — the name
-  cannot be empty and is not unique in the catalog (S2) — and an optional
+  cannot be empty and is not unique in the company's catalog (S2) — and an optional
   `categoryId` that is scope, not a value schema: `null` means the whole catalog,
   and an id means that category and its subtree. A service never inherits nor stores
   the category's attributes (S3).
@@ -93,6 +93,51 @@ the outside. The single mutator in the whole domain is
 `Attribute.setCreatesVariant`, because whether an attribute opens variants can
 change after it was created. A category, an article, a statement or a service
 changes by building another one.
+
+### Company scope
+
+A company is the scope of the engine instance, not of the request. `CompanyId`,
+exported from `catalog` (`src/core/domain/shared/companyId.ts`), is an opaque text
+value object: it trims surrounding spaces and rejects an empty value with
+`InvalidCompanyIdError` (`COMPANY_ID_INVALID`). The catalog defines neither the
+company nor its format, and there is no `companies` table nor a foreign key to one:
+the identity and format belong to the companies engine or to identity.
+
+The company is delivered once when the engine or the adapter is wired and stays fixed
+there. No port, DTO, command input, query input or entity carries a `companyId`: the
+five ports (`AttributeRepository`, `CategoryRepository`, `ArticleRepository`,
+`CompatibilityRepository`, `ServiceRepository`) did not change, and every read or
+write is scoped by the instance that performs it:
+
+```ts
+import { Catalog } from "catalog/postgres";
+import { InMemoryArticleRepository } from "catalog/in-memory";
+
+const catalog = Catalog.open({ connectionString, companyId: "empresa-1" });
+const articles = new InMemoryArticleRepository("empresa-1");
+```
+
+- `Catalog.open({ connectionString, companyId })` requires the company (see
+  [PostgreSQL](#postgresql)).
+- `Catalog.withPool(pool, { catalogName?, companyId, searchPath? })` requires it too;
+  the string shorthand `Catalog.withPool(pool, "catalog")` is gone.
+- `Catalog.withSession(session, { catalogName?, companyId })` scopes the session to
+  that company: a session already scoped to a different one is rejected at mount time
+  with `CompanyScopeConflictError` (`COMPANY_SCOPE_CONFLICT`), and a borrowed or
+  system session is wrapped in `CompanySession` so `app.company_id` is fixed per
+  transaction.
+- `Postgres.articles/categories/attributes/compatibilities/services(pool, catalogName, companyId)`
+  take the company as a required third argument.
+- The in-memory adapters `new InMemory*Repository(companyId)` — the five of them —
+  require the company in the constructor: each instance is the view of that company.
+
+`PostgresSession` accepts an optional `companyId`: a session without one is a
+system/transport session. `requireCompany()` throws `CompanyScopeError`
+(`COMPANY_SCOPE_REQUIRED`) on it, and the PostgreSQL adapters fail closed with that
+error before touching the database when they run on a session without scope. The
+session fixes `select set_config('app.company_id', $1, true)` at the start of every
+transaction — local to the transaction, so it does not stick to the connection that
+returns to the pool.
 
 ## Usage
 
@@ -144,19 +189,19 @@ import {
   InMemoryServiceRepository,
 } from "catalog/in-memory";
 
-const attributes = new InMemoryAttributeRepository();
+const attributes = new InMemoryAttributeRepository("empresa-1");
 const marca = new Attribute("a-marca", "Marca");
 const modelo = new Attribute("a-modelo", "Modelo");
 await attributes.save(marca);
 await attributes.save(modelo);
 
-const categories = new InMemoryCategoryRepository();
+const categories = new InMemoryCategoryRepository("empresa-1");
 const celulares = new Category("cat-cel", "Celulares", [marca.id, modelo.id]);
 const repuestos = new Category("cat-rep", "Repuestos", []);
 await categories.save(celulares);
 await categories.save(repuestos);
 
-const articleRepository = new InMemoryArticleRepository();
+const articleRepository = new InMemoryArticleRepository("empresa-1");
 await articleRepository.insert(
   new Article({
     id: "p-screen",
@@ -169,7 +214,7 @@ await articleRepository.insert(
   }),
 );
 
-const serviceRepository = new InMemoryServiceRepository();
+const serviceRepository = new InMemoryServiceRepository("empresa-1");
 const serviceCommands = new ServiceCommands(
   serviceRepository,
   categories,
@@ -218,7 +263,12 @@ resolution.estimatedTimeMin; // 45: the variant declares none, so it inherits th
 ## Persistence
 
 A port per aggregate. Every port ships an in-memory implementation under
-`catalog/in-memory`.
+`catalog/in-memory`. The ports are unchanged: the company is not a parameter — it
+travels in the adapter or session that executes the call. An in-memory adapter
+receives the company in its constructor and each instance is one company's view;
+the PostgreSQL adapters read it from the scoped session that `Catalog` or `Postgres`
+builds. A PostgreSQL session without scope fails closed with `CompanyScopeError`
+(`COMPANY_SCOPE_REQUIRED`) before touching the database.
 
 - `AttributeRepository` — `findById`, `findAll`, `save`, `remove`.
 - `CategoryRepository` — `findById`, `findAll`, `save`, `remove`, `findSubtree`,
@@ -286,7 +336,7 @@ spot, so every method is `await`ed.
 import { Attribute } from "catalog";
 import { InMemoryAttributeRepository } from "catalog/in-memory";
 
-const attributes = new InMemoryAttributeRepository();
+const attributes = new InMemoryAttributeRepository("empresa-1");
 await attributes.save(new Attribute("a-color", "Color", true));
 
 (await attributes.findAll()).map((attribute) => attribute.name); // ["Color"]
@@ -303,7 +353,7 @@ the calls live in one place.
 ```ts
 import { Catalog } from "catalog/postgres";
 
-const catalog = Catalog.open({ connectionString });
+const catalog = Catalog.open({ connectionString, companyId: "empresa-1" });
 
 await catalog.createSchema();
 
@@ -317,13 +367,17 @@ await catalog.close();
 ```
 
 `Catalog.open` builds a pool whose `search_path` holds the five schemas of the catalog.
-`Catalog.withPool(pool, { catalogName })` attaches to a pool the caller builds and does not
-close it; `Catalog.withSession(session)` mounts the catalog on somebody else's session — the
-inventory engine's, on the same database — so the catalog's writes land in that session's
-transaction instead of opening their own. `Postgres.articles(pool, catalogName)` — with its
-four siblings, including `Postgres.services(pool, catalogName)`, the catalog name required
-so a wrong schema cannot be silent — still builds an adapter directly when that is all you
-need.
+`Catalog.withPool(pool, { catalogName?, companyId, searchPath? })` attaches to a pool the
+caller builds and does not close it — the string shorthand `Catalog.withPool(pool,
+"catalog")` is gone, `companyId` is mandatory. `Catalog.withSession(session, { catalogName?,
+companyId })` mounts the catalog on somebody else's session — the inventory engine's, on the
+same database — so the catalog's writes land in that session's transaction instead of
+opening their own; a session already scoped to another company is rejected with
+`CompanyScopeConflictError` (`COMPANY_SCOPE_CONFLICT`), and a borrowed or system session is
+wrapped in `CompanySession` so `app.company_id` is fixed in each transaction. `Postgres.articles(pool,
+catalogName, companyId)` — with its four siblings, including `Postgres.services(pool,
+catalogName, companyId)` — still builds an adapter directly when that is all you need; the
+catalog name and the company are both required.
 
 The session is one per catalog and the five adapters share it. It keeps the active client in
 `AsyncLocalStorage`, which is why no port needed a new parameter: `query()` runs on the
@@ -351,7 +405,7 @@ const session = PostgresSession.open({
   searchPath: catalogSearchPath("catalog", ["inventory", "public"]),
 });
 
-const catalog = Catalog.withSession(session, { catalogName: "catalog" });
+const catalog = Catalog.withSession(session, { catalogName: "catalog", companyId: "empresa-1" });
 
 // inside a use case, once for the whole operation
 await session.transaction(async () => {
@@ -365,10 +419,13 @@ await session.close();
 
 Sharing it comes with two rules. The transaction is the host's: it wraps the whole operation,
 every engine's write inside it lands on the same client, and there is one commit or one
-rollback. And the session can serve as many catalogs as you need — one per tenant — because
-the schema travels inside each statement instead of living in the connection: a catalog per
-tenant over the same session is the multi-tenant shape, and each one reads only its five
-schemas.
+rollback. And the session can serve more than one catalog because the schema travels inside
+each statement instead of living in the connection: `catalogName` only names the set of
+schemas (or database) of a test or deployment catalog, it is not the tenant. A company is
+one tenant, isolated by `company_id` in the tables, not by a schema of its own. The scoped
+session of a catalog is shared with that catalog's adapters, and `Catalog.withSession`
+refuses to rescope a session already scoped to another company with
+`CompanyScopeConflictError` (`COMPANY_SCOPE_CONFLICT`).
 
 A catalog is **one schema per domain** — `attributes`, `categories`, `articles`,
 `compatibilities` and `services` — named `<catalogName>_<domain>`, with `catalog` as
@@ -377,6 +434,49 @@ Each domain keeps its DDL, its indexes and, when they become necessary, its trig
 views in its own folder and its own namespace, at the price of no query change: the
 adapters use unqualified table names, so only the pool's `search_path` knows the schemas
 (see `odd/tasks/esquemas-por-dominio.md`).
+
+### Company scope and row level security
+
+`company_id` is part of the identity and of the isolation, not a filter over a shared
+table: all 14 tables of the five domains — `attributes`; `categories` and
+`category_attributes`; `articles`, `article_values`, `article_variants` and
+`article_variant_values`; `compatibilities` and `compatibility_targets`; `services`,
+`service_variants`, `service_variant_targets`, `service_spare_categories` and
+`service_spare_parts` — carry `company_id text not null`. Primary keys are composite
+`(company_id, id)` and foreign keys are composite over the same row's `company_id`
+(`(company_id, <fk>) references <table> (company_id, id)`), so crossing companies is
+unrepresentable; nullable `parent_id` and `category_id` use MATCH SIMPLE. Uniques are
+per company: `article_variants_sku_key (company_id, sku)`,
+`compatibilities_signature_hash_key (company_id, signature_hash)`,
+`article_variants_position_key (company_id, article_id, position)` and
+`service_variants_position_key (company_id, service_id, position)`. Variant primary keys
+are `(company_id, id)`, so a variant id is unique per company. Every index leads with
+`company_id` — `articles_name_folded (company_id, name_folded collate "C", id collate "C")`,
+`categories_name_folded`, `services_name_folded`, `articles_category`,
+`compatibilities_article`, and so on — while the trigram index
+`articles_name_folded_trgm` stays over `name_folded`.
+
+Every table enables and forces row level security:
+
+```sql
+alter table articles enable row level security;
+alter table articles force row level security;
+create policy articles_company on articles
+  using (company_id = current_company())
+  with check (company_id = current_company());
+```
+
+`current_company()` is a `stable` SQL function defined in the `attributes` schema, the
+first domain created; the other domains resolve it through `search_path` when they create
+their policies. It reads `current_setting('app.company_id', true)`. Without
+`app.company_id` the comparison is null and fails closed: no row is read and no write
+passes. RLS is the net — every adapter statement also filters or writes `company_id`.
+
+`force row level security` binds the table owner too; a superuser still bypasses the
+policies, so the application connects with a non-owner role (the RLS suite proves it with
+a test role). `createSchema` remains the destructive reset of test catalogs: it drops and
+recreates the five schemas with their DDL and RLS. A versioned migration for live schemas
+is still pending in `odd/tasks/v2-gaps.md` (T1).
 
 `createSchema` is the whole schema story: **there are no migrations.** It drops the five
 schemas if they exist and builds them again from the DDL shipped in the package: the
@@ -417,11 +517,15 @@ It throws `PostgresTransactionCloseError` (`POSTGRES_TRANSACTION_CLOSE`) with th
 original error as its `cause`. Every rejection the adapter translates carries the
 driver error as its `cause`, so the PostgreSQL `code` is never lost.
 
-The schema owns the references between aggregates: `articles.category_id`
-references `categories (id)`, `category_attributes.attribute_id` references
-`attributes (id)` and `categories.parent_id` references `categories (id)`, all
-without cascade; `services.category_id` references `categories (id)` without
-cascade too. Deleting a category with children is rejected with
+The schema owns the references between aggregates and every one of them is composite over
+the row's `company_id`: `articles.category_id` references `categories (company_id, id)`,
+`category_attributes.attribute_id` references `attributes (company_id, id)`,
+`category_attributes.category_id` references `categories (company_id, id)`,
+`categories.parent_id` references `categories (company_id, id)` and `services.category_id`
+references `categories (company_id, id)`, all without cascade. Because the foreign key
+reuses the same row's `company_id`, a reference across companies cannot be represented;
+nullable `parent_id` and `category_id` use MATCH SIMPLE, so a null is allowed and a
+non-null must match a row of the same company. Deleting a category with children is rejected with
 `CATEGORY_HAS_CHILDREN`, checked in the same transaction that removes it and
 backed by the `parent_id` reference; deleting a category that still has articles or
 services keeps the existing foreign-key rejection and message, and deleting an
@@ -432,21 +536,23 @@ to their parent and are deleted with it.
 
 The `services` schema keeps the aggregate in five tables: `services`,
 `service_variants`, `service_variant_targets`, `service_spare_categories` and
-`service_spare_parts`. `services` holds `id`, `name`, `name_folded`, nullable
+`service_spare_parts`. `services` holds `company_id`, `id`, `name`, `name_folded`, nullable
 `category_id`, nullable `estimated_time_min` and `revision` (`integer not null`);
 `service_variants` holds its own
-`id`, `service_id`, `position`, `name` and `estimated_time_min`, and each child
+`company_id`, `id`, `service_id`, `position`, `name` and `estimated_time_min`, and each child
 list keeps its position. `service_variants.service_id` cascades from the service, and
 so do `service_variant_targets` from its variant and both spare lists from the
-service; a variant id is its own primary key and unique across the catalog. Both
+service; a variant id is part of a composite primary key `(company_id, id)` and unique
+per company. Both
 `estimated_time_min` columns are `integer` with a check that is `null` or greater
 than zero. A variant target stores the raw `value` beside its `value_folded` and the
 attribute id, and the child lists keep their declared order in `position`; the
 attribute, category and article ids inside those lists are text validated by the
-application, with no foreign key. `services_name_folded` indexes `(name_folded
-collate "C", id collate "C")` and `services_category` indexes `category_id`.
+application, with no foreign key. `services_name_folded` indexes `(company_id,
+name_folded collate "C", id collate "C")` and `services_category` indexes
+`(company_id, category_id)`.
 `insert` writes the row in revision 1 and `update` runs the compare-and-swap
-(`where id = $1 and revision = $2`, setting `revision = revision + 1`), rewriting
+(`where company_id = $1 and id = $2 and revision = $3`, setting `revision = revision + 1`), rewriting
 every child list inside the same transaction, so a rejection reverts all of it;
 `remove` deletes the service and its cascades. A `services_pkey` violation on
 `insert` is translated to `SERVICE_ALREADY_EXISTS` with the driver error as
@@ -456,7 +562,7 @@ folded name with `strpos`, not `like`, so `%` and `_` are literal, and its keyse
 comparison pins `collate "C"` on the parameters, matching the index and the order.
 
 The category hierarchy lives in `categories.parent_id` with its index
-`categories_parent` on `parent_id`; `category_attributes` stores only what each
+`categories_parent` on `(company_id, parent_id)`; `category_attributes` stores only what each
 category declares. Ancestor chains, subtrees and effective attributes for a page or
 the whole set (`findAll`) are read with recursive CTEs that assume no fixed depth
 and resolve the whole set in batch — no per-category read and no N+1. `findSubtree` returns the requested
@@ -467,7 +573,8 @@ and cannot close a cycle while reads keep running; the generated SQL module is
 refreshed by `pnpm generate:sql`.
 
 The article revision is a column (see `odd/tasks/actualizacion-optimista.md`) and
-the compare-and-swap is a single `update ... where id = $1 and revision = $2`, so
+the compare-and-swap is a single `update ... where company_id = $1 and id = $2 and
+revision = $3`, so
 reading the revision and writing it in two steps cannot happen and a concurrent
 change cannot be lost. Writes run in a transaction: when the sku check fails after
 the compare-and-swap, the rollback reverts the revision too.
@@ -517,10 +624,10 @@ import {
   InMemoryCategoryRepository,
 } from "catalog/in-memory";
 
-const attributes = new InMemoryAttributeRepository();
+const attributes = new InMemoryAttributeRepository("empresa-1");
 await attributes.save(new Attribute("a-marca", "Marca"));
 const categories = new CategoryCommands(
-  new InMemoryCategoryRepository(),
+  new InMemoryCategoryRepository("empresa-1"),
   attributes,
 );
 
@@ -600,7 +707,7 @@ category has variant attributes fails with `ARTICLE_INVALID` unless the variants
 arrive. Creating an id that already exists throws `ARTICLE_ALREADY_EXISTS`, a sku
 another article already owns throws `SKU_ALREADY_EXISTS`, and neither overwrites
 anything. Both collisions are refused by the repository: the article is built and
-validated first, and the write is the only place where the catalog-wide state
+validated first, and the write is the only place where the company-wide state
 exists, so `insert` rejects a taken id and `update` rejects an absent one while it
 checks and writes in the same tick — the `await` between the command's own read
 and its write is exactly the window that is now closed. `update` still reads the
@@ -679,14 +786,14 @@ import {
   InMemoryCompatibilityRepository,
 } from "catalog/in-memory";
 
-const attributes = new InMemoryAttributeRepository();
+const attributes = new InMemoryAttributeRepository("empresa-1");
 await attributes.save(new Attribute("a-marca", "Marca"));
 await attributes.save(new Attribute("a-talle", "Talle", true));
-const categories = new InMemoryCategoryRepository();
+const categories = new InMemoryCategoryRepository("empresa-1");
 await categories.save(new Category("cat-cel", "Celulares", ["a-marca"]));
 await categories.save(new Category("cat-ropa", "Ropa", ["a-marca", "a-talle"]));
-const articleRepository = new InMemoryArticleRepository();
-const compatibilities = new InMemoryCompatibilityRepository();
+const articleRepository = new InMemoryArticleRepository("empresa-1");
+const compatibilities = new InMemoryCompatibilityRepository("empresa-1");
 const articles = new ArticleCommands(articleRepository, categories, attributes, compatibilities);
 
 /**
@@ -814,12 +921,12 @@ import {
   InMemoryServiceRepository,
 } from "catalog/in-memory";
 
-const serviceRepository = new InMemoryServiceRepository();
+const serviceRepository = new InMemoryServiceRepository("empresa-1");
 const serviceCommands = new ServiceCommands(
   serviceRepository,
-  new InMemoryCategoryRepository(),
-  new InMemoryAttributeRepository(),
-  new InMemoryArticleRepository(),
+  new InMemoryCategoryRepository("empresa-1"),
+  new InMemoryAttributeRepository("empresa-1"),
+  new InMemoryArticleRepository("empresa-1"),
 );
 
 await serviceCommands.create({ id: "s-screen", name: "Screen replacement" });
@@ -871,7 +978,7 @@ with total 0.
 import { CategoryQueries } from "catalog";
 import { InMemoryCategoryRepository } from "catalog/in-memory";
 
-const categories = new CategoryQueries(new InMemoryCategoryRepository());
+const categories = new CategoryQueries(new InMemoryCategoryRepository("empresa-1"));
 
 const page = await categories.search({ text: "celu" });
 page.items; // the matching categories, ordered by name, ignoring case and accents
@@ -924,9 +1031,9 @@ import {
 } from "catalog/in-memory";
 
 const articles = new ArticleQueries(
-  new InMemoryArticleRepository(),
-  new InMemoryCompatibilityRepository(),
-  new InMemoryCategoryRepository(),
+  new InMemoryArticleRepository("empresa-1"),
+  new InMemoryCompatibilityRepository("empresa-1"),
+  new InMemoryCategoryRepository("empresa-1"),
 );
 
 const page = await articles.search({ text: "iphone", page: { limit: 10 } });
@@ -1073,8 +1180,8 @@ import {
 } from "catalog/in-memory";
 
 const queries = new ServiceQueries(
-  new InMemoryServiceRepository(),
-  new InMemoryCategoryRepository(),
+  new InMemoryServiceRepository("empresa-1"),
+  new InMemoryCategoryRepository("empresa-1"),
 );
 
 const page = await queries.search({ text: "screen", limit: 20 });
@@ -1139,7 +1246,7 @@ import {
   InMemoryCompatibilityRepository,
 } from "catalog/in-memory";
 
-const compatibilities = new InMemoryCompatibilityRepository();
+const compatibilities = new InMemoryCompatibilityRepository("empresa-1");
 const commands = new CompatibilityCommands(
   compatibilities,
   articles,
@@ -1199,6 +1306,7 @@ subclass with a stable `code`, and the message says what is wrong in Spanish.
 | `InvalidAttributeError`               | `ATTRIBUTE_INVALID`            | domain      |
 | `InvalidCategoryError`                | `CATEGORY_INVALID`             | domain      |
 | `CategoryHasChildrenError`            | `CATEGORY_HAS_CHILDREN`        | domain      |
+| `InvalidCompanyIdError`               | `COMPANY_ID_INVALID`           | domain      |
 | `InvalidArticleError`                 | `ARTICLE_INVALID`              | domain      |
 | `InvalidServiceError`                 | `SERVICE_INVALID`              | domain      |
 | `ServiceVariantAmbiguousError`        | `SERVICE_VARIANT_AMBIGUOUS`    | domain      |
@@ -1210,6 +1318,8 @@ subclass with a stable `code`, and the message says what is wrong in Spanish.
 | `ServiceNotFoundError`                | `SERVICE_NOT_FOUND`            | application |
 | `ServiceAlreadyExistsError`           | `SERVICE_ALREADY_EXISTS`       | application |
 | `ServiceStaleError`                   | `SERVICE_STALE`                | application |
+| `CompanyScopeError`                   | `COMPANY_SCOPE_REQUIRED`       | application |
+| `CompanyScopeConflictError`           | `COMPANY_SCOPE_CONFLICT`       | application |
 | `AttributeNotFoundError`              | `ATTRIBUTE_NOT_FOUND`          | application |
 | `VariantNotFoundError`                | `VARIANT_NOT_FOUND`            | application |
 | `SkuAlreadyExistsError`               | `SKU_ALREADY_EXISTS`           | domain      |
@@ -1236,6 +1346,11 @@ the command treats it as a retry and returns the stored service.
 `CategoryNotFoundError` (`CATEGORY_NOT_FOUND`), `AttributeNotFoundError`
 (`ATTRIBUTE_NOT_FOUND`) and `ArticleNotFoundError` (`ARTICLE_NOT_FOUND`) from their
 own layers instead of defining duplicates.
+
+`COMPANY_ID_INVALID` is a blank or non-text company id when wiring the engine or an
+adapter. `COMPANY_SCOPE_REQUIRED` is an adapter or a session used without a company
+scope: it fails closed before touching the database. `COMPANY_SCOPE_CONFLICT` is an
+attempt to rescope a session already scoped to another company.
 
 A failure of the store or of the connection is a different question, so it has its
 own hierarchy: `InfrastructureError`, also with a stable `code`. The PostgreSQL
@@ -1274,11 +1389,13 @@ new Attribute("a-color", "  ");
 - `pnpm test` — run the vitest suite.
 - `pnpm format:check` — verify prettier formatting.
 - `pnpm bench` — run the services benchmark (idempotency, concurrency and load) against
-  the in-memory and PostgreSQL adapters; requires `pnpm build` and a local PostgreSQL
-  (see `bench/README.md`).
+  the in-memory and PostgreSQL adapters; requires `pnpm build` and a local PostgreSQL.
+  Accepts `--company <text>` for the company scope (default `bench`); see
+  `bench/README.md`.
 - `pnpm ui` — start the local services playground (HTTP API + static UI) on
   127.0.0.1, memory or PostgreSQL backend (`--port`, `--target`; see `ui/README.md`);
-  requires `pnpm build`.
+  requires `pnpm build`. Accepts `--company <text>` for the company scope (default
+  `empresa-demo`); see `ui/README.md`.
 
 From the monorepo root, `pnpm lint` runs oxlint and `pnpm format:check` verifies
 prettier formatting.
@@ -1304,8 +1421,10 @@ prettier formatting.
 - The canonical Marca/Modelo vocabulary is still pending (`v2-gaps`): service
   variant target values are free text validated only against existing attributes, so
   a typo in a brand or model leaves a variant that never matches.
-- Logical delete and `company_id` isolation are not part of services yet
-  (`v2-gaps`): services are born like the other tables and those tasks migrate them.
+- Logical delete is still pending for articles and categories (`v2-gaps` S5/T5).
+- Company isolation is already implemented in the 14 tables, services included
+  (`v2-gaps` S6/T2); the versioned migration for live schemas is still pending
+  (`v2-gaps` T1).
 - Prices, billing, work orders and stock deduction stay outside this engine:
   pricing and billing own base and per-variant prices, work orders own the line
   snapshot and lifecycle, and inventory owns stock and its deduction. The catalog
