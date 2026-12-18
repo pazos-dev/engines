@@ -28,7 +28,9 @@ create table idempotency_key (
   request_fingerprint text not null, -- sha256 hex del request canónico
   status text not null
     check (status in ('in_progress', 'completed')),
-  claim_id uuid,
+  operation_id uuid not null,        -- id permanente del efecto externo; igual en todos los reintentos
+  claim_id uuid,                     -- id temporal del worker que reclama; cambia al recuperar
+  claimed_at timestamptz,
   result_ref text,
   result jsonb,
   created_at timestamptz not null default now(),
@@ -84,17 +86,33 @@ efectos para la misma clave.
 ### 4.1 Operaciones en dos fases (efectos externos)
 
 Cuando el efecto depende de un sistema externo que no participa de la transacción (por ejemplo el
-puerto fiscal, D11):
+puerto fiscal, D11), la clave tiene dos identificadores que no se confunden:
 
-1. Fase 1: se commitea la reclamación con `status = 'in_progress'`, `claim_id` y `expires_at` (o
-   `created_at` + timeout configurable).
-2. Se ejecuta el efecto externo con el `claim_id` como referencia.
-3. Fase 2: en la transacción del efecto se pasa a `completed` con
+- **`operation_id`**: identificador permanente de la operación externa. Se genera una sola vez, al
+  reclamar la clave por primera vez, y sobrevive a todos los reintentos y recuperaciones: es la
+  referencia que se manda al sistema externo para que reconozca la misma operación.
+- **`claim_id`**: identificador temporal del worker que reclama en ese momento. Cambia en cada
+  reclamación (cuando otro worker retoma el trabajo vencido); no se manda como referencia de la
+  operación externa.
+
+Protocolo:
+
+1. Fase 1: se commitea la reclamación con `status = 'in_progress'`, `operation_id`, `claim_id` y
+   `claimed_at`. Si la clave ya existía en `in_progress` vencida, el reintento toma la reclamación con
+   un `claim_id` nuevo y conserva el `operation_id` original.
+2. Se invoca al sistema externo con `operation_id` como clave de idempotencia de la operación.
+3. **Resultado externo desconocido** (timeout, caída del worker después del efecto externo): primero
+   se reconcilia con el sistema externo consultando por `operation_id`; nunca se re-ejecuta a ciegas.
+   Si el sistema externo ya registró la operación, se guarda su resultado y se completa; si confirma
+   que no la registró, se reintenta la ejecución con el mismo `operation_id`; si no permite
+   reconciliar, la clave queda `in_progress` y el llamador recibe `IDEMPOTENCY_IN_PROGRESS`
+   (reintentable). Es la regla de reconciliación de D11.
+4. Fase 2: en la transacción del efecto se pasa a `completed` con
    `where ... and claim_id = $claim and status = 'in_progress'`. Si no afecta filas, la reclamación se
-   perdió y no se sobrescribe.
-4. Una clave `in_progress` más vieja que el timeout devuelve `IDEMPOTENCY_IN_PROGRESS` al llamador
-   (reintentable) y puede ser reclamada por un reintento con un `claim_id` nuevo; la reclamación vieja
-   ya no puede completar.
+   perdió y no se sobrescribe el resultado.
+5. Una clave `in_progress` más vieja que el timeout (`claimed_at` vencido) puede ser reclamada por un
+   reintento con un `claim_id` nuevo (mismo `operation_id`); si el llamador no reclama, recibe
+   `IDEMPOTENCY_IN_PROGRESS`.
 
 Los errores operativos (validación, stock insuficiente, permiso) hacen rollback y no dejan clave: la
 misma clave puede reintentarse después de corregir la causa. La colisión de clave
@@ -139,7 +157,9 @@ Contra PostgreSQL real y con el rol real de la aplicación:
 4. **Replay**: la segunda llamada no re-ejecuta efectos (se cuentan las escrituras) y devuelve el
    mismo resultado.
 5. **Dos fases**: un `in_progress` concurrente devuelve `IDEMPOTENCY_IN_PROGRESS`; un claim vencido es
-   reclamable; el claim viejo no completa.
+   reclamable conservando el mismo `operation_id` (`claim-001` y `claim-002` comparten
+   `operation_id`); el claim viejo no completa; un resultado externo desconocido se reconcilia por
+   `operation_id` antes de reintentar y no produce una segunda emisión.
 6. **Canonicalización**: dos serializaciones equivalentes dan el mismo hash; cambiar un campo
    significativo da otro hash.
 7. **Retención**: una clave `completed` vencida se puede re-ejecutar; la limpieza no borra

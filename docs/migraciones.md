@@ -56,13 +56,32 @@ create table if not exists <schema>.schema_migrations (
   empezar y lo libera al terminar, para que dos ejecuciones simultáneas del mismo schema no se pisen.
   Con el bloqueo tomado, la segunda corrida encuentra todo aplicado y no hace nada.
 - **Transaccionalidad**: cada migración corre dentro de una transacción
-  (`BEGIN … aplicar … registrar versión … COMMIT`) cuando PostgreSQL lo permite. Las operaciones no
-  transaccionales (p. ej. `CREATE INDEX CONCURRENTLY`) se documentan en el archivo, se ejecutan fuera
-  de transacción y se registran solo si terminan bien; el test de la migración las cubre.
+  (`BEGIN … aplicar … registrar versión … COMMIT`) cuando PostgreSQL lo permite. Las migraciones con
+  operaciones no transaccionales (p. ej. `CREATE INDEX CONCURRENTLY`) cumplen la sección 4.1; el test
+  de la migración las cubre.
 - **Punto de entrada**: el paquete expone un runner (script/CLI) que recibe la conexión/URL y el
   schema; el host lo invoca y los tests usan el mismo. No se incorpora una herramienta externa nueva.
 - Si una migración falla, se revierte (o queda el efecto no transaccional documentado) y no se
   registra la versión: la próxima corrida la reintenta.
+
+### 4.1 Migraciones no transaccionales
+
+Un `CREATE INDEX CONCURRENTLY` fallido puede dejar un índice inválido; no alcanza con volver a
+ejecutar el archivo. Cualquier migración con sentencias no transaccionales debe:
+
+- **Detectar el estado**: declarar la consulta que verifica si el efecto quedó (p. ej.
+  `select indisvalid from pg_index where indexrelid = '...'::regclass`) y una postcondición
+  verificable por el runner antes de registrar la versión.
+- **Tener un procedimiento de recuperación seguro y verificable** en el encabezado del archivo:
+  limpieza de objetos parciales (`DROP INDEX CONCURRENTLY IF EXISTS ...`) o continuación explícita, y
+  el orden para re-ejecutarla sin dejar residuos.
+- **Ser re-ejecutable desde cualquier estado intermedio**: tras un fallo, aplicar su recuperación y
+  volver a correr la migración deja el schema en el estado esperado.
+- **No registrarse si el efecto es incierto**: el runner verifica la postcondición antes de escribir
+  en `schema_migrations`; si no puede garantirla, falla con `MIGRATION_RECOVERY_REQUIRED` y no marca
+  la versión.
+- **Tener test de fallo y recuperación**: simular la falla a mitad de la sentencia no transaccional,
+  aplicar el procedimiento documentado, re-ejecutar y verificar el schema final.
 
 ## 5. Verificación y tests
 
@@ -76,6 +95,8 @@ create table if not exists <schema>.schema_migrations (
 - **Bloqueo**: dos runners simultáneos; uno aplica, el otro espera y no duplica.
 - **`down.sql` cuando existe**: aplicar `up`, aplicar `down`, aplicar `up` de nuevo vuelve al estado
   esperado.
+- **No transaccional**: fallo a mitad y recuperación documentada; el runner no registra la versión
+  hasta que la postcondición se cumple.
 
 ## 6. Prohibiciones
 

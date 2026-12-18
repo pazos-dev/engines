@@ -73,15 +73,32 @@ Notas:
 
 ## 5. Límites y concurrencia
 
-- La verificación del cupo y el registro del consumo ocurren en la misma transacción del host, con la
-  fila de `UsageRecord` del período bloqueada (`SELECT ... FOR UPDATE`) o con un
-  `UPDATE usage_record SET consumed = consumed + $n WHERE ... AND consumed + $n <= limit RETURNING ...`:
-  si no hay cupo, falla con un error nombrado (`USAGE_LIMIT_EXCEEDED`) antes de tocar el motor.
-- Dos solicitudes simultáneas con cupo disponible para una sola no pueden crear dos recursos: una
-  queda registrada y la otra falla por cupo.
-- Los límites absolutos (p. ej. cantidad de almacenes) usan el mismo patrón: o una fila de cupo
-  dedicada en `UsageRecord`, o conteo y verificación dentro de la unidad de trabajo compartida
-  (patrón D5/D17). El motor no conoce el plan; el host es el que verifica y pasa el límite.
+- **Atómico con la operación del motor**: la verificación del cupo, el registro del consumo y el
+  efecto del motor ocurren en la misma unidad de trabajo (patrón de transacción compartida, D5/D17),
+  con la misma conexión y el mismo `COMMIT`:
+
+  ```sql
+  BEGIN;
+  -- comprobar cupo y registrar consumo SaaS (fila de UsageRecord bloqueada)
+  -- ejecutar el comando del motor (crear el almacén, emitir el documento, ...)
+  COMMIT;
+  ```
+
+  Si el motor falla, el rollback revierte también el consumo: la empresa no pierde cupo sin efecto.
+  El motor no conoce el plan: el host verifica y registra el consumo en la transacción compartida.
+- **Concurrencia**: la fila de `UsageRecord` del período (o de la cuota absoluta) se bloquea con
+  `SELECT ... FOR UPDATE` o se actualiza condicionalmente
+  (`UPDATE usage_record SET consumed = consumed + $n WHERE ... AND consumed + $n <= limit RETURNING ...`);
+  si no hay cupo falla con el error nombrado `USAGE_LIMIT_EXCEEDED` antes de ejecutar el motor. Dos
+  solicitudes simultáneas con cupo para una sola no pueden crear dos recursos.
+- **Límites absolutos** (p. ej. cantidad de almacenes, plazas): el consumo acompaña al recurso — se
+  registra en la misma transacción de la creación y se libera en la misma transacción del borrado, o
+  se verifica contando recursos vivos dentro de la transacción compartida. **Límites por período**
+  (p. ej. documentos por mes): el consumo se acumula en `UsageRecord` del período y no se libera por
+  borrado.
+- **Reintentos idempotentes**: el registro del consumo y la clave idempotente del motivo van en la
+  misma transacción que el efecto (`docs/idempotencia.md`); el replay devuelve el resultado guardado
+  sin re-ejecutar el efecto ni volver a consumir cupo.
 - Un override de `Entitlement` que cambia un límite se resuelve en la misma lectura que el límite
   vigente y queda auditado.
 
@@ -95,13 +112,32 @@ Notas:
 
 ## 7. Provisioning
 
-- **Idempotente**: cada paso verifica si ya está hecho antes de ejecutarse; repetir el alta no
-  duplica empresa, membresía, configuración ni semillas.
-- **Estados**: `pending` (alta registrada, sin empezar), `processing` (en curso), `completed` (todos
-  los pasos hechos), `failed` (un paso falló; queda registrado el paso y el motivo).
-- Un `processing` abandonado (proceso muerto) se puede retomar pasado un timeout porque los pasos son
-  idempotentes.
-- El reintento reanuda desde el paso fallido; no se rehacen los completados.
+- **Registro único por alta**: el `Provisioning` tiene una clave de negocio estable (derivada de la
+  empresa/tenant, única) y los campos de reclamación: `status` (`pending | processing | completed |
+  failed`), `claim_id`, `locked_by`, `locked_until`, `attempts`, `last_error`, `current_step`.
+- **Concurrencia con el patrón del outbox** (`docs/outbox-inbox.md`, sección 3.1), no con un
+  mecanismo nuevo: el worker reclama con una actualización atómica y un lease:
+
+  ```sql
+  update provisioning
+  set status = 'processing', claim_id = gen_random_uuid(), locked_by = $worker,
+      locked_until = now() + $lease, attempts = attempts + 1
+  where id = $id
+    and (status = 'pending' or (status = 'processing' and locked_until <= now()))
+  returning claim_id;
+  ```
+
+  Solo el dueño del `claim_id` avanza los pasos, renueva el lease mientras trabaja y completa con
+  `where claim_id = $claim`; un lease vencido permite que otro worker retome el alta. Dos procesos no
+  ejecutan los mismos pasos a la vez.
+- **Idempotencia de cada paso**: cada paso usa identificadores de negocio estables y verifica si ya
+  está hecho antes de ejecutarse (empresa en Identity, membresía owner, `TenantConfiguration`,
+  semillas por dominio); repetir el alta no duplica nada y el reintento reanuda desde el paso fallido
+  sin rehacer los completados.
+- **Estados**: `pending` (alta registrada, sin empezar), `processing` (reclamada), `completed` (todos
+  los pasos hechos), `failed` (un paso falló y se agotaron los intentos; queda registrado el paso y
+  el motivo). El máximo de intentos cuenta también las reclamaciones cuyo worker murió, igual que en
+  el outbox; el requeue es manual.
 - La creación de la empresa en Identity y la del tenant/company en el host forman parte del mismo
   flujo: si un paso falla, la empresa no queda invisible — queda el registro de `Provisioning` en
   `failed` con el paso y el motivo.

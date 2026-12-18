@@ -35,26 +35,33 @@ por el host, jamás desde el request original.
   El adaptador o su unidad de trabajo se construye con el `CompanyScope` de la operación y no se
   guarda como singleton entre empresas: no existe un adaptador sin ámbito que pueda abrir una
   conexión, ni un adaptador que cambie de empresa sin abrir una unidad de trabajo nueva.
-- **Fijar el ámbito al abrir la transacción**: sobre la conexión ya tomada del pool se ejecuta:
+- **Fijar el ámbito al abrir la transacción**: la variable es `app.company_id`, la misma que ya usan
+  los adaptadores existentes de Inventory y Catalog y sus políticas de RLS. Sobre la conexión ya
+  tomada del pool, el adaptador la fija de forma transacción-local:
 
   ```sql
   BEGIN;
-  SELECT set_config('app.current_company', $1, true);
+  -- cualquiera de las dos formas dura la transacción:
+  SELECT set_config('app.company_id', $1, true);   -- o: SET LOCAL app.company_id = '<companyId>'
   -- trabajo de la unidad de trabajo, todo dentro de la misma transacción
   COMMIT;
   ```
 
-  El tercer argumento `true` hace la configuración local a la transacción: al terminar (commit o
-  rollback) la conexión vuelve al pool sin ámbito. Prohibido fijar `app.current_company` a nivel de
-  sesión (`set_config(..., false)` o `SET app.current_company = ...` fuera de una transacción).
-- **Sin ámbito no hay acceso**: con `current_setting('app.current_company', true)` en NULL o vacío,
-  las políticas filtran todas las filas y rechazan toda escritura (deny by default). El adaptador no
+  Las dos formas duran la transacción: al terminar (commit o rollback) la conexión vuelve al pool
+  sin ámbito. El contrato no obliga a una forma; el adaptador elige según su requisito
+  transaccional. En `REPEATABLE READ` el primer `SELECT` fija la foto y `set_config` es un `SELECT`:
+  un adaptador que necesita bloquear primero y leer después fija el ámbito con `SET LOCAL`
+  (sentencia de utilidad que no toma snapshot), como hace Inventory
+  (`engines/inventory/packages/postgres/src/pg/session.ts`). Prohibido fijar `app.company_id` a nivel
+  de sesión (`set_config(..., false)` o `SET app.company_id = ...` fuera de una transacción).
+- **Sin ámbito no hay acceso**: con `current_setting('app.company_id', true)` en NULL o vacío, las
+  políticas filtran todas las filas y rechazan toda escritura (deny by default). El adaptador no
   compensa eso con filtros propios.
 - Una conexión del pool atiende una sola unidad de trabajo a la vez. El ámbito nunca se comparte entre
   dos operaciones concurrentes. El patrón sigue siendo válido con poolers en modo transacción.
 - El patrón de transacción compartida entre adaptadores (misma unidad de trabajo, D5/D17) reutiliza
-  la transacción abierta con su ámbito: el segundo adaptador no re-fija `app.current_company`, usa la
-  que ya está fijada, y ambos operan sobre la misma empresa.
+  la transacción abierta con su ámbito: el segundo adaptador no re-fija `app.company_id`, usa la que
+  ya está fijada, y ambos operan sobre la misma empresa.
 
 ## 4. Esquema de las tablas de negocio
 
@@ -100,15 +107,16 @@ alter table warehouse force row level security;
 
 create policy tenant_isolation on warehouse
   for all
-  using (company_id = current_setting('app.current_company', true))
-  with check (company_id = current_setting('app.current_company', true));
+  using (company_id = current_setting('app.company_id', true))
+  with check (company_id = current_setting('app.company_id', true));
 ```
 
 - `ENABLE` + `FORCE ROW LEVEL SECURITY` en todas las tablas de negocio.
-- Política con `USING` y `WITH CHECK` contra `current_setting('app.current_company', true)`: la
-  lectura filtra filas ajenas y la escritura rechaza `company_id` ajeno. Si la variable no está
-  fijada, `current_setting` devuelve NULL, la comparación no es verdadera y la fila queda fuera de
-  toda lectura y de toda escritura.
+- Política con `USING` y `WITH CHECK` contra `current_setting('app.company_id', true)`: la lectura
+  filtra filas ajenas y la escritura rechaza `company_id` ajeno. Si la variable no está fijada,
+  `current_setting` devuelve NULL, la comparación no es verdadera y la fila queda fuera de toda
+  lectura y de toda escritura. Los adaptadores existentes de Inventory y Catalog ya cumplen esta
+  forma y conservan su variable.
 - **Roles**: el rol de la aplicación no es owner de las tablas ni tiene `BYPASSRLS`; solo tiene
   `SELECT`, `INSERT`, `UPDATE` y `DELETE` sobre su schema. Las migraciones (`docs/migraciones.md`)
   corren con un rol owner separado, que nunca usa el proceso de aplicación. El owner también queda
@@ -142,8 +150,8 @@ superusuario ni owner), al menos:
 
 1. **Lecturas y escrituras cruzadas denegadas**: dos empresas sembradas; consultar un registro de la
    otra empresa se comporta como inexistente y escribir sobre él no afecta filas.
-2. **Sin contexto**: sin fijar `app.current_company`, las lecturas devuelven cero filas y las
-   escrituras son rechazadas (deny by default).
+2. **Sin contexto**: sin fijar `app.company_id`, las lecturas devuelven cero filas y las escrituras
+   son rechazadas (deny by default).
 3. **Alternancia sobre una misma conexión del pool**: con un pool de una sola conexión, operar A,
    operar B y volver a A; cada operación ve solo su empresa.
 4. **Alternancia después de un rollback**: abrir una unidad de trabajo de A que termina en rollback y
