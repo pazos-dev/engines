@@ -193,7 +193,7 @@ pnpm check
 | `pnpm build` | Compila el paquete a `dist/`. |
 | `pnpm test` | Ejecuta las pruebas del proyecto. |
 | `pnpm check` | Ejecuta las verificaciones anteriores en secuencia. |
-| `pnpm sync:iso4217` | Sincroniza el catálogo de monedas ISO 4217. |
+| `pnpm --filter @pazos-dev/money run sync:iso4217` | Sincroniza el catálogo ISO 4217 en el kernel `@pazos-dev/money` (Contabilidad lo re-exporta). |
 
 ## Documentación adicional
 

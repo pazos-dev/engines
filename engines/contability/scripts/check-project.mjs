@@ -22,7 +22,6 @@ const required = [
   "packages/core/src/index.ts",
   "packages/core/README.md",
   "packages/core/scripts/run-tests.mjs",
-  "packages/core/scripts/sync-iso4217.mjs",
   "docs/ARCHITECTURE.md",
   "docs/DOMAIN.md",
   "docs/STATUS.md",

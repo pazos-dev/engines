@@ -1,4 +1,10 @@
-/** Stable error codes of the money domain. */
+import { MoneyError as KernelMoneyError } from "@pazos-dev/money";
+
+/**
+ * Códigos estables del dominio monetario de Contabilidad: los siete de siempre.
+ * El kernel además usa `INVALID_DECIMAL` para su `Decimal`; no forma parte de este contrato:
+ * `MoneyFactor.fromDecimal` lo traduce a `INVALID_FACTOR` y el resto de la superficie no lo expone.
+ */
 export type MoneyErrorCode =
   | "INVALID_CURRENCY"
   | "INVALID_MONEY"
@@ -8,45 +14,20 @@ export type MoneyErrorCode =
   | "INVALID_ROUNDING_MODE"
   | "INVALID_EXCHANGE_RATE";
 
-/** Domain exception with a stable code; adapters translate it to their own error model. */
-export class MoneyError extends Error {
+/** Vista pública del error del kernel: la misma clase en runtime, con el contrato de códigos local. */
+export interface MoneyError extends Error {
   readonly code: MoneyErrorCode;
-
-  constructor(code: MoneyErrorCode, message: string) {
-    super(message);
-    this.name = "MoneyError";
-    this.code = code;
-  }
 }
 
-export function invalidCurrency(reason: string): MoneyError {
-  return new MoneyError("INVALID_CURRENCY", `Invalid currency: ${reason}.`);
-}
-
-export function invalidMoney(reason: string): MoneyError {
-  return new MoneyError("INVALID_MONEY", `Invalid money: ${reason}.`);
-}
-
-export function currencyMismatch(reason: string): MoneyError {
-  return new MoneyError("CURRENCY_MISMATCH", `Currency mismatch: ${reason}.`);
-}
-
-export function invalidFactor(reason: string): MoneyError {
-  return new MoneyError("INVALID_FACTOR", `Invalid factor: ${reason}.`);
-}
-
-export function divisionByZero(reason: string): MoneyError {
-  return new MoneyError("DIVISION_BY_ZERO", `Division by zero: ${reason}.`);
-}
-
-export function invalidRoundingMode(reason: string): MoneyError {
-  return new MoneyError("INVALID_ROUNDING_MODE", `Invalid rounding mode: ${reason}.`);
-}
-
-/**
- * A rate is exact, strictly positive and goes from one currency into a different one. A pair that does not
- * correspond to the conversion asked for is the same rejection as a factor that is not a positive `MoneyFactor`.
- */
-export function invalidExchangeRate(reason: string): MoneyError {
-  return new MoneyError("INVALID_EXCHANGE_RATE", `Invalid exchange rate: ${reason}.`);
-}
+/** El valor es la clase `MoneyError` del kernel (identidad intacta); el tipo conserva los siete códigos. */
+export const MoneyError = KernelMoneyError as unknown as {
+  readonly prototype: MoneyError;
+  new (code: MoneyErrorCode, message: string): MoneyError;
+  invalidCurrency(reason: string): MoneyError;
+  invalidMoney(reason: string): MoneyError;
+  invalidFactor(reason: string): MoneyError;
+  currencyMismatch(reason: string): MoneyError;
+  divisionByZero(reason: string): MoneyError;
+  invalidRoundingMode(reason: string): MoneyError;
+  invalidExchangeRate(reason: string): MoneyError;
+};
