@@ -18,7 +18,7 @@
     "typecheck": "pnpm -r run typecheck",
     "build": "pnpm -r run build",
     "test": "pnpm -r run test",
-    "check": "pnpm run typecheck && pnpm run build && pnpm run test"
+    "check": "pnpm run build && pnpm run typecheck && pnpm run test"
   },
   "packageManager": "pnpm@12.19.0"
 }
