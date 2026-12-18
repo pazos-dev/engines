@@ -70,11 +70,12 @@ ninguno.
 Plan: `docs/odd/tasks/arquitectura-transversal.md` · Issue: [#58](https://github.com/pazos-dev/engines/issues/58) · Fase 1 · Specs S12, S15 · depende de: nada ·
 Abiertos: ninguno.
 
-- [x] **T2.1** · `docs(architecture): define tenant context and row level security` — `docs/multiempresa.md` con el contrato completo y los tests obligatorios. — hecho 2026-12-17 · commit 2ae9d4a
-- [x] **T2.2** · `docs(architecture): define durable outbox, inbox and idempotency` — `docs/outbox-inbox.md` y `docs/idempotencia.md` enlazados. — hecho 2026-12-17 · commit 4f16c70
-- [x] **T2.3** · `docs(architecture): define versioned postgres migrations` — `docs/migraciones.md` con formato de archivos, runner y regla de no `DROP SCHEMA`. — hecho 2026-12-17 · commit b083263
-- [x] **T2.4** · `docs(architecture): define saas contracts and provisioning` — `docs/saas-contracts.md` con entidades, contrato de consumo, cupos y provisioning; sin implementación. — hecho 2026-12-17 · commit ba7fe7c
-- Revisión del plan (2026-12-18): correcciones de arquitectura plegadas en `docs/odd/tasks/arquitectura-transversal.md` (`029d9f2`) y los cinco documentos escritos en la rama `docs/arquitectura-transversal`.
+- [x] **T2.1** · `docs(architecture): define tenant context and row level security` — `docs/multiempresa.md` con el contrato completo y los tests obligatorios. — hecho 2026-12-17 · commit 25fe370
+- [x] **T2.2** · `docs(architecture): define durable outbox, inbox and idempotency` — `docs/outbox-inbox.md` y `docs/idempotencia.md` enlazados. — hecho 2026-12-17 · commit 7f77858
+- [x] **T2.3** · `docs(architecture): define versioned postgres migrations` — `docs/migraciones.md` con formato de archivos, runner y regla de no `DROP SCHEMA`. — hecho 2026-12-17 · commit 3681195
+- [x] **T2.4** · `docs(architecture): define saas contracts and provisioning` — `docs/saas-contracts.md` con entidades, contrato de consumo, cupos y provisioning; sin implementación. — hecho 2026-12-17 · commit da86d4f
+- Primera revisión (2026-12-18): correcciones de arquitectura plegadas en `docs/odd/tasks/arquitectura-transversal.md` (`8da49e0`) y los cinco documentos escritos en la rama `docs/arquitectura-transversal`.
+- Segunda revisión de la PR #72 (2026-12-18): ajustes P1–P6 aplicados en `5d0d121` (`app.company_id`, `operation_id` vs `claim_id` y reconciliación, cupo atómico con el efecto, enrutamiento del host, inbox con `producer`, `attempts` por lease vencido, provisioning con lease, recuperación no transaccional); PR abierta hasta aprobación del dueño.
 
 ## T3 · Party — `engines/party`
 
