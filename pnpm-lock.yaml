@@ -324,6 +324,31 @@ importers:
         specifier: 5.9.3
         version: 5.9.3
 
+  engines/party/packages/core:
+    devDependencies:
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+
+  engines/party/packages/postgres:
+    dependencies:
+      '@pazos-dev/party-core':
+        specifier: workspace:*
+        version: link:../core
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
+    devDependencies:
+      '@types/node':
+        specifier: 24.10.1
+        version: 24.10.1
+      '@types/pg':
+        specifier: 8.15.6
+        version: 8.15.6
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+
   packages/money:
     devDependencies:
       typescript:
