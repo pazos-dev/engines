@@ -82,6 +82,8 @@ async function scenario(repository) {
 
   const byName = await queries.search({ name: "acme", includeInactive: true });
   const byTaxId = await queries.search({ taxId: { type: "CI", value: "1.111.111-1" } });
+  const byRole = await queries.search({ role: "supplier", includeInactive: true });
+  const activeCustomers = await queries.search({ role: "customer" });
   const firstPage = await queries.search({ includeInactive: true, limit: 2 });
   const secondPage = await queries.search({
     includeInactive: true,
@@ -112,6 +114,8 @@ async function scenario(repository) {
     inactive: inactive.active,
     byNameIds: byName.items.map((party) => party.id.value),
     byTaxIdIds: byTaxId.items.map((party) => party.id.value),
+    byRoleIds: byRole.items.map((party) => party.id.value),
+    activeCustomerIds: activeCustomers.items.map((party) => party.id.value),
     firstPageIds: firstPage.items.map((party) => party.id.value),
     firstPageHasCursor: firstPage.nextCursor !== null,
     secondPageIds: secondPage.items.map((party) => party.id.value),
@@ -160,6 +164,49 @@ test("repository: duplicate tax id under concurrency lets one party win and reje
 
     const stored = await queries.search({ taxId: { type: "RUT", value: "211003420017" } });
     assert.equal(stored.items.length, 1);
+  });
+});
+
+test("repository: cursor order matches the memory adapter for case and non-ASCII ids", async () => {
+  const ids = ["party-b", "party-A", "party-a", "party-á", "party-ｚ", "party-😀"];
+  const taxes = ["12345672", "22222222", "11111111", "33333333", "44444444", "55555555"];
+
+  async function pages(repository) {
+    let index = 0;
+    const commands = new PartyCommands(repository, {
+      generateId: () => {
+        const id = ids[index];
+        index += 1;
+        if (id === undefined) throw new Error("test id sequence exhausted");
+        return id;
+      },
+    });
+    const queries = new PartyQueries(repository);
+
+    for (const value of taxes) {
+      await commands.create(partyInput({ taxId: { type: "CI", value } }));
+    }
+
+    const collected = [];
+    let cursor = null;
+    do {
+      const page = await queries.search({ limit: 2, cursor });
+      collected.push(page.items.map((party) => party.id.value));
+      cursor = page.nextCursor;
+    } while (cursor !== null);
+    return collected;
+  }
+
+  await withDatabase(async (_admin, app) => {
+    const memory = await pages(new InMemoryPartyRepository());
+    const postgres = await pages(new PostgresPartyRepository(app, { companyId: "company-a" }));
+
+    assert.deepEqual(postgres, memory);
+    assert.deepEqual(memory, [
+      ["party-A", "party-a"],
+      ["party-b", "party-á"],
+      ["party-ｚ", "party-😀"],
+    ]);
   });
 });
 
@@ -263,6 +310,57 @@ test("repository: RLS isolates companies on a reused connection, across rollback
     await app.end();
     await admin.end();
   }
+});
+
+test("repository: shared transaction mode joins the host unit of work", async () => {
+  await withDatabase(async (_admin, app) => {
+    const client = await app.connect();
+    try {
+      await client.query("begin");
+      await client.query("select set_config('app.company_id', $1, true)", ["company-a"]);
+      const repository = PostgresPartyRepository.onTransaction(client, { companyId: "company-a" });
+      const commands = new PartyCommands(repository, { generateId: () => "tx-1" });
+      const queries = new PartyQueries(repository);
+
+      await commands.create(partyInput({ name: "Transaction Party" }));
+      assert.equal((await queries.byId("tx-1")).name, "Transaction Party");
+      await client.query("rollback");
+
+      const outside = new PostgresPartyRepository(app, { companyId: "company-a" });
+      await assert.rejects(new PartyQueries(outside).byId("tx-1"), (error) => {
+        assert.equal(error.name, "PartyNotFoundError");
+        return true;
+      });
+
+      await client.query("begin");
+      await client.query("select set_config('app.company_id', $1, true)", ["company-a"]);
+      await commands.create(
+        partyInput({ name: "Committed Party", taxId: { type: "CI", value: "11111111" } }),
+      );
+      await client.query("commit");
+      assert.equal((await new PartyQueries(outside).byId("tx-1")).name, "Committed Party");
+    } finally {
+      client.release();
+    }
+
+    // Un contexto de empresa distinto al del adaptador no se acepta en la transaccion compartida.
+    const mismatched = await app.connect();
+    try {
+      await mismatched.query("begin");
+      await mismatched.query("select set_config('app.company_id', $1, true)", ["company-b"]);
+      const repository = PostgresPartyRepository.onTransaction(mismatched, {
+        companyId: "company-a",
+      });
+      await assert.rejects(new PartyQueries(repository).byId("tx-1"), (error) => {
+        assert.ok(error instanceof PartyPostgresError);
+        assert.equal(error.name, "InvalidCompanyScopeError");
+        return true;
+      });
+      await mismatched.query("rollback");
+    } finally {
+      mismatched.release();
+    }
+  });
 });
 
 test("repository: rejects an empty company scope", () => {

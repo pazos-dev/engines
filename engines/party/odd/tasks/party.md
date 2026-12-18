@@ -133,3 +133,10 @@ Ninguno. Cerrados con el dueño el 2026-12-18 (ver `## Log`, L2).
   (`taxCondition?`); roles como “Conjunto de roles” (`customer | supplier`, sin duplicados); alta de
   Party “No en Party” con clave de idempotencia (el reintento se apoya en la unicidad fiscal y la
   consulta por identificación).
+- **L3** — Revisión del dueño de la PR #74 (2026-12-18): P1 base de tests desechable sin leer
+  `DATABASE_URL`; P2 contrato `insert`/`update` separado (alta no sobrescribe); P3 `revision` y
+  actualización optimista (`PartyStaleError`, `PartyAlreadyExistsError`, patrón de Catalog); P4 filtro
+  `role` en la búsqueda; P5 rechazo de documentos todo en cero y de países fuera del catálogo ISO
+  asignado (p. ej. `ZZ`); P6 `PostgresPartyRepository.onTransaction(client, scope)` para unirse a la
+  transacción compartida del host. Además: orden de cursor por punto de código (`collate "C"`),
+  `rollbackLastPartyMigration` seguro sin migraciones y comentario sobre índice/`pg_trgm`.

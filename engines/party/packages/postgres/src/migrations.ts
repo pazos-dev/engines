@@ -141,6 +141,11 @@ export async function rollbackLastPartyMigration(pool: Pool): Promise<string | n
 
   try {
     await client.query(`select pg_advisory_lock(${LOCK_KEY})`);
+    const ledger = await client.query<{ name: string | null }>(
+      "select to_regclass('party.schema_migrations') as name",
+    );
+    if (ledger.rows[0]?.name === null || ledger.rows[0] === undefined) return null;
+
     const { rows } = await client.query<{ version: string }>(
       "select version from party.schema_migrations order by version desc limit 1",
     );

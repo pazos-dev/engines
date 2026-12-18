@@ -3,6 +3,7 @@ import {
   PartyId,
   type FiscalIdentificationJSON,
   type Party,
+  type PartyRole,
   type PartySnapshot,
 } from "../domain/index.js";
 import { decodePartyCursor, encodePartyCursor } from "./cursor.js";
@@ -12,6 +13,7 @@ import type { PartyRepository } from "./ports.js";
 export interface SearchPartiesInput {
   readonly name?: string;
   readonly taxId?: FiscalIdentificationJSON;
+  readonly role?: PartyRole;
   readonly includeInactive?: boolean;
   readonly limit?: number;
   readonly cursor?: string | null;
@@ -69,6 +71,14 @@ export class PartyQueries {
       throw PartyApplicationError.invalidQuery("includeInactive must be a boolean");
     }
 
+    let role: PartyRole | undefined;
+    if (input.role !== undefined) {
+      if (input.role !== "customer" && input.role !== "supplier") {
+        throw PartyApplicationError.invalidQuery("role must be customer or supplier");
+      }
+      role = input.role;
+    }
+
     let cursor: PartyId | undefined;
     if (input.cursor !== undefined && input.cursor !== null) {
       cursor = decodePartyCursor(input.cursor);
@@ -78,6 +88,7 @@ export class PartyQueries {
       limit,
       ...(name !== undefined ? { name } : {}),
       ...(taxId !== undefined ? { taxId } : {}),
+      ...(role !== undefined ? { role } : {}),
       ...(input.includeInactive !== undefined ? { includeInactive: input.includeInactive } : {}),
       ...(cursor !== undefined ? { cursor } : {}),
     });

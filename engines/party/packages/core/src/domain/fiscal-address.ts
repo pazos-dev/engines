@@ -1,3 +1,4 @@
+import { ISO_3166_1_ALPHA2 } from "./country-codes.js";
 import { describeValue } from "./describe-value.js";
 import { PartyError } from "./errors.js";
 
@@ -141,9 +142,9 @@ function optionalText(source: Record<string, unknown>, field: string): string | 
 function countryCode(source: Record<string, unknown>): string {
   const raw = source.country;
   const country = typeof raw === "string" ? raw.trim().toUpperCase() : "";
-  if (!/^[A-Z]{2}$/.test(country)) {
+  if (!ISO_3166_1_ALPHA2.has(country)) {
     throw PartyError.invalidAddress(
-      `country must be a two-letter ISO code, received ${describeValue(raw)}`,
+      `country must be an assigned ISO 3166-1 alpha-2 code, received ${describeValue(raw)}`,
     );
   }
   return country;

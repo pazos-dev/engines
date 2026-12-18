@@ -66,6 +66,9 @@ export class FiscalIdentification {
     }
 
     const value = digits.padStart(length, "0");
+    if (/^0+$/.test(value)) {
+      throw PartyError.invalidFiscalId(`${type} ${value} cannot be an all-zero document`);
+    }
     const expected = type === "RUT" ? rutCheckDigit(value) : ciCheckDigit(value);
     if (expected === null) {
       throw PartyError.invalidFiscalId(`${type} ${value} has no valid check digit`);

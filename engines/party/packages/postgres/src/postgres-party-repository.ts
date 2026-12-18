@@ -54,20 +54,30 @@ const PRIMARY_KEY = "party_pkey";
  * escritura y la conexion vuelve al pool sin contexto (docs/multiempresa.md).
  */
 export class PostgresPartyRepository implements PartyRepository {
-  readonly #pool: Pool;
+  readonly #pool: Pool | null;
+  readonly #client: PoolClient | null;
   readonly #companyId: string;
 
-  constructor(pool: Pool, scope: PartyCompanyScope) {
-    if (
-      typeof scope !== "object" ||
-      scope === null ||
-      typeof scope.companyId !== "string" ||
-      scope.companyId.trim().length === 0
-    ) {
-      throw PartyPostgresError.invalidScope("company scope needs a non-empty companyId");
+  constructor(pool: Pool, scope: PartyCompanyScope);
+  constructor(client: PoolClient, scope: PartyCompanyScope, sharedTransaction: true);
+  constructor(source: Pool | PoolClient, scope: PartyCompanyScope, sharedTransaction = false) {
+    this.#companyId = requireCompanyId(scope);
+    if (sharedTransaction) {
+      this.#pool = null;
+      this.#client = source as PoolClient;
+    } else {
+      this.#pool = source as Pool;
+      this.#client = null;
     }
-    this.#pool = pool;
-    this.#companyId = scope.companyId.trim();
+  }
+
+  /**
+   * Adaptador dentro de una transaccion que abre y cierra el host: no hace BEGIN/COMMIT ni fija
+   * `app.company_id`; exige que la transaccion compartida ya tenga el mismo ambito de empresa.
+   * Sigue el patron de transaccion compartida del host (docs/multiempresa.md, D5/D17).
+   */
+  static onTransaction(client: PoolClient, scope: PartyCompanyScope): PostgresPartyRepository {
+    return new PostgresPartyRepository(client, scope, true);
   }
 
   async insert(party: Party): Promise<void> {
@@ -188,6 +198,10 @@ export class PostgresPartyRepository implements PartyRepository {
         values.push(query.taxId.type, query.taxId.value);
         conditions.push(`tax_id_type = $${values.length - 1} and tax_id_value = $${values.length}`);
       }
+      if (query.role !== undefined) {
+        values.push(JSON.stringify([query.role]));
+        conditions.push(`roles @> $${values.length}::jsonb`);
+      }
       if (query.cursor !== undefined) {
         values.push(query.cursor.value);
         conditions.push(`id collate "C" > $${values.length} collate "C"`);
@@ -235,7 +249,24 @@ export class PostgresPartyRepository implements PartyRepository {
   }
 
   async #withCompany<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
-    const client = await this.#pool.connect();
+    if (this.#client !== null) {
+      const client = this.#client;
+      const context = await client.query<{ company: string | null }>(
+        "select current_setting('app.company_id', true) as company",
+      );
+      if (context.rows[0]?.company !== this.#companyId) {
+        throw PartyPostgresError.invalidScope(
+          "shared transaction company context does not match the adapter scope",
+        );
+      }
+      return work(client);
+    }
+
+    const pool = this.#pool;
+    if (pool === null) {
+      throw PartyPostgresError.invalidScope("repository has no pool or shared transaction");
+    }
+    const client = await pool.connect();
     try {
       await client.query("begin");
       await client.query("select set_config('app.company_id', $1, true)", [this.#companyId]);
@@ -249,6 +280,18 @@ export class PostgresPartyRepository implements PartyRepository {
       client.release();
     }
   }
+}
+
+function requireCompanyId(scope: PartyCompanyScope): string {
+  if (
+    typeof scope !== "object" ||
+    scope === null ||
+    typeof scope.companyId !== "string" ||
+    scope.companyId.trim().length === 0
+  ) {
+    throw PartyPostgresError.invalidScope("company scope needs a non-empty companyId");
+  }
+  return scope.companyId.trim();
 }
 
 function toParty(row: PartyRow): Party {

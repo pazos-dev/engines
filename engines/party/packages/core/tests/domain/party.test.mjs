@@ -70,6 +70,8 @@ test("FiscalIdentification: rejects bad check digits, formats and types", () => 
     { type: "DNI", value: "12345672" },
     { type: "CI", value: "12a45672" },
     { type: "CI", value: "" },
+    { type: "CI", value: "0" },
+    { type: "RUT", value: "000000000000" },
     { type: "CI", value: 12345672 },
     null,
   ];
@@ -123,6 +125,7 @@ test("FiscalAddress: normalizes country and rejects invalid fields", () => {
     { line1: "  ", city: "Montevideo", country: "UY", isPrimary: true },
     { line1: "Calle 1", city: "", country: "UY", isPrimary: true },
     { line1: "Calle 1", city: "Montevideo", country: "URU", isPrimary: true },
+    { line1: "Calle 1", city: "Montevideo", country: "ZZ", isPrimary: true },
     { line1: "Calle 1", city: "Montevideo", country: "UY", isPrimary: "yes" },
     { line1: "Calle 1", line2: "", city: "Montevideo", country: "UY", isPrimary: true },
     null,

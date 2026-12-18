@@ -1,9 +1,10 @@
-import type { FiscalIdentification, Party, PartyId } from "../domain/index.js";
+import type { FiscalIdentification, Party, PartyId, PartyRole } from "../domain/index.js";
 
 /** Filtros y paginacion del buscador de terceros; el cursor ya viene decodificado al adaptador. */
 export interface PartySearchQuery {
   readonly name?: string;
   readonly taxId?: FiscalIdentification;
+  readonly role?: PartyRole;
   readonly includeInactive?: boolean;
   readonly limit: number;
   readonly cursor?: PartyId;

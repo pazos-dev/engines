@@ -86,6 +86,16 @@ test("migrations: down reverts the last migration and up recreates it", async ()
   }
 });
 
+test("migrations: rollback without any applied migration returns null", async () => {
+  const admin = poolFor(adminUrl);
+  try {
+    await admin.query("drop schema if exists party cascade");
+    assert.equal(await rollbackLastPartyMigration(admin), null);
+  } finally {
+    await admin.end();
+  }
+});
+
 test("migrations: a changed applied migration is rejected before applying anything", async () => {
   const admin = poolFor(adminUrl);
   try {

@@ -52,10 +52,6 @@ function assertError(error, name, base = ApplicationError) {
   return true;
 }
 
-function queries(repository) {
-  return new PartyQueries(repository);
-}
-
 test("PartyCommands: creates an active party and exposes it through queries", async () => {
   const { commands, queries } = setup();
 
@@ -144,7 +140,12 @@ test("PartyQueries: searches by name and tax id, paginates with cursor and hides
     partyInput({ name: "Acme S.A.", taxId: { type: "RUT", value: "211003420017" } }),
   );
   await commands.create(
-    partyInput({ name: "Beta", taxId: { type: "CI", value: "11111111" }, kind: "company" }),
+    partyInput({
+      name: "Beta",
+      taxId: { type: "CI", value: "11111111" },
+      kind: "company",
+      roles: ["supplier"],
+    }),
   );
   await commands.create(
     partyInput({ name: "acme norte", taxId: { type: "CI", value: "12345672" } }),
@@ -173,6 +174,17 @@ test("PartyQueries: searches by name and tax id, paginates with cursor and hides
     ["party-3"],
   );
 
+  const suppliers = await queries.search({ role: "supplier", includeInactive: true });
+  assert.deepEqual(
+    suppliers.items.map((party) => party.id.value),
+    ["party-2"],
+  );
+  const activeCustomers = await queries.search({ role: "customer" });
+  assert.deepEqual(
+    activeCustomers.items.map((party) => party.id.value),
+    ["party-1", "party-3"],
+  );
+
   const firstPage = await queries.search({ name: "acme", includeInactive: true, limit: 2 });
   assert.deepEqual(
     firstPage.items.map((party) => party.id.value),
@@ -197,6 +209,7 @@ test("PartyQueries: searches by name and tax id, paginates with cursor and hides
     { limit: 1.5 },
     { name: "   " },
     { includeInactive: "yes" },
+    { role: "admin" },
     { cursor: "basura" },
     { cursor: "party:%E0%A4%A" },
   ]) {
@@ -241,7 +254,7 @@ test("PartyCommands: insert rejects an existing id and update rejects stale revi
     repository.update(original.party.update({ name: "Lost update" }), original.revision),
     (error) => assertError(error, "PartyStaleError", PartyApplicationError),
   );
-  assert.equal((await queries(repository).byId("party-1")).name, "Renamed");
+  assert.equal((await new PartyQueries(repository).byId("party-1")).name, "Renamed");
 });
 
 test("PartyQueries: snapshots by id and in batch keep order and report missing parties", async () => {
