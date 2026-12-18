@@ -1,10 +1,15 @@
 import { Pool } from "pg";
 import { runPartyMigrations } from "../../dist/index.js";
 
-const DEFAULT_URL = "postgresql://postgres:postgres@127.0.0.1:5432/postgres";
+const testUrl = process.env.PARTY_TEST_DATABASE_URL;
+if (typeof testUrl !== "string" || testUrl.length === 0) {
+  throw new Error(
+    "PARTY_TEST_DATABASE_URL must point to a disposable test database; run the suite with " +
+      "`pnpm test` (it bootstraps a throwaway cluster when the variable is unset)",
+  );
+}
 
-export const adminUrl =
-  process.env.PARTY_TEST_DATABASE_URL ?? process.env.DATABASE_URL ?? DEFAULT_URL;
+export const adminUrl = testUrl;
 
 export function poolFor(url, options = {}) {
   return new Pool({ connectionString: url, ...options });
