@@ -1,7 +1,9 @@
-import { describeValue } from "../shared/index.js";
+import { describeValue, RoundingRules } from "../shared/index.js";
+import type { RoundingMode } from "../shared/index.js";
 import { MoneyError } from "../errors/index.js";
 import { Currency } from "../currency/index.js";
 import { Decimal } from "../decimal/index.js";
+import { Money } from "../money/index.js";
 
 const ZERO = Decimal.fromDecimal("0");
 
@@ -34,6 +36,34 @@ export class ExchangeRateRules {
       to,
       factor: requirePositiveFactor("factor" in value ? value.factor : undefined, from, to),
     };
+  }
+
+  /**
+   * Convierte un importe de la moneda de origen de la tasa a la de destino con un único redondeo a
+   * la escala de destino. Un importe que no es Money es INVALID_MONEY; uno de otra moneda o escala
+   * es CURRENCY_MISMATCH. El modo omitido usa el default explícito del kernel.
+   */
+  static convertedMinorUnits(
+    amount: unknown,
+    from: Currency,
+    to: Currency,
+    factor: Decimal,
+    mode: RoundingMode | undefined,
+  ): bigint {
+    if (!(amount instanceof Money)) {
+      throw MoneyError.invalidMoney(`expected a Money operand, received ${describeValue(amount)}`);
+    }
+    if (!amount.currency.equals(from)) {
+      const amountText = `${amount.currency.code}/${amount.currency.scale}`;
+      const rateText = `${from.code}/${from.scale} -> ${to.code}/${to.scale}`;
+      throw MoneyError.currencyMismatch(`${amountText} cannot convert with rate ${rateText}`);
+    }
+
+    return RoundingRules.quotient(
+      amount.minorUnits * factor.coefficient * 10n ** BigInt(to.scale),
+      10n ** BigInt(from.scale + factor.scale),
+      RoundingRules.mode(mode),
+    );
   }
 }
 

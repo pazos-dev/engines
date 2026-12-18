@@ -111,3 +111,79 @@ test("ExchangeRate: the decimal factor rebuilds its literal and multiply rounds 
   // Additive: the exact product still rounds once, at the end.
   assert.equal(money("100.00").multiply(Decimal.fromDecimal("0.21")).toDecimal(), "21.00");
 });
+
+test("ExchangeRate.convert: converts into the target currency with one rounding at the target scale", () => {
+  const jpy = Currency.create("JPY", 0);
+  const usdToUyu = rate(usd, uyu, "41.25");
+  const converted = usdToUyu.convert(money("10.00", usd));
+
+  assert.equal(converted.currency.equals(uyu), true);
+  assert.equal(converted.toDecimal(), "412.50");
+  assert.ok(Object.isFrozen(converted));
+
+  const usdToJpy = rate(usd, jpy, "150");
+  const inJpy = usdToJpy.convert(money("10.00", usd));
+
+  assert.equal(inJpy.currency.equals(jpy), true);
+  assert.equal(inJpy.toDecimal(), "1500");
+
+  const jpyToUsd = rate(jpy, usd, "0.0067");
+  const backInUsd = jpyToUsd.convert(Money.fromDecimal("1500", jpy));
+
+  assert.equal(backInUsd.currency.equals(usd), true);
+  assert.equal(backInUsd.toDecimal(), "10.05");
+
+  // Negative amounts keep the sign symmetric and the mode resolves the fraction once.
+  assert.equal(usdToUyu.convert(money("-10.00", usd)).toDecimal(), "-412.50");
+});
+
+test("ExchangeRate.convert: rounds once in the target scale and never pre-rounds in the source scale", () => {
+  const jpy = Currency.create("JPY", 0);
+  // Exact result: 3.00 USD * 0.4999 = 1.4997 JPY. Rounding at the source scale first would round
+  // 149.97 USD cents up to 150 and land on 2 JPY; the single rounding at the target scale answers 1.
+  const usdToJpy = rate(usd, jpy, "0.4999");
+
+  assert.equal(usdToJpy.convert(money("3.00", usd)).toDecimal(), "1");
+  assert.equal(usdToJpy.convert(money("-3.00", usd)).toDecimal(), "-1");
+
+  // Exact result: 0.01 USD * 50 = 0.5 JPY, a tie each mode resolves differently.
+  const half = rate(usd, jpy, "50");
+  const cent = money("0.01", usd);
+
+  assert.equal(half.convert(cent).toDecimal(), "1");
+  assert.equal(half.convert(cent, "HALF_UP").toDecimal(), "1");
+  assert.equal(half.convert(cent, "HALF_EVEN").toDecimal(), "0");
+  assert.equal(half.convert(cent, "DOWN").toDecimal(), "0");
+});
+
+test("ExchangeRate.convert: rejects a wrong operand, a mismatched currency and an unknown mode", () => {
+  const usdToUyu = rate(usd, uyu, "41.25");
+
+  for (const value of [{ minorUnits: "1000", currency: usd }, "10.00", 10.25, null, undefined]) {
+    assert.throws(() => usdToUyu.convert(value), assertMoneyError("INVALID_MONEY"));
+  }
+
+  // The currency must be the rate's source, including its scale: ABC/2 is not ABC/4.
+  assert.throws(() => usdToUyu.convert(money("10.00", uyu)), assertMoneyError("CURRENCY_MISMATCH"));
+  const own = Currency.create("ABC", 2);
+  const ownWide = Currency.create("ABC", 4);
+  assert.throws(
+    () => rate(own, uyu, "2").convert(Money.fromDecimal("10.0000", ownWide)),
+    assertMoneyError("CURRENCY_MISMATCH"),
+  );
+
+  assert.throws(
+    () => usdToUyu.convert(money("10.00", usd), "CEILING"),
+    assertMoneyError("INVALID_ROUNDING_MODE"),
+  );
+
+  // A rejected conversion leaves the amount and the rate unchanged.
+  const amount = money("10.00", usd);
+  const before = amount.toJSON();
+  assert.throws(
+    () => usdToUyu.convert(amount, "CEILING"),
+    assertMoneyError("INVALID_ROUNDING_MODE"),
+  );
+  assert.deepEqual(amount.toJSON(), before);
+  assert.equal(usdToUyu.factor.toDecimal(), "41.25");
+});
