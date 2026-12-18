@@ -116,10 +116,15 @@ Valor inmutable `{ minorUnits: bigint, currency: Currency }`; la escala es siemp
 
 Valor inmutable `{ from, to, factor: Decimal }` con factor estrictamente positivo y monedas
 distintas. No tiene fecha, fuente ni historial: se elige por operación y se guarda junto a la línea
-que la usó. Valida y conserva el par y el factor, pero no convierte importes: `Money.multiply`
-mantiene la moneda y la escala del receptor, así que la conversión entre monedas no forma parte de la
-superficie actual. `equals` compara por valor y `toJSON()` devuelve `ExchangeRateJSON
-{ from, to, factor }` con el factor como texto.
+que la usó.
+
+- `convert(amount: Money, mode?)`: convierte un importe de `from` a `to` con un único redondeo a
+  la escala de la moneda destino (modo opcional, `DEFAULT_ROUNDING_MODE` por defecto). Un importe
+  que no es `Money` es `INVALID_MONEY`; uno de otra moneda o escala que `from` es
+  `CURRENCY_MISMATCH`. Devuelve un `Money` nuevo en `to` y no muta el importe ni la tasa.
+  `Money.multiply` sigue manteniendo la moneda y la escala del receptor: no convierte entre monedas.
+- `equals(other)` compara por valor y `toJSON()` devuelve `ExchangeRateJSON { from, to, factor }`
+  con el factor como texto.
 
 ### Serialización
 

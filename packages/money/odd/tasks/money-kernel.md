@@ -109,8 +109,10 @@ compra. El kernel es una librería pura sin dependencias runtime ni de Node/HTTP
   operaciones con fracción (default explícito) y nunca se deduce de la moneda. El kernel no decide el
   momento del redondeo de un documento fiscal.
 - **`ExchangeRate`** — `{ from, to, factor: Decimal }` con factor estrictamente positivo y monedas
-  distintas; sin fecha ni fuente ni historial; conserva API y semántica actuales. Valida y conserva
-  la tasa pero no convierte importes: `Money.multiply` mantiene la moneda y la escala del receptor.
+  distintas; sin fecha ni fuente ni historial. `convert(amount, mode?)` valida que el importe
+  pertenezca a `from` (misma moneda y escala) y hace un único redondeo a la escala de `to`,
+  devolviendo un `Money` nuevo en `to`; `Money.multiply` sigue manteniendo la moneda y la escala
+  del receptor.
 - **`MoneyError`** — códigos estables existentes; `Decimal` usa `INVALID_DECIMAL`. `MoneyFactor` y su
   código `INVALID_FACTOR` se conservan en T13.
 - **Serialización** — JSON y texto son los únicos bordes; `minorUnits` como string entero canónico;
@@ -142,11 +144,8 @@ compra. El kernel es una librería pura sin dependencias runtime ni de Node/HTTP
   solo amplía lo aceptado.
 - No hay decisiones de producto abiertas para T1. La cuestión `MoneyFactor` quedó resuelta en L3:
   `Decimal` primero (T1.3), `Money`/`ExchangeRate` con `Decimal` (T1.4) y el kernel no exporta
-  `MoneyFactor`.
-- **Propuesta pendiente de aprobación (revisión PR #56)**: evaluar una operación de conversión
-  (`ExchangeRate.convert(amount)` o `Money.convert(rate)`) que valide la moneda de origen contra
-  `rate.from` y haga un único redondeo a la escala de `rate.to`. No se implementa sin aprobación;
-  hoy `Money.multiply` conserva la moneda y la escala del receptor.
+  `MoneyFactor`. La conversión propuesta en la revisión PR #56 quedó aprobada por el dueño e
+  implementada como `ExchangeRate.convert(amount, mode?)` (ver L12).
 
 ## Log
 
@@ -254,4 +253,19 @@ compra. El kernel es una librería pura sin dependencias runtime ni de Node/HTTP
   verde y rama remota `feat/money-kernel` eliminada. T1.1–T1.5 quedan tachadas en
   `odd/tasks/estado.md`. Próximo paso del tablero: T13 (Contabilidad adopta el kernel) o T2 en
   paralelo; la propuesta de `convert()` sigue en `## Abiertos` a la espera de aprobación.
+
+- **L12** — Conversión aprobada por el dueño («si haz el convert», 2026-12-17, rama
+  `feat/money-convert`): se agregó `ExchangeRate.convert(amount: Money, mode?: RoundingMode): Money`
+  con la regla `ExchangeRateRules.convertedMinorUnits`: valida `Money` (`INVALID_MONEY`), moneda y
+  escala iguales a `from` (`CURRENCY_MISMATCH`) y calcula exacto con bigint
+  `minorUnits × coefficient × 10^to.scale / 10^(from.scale + factor.scale)` con un único redondeo
+  por `RoundingRules.quotient` a la escala de `to`. Pruebas nuevas en `tests/exchange-rate.test.mjs`
+  (escalas distintas, redondeo único sin pre-redondeo en la escala de origen, modos, negativos y
+  rechazos); README y tablero actualizados. Verificación observada:
+  `pnpm --filter @pazos-dev/money run build|typecheck|test` → 91 tests, 91 pass, 0 fail;
+  `oxlint packages/money`, `prettier --check` del paquete, `pnpm check:structure`, `pnpm lint` y
+  `pnpm format:check` → exit 0. `pnpm check` local falló por timeouts ajenos en `engines/catalog`
+  (test >5s) y `engines/inventory/packages/postgres` (cascada SIGTERM), con `packages/money` en
+  91/91; la corrida completa queda para CI con su PostgreSQL de servicio.
+
 

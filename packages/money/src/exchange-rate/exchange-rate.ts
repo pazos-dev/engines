@@ -2,6 +2,8 @@ import type { Currency } from "../currency/index.js";
 import type { CurrencyJSON } from "../currency/index.js";
 import type { Decimal } from "../decimal/index.js";
 import { MoneyError } from "../errors/index.js";
+import { Money } from "../money/index.js";
+import type { RoundingMode } from "../shared/index.js";
 import { ExchangeRateRules } from "./rules.js";
 
 // TS borra `private constructor` en runtime: el token impide que JavaScript saltee las fábricas.
@@ -20,9 +22,10 @@ export interface ExchangeRateJSON {
  * Una tasa no es una cotización: no tiene fecha, fuente ni historial. El kernel nunca guarda una
  * tabla ni la busca; el llamador la elige para una operación y se almacena junto a la línea que la
  * usó, por eso una cotización posterior no puede mover lo ya registrado. El factor es un `Decimal`,
- * nunca un número. `ExchangeRate` valida y conserva el par y el factor, pero no convierte importes:
- * `Money.multiply` aplica un factor y mantiene la moneda y la escala del receptor, así que no hace
- * conversión entre monedas.
+ * nunca un número. `ExchangeRate` convierte importes con `convert(amount, mode?)`, que valida que el
+ * importe pertenezca a `from` (misma moneda y escala) y redondea una sola vez a la escala de `to`;
+ * `Money.multiply`, en cambio, aplica un factor y conserva la moneda y la escala del receptor, sin
+ * convertir entre monedas.
  */
 export class ExchangeRate {
   readonly #from: Currency;
@@ -64,6 +67,22 @@ export class ExchangeRate {
   /** Cuántas unidades de `to` vale una de `from`: un decimal exacto, nunca un float. */
   get factor(): Decimal {
     return this.#factor;
+  }
+
+  /**
+   * Convierte `amount` de `from` a `to` con un único redondeo a la escala de la moneda destino.
+   * El importe debe pertenecer a `from` (misma moneda y escala): si no, es CURRENCY_MISMATCH.
+   * No muta el importe ni la tasa; el resultado es un Money nuevo en `to`.
+   */
+  convert(amount: Money, mode?: RoundingMode): Money {
+    const minorUnits = ExchangeRateRules.convertedMinorUnits(
+      amount,
+      this.#from,
+      this.#to,
+      this.#factor,
+      mode,
+    );
+    return Money.fromMinorUnits(minorUnits, this.#to);
   }
 
   /** Mismo par y mismo valor: "41.25" es igual a "41.250", porque el decimal es un valor. */
