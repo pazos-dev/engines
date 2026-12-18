@@ -82,7 +82,7 @@ Abiertos: ninguno.
 Plan: `engines/party/odd/tasks/party.md` · Issue: [#59](https://github.com/pazos-dev/engines/issues/59) · Fase 2 · Specs S2, S3 · depende de: T2 (no usa Money) ·
 Abiertos: 4 (ver el plan).
 
-- [ ] **T3.1** · `feat(party): scaffold party engine packages` — `AGENTS.md`, `README.md`, `packages/core` y `packages/postgres`, tsconfigs, barriles, `tests/public-api.test.mjs`.
+- [~] **T3.1** · `feat(party): scaffold party engine packages` — `AGENTS.md`, `README.md`, `packages/core` y `packages/postgres`, tsconfigs, barriles, `tests/public-api.test.mjs`. — en curso 2026-12-18
 - [ ] **T3.2** · `feat(party): add party aggregate and fiscal snapshot` — `PartyId`, `Party`, roles, identificación fiscal, estado activo, `PartySnapshot`, errores y tests de validación e inmutabilidad.
 - [ ] **T3.3** · `feat(party): add party commands, queries and memory adapter` — puerto `PartyRepository`, adaptador en memoria, `PartyCommands`, `PartyQueries` con cursor y snapshots en lote; tests de contrato y comandos.
 - [ ] **T3.4** · `feat(party): persist parties in postgres with rls` — schema `party`, migraciones up/down, RLS forzado, índices de búsqueda y unicidad; tests de integración, paridad y aislamiento.
