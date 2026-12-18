@@ -1,5 +1,8 @@
 # @pazos-dev/party-core
 
-Núcleo del motor de terceros: dominio, comandos, consultas y adaptador en memoria. La documentación
-completa del modelo, puertos y contrato de snapshot vive en la [README del motor](../../README.md) y
-en el [plan](../../../odd/tasks/party.md).
+Núcleo del motor de terceros: dominio (`PartyId`, `FiscalIdentification`, `FiscalAddress`, `Party`,
+`PartySnapshot`), comandos, consultas, puerto `PartyRepository` y adaptador en memoria.
+
+La documentación del modelo, los errores, el contrato de snapshot con Billing y la persistencia
+Postgres vive en la [README del motor](../../README.md); el plan, en
+[`odd/tasks/party.md`](../../../odd/tasks/party.md).
