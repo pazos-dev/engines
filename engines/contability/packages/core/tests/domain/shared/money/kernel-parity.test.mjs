@@ -79,3 +79,23 @@ test("kernel parity: Money and ExchangeRate keep the Contabilidad MoneyFactor AP
     },
   );
 });
+
+test("baseline behavior: Money.allocate keeps working above the kernel's 10 000 cap", () => {
+  const usd = Currency.create("USD", 2);
+  const total = Money.fromMinorUnits(10_001n, usd);
+  const weights = Array.from({ length: 10_001 }, () => 1n);
+
+  const shares = total.allocate(weights);
+  assert.equal(shares.length, 10_001);
+  assert.equal(
+    shares.reduce((sum, share) => sum + share.minorUnits, 0n),
+    10_001n,
+  );
+
+  const equalParts = total.allocate(10_001);
+  assert.equal(equalParts.length, 10_001);
+  assert.equal(
+    equalParts.every((part) => part.minorUnits === 1n),
+    true,
+  );
+});

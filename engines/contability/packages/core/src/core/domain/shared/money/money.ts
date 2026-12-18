@@ -76,10 +76,42 @@ export class Money {
    * Reparte el importe en partes iguales o por pesos positivos; las partes siempre suman el total.
    * Las unidades menores sobrantes van a los mayores residuos con empate por orden de entrada, así
    * que el reparto no tiene modo de redondeo: la regla del resto es la regla.
-   * Admite hasta 10 000 partes o pesos por reparto; una entrada mayor es INVALID_MONEY.
+   * Conserva la semántica base de Contabilidad, sin el tope de 10 000 partes del kernel: delegar
+   * `allocate` en el kernel rechazaba repartos válidos de más de 10 000 partes o pesos.
    */
   allocate(parts: number | readonly bigint[]): readonly Money[] {
-    return this.#inner.allocate(parts).map((part) => new Money(part));
+    const weights = requireWeights(parts);
+    const totalWeight = weights.reduce((sum, weight) => sum + weight, 0n);
+    const total = this.#inner.minorUnits;
+
+    const quotients: bigint[] = [];
+    const remainders: bigint[] = [];
+    for (const weight of weights) {
+      const exact = total * weight;
+      const quotient = exact / totalWeight;
+      const remainder = exact - quotient * totalWeight;
+
+      quotients.push(quotient);
+      remainders.push(remainder < 0n ? -remainder : remainder);
+    }
+
+    const truncated = quotients.reduce((sum, quotient) => sum + quotient, 0n);
+    const delta = total - truncated;
+    const step = delta > 0n ? 1n : -1n;
+
+    // `|delta|` siempre es menor que la cantidad de partes, así que el orden no se agota antes.
+    const boosted = new Set<number>();
+    let pending = delta < 0n ? -delta : delta;
+    for (const entry of orderByRemainder(remainders)) {
+      if (pending === 0n) break;
+      boosted.add(entry.index);
+      pending -= 1n;
+    }
+
+    const currency = this.#inner.currency;
+    return quotients.map((quotient, index) =>
+      Money.fromMinorUnits(boosted.has(index) ? quotient + step : quotient, currency),
+    );
   }
 
   compare(other: Money): -1 | 0 | 1 {
@@ -105,4 +137,41 @@ export class Money {
     }
     return other.#inner;
   }
+}
+
+function requireWeights(parts: number | readonly bigint[]): readonly bigint[] {
+  if (typeof parts === "number") {
+    if (!Number.isSafeInteger(parts) || parts < 1) {
+      throw MoneyError.invalidMoney(
+        `part count ${describeValue(parts)} must be a positive safe integer`,
+      );
+    }
+    return Array.from({ length: parts }, () => 1n);
+  }
+
+  if (!Array.isArray(parts) || parts.length === 0) {
+    throw MoneyError.invalidMoney(
+      `parts ${describeValue(parts)} must be a positive count or a non-empty list of weights`,
+    );
+  }
+
+  for (const weight of parts) {
+    if (typeof weight !== "bigint" || weight <= 0n) {
+      throw MoneyError.invalidMoney(`weight ${describeValue(weight)} must be a positive bigint`);
+    }
+  }
+
+  return parts;
+}
+
+/** Índices de las partes por residuo descendente, con empate por el orden original. */
+function orderByRemainder(
+  remainders: readonly bigint[],
+): readonly { readonly remainder: bigint; readonly index: number }[] {
+  return remainders
+    .map((remainder, index) => ({ remainder, index }))
+    .toSorted((left, right) => {
+      if (left.remainder === right.remainder) return left.index - right.index;
+      return left.remainder > right.remainder ? -1 : 1;
+    });
 }
