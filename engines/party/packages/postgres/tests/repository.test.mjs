@@ -1,0 +1,260 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  InMemoryPartyRepository,
+  PartyApplicationError,
+  PartyCommands,
+  PartyQueries,
+} from "@pazos-dev/party-core";
+import { PartyPostgresError, PostgresPartyRepository } from "../dist/index.js";
+import { adminUrl, appUrl, poolFor, prepareSchema } from "./support/database.mjs";
+
+function address(overrides = {}) {
+  return {
+    line1: "Av. 18 de Julio 1234",
+    city: "Montevideo",
+    country: "UY",
+    isPrimary: true,
+    ...overrides,
+  };
+}
+
+function partyInput(overrides = {}) {
+  return {
+    kind: "company",
+    name: "Acme S.A.",
+    taxId: { type: "RUT", value: "211003420017" },
+    addresses: [address()],
+    roles: ["customer"],
+    ...overrides,
+  };
+}
+
+function sequence(prefix = "party") {
+  let next = 0;
+  return () => {
+    next += 1;
+    return `${prefix}-${next}`;
+  };
+}
+
+async function withDatabase(run) {
+  const admin = poolFor(adminUrl);
+  const app = poolFor(appUrl());
+  try {
+    await prepareSchema(admin);
+    await run(admin, app);
+  } finally {
+    await app.end();
+    await admin.end();
+  }
+}
+
+async function scenario(repository) {
+  const commands = new PartyCommands(repository, { generateId: sequence() });
+  const queries = new PartyQueries(repository);
+
+  await commands.create(
+    partyInput({ taxCondition: "responsable-inscripto", roles: ["customer", "supplier"] }),
+  );
+  await commands.create(
+    partyInput({
+      name: "Beta S.A.",
+      taxId: { type: "CI", value: "11111111" },
+      roles: ["supplier"],
+    }),
+  );
+  await commands.create(
+    partyInput({
+      name: "acme norte",
+      taxId: { type: "CI", value: "12345672" },
+      addresses: [address({ line1: "Calle 2", isPrimary: true })],
+    }),
+  );
+
+  const updated = await commands.update("party-1", {
+    name: "Acme Uruguay S.A.",
+    taxCondition: null,
+    contactPhone: "+598 2400 0000",
+  });
+  const inactive = await commands.deactivate("party-2");
+
+  const byName = await queries.search({ name: "acme", includeInactive: true });
+  const byTaxId = await queries.search({ taxId: { type: "CI", value: "1.111.111-1" } });
+  const firstPage = await queries.search({ includeInactive: true, limit: 2 });
+  const secondPage = await queries.search({
+    includeInactive: true,
+    limit: 2,
+    cursor: firstPage.nextCursor,
+  });
+  const snapshots = await queries.snapshots(["party-3", "party-1"]);
+
+  let duplicateName = null;
+  try {
+    await commands.create(partyInput({ taxId: { type: "RUT", value: "21.100.342.001-7" } }));
+  } catch (error) {
+    duplicateName = error.name;
+  }
+
+  return {
+    updated: updated.name,
+    inactive: inactive.active,
+    byNameIds: byName.items.map((party) => party.id.value),
+    byTaxIdIds: byTaxId.items.map((party) => party.id.value),
+    firstPageIds: firstPage.items.map((party) => party.id.value),
+    firstPageHasCursor: firstPage.nextCursor !== null,
+    secondPageIds: secondPage.items.map((party) => party.id.value),
+    secondPageCursor: secondPage.nextCursor,
+    snapshots: snapshots.map((snapshot) => JSON.stringify(snapshot)),
+    duplicateName,
+  };
+}
+
+test("repository: Postgres behaves like the memory adapter for commands, search and snapshots", async () => {
+  await withDatabase(async (_admin, app) => {
+    const memory = await scenario(new InMemoryPartyRepository());
+    const postgres = await scenario(new PostgresPartyRepository(app, { companyId: "company-a" }));
+    assert.deepEqual(postgres, memory);
+  });
+});
+
+test("repository: duplicate tax id under concurrency lets one party win and rejects the other", async () => {
+  await withDatabase(async (_admin, app) => {
+    const repository = new PostgresPartyRepository(app, { companyId: "company-a" });
+    const commands = new PartyCommands(repository, { generateId: sequence("race") });
+    const queries = new PartyQueries(repository);
+
+    const results = await Promise.allSettled([
+      commands.create(partyInput()),
+      commands.create(partyInput()),
+    ]);
+
+    const fulfilled = results.filter((result) => result.status === "fulfilled");
+    const rejected = results.filter((result) => result.status === "rejected");
+    assert.equal(fulfilled.length, 1);
+    assert.equal(rejected.length, 1);
+    assert.equal(rejected[0].reason instanceof PartyApplicationError, true);
+    assert.equal(rejected[0].reason.name, "PartyTaxIdTakenError");
+
+    const stored = await queries.search({ taxId: { type: "RUT", value: "211003420017" } });
+    assert.equal(stored.items.length, 1);
+  });
+});
+
+test("repository: RLS isolates companies on a reused connection, across rollback and with the real role", async () => {
+  const admin = poolFor(adminUrl);
+  const app = poolFor(appUrl(), { max: 1 });
+  try {
+    await prepareSchema(admin);
+    const repoA = new PostgresPartyRepository(app, { companyId: "company-a" });
+    const repoB = new PostgresPartyRepository(app, { companyId: "company-b" });
+    const queriesA = new PartyQueries(repoA);
+    const queriesB = new PartyQueries(repoB);
+    const commandsA = new PartyCommands(repoA, { generateId: sequence("a") });
+    const commandsB = new PartyCommands(repoB, { generateId: sequence("b") });
+
+    // La misma identificacion fiscal puede existir en dos empresas distintas.
+    await commandsA.create(partyInput({ name: "Empresa A" }));
+    await commandsB.create(partyInput({ name: "Empresa B" }));
+
+    assert.deepEqual(
+      (await queriesA.search({ includeInactive: true })).items.map((party) => party.name),
+      ["Empresa A"],
+    );
+    assert.deepEqual(
+      (await queriesB.search({ includeInactive: true })).items.map((party) => party.name),
+      ["Empresa B"],
+    );
+    // Alternar empresas sobre la misma conexion del pool no mezcla datos.
+    assert.equal((await queriesA.byId("a-1")).name, "Empresa A");
+    assert.equal((await queriesB.byId("b-1")).name, "Empresa B");
+    assert.equal(await repoA.findById((await queriesB.byId("b-1")).id), null);
+
+    // Si la transaccion hace rollback con el ambito fijado, la conexion vuelve al pool sin residuo.
+    const client = await app.connect();
+    try {
+      await client.query("begin");
+      await client.query("select set_config('app.company_id', $1, true)", ["company-a"]);
+      const seen = await client.query("select count(*)::int as count from party.party");
+      assert.equal(seen.rows[0].count, 1);
+      await client.query("rollback");
+    } finally {
+      client.release();
+    }
+    assert.deepEqual(
+      (await queriesB.search({ includeInactive: true })).items.map((party) => party.name),
+      ["Empresa B"],
+    );
+    assert.equal((await queriesA.search({ name: "Empresa B" })).items.length, 0);
+
+    // Sin contexto de empresa la politica deniega por defecto y la escritura se rechaza.
+    const probe = await app.connect();
+    try {
+      const withoutContext = await probe.query("select count(*)::int as count from party.party");
+      assert.equal(withoutContext.rows[0].count, 0);
+      await assert.rejects(
+        probe.query(
+          `insert into party.party (company_id, id, kind, name, tax_id_type, tax_id_value, addresses, roles)
+           values ('company-a', 'x', 'person', 'X', 'CI', '11111111', '[]'::jsonb, '["customer"]'::jsonb)`,
+        ),
+        (error) => {
+          assert.equal(error.code, "42501");
+          return true;
+        },
+      );
+    } finally {
+      probe.release();
+    }
+
+    // Con el ambito de A, escribir una fila de B se rechaza por WITH CHECK.
+    const cross = await app.connect();
+    try {
+      await cross.query("begin");
+      await cross.query("select set_config('app.company_id', $1, true)", ["company-a"]);
+      await assert.rejects(
+        cross.query(
+          `insert into party.party (company_id, id, kind, name, tax_id_type, tax_id_value, addresses, roles)
+           values ('company-b', 'x', 'person', 'X', 'CI', '11111111', '[]'::jsonb, '["customer"]'::jsonb)`,
+        ),
+        (error) => {
+          assert.equal(error.code, "42501");
+          return true;
+        },
+      );
+      await cross.query("rollback");
+    } finally {
+      cross.release();
+    }
+
+    // El rol de la aplicacion no es owner ni tiene BYPASSRLS.
+    const role = await admin.query(
+      "select rolbypassrls, rolsuper, current_user as owner from pg_roles where rolname = 'party_app'",
+    );
+    assert.equal(role.rows[0].rolbypassrls, false);
+    assert.equal(role.rows[0].rolsuper, false);
+    const owner = await admin.query(
+      "select tableowner from pg_tables where schemaname = 'party' and tablename = 'party'",
+    );
+    assert.equal(owner.rows[0].tableowner, role.rows[0].owner);
+    assert.notEqual(owner.rows[0].tableowner, "party_app");
+  } finally {
+    await app.end();
+    await admin.end();
+  }
+});
+
+test("repository: rejects an empty company scope", () => {
+  const app = poolFor(appUrl());
+  try {
+    assert.throws(
+      () => new PostgresPartyRepository(app, { companyId: "   " }),
+      (error) => {
+        assert.ok(error instanceof PartyPostgresError);
+        assert.equal(error.name, "InvalidCompanyScopeError");
+        return true;
+      },
+    );
+  } finally {
+    void app.end();
+  }
+});
