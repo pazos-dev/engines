@@ -105,3 +105,9 @@ los DTOs públicos; modificar documentos/specs del motor más allá de anotar la
   así que se conservan adaptadores finos locales sobre el kernel con la API y los códigos estables de
   Contabilidad (`INVALID_FACTOR` vía `MoneyFactor`) y se re-exporta directo el resto (`Currency`,
   `MoneyError`, `RoundingMode`, catálogo ISO 4217 y DTOs).
+- **L3** — Revisión del dueño de la PR #73 (2026-12-18), tres ajustes pedidos: P1 restaurar el contrato
+  de siete códigos de `MoneyErrorCode` (sin `INVALID_DECIMAL`, que el kernel reserva para `Decimal` y
+  `MoneyFactor` traduce a `INVALID_FACTOR`); P2 restaurar la invariante de suma en `allocate` y dejar
+  anotado que unificar el reparto en el kernel exige tocar `packages/money`, fuera de la superficie de
+  T13 (no bloqueante); P3 el script `sync:iso4217` de `engines/contability/package.json` apunta al
+  kernel (`--filter @pazos-dev/money`).

@@ -99,3 +99,32 @@ test("baseline behavior: Money.allocate keeps working above the kernel's 10 000 
     true,
   );
 });
+
+test("contract: MoneyError keeps the seven stable Contabilidad codes", async () => {
+  const { readFileSync } = await import("node:fs");
+  const declaration = readFileSync(
+    new URL("../../../../dist/core/domain/shared/money/money-errors.d.ts", import.meta.url),
+    "utf8",
+  );
+
+  for (const code of [
+    "INVALID_CURRENCY",
+    "INVALID_MONEY",
+    "CURRENCY_MISMATCH",
+    "INVALID_FACTOR",
+    "DIVISION_BY_ZERO",
+    "INVALID_ROUNDING_MODE",
+    "INVALID_EXCHANGE_RATE",
+  ]) {
+    assert.ok(
+      new RegExp(`["']${code}["']`).test(declaration),
+      `money-errors.d.ts must declare ${code}`,
+    );
+  }
+  assert.equal(
+    /["']INVALID_DECIMAL["']/.test(declaration),
+    false,
+    "INVALID_DECIMAL must not be part of the Contabilidad error contract",
+  );
+  assert.equal(MoneyError, kernel.MoneyError);
+});

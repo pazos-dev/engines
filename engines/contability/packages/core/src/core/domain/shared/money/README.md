@@ -33,7 +33,8 @@ Archivos:
 - `currency-catalog.ts` — re-exporta el catálogo ISO 4217 del kernel y `IsoCurrencyEntry`. El generador
   `sync:iso4217` vive en `packages/money`; acá no hay copia ni script duplicado.
 - `money-errors.ts` — re-exporta `MoneyError` del kernel y declara la unión local `MoneyErrorCode` con los
-  códigos estables (idéntica a la del kernel, verificada en compilación).
+  siete códigos estables de Contabilidad (sin `INVALID_DECIMAL`, que el kernel usa para `Decimal` y el
+  adaptador traduce a `INVALID_FACTOR`).
 - `dto/currency-dto.ts` y `dto/money-dto.ts` — re-exportan `CurrencyJSON` y `MoneyJSON`, las representaciones
   serializadas que cruzan el límite.
 

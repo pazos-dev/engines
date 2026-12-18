@@ -18,7 +18,7 @@
     "typecheck": "pnpm -r run typecheck",
     "build": "pnpm -r run build",
     "test": "pnpm -r run test",
-    "sync:iso4217": "pnpm --filter @pazos-dev/contability-core run sync:iso4217",
+    "sync:iso4217": "pnpm --filter @pazos-dev/money run sync:iso4217",
     "check": "pnpm run check:project && pnpm run typecheck && pnpm run build && pnpm run test"
   },
   "packageManager": "pnpm@11.25.0"

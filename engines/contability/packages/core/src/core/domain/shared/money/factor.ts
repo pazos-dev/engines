@@ -1,5 +1,6 @@
-import { Decimal, MoneyError } from "@pazos-dev/money";
+import { Decimal, MoneyError as KernelMoneyError } from "@pazos-dev/money";
 import { describeValue } from "../describe-value.js";
+import { MoneyError } from "./money-errors.js";
 
 const DECIMAL_PATTERN = /^-?(0|[1-9][0-9]*)(\.[0-9]+)?$/;
 const MAX_DECIMALS = 12;
@@ -31,7 +32,7 @@ export class MoneyFactor {
     try {
       return new MoneyFactor(Decimal.fromDecimal(text));
     } catch (error) {
-      if (error instanceof MoneyError && error.code === "INVALID_DECIMAL") {
+      if (error instanceof KernelMoneyError && error.code === "INVALID_DECIMAL") {
         throw MoneyError.invalidFactor(factorProblem(text));
       }
       throw error;

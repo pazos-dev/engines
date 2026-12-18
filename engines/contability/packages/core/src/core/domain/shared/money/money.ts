@@ -78,6 +78,8 @@ export class Money {
    * que el reparto no tiene modo de redondeo: la regla del resto es la regla.
    * Conserva la semántica base de Contabilidad, sin el tope de 10 000 partes del kernel: delegar
    * `allocate` en el kernel rechazaba repartos válidos de más de 10 000 partes o pesos.
+   * Mientras el kernel no permita separar el algoritmo de su política de tope, esta copia queda acá;
+   * unificarla exige cambiar `packages/money`, fuera de la superficie de T13.
    */
   allocate(parts: number | readonly bigint[]): readonly Money[] {
     const weights = requireWeights(parts);
@@ -109,9 +111,16 @@ export class Money {
     }
 
     const currency = this.#inner.currency;
-    return quotients.map((quotient, index) =>
+    const allocated = quotients.map((quotient, index) =>
       Money.fromMinorUnits(boosted.has(index) ? quotient + step : quotient, currency),
     );
+
+    const allocatedTotal = allocated.reduce((sum, part) => sum + part.minorUnits, 0n);
+    if (allocatedTotal !== total) {
+      throw new Error("Invariant violated: an allocation must add up to the total.");
+    }
+
+    return allocated;
   }
 
   compare(other: Money): -1 | 0 | 1 {
