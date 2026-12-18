@@ -221,6 +221,10 @@ importers:
         version: 5.9.3
 
   engines/contability/packages/core:
+    dependencies:
+      '@pazos-dev/money':
+        specifier: workspace:*
+        version: link:../../../../packages/money
     devDependencies:
       typescript:
         specifier: 5.9.3

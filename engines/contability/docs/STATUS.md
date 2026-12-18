@@ -31,9 +31,9 @@ ninguna regla contable.
 - Superficie pública intacta: mismo `Accounting`, mismas diecisiete operaciones, mismas 397 pruebas en verde.
   El validador de estructura, el typecheck, el build y la suite se ejecutan igual desde la raíz con `pnpm check`.
 - `pnpm-workspace.yaml` declara `packages/*`. `scripts/check-project.mjs` se quedó en la raíz porque valida el
-  proyecto entero; los scripts del paquete (`run-tests.mjs`, `sync:iso4217`) viven en `packages/core/scripts/`.
-  `pnpm sync:iso4217` desde la raíz delega en el paquete con `--filter`, así que el comando documentado sigue
-  funcionando y el catálogo generado sigue siendo `packages/core/src/core/domain/shared/money/currency-catalog.ts`.
+  proyecto entero; el script del paquete (`run-tests.mjs`) vive en `packages/core/scripts/`. El generador
+  `sync:iso4217` vive en `packages/money` (T13): `pnpm --filter @pazos-dev/money run sync:iso4217` regenera el
+  catálogo del kernel y Contabilidad lo re-exporta desde `packages/core/src/core/domain/shared/money/currency-catalog.ts`.
 - `packages/core` publica solo `dist/` (verificado con `pnpm pack --dry-run`: `dist/**`, `package.json` y
   `README.md`, sin `packages/core/src/`), ya no está marcado `private` y declara `sideEffects: false` y
   `publishConfig.access: public`.
@@ -122,7 +122,7 @@ sí falla cuando descubre cero archivos, así que el agujero exige borrar el scr
 - `Currency.create` y `Currency.fromJSON` aplican dos regímenes: rechazan con `INVALID_CURRENCY` la
   escala que no coincide con la oficial y la moneda ISO sin unidad menor decimal, cada motivo con su
   propio mensaje, y aceptan un código ausente del catálogo como moneda propia con la escala declarada.
-- `pnpm sync:iso4217` regenera la tabla desde la fuente oficial o desde `--input <archivo>`. Falla
+- `pnpm --filter @pazos-dev/money run sync:iso4217` regenera la tabla del kernel desde la fuente oficial o desde `--input <archivo>`. Falla
   cerrado sin escribir ante documento truncado, sin fecha, unidad menor fuera de patrón, entrada sin
   código, escalas en conflicto o tabla con menos de 100 monedas; se probó a mano cada caso.
 - Cambio de contrato declarado en dos pasos. Primero, `Currency.create('ABC', 2)` y
@@ -587,9 +587,9 @@ no toca `packages/core/src/` ni `packages/core/tests/`.
   nombre desde el barrel de su dominio, y `packages/core/tests/public-api.test.mjs` no necesitó una sola edición.
   `AccountStatus` y `JournalStatus` viven ahora en `account-status.ts` y `journal-status.ts`, como
   `period-status.ts` y `entry-status.ts`.
-- `currency-catalog.ts` queda fuera de la regla: lo genera `pnpm sync:iso4217`, conserva `IsoCurrencyEntry` y
-  vive junto a `currency.ts` en `shared/money/`, porque editarlo a mano lo perdería en la próxima
-  regeneración. `entry-text.ts` queda en la raíz de `entries/` como el ayudante interno que es.
+- `currency-catalog.ts` queda fuera de la regla: en el kernel lo genera `pnpm --filter @pazos-dev/money run sync:iso4217`
+  y conserva `IsoCurrencyEntry`; en Contabilidad (T13) se re-exporta desde `shared/money/` sin copia ni script
+  propio. `entry-text.ts` queda en la raíz de `entries/` como el ayudante interno que es.
 - Las pruebas espejan `packages/core/src/`: `packages/core/tests/domain/<dominio>/`, `packages/core/tests/application/` y `packages/core/tests/public-api.test.mjs`.
   `scripts/run-tests.mjs` ya descubría `*.test.mjs` de forma recursiva, así que no cambió.
 - Sin cambio de comportamiento: 217 pruebas y `pnpm check` en verde, sin una expectativa editada. Las specs y

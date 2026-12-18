@@ -1,68 +1,73 @@
+import { Decimal, MoneyError } from "@pazos-dev/money";
 import { describeValue } from "../describe-value.js";
-import { invalidFactor } from "./money-errors.js";
 
 const DECIMAL_PATTERN = /^-?(0|[1-9][0-9]*)(\.[0-9]+)?$/;
 const MAX_DECIMALS = 12;
 
+/** Decimal del kernel que respalda a cada factor; uso interno de los adaptadores de esta carpeta. */
+const decimals = new WeakMap<MoneyFactor, Decimal>();
+
 /**
- * Immutable exact decimal factor: `0.21` is stored as 21/100, never as a floating point number.
- * The denominator is always a power of ten and the fraction is never reduced, so a factor keeps the
- * decimals the caller wrote.
+ * Factor decimal exacto inmutable: `0.21` es 21/100, nunca un número de punto flotante.
+ * Adaptador de Contabilidad sobre `Decimal` de `@pazos-dev/money`: conserva la superficie pública
+ * (`numerator`, `denominator`, `toDecimal`) y el código estable `INVALID_FACTOR`, que el kernel no
+ * usa para `Decimal` (`INVALID_DECIMAL`).
  */
 export class MoneyFactor {
-  readonly #numerator: bigint;
-  readonly #denominator: bigint;
+  readonly #decimal: Decimal;
 
-  private constructor(numerator: bigint, denominator: bigint) {
-    this.#numerator = numerator;
-    this.#denominator = denominator;
+  private constructor(decimal: Decimal) {
+    this.#decimal = decimal;
+    decimals.set(this, decimal);
     Object.freeze(this);
   }
 
   /**
-   * Parses an exact decimal factor such as "0.21", "-0.5" or "3".
-   * Rejects whitespace, sign prefixes, leading zeros, exponents, commas and more than 12 decimals.
+   * Parsea un factor decimal exacto como "0.21", "-0.5" o "3".
+   * Rechaza espacios, prefijos de signo, ceros a la izquierda, exponentes, comas y más de 12
+   * decimales; todo rechazo es `INVALID_FACTOR`.
    */
   static fromDecimal(text: string): MoneyFactor {
-    if (typeof text !== "string" || !DECIMAL_PATTERN.test(text)) {
-      throw invalidFactor(`factor ${describeValue(text)} must match ${DECIMAL_PATTERN.source}`);
+    try {
+      return new MoneyFactor(Decimal.fromDecimal(text));
+    } catch (error) {
+      if (error instanceof MoneyError && error.code === "INVALID_DECIMAL") {
+        throw MoneyError.invalidFactor(factorProblem(text));
+      }
+      throw error;
     }
-
-    const negative = text.startsWith("-");
-    const [integerPart = "", fractionPart = ""] = (negative ? text.slice(1) : text).split(".");
-    if (fractionPart.length > MAX_DECIMALS) {
-      throw invalidFactor(
-        `factor ${describeValue(text)} has more than ${MAX_DECIMALS} decimal places`,
-      );
-    }
-
-    const magnitude = BigInt(`${integerPart}${fractionPart}`);
-
-    return new MoneyFactor(negative ? -magnitude : magnitude, 10n ** BigInt(fractionPart.length));
   }
 
   get numerator(): bigint {
-    return this.#numerator;
+    return this.#decimal.coefficient;
   }
 
   get denominator(): bigint {
-    return this.#denominator;
+    return 10n ** BigInt(this.#decimal.scale);
   }
 
   /**
-   * The exact decimal literal this factor was parsed from.
-   * `fromDecimal` and `toDecimal` are inverses for every accepted literal: `0.21` is 21/100 and becomes
-   * `"0.21"` again, decimals written as zeros included (`"0.210"` stays `"0.210"`). It never goes through a
-   * `number`, so nothing is lost on the way back.
+   * El literal decimal exacto con el que se parseó el factor. `fromDecimal` y `toDecimal` son
+   * inversos para todo literal aceptado, incluidos los ceros escritos (`"0.210"` sigue siendo
+   * `"0.210"`). Nunca pasa por un número.
    */
   toDecimal(): string {
-    // The denominator is always a power of ten, so its digit count minus one is the number of decimals.
-    const decimals = this.#denominator.toString().length - 1;
-    const negative = this.#numerator < 0n;
-    const digits = (negative ? -this.#numerator : this.#numerator).toString();
-    if (decimals === 0) return negative ? `-${digits}` : digits;
-
-    const padded = digits.padStart(decimals + 1, "0");
-    return `${negative ? "-" : ""}${padded.slice(0, -decimals)}.${padded.slice(-decimals)}`;
+    return this.#decimal.toDecimal();
   }
+}
+
+/** Decimal del kernel que respalda al factor; lo usan los adaptadores de `Money` y `ExchangeRate`. */
+export function kernelDecimalOf(value: unknown): Decimal {
+  const decimal = value instanceof MoneyFactor ? decimals.get(value) : undefined;
+  if (decimal === undefined) {
+    throw MoneyError.invalidFactor(`expected a MoneyFactor, received ${describeValue(value)}`);
+  }
+  return decimal;
+}
+
+function factorProblem(text: unknown): string {
+  if (typeof text !== "string" || !DECIMAL_PATTERN.test(text)) {
+    return `factor ${describeValue(text)} must match ${DECIMAL_PATTERN.source}`;
+  }
+  return `factor ${describeValue(text)} has more than ${MAX_DECIMALS} decimal places`;
 }
