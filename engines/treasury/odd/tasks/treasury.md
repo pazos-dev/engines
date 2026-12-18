@@ -1,0 +1,107 @@
+# Treasury — motor de tesorería
+
+Documento de sesión de la tarea T8 del plan maestro `odd/tasks/erp-modular.md`: motor de tesorería en
+`engines/treasury` con `@pazos-dev/treasury-core` y `@pazos-dev/treasury-postgres`. Estado: plan
+escrito; el detalle fino se cierra antes de T8.1 (ver `## Abiertos`).
+
+## Cómo retomar
+
+- Tarea **T8** · Spec **S9** · Fase 4 · depende de T1 (Money) y T5 (Billing: obligaciones).
+- Superficie de edición: `engines/treasury/**`.
+- Leer este documento completo hasta `## Log`. Ningún motor importa el paquete de otro; las
+  obligaciones de Billing se referencian por ids opacos (D1).
+- Tablero: al arrancar y al cerrar cada task, marcá su estado en `odd/tasks/estado.md` (regla y leyenda en el tablero).
+- Gates: `pnpm check`, `pnpm lint`, `pnpm format:check`.
+
+## Specs
+
+- **S9** — Frontera Billing / Tesorería y saldo derivado:
+  > "El documento emitido establece una obligación de pago. Tesorería registra cómo se liquida."
+  > "El saldo pendiente de una factura debe derivarse de las obligaciones, notas y pagos imputados,
+  > evitando tener dos motores que mantengan independientemente el mismo saldo."
+
+## Decisiones heredadas del plan maestro
+
+- **D1** — Monolito modular; ids opacos y snapshots, sin imports entre motores.
+- **D3** — `@pazos-dev/money` para importes y redondeo.
+- **D13** — Treasury es dueño de la liquidación: cobros, pagos, cajas, cuentas bancarias, anticipos,
+  imputaciones y conciliación. Billing es dueño de las obligaciones (comprobantes, notas, cuotas y
+  vencimientos). El saldo es una vista derivada (proyección o vista SQL del host), nunca una verdad
+  guardada en dos motores.
+- **D16** — Superficie exclusiva `engines/treasury/**`.
+- **D17** — Migraciones versionadas y tests de concurrencia/idempotencia.
+
+## Modelo y contrato
+
+- **Cajas y cuentas bancarias** — `CashAccount`/`BankAccount` con moneda, estado y saldo? (el saldo de
+  caja/banco se deriva de movimientos; ver `## Abiertos`), identificación opaca de cuenta contable si
+  corresponde.
+- **Cobros y pagos** — `Payment`/`Receipt` con `partyId` opaco, método/medio, fecha, importe `Money`,
+  moneda, referencia externa opcional, estado; idempotencia por clave de pago.
+- **Anticipos** — cobros/pagos sin obligación asignada, disponibles para imputación futura.
+- **Imputaciones** — `Allocation` que asigna un pago/anticipo a una obligación opaca de Billing
+  (documento, cuota, vencimiento, nota) en parte o totalmente; una imputación no excede el saldo de
+  la obligación ni el monto disponible del pago.
+- **Conciliación** — registro de conciliación bancaria/extractos como estado posterior (definir
+  alcance inicial en `## Abiertos`); anulaciones por movimiento inverso, no por edición.
+- **Consulta de saldo derivada** — obligaciones menos notas y pagos imputados; el cálculo puede vivir
+  en una vista SQL del host o en un read model de Treasury, pero no se guarda como verdad duplicada
+  en ambos motores.
+- **Puertos** — repositorios de cuentas, pagos, imputaciones y conciliación; el host coordina la
+  lectura de obligaciones de Billing.
+- **Outbox** — eventos posteriores (actualización de vista de saldo, asientos si se decide) siguen
+  `docs/outbox-inbox.md` si Treasury los produce.
+
+## Invariantes
+
+- Suma de imputaciones de un pago ≤ su monto; imputaciones a una obligación ≤ su saldo.
+- Anulación por movimiento inverso con motivo; nunca editar un pago o imputación ya registrado.
+- Idempotencia por clave de pago/cobro; reintento no duplica movimiento ni imputación.
+- El saldo pendiente de una factura es derivado (obligaciones, notas y pagos imputados), no un campo
+  de verdad propio de Treasury.
+- Moneda: sin convertir importes implícitamente; si hay pago en otra moneda, decidir si se rechaza o
+  se registra tipo de cambio congelado (ver `## Abiertos`).
+
+## Fuera de alcance
+
+Integraciones bancarias y medios de pago reales; facturación comercial (Billing) y documentos;
+suscripciones SaaS y su cobro; asientos contables (Contabilidad) salvo contrato a definir; préstamos,
+gestión de inversiones o flujo de caja proyectado (posible Reporting).
+
+## Adaptador Postgres
+
+- Schema `treasury`, migraciones `up`/`down`, RLS `ENABLE` + `FORCE` + `USING`/`WITH CHECK` (D2), con
+  `company_id` en toda tabla; claves de idempotencia; constraints que impidan sobre-imputación bajo
+  concurrencia.
+- Adaptador en memoria con paridad; tests de concurrencia (dos cobros imputando a la misma factura),
+  anulación, idempotencia y aislamiento.
+
+## Tasks
+
+- **T8.1** · S9 · worker · `feat(treasury): scaffold treasury engine packages` — `AGENTS.md`,
+  `README.md`, `packages/core` y `packages/postgres`, tsconfigs, barriles y test de API pública.
+- **T8.2** · S9 · worker · `feat(treasury): add accounts, payments and allocation domain` — cajas,
+  cuentas bancarias, cobros, pagos, anticipos, imputaciones; invariantes de saldo, anulaciones y
+  errores; tests.
+- **T8.3** · S9 · worker · `feat(treasury): add commands, queries and memory adapter` — comandos de
+  cobro/pago/imputación/anulación/conciliación, consultas de saldo derivado y movimientos; tests de
+  contrato e idempotencia.
+- **T8.4** · S9 · worker · `feat(treasury): persist treasury in postgres with rls` — schema,
+  migraciones, RLS, constraints de sobre-imputación, tests de concurrencia/paridad/aislamiento.
+- **T8.5** · S9 · worker · `docs(treasury): document boundary with billing and derived balance` —
+  README con modelo, puertos, errores y contrato con Billing/host; verificación final de gates.
+
+## Abiertos (cerrar antes de T8.1)
+
+- Granularidad de métodos de pago y de cajas/cuentas bancarias.
+- Alcance inicial de conciliación bancaria (manual vs extracto importado).
+- Anticipos: vida y aplicación; qué pasa con saldo a favor del cliente/proveedor.
+- Multi-moneda: pago en moneda distinta de la obligación, tipo de cambio congelado.
+- Si la vista de saldo derivada vive en Treasury o en Reporting del host (D17/D15).
+- Si Treasury produce asientos contables (caja/bancos) o los coordina el host contra Contabilidad.
+
+## Log
+
+- **L1** — Sesión habilitada por el dueño: crear la carpeta de cada motor con los `.md` de cada plan
+  por separado para abrir sesiones en cada uno. Pedido original, revisión y decisiones de
+  arquitectura en `odd/tasks/erp-modular.md` (`## Log`, L1–L5). Esta sesión retoma T8.

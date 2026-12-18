@@ -1,0 +1,113 @@
+# Valuation — motor de valoración y costos
+
+Documento de sesión de la tarea T7 del plan maestro `odd/tasks/erp-modular.md`: motor de valoración de
+inventario y costo de ventas en `engines/valuation` con `@pazos-dev/valuation-core` y
+`@pazos-dev/valuation-postgres`. Estado: plan escrito; el detalle fino se cierra antes de T7.1 (ver
+`## Abiertos`).
+
+## Cómo retomar
+
+- Tarea **T7** · Spec **S7** · Fase 4 · depende de T1 (Money), T5 (costo de compra de Billing) y T6
+  (movimientos de Inventory).
+- Superficie de edición: `engines/valuation/**`.
+- Leer este documento completo hasta `## Log`. Ningún motor importa el paquete de otro; cantidades,
+  costos y documentos se referencian por ids opacos que entrega el host (D1).
+- Tablero: al arrancar y al cerrar cada task, marcá su estado en `odd/tasks/estado.md` (regla y leyenda en el tablero).
+- Gates: `pnpm check`, `pnpm lint`, `pnpm format:check`.
+
+## Specs
+
+- **S7** — Costo de compra separado de la valoración del inventario:
+  > "Separaría el costo de compra de la valoración del inventario"
+  > "No modificaría Inventory para convertirlo en un motor financiero. Mantendría la valoración
+  > separada, aunque inicialmente podría vivir como un módulo de contabilidad."
+  > "Esa responsabilidad pertenece a un módulo de valoración (`Valuation` o `Costing`) que puede
+  > implementar FIFO, promedio ponderado y otros métodos."
+
+## Decisiones heredadas del plan maestro
+
+- **D1** — Monolito modular; ids opacos y snapshots, sin imports entre motores.
+- **D3** — `@pazos-dev/money` para importes, factores y redondeo; `Decimal` para costo unitario con
+  más decimales que los importes monetarios.
+- **D9** — Billing captura el costo de compra y sus componentes (flete, seguros, impuestos no
+  recuperables, percepciones); Valuation es dueño de la valoración de existencias, el costo de ventas
+  y los métodos (FIFO, promedio ponderado). Inventario sigue sin dinero.
+- **D13** — El costo de ventas se expone a Contabilidad/host para el asiento correspondiente; no se
+  guarda un saldo duplicado.
+- **D16** — Superficie exclusiva `engines/valuation/**`.
+- **D17** — Migraciones versionadas y tests de concurrencia/idempotencia.
+
+## Modelo y contrato
+
+- **Configuración de método** — por empresa (y opcionalmente por depósito; ver `## Abiertos`):
+  promedio ponderado o FIFO. El método se fija en configuración; cambiarlo no reescribe capas ya
+  cerradas sin registro.
+- **Entradas de costo** — desde Billing (comprobante de compra y componentes de costo, moneda y
+  cotización por ids opacos); desde Inventory, movimientos de cantidad (ingresos, salidas) por
+  referencia opaca. Las entradas se registran idempotentemente por documento/movimiento de origen.
+- **Capas y estado** — promedio ponderado: estado de cantidad y costo por empresa/depósito/artículo
+  o unidad; FIFO: capas de costo por entrada con cantidad y costo unitario. `CostLayer`/estado
+  reconstruible desde los eventos.
+- **`CostOfSaleRecord`** — costo de ventas por salida (movimiento/documento de origen), consultable
+  por período y empresa.
+- **`CostAdjustment`** — corrección de costo como evento append-only con motivo y fecha; nunca una
+  edición de un costo ya registrado.
+- **Consultas** — costo unitario vigente, valor de existencias actual, costo de ventas por período,
+  historial de capas/ajustes. `Money` para totales; `Decimal` para costo unitario y cantidades.
+- **Puertos** — repositorio de eventos/capas/configuración; la integración con Billing/Inventory la
+  coordina el host (no hay llamadas a otros motores). El costo de ventas se expone como dato para que
+  el host pida el asiento a Contabilidad.
+
+## Invariantes
+
+- Valor de existencias y costo de ventas derivados de las capas/estado reconstruible; la suma de
+  costos asignados no se inventa ni se pierde en redondeos (`Decimal` con precisión suficiente y
+  redondeo explícito en los totales).
+- Idempotencia por documento/movimiento de origen; reintentar un ingreso o una salida no duplica capa
+  ni costo de ventas.
+- Correcciones por evento nuevo; sin actualizar retroactivamente un período cerrado sin registro
+  explícito.
+- Sin cantidades físicas propias (las manda Inventory); sin precios de venta/compra (los manda
+  Billing); sin asientos (los hace Contabilidad).
+
+## Fuera de alcance
+
+Cantidades físicas y movimientos (Inventory); precios de venta, compras, facturación (Billing);
+asientos contables (Contabilidad); márgenes e informes (host/Reporting); impuestos; múltiples monedas
+sin decisión; stock físico.
+
+## Adaptador Postgres
+
+- Schema `valuation`, migraciones `up`/`down`; tablas de eventos/capas/configuración con
+  `company_id` y RLS `ENABLE` + `FORCE` + `USING`/`WITH CHECK` (D2).
+- Índices por empresa/unidad/tiempo; claves de idempotencia; tests de concurrencia (dos ingresos
+  simultáneos, salida contra última capa), paridad memoria/Postgres y aislamiento.
+
+## Tasks
+
+- **T7.1** · S7 · worker · `feat(valuation): scaffold valuation engine packages` — `AGENTS.md`,
+  `README.md`, `packages/core` y `packages/postgres`, tsconfigs, barriles y test de API pública.
+- **T7.2** · S7 · worker · `feat(valuation): add average and fifo costing domain` — configuración de
+  método, capas FIFO, promedio ponderado, cálculo de costo de venta, ajustes append-only y errores;
+  tests con el ejemplo 10×100 + 10×150 = 20 a 125 y costo de venta/margen.
+- **T7.3** · S7 · worker · `feat(valuation): add costing commands, queries and memory adapter` —
+  registro idempotente de ingresos/salidas desde referencias opacas, ajustes, consultas de costo
+  unitario/valor/costo de ventas; tests de contrato.
+- **T7.4** · S7 · worker · `feat(valuation): persist valuation in postgres with rls` — schema,
+  migraciones, RLS, idempotencia y tests de concurrencia/paridad/aislamiento.
+- **T7.5** · S7 · worker · `docs(valuation): document methods, events and contracts` — README con
+  modelo, puertos, errores y contrato con Billing/Inventory/host; verificación final de gates.
+
+## Abiertos (cerrar antes de T7.1)
+
+- Método inicial y alcance del promedio (empresa, depósito, artículo/lote).
+- Tratamiento de stock negativo o fechas retroactivas.
+- Moneda funcional y conversión de costos en moneda extranjera (cotización congelada).
+- Si los ajustes de costo requieren aprobación o período cerrado explícito.
+- Si el costo de ventas se expone solo por consulta o también por outbox al host.
+
+## Log
+
+- **L1** — Sesión habilitada por el dueño: crear la carpeta de cada motor con los `.md` de cada plan
+  por separado para abrir sesiones en cada uno. Pedido original, revisión y decisiones de
+  arquitectura en `odd/tasks/erp-modular.md` (`## Log`, L1–L5). Esta sesión retoma T7.

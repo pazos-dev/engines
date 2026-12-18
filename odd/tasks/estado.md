@@ -19,6 +19,10 @@ propia carpeta (columna «Plan»).
    «Próximo paso».
 6. No se arranca una task cuyas dependencias estén pendientes (ver «Orden por fases»).
 7. El tablero se actualiza en el mismo commit que la task o en el commit de cierre.
+8. **Espejo en GitHub**: cada motor tiene su issue en `pazos-dev/engines` (link en su sección).
+   El tablero manda; el issue se actualiza en el mismo paso: label `estado:pendiente` →
+   `estado:en-curso` al arrancar, checkboxes `[x]` con fecha y commit al cerrar cada task, y
+   `estado:hecho` + cierre del issue cuando todas las tasks del motor están hechas.
 
 Formato de la línea: se conserva el texto y se le agrega al final, por ejemplo:
 `— en curso 2026-12-17` · `— hecho 2026-12-17 · commit abc1234` · `— bloqueado: <motivo>`.
@@ -50,7 +54,7 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` hecho · `[!]` bloqueado.
 
 ## T1 · Money kernel — `packages/money` (`@pazos-dev/money`)
 
-Plan: `packages/money/odd/tasks/money-kernel.md` · Fase 1 · Spec S11 · depende de: nada · Abiertos:
+Plan: `packages/money/odd/tasks/money-kernel.md` · Issue: [#57](https://github.com/pazos-dev/engines/issues/57) · Fase 1 · Spec S11 · depende de: nada · Abiertos:
 ninguno.
 
 - [x] **T1.1** · `feat(money): scaffold shared money kernel package` — `packages/money` (package.json, tsconfigs, script de tests, `RoundingMode`, barril, README esqueleto), `packages/*` en `pnpm-workspace.yaml`, `tests/public-api.test.mjs`. — hecho 2026-12-17 · commit 18e0986
@@ -59,11 +63,11 @@ ninguno.
 - [x] **T1.4** · `feat(money): add exact money, rounding and exchange rate` — `Money` con `multiply(Decimal, modo?)`, `ExchangeRate` con `factor: Decimal`, DTO `MoneyJSON`, barril final (sin `MoneyFactor` en el kernel); tests M01–M15, RD01–RD20, regresiones y ExchangeRate. — hecho 2026-12-17 · commit b82a0fc
 - [x] **T1.5** · `docs(money): document kernel api and extracted rules` — README con API, invariantes, procedencia de la extracción, script del catálogo y verificación final de gates. — hecho 2026-12-17 · commit 5d86d6a
 - Revisión PR #56 (2026-12-17): constructores de valor protegidos en runtime (`883d0ab`), tope de 10 000 partes o pesos en `Money.allocate` (`3e357c4`), regeneración ISO 4217 reproducible offline (`06f93b1`) y documentación de `ExchangeRate`/`Money.multiply` corregida sin ampliar contrato. PR #56 mergeada a `main` con merge commit `b8534fd` (2026-12-17).
-- Conversión `ExchangeRate.convert(amount, mode?)` aprobada por el dueño e implementada en la rama `feat/money-convert` (ver plan `L12`).
+- Conversión `ExchangeRate.convert(amount, mode?)` aprobada por el dueño e implementada en la rama `feat/money-convert` (ver plan `L12`); PR #70 mergeado a `main` con merge commit `a0178d6` (2026-12-18).
 
 ## T2 · Arquitectura transversal — `docs/**`
 
-Plan: `docs/odd/tasks/arquitectura-transversal.md` · Fase 1 · Specs S12, S15 · depende de: nada ·
+Plan: `docs/odd/tasks/arquitectura-transversal.md` · Issue: [#58](https://github.com/pazos-dev/engines/issues/58) · Fase 1 · Specs S12, S15 · depende de: nada ·
 Abiertos: ninguno.
 
 - [ ] **T2.1** · `docs(architecture): define tenant context and row level security` — `docs/multiempresa.md` con el contrato completo y los tests obligatorios.
@@ -73,7 +77,7 @@ Abiertos: ninguno.
 
 ## T3 · Party — `engines/party`
 
-Plan: `engines/party/odd/tasks/party.md` · Fase 2 · Specs S2, S3 · depende de: T2 (no usa Money) ·
+Plan: `engines/party/odd/tasks/party.md` · Issue: [#59](https://github.com/pazos-dev/engines/issues/59) · Fase 2 · Specs S2, S3 · depende de: T2 (no usa Money) ·
 Abiertos: 4 (ver el plan).
 
 - [ ] **T3.1** · `feat(party): scaffold party engine packages` — `AGENTS.md`, `README.md`, `packages/core` y `packages/postgres`, tsconfigs, barriles, `tests/public-api.test.mjs`.
@@ -84,7 +88,7 @@ Abiertos: 4 (ver el plan).
 
 ## T4 · Pricing — `engines/pricing`
 
-Plan: `engines/pricing/odd/tasks/pricing.md` · Fase 2 · Spec S4 · depende de: T1 y T2 · Abiertos: 4.
+Plan: `engines/pricing/odd/tasks/pricing.md` · Issue: [#60](https://github.com/pazos-dev/engines/issues/60) · Fase 2 · Spec S4 · depende de: T1 y T2 · Abiertos: 4.
 
 - [ ] **T4.1** · `feat(pricing): scaffold pricing engine packages` — `AGENTS.md`, `README.md`, `packages/core` y `packages/postgres`, tsconfigs, barriles, `tests/public-api.test.mjs`.
 - [ ] **T4.2** · `feat(pricing): add price list and entry domain` — `SellableId` opaco, `PriceList`, `PriceEntry`, vigencia `[from, to)`, reglas de no solape, errores nombrados y tests de límites/inmutabilidad.
@@ -94,7 +98,7 @@ Plan: `engines/pricing/odd/tasks/pricing.md` · Fase 2 · Spec S4 · depende de:
 
 ## T5 · Billing — `engines/billing`
 
-Plan: `engines/billing/odd/tasks/billing.md` · Fase 3 · Specs S1, S5, S6, S8, S9, S10 · depende de:
+Plan: `engines/billing/odd/tasks/billing.md` · Issue: [#61](https://github.com/pazos-dev/engines/issues/61) · Fase 3 · Specs S1, S5, S6, S8, S9, S10 · depende de:
 T1, T2, T3, T4 y T6 · Abiertos: 7.
 
 - [ ] **T5.1** · `feat(billing): scaffold billing engine packages` — `AGENTS.md`, `README.md`, `packages/core` y `packages/postgres`, tsconfigs, barriles y test de API pública.
@@ -109,7 +113,7 @@ T1, T2, T3, T4 y T6 · Abiertos: 7.
 
 ## T6 · Inventory — integración con facturación y endurecimiento
 
-Plan: `engines/inventory/odd/tasks/integracion-facturacion.md` · Fase 3 (puede arrancar en paralelo a
+Plan: `engines/inventory/odd/tasks/integracion-facturacion.md` · Issue: [#62](https://github.com/pazos-dev/engines/issues/62) · Fase 3 (puede arrancar en paralelo a
 T3/T4) · Spec S6 · depende de: T2 · Abiertos: 3.
 
 - [ ] **T6.1** · `fix(inventory): force row level security and version schema` — RLS `FORCE` con `USING` y `WITH CHECK`, rol de app sin `BYPASSRLS`, migraciones `up`/`down` del schema, tests de aislamiento y de schema desde cero.
@@ -119,7 +123,7 @@ T3/T4) · Spec S6 · depende de: T2 · Abiertos: 3.
 
 ## T7 · Valuation — `engines/valuation`
 
-Plan: `engines/valuation/odd/tasks/valuation.md` · Fase 4 · Spec S7 · depende de: T1, T5 y T6 ·
+Plan: `engines/valuation/odd/tasks/valuation.md` · Issue: [#63](https://github.com/pazos-dev/engines/issues/63) · Fase 4 · Spec S7 · depende de: T1, T5 y T6 ·
 Abiertos: 5.
 
 - [ ] **T7.1** · `feat(valuation): scaffold valuation engine packages` — `AGENTS.md`, `README.md`, `packages/core` y `packages/postgres`, tsconfigs, barriles y test de API pública.
@@ -130,7 +134,7 @@ Abiertos: 5.
 
 ## T8 · Treasury — `engines/treasury`
 
-Plan: `engines/treasury/odd/tasks/treasury.md` · Fase 4 · Spec S9 · depende de: T1 y T5 · Abiertos: 6.
+Plan: `engines/treasury/odd/tasks/treasury.md` · Issue: [#64](https://github.com/pazos-dev/engines/issues/64) · Fase 4 · Spec S9 · depende de: T1 y T5 · Abiertos: 6.
 
 - [ ] **T8.1** · `feat(treasury): scaffold treasury engine packages` — `AGENTS.md`, `README.md`, `packages/core` y `packages/postgres`, tsconfigs, barriles y test de API pública.
 - [ ] **T8.2** · `feat(treasury): add accounts, payments and allocation domain` — cajas, cuentas bancarias, cobros, pagos, anticipos, imputaciones; invariantes de saldo, anulaciones y errores; tests.
@@ -140,7 +144,7 @@ Plan: `engines/treasury/odd/tasks/treasury.md` · Fase 4 · Spec S9 · depende d
 
 ## T9 · WorkOrder — `engines/workorder`
 
-Plan: `engines/workorder/odd/tasks/workorder.md` · Fase 5 · Spec S17 · depende de: T2, T3 (opcional) y
+Plan: `engines/workorder/odd/tasks/workorder.md` · Issue: [#65](https://github.com/pazos-dev/engines/issues/65) · Fase 5 · Spec S17 · depende de: T2, T3 (opcional) y
 T6 · Abiertos: 6.
 
 - [ ] **T9.1** · `feat(workorder): scaffold workorder engine packages` — `AGENTS.md`, `README.md`, `packages/core` y `packages/postgres`, tsconfigs, barriles y test de API pública.
@@ -151,7 +155,7 @@ T6 · Abiertos: 6.
 
 ## T10 · Warranty — `engines/warranty`
 
-Plan: `engines/warranty/odd/tasks/warranty.md` · Fase 3 (T10.1–T10.4) y Fase 5 (T10.5–T10.6) · Spec
+Plan: `engines/warranty/odd/tasks/warranty.md` · Issue: [#66](https://github.com/pazos-dev/engines/issues/66) · Fase 3 (T10.1–T10.4) y Fase 5 (T10.5–T10.6) · Spec
 S8 · depende de: T2, T3 y T5; T9 para reclamos · Abiertos: 6.
 
 - [ ] **T10.1** · `feat(warranty): scaffold warranty engine packages` — `AGENTS.md`, `README.md`, `packages/core` y `packages/postgres`, tsconfigs, barriles y test de API pública.
@@ -163,7 +167,7 @@ S8 · depende de: T2, T3 y T5; T9 para reclamos · Abiertos: 6.
 
 ## T11 · Plataforma SaaS — host (fuera de este monorepo)
 
-Plan: `odd/tasks/plataforma-saas.md` · Fase 6 (contratos en fase 1) · Specs S10, S15 · depende de: T2 y
+Plan: `odd/tasks/plataforma-saas.md` · Issue: [#67](https://github.com/pazos-dev/engines/issues/67) · Fase 6 (contratos en fase 1) · Specs S10, S15 · depende de: T2 y
 del contrato de Identity · Superficie: repositorio/servicio del host · Abiertos: 6.
 
 - [ ] **T11.1** · `feat(platform): model plans, features and entitlements` — tipos y contratos de `Feature`, `Plan`, `Subscription`, `Entitlement`, `UsageLimit`, `UsageRecord`, `TenantConfiguration`, `Provisioning` en el host, según `docs/saas-contracts.md`; tests de `puede = permiso AND entitlement` y resolución de límites. (Los contratos documentales previos son T2.4.)
@@ -174,7 +178,7 @@ del contrato de Identity · Superficie: repositorio/servicio del host · Abierto
 
 ## T12 · Servicios transversales del host — host (fuera de este monorepo)
 
-Plan: `odd/tasks/servicios-transversales-host.md` · Fase 3+ según servicio · Spec S14 · depende de: T2 ·
+Plan: `odd/tasks/servicios-transversales-host.md` · Issue: [#68](https://github.com/pazos-dev/engines/issues/68) · Fase 3+ según servicio · Spec S14 · depende de: T2 ·
 Superficie: repositorio/servicio del host · Abiertos: 6.
 
 - [ ] **T12.1** · `docs(infra): define documents service contract` — contrato de Documents: metadatos, URLs firmadas, referencias opacas desde Billing/Warranty/WorkOrder, aislamiento y cuotas; implementación base de object storage en el host.
@@ -185,7 +189,7 @@ Superficie: repositorio/servicio del host · Abiertos: 6.
 
 ## T13 · Contabilidad adopta el kernel Money — `engines/contability`
 
-Plan: `engines/contability/odd/tasks/money-kernel-adoption.md` · Fase 1 (después de T1) · Spec S11 ·
+Plan: `engines/contability/odd/tasks/money-kernel-adoption.md` · Issue: [#69](https://github.com/pazos-dev/engines/issues/69) · Fase 1 (después de T1) · Spec S11 ·
 depende de: T1 · Abiertos: 2.
 
 - [ ] **T13.1** · `refactor(contability): use the shared money kernel` — dependencia `@pazos-dev/money`, re-exports/adaptadores en `core/domain/shared/money/`, `MoneyFactor` con `INVALID_FACTOR`, eliminación de la copia duplicada, tests de paridad y gates completos.

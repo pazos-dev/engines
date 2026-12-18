@@ -21,3 +21,10 @@ Lo que vale para todo el repositorio:
 - Antes de publicar, `pnpm check`, `pnpm lint` y `pnpm format:check` verdes. CI corre esas mismas
   corridas (`.github/workflows/check.yml`, push a `main` y pull requests), con un PostgreSQL de
   servicio para los adaptadores que prueban contra un motor de verdad.
+- **Tablero del ERP modular (obligatorio)**: el trabajo del plan `odd/tasks/erp-modular.md` se marca
+  en `odd/tasks/estado.md`. Antes de tocar código de un motor, el agente lee el plan de la tarea en la
+  carpeta correspondiente (`engines/<motor>/odd/tasks/`, `packages/money/odd/tasks/` o
+  `docs/odd/tasks/`) y, al arrancar y al cerrar cada task, actualiza el tablero con la fecha y el
+  commit según la regla y la leyenda que viven ahí. Sin verificación observada no se marca `hecho`.
+  Cada motor tiene además su issue espejo en GitHub (`pazos-dev/engines`, link en el tablero), que
+  se actualiza en el mismo paso que el tablero.
