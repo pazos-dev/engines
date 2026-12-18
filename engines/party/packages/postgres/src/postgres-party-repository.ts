@@ -9,6 +9,7 @@ import {
   type PartyRepository,
   type PartyRole,
   type PartySearchQuery,
+  type PartyState,
 } from "@pazos-dev/party-core";
 import type { Pool, PoolClient } from "pg";
 
@@ -35,10 +36,15 @@ interface PartyRow {
   readonly active: boolean;
 }
 
+interface PartyRevisionRow extends PartyRow {
+  readonly revision: number;
+}
+
 const COLUMNS =
   "company_id, id, kind, name, tax_id_type, tax_id_value, addresses, tax_condition, " +
   "contact_email, contact_phone, roles, default_price_list_id, active";
 const UNIQUE_TAX_ID = "party_tax_id_unique";
+const PRIMARY_KEY = "party_pkey";
 
 /**
  * Repositorio Postgres de terceros para el ambito de una empresa.
@@ -64,26 +70,39 @@ export class PostgresPartyRepository implements PartyRepository {
     this.#companyId = scope.companyId.trim();
   }
 
-  async save(party: Party): Promise<void> {
+  async insert(party: Party): Promise<void> {
     await this.#withCompany(async (client) => {
       try {
         await client.query(
           `insert into party.party (${COLUMNS})
-           values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11::jsonb, $12, $13)
-           on conflict (company_id, id) do update set
-             kind = excluded.kind,
-             name = excluded.name,
-             tax_id_type = excluded.tax_id_type,
-             tax_id_value = excluded.tax_id_value,
-             addresses = excluded.addresses,
-             tax_condition = excluded.tax_condition,
-             contact_email = excluded.contact_email,
-             contact_phone = excluded.contact_phone,
-             roles = excluded.roles,
-             default_price_list_id = excluded.default_price_list_id,
-             active = excluded.active`,
+           values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11::jsonb, $12, $13)`,
+          this.#params(party),
+        );
+      } catch (error) {
+        throw this.#translate(error, party.id.value);
+      }
+    });
+  }
+
+  async update(party: Party, expectedRevision: number): Promise<void> {
+    await this.#withCompany(async (client) => {
+      try {
+        const written = await client.query(
+          `update party.party
+              set kind = $2,
+                  name = $3,
+                  tax_id_type = $4,
+                  tax_id_value = $5,
+                  addresses = $6::jsonb,
+                  tax_condition = $7,
+                  contact_email = $8,
+                  contact_phone = $9,
+                  roles = $10::jsonb,
+                  default_price_list_id = $11,
+                  active = $12,
+                  revision = revision + 1
+            where id = $1 and revision = $13`,
           [
-            this.#companyId,
             party.id.value,
             party.kind,
             party.name,
@@ -96,12 +115,33 @@ export class PostgresPartyRepository implements PartyRepository {
             JSON.stringify(party.roles),
             party.defaultPriceListId ?? null,
             party.active,
+            expectedRevision,
           ],
         );
+
+        if ((written.rowCount ?? 0) === 0) {
+          const current = await client.query<{ revision: number }>(
+            "select revision from party.party where id = $1",
+            [party.id.value],
+          );
+          const row = current.rows[0];
+          if (row === undefined) throw PartyApplicationError.notFound(party.id.value);
+          throw PartyApplicationError.staleRevision(party.id.value, expectedRevision);
+        }
       } catch (error) {
-        if (isUniqueTaxIdViolation(error)) throw PartyApplicationError.taxIdTaken();
-        throw error;
+        throw this.#translate(error, party.id.value);
       }
+    });
+  }
+
+  async stateOf(id: PartyId): Promise<PartyState | null> {
+    return this.#withCompany(async (client) => {
+      const { rows } = await client.query<PartyRevisionRow>(
+        `select ${COLUMNS}, revision from party.party where id = $1`,
+        [id.value],
+      );
+      const row = rows[0];
+      return row === undefined ? null : { party: toParty(row), revision: row.revision };
     });
   }
 
@@ -150,13 +190,13 @@ export class PostgresPartyRepository implements PartyRepository {
       }
       if (query.cursor !== undefined) {
         values.push(query.cursor.value);
-        conditions.push(`id > $${values.length}`);
+        conditions.push(`id collate "C" > $${values.length} collate "C"`);
       }
       values.push(query.limit + 1);
 
       const where = conditions.length === 0 ? "" : ` where ${conditions.join(" and ")}`;
       const { rows } = await client.query<PartyRow>(
-        `select ${COLUMNS} from party.party${where} order by id limit $${values.length}`,
+        `select ${COLUMNS} from party.party${where} order by id collate "C" limit $${values.length}`,
         values,
       );
 
@@ -167,6 +207,31 @@ export class PostgresPartyRepository implements PartyRepository {
         nextCursor: rows.length > query.limit && last !== undefined ? last.id : null,
       };
     });
+  }
+
+  #params(party: Party): unknown[] {
+    return [
+      this.#companyId,
+      party.id.value,
+      party.kind,
+      party.name,
+      party.taxId.type,
+      party.taxId.value,
+      JSON.stringify(party.addresses.map((address) => address.toJSON())),
+      party.taxCondition ?? null,
+      party.contactEmail ?? null,
+      party.contactPhone ?? null,
+      JSON.stringify(party.roles),
+      party.defaultPriceListId ?? null,
+      party.active,
+    ];
+  }
+
+  #translate(error: unknown, partyId: string): unknown {
+    const constraint = uniqueViolationConstraint(error);
+    if (constraint === UNIQUE_TAX_ID) return PartyApplicationError.taxIdTaken();
+    if (constraint === PRIMARY_KEY) return PartyApplicationError.alreadyExists(partyId);
+    return error;
   }
 
   async #withCompany<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
@@ -213,13 +278,16 @@ function toParty(row: PartyRow): Party {
   }
 }
 
-function isUniqueTaxIdViolation(error: unknown): boolean {
-  return (
+function uniqueViolationConstraint(error: unknown): string | null {
+  if (
     typeof error === "object" &&
     error !== null &&
     "code" in error &&
     error.code === "23505" &&
     "constraint" in error &&
-    error.constraint === UNIQUE_TAX_ID
-  );
+    typeof error.constraint === "string"
+  ) {
+    return error.constraint;
+  }
+  return null;
 }

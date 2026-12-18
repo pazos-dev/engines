@@ -6,6 +6,7 @@ import {
   PartyApplicationError,
   PartyCommands,
   PartyError,
+  PartyId,
   PartyQueries,
 } from "../../dist/index.js";
 
@@ -49,6 +50,10 @@ function assertError(error, name, base = ApplicationError) {
   assert.ok(error instanceof base, `expected ${name}, got ${error?.name}`);
   assert.equal(error.name, name);
   return true;
+}
+
+function queries(repository) {
+  return new PartyQueries(repository);
 }
 
 test("PartyCommands: creates an active party and exposes it through queries", async () => {
@@ -205,6 +210,38 @@ test("PartyQueries: searches by name and tax id, paginates with cursor and hides
       JSON.stringify(input),
     );
   }
+});
+
+test("PartyCommands: insert rejects an existing id and update rejects stale revisions", async () => {
+  const repository = new InMemoryPartyRepository();
+  const ids = ["party-1", "party-1"];
+  let next = 0;
+  const commands = new PartyCommands(repository, {
+    generateId: () => {
+      const id = ids[next];
+      next += 1;
+      if (id === undefined) throw new Error("test id sequence exhausted");
+      return id;
+    },
+  });
+
+  const created = await commands.create(partyInput());
+  await assert.rejects(
+    commands.create(partyInput({ taxId: { type: "CI", value: "11111111" } })),
+    (error) => assertError(error, "PartyAlreadyExistsError", PartyApplicationError),
+  );
+
+  const original = await repository.stateOf(created.id);
+  assert.equal(original.revision, 1);
+  await commands.update("party-1", { name: "Renamed" });
+  const current = await repository.stateOf(PartyId.from("party-1"));
+  assert.equal(current.revision, 2);
+
+  await assert.rejects(
+    repository.update(original.party.update({ name: "Lost update" }), original.revision),
+    (error) => assertError(error, "PartyStaleError", PartyApplicationError),
+  );
+  assert.equal((await queries(repository).byId("party-1")).name, "Renamed");
 });
 
 test("PartyQueries: snapshots by id and in batch keep order and report missing parties", async () => {

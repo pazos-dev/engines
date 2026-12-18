@@ -1,28 +1,52 @@
 import type { Party, PartyId } from "../../domain/index.js";
 import { PartyApplicationError } from "../../application/errors.js";
-import type { PartyPage, PartyRepository, PartySearchQuery } from "../../application/ports.js";
+import type {
+  PartyPage,
+  PartyRepository,
+  PartySearchQuery,
+  PartyState,
+} from "../../application/ports.js";
+
+interface StoredParty {
+  readonly party: Party;
+  readonly revision: number;
+}
 
 /** Adaptador en memoria del puerto de terceros; replica el contrato sin RLS. */
 export class InMemoryPartyRepository implements PartyRepository {
-  readonly #parties = new Map<string, Party>();
+  readonly #stored = new Map<string, StoredParty>();
 
-  async save(party: Party): Promise<void> {
-    for (const other of this.#parties.values()) {
-      if (other.id.value !== party.id.value && other.taxId.equals(party.taxId)) {
-        throw PartyApplicationError.taxIdTaken();
-      }
+  async insert(party: Party): Promise<void> {
+    if (this.#stored.has(party.id.value)) {
+      throw PartyApplicationError.alreadyExists(party.id.value);
     }
-    this.#parties.set(party.id.value, party);
+    this.#ensureTaxIdAvailable(party);
+    this.#stored.set(party.id.value, { party, revision: 1 });
+  }
+
+  async update(party: Party, expectedRevision: number): Promise<void> {
+    const current = this.#stored.get(party.id.value);
+    if (current === undefined) throw PartyApplicationError.notFound(party.id.value);
+    if (current.revision !== expectedRevision) {
+      throw PartyApplicationError.staleRevision(party.id.value, expectedRevision);
+    }
+    this.#ensureTaxIdAvailable(party);
+    this.#stored.set(party.id.value, { party, revision: current.revision + 1 });
+  }
+
+  async stateOf(id: PartyId): Promise<PartyState | null> {
+    const current = this.#stored.get(id.value);
+    return current === undefined ? null : { party: current.party, revision: current.revision };
   }
 
   async findById(id: PartyId): Promise<Party | null> {
-    return this.#parties.get(id.value) ?? null;
+    return this.#stored.get(id.value)?.party ?? null;
   }
 
   async findByIds(ids: readonly PartyId[]): Promise<readonly Party[]> {
     const found: Party[] = [];
     for (const id of ids) {
-      const party = this.#parties.get(id.value);
+      const party = this.#stored.get(id.value)?.party;
       if (party !== undefined) found.push(party);
     }
     return found;
@@ -30,7 +54,8 @@ export class InMemoryPartyRepository implements PartyRepository {
 
   async search(query: PartySearchQuery): Promise<PartyPage> {
     const needle = query.name?.toLowerCase();
-    const items = [...this.#parties.values()]
+    const items = [...this.#stored.values()]
+      .map((stored) => stored.party)
       .filter((party) => (query.includeInactive ?? false) || party.active)
       .filter((party) => needle === undefined || party.name.toLowerCase().includes(needle))
       .filter((party) => query.taxId === undefined || party.taxId.equals(query.taxId))
@@ -43,5 +68,13 @@ export class InMemoryPartyRepository implements PartyRepository {
     const last = page.at(-1);
     const nextCursor = items.length > query.limit && last !== undefined ? last.id : null;
     return { items: page, nextCursor };
+  }
+
+  #ensureTaxIdAvailable(party: Party): void {
+    for (const stored of this.#stored.values()) {
+      if (stored.party.id.value !== party.id.value && stored.party.taxId.equals(party.taxId)) {
+        throw PartyApplicationError.taxIdTaken();
+      }
+    }
   }
 }

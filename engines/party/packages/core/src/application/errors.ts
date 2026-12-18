@@ -12,6 +12,17 @@ export class PartyApplicationError extends ApplicationError {
     return new PartyApplicationError(`party ${partyId} was not found`, "PartyNotFoundError");
   }
 
+  static alreadyExists(partyId: string): PartyApplicationError {
+    return new PartyApplicationError(`party ${partyId} already exists`, "PartyAlreadyExistsError");
+  }
+
+  static staleRevision(partyId: string, expectedRevision: number): PartyApplicationError {
+    return new PartyApplicationError(
+      `party ${partyId} changed: expected revision ${expectedRevision}`,
+      "PartyStaleError",
+    );
+  }
+
   static taxIdTaken(): PartyApplicationError {
     return new PartyApplicationError(
       "a party with the same fiscal identification already exists in this company",

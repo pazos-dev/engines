@@ -10,7 +10,7 @@ import {
   type PartyRole,
 } from "../domain/index.js";
 import { PartyApplicationError } from "./errors.js";
-import type { PartyRepository } from "./ports.js";
+import type { PartyRepository, PartyState } from "./ports.js";
 
 export interface FiscalIdentificationInput {
   readonly type: FiscalIdType | string;
@@ -83,7 +83,7 @@ export class PartyCommands {
       active: true,
     });
 
-    await this.#repository.save(party);
+    await this.#repository.insert(party);
     return party;
   }
 
@@ -92,7 +92,7 @@ export class PartyCommands {
       throw PartyError.invalidParty("update party input must be an object");
     }
 
-    const current = await this.#require(id);
+    const state = await this.#stateOf(id);
     const patch: PartyPatch = {
       ...(input.kind !== undefined ? { kind: input.kind } : {}),
       ...(input.name !== undefined ? { name: input.name } : {}),
@@ -106,15 +106,15 @@ export class PartyCommands {
         : {}),
     };
 
-    const updated = current.update(patch);
-    await this.#repository.save(updated);
+    const updated = state.party.update(patch);
+    await this.#repository.update(updated, state.revision);
     return updated;
   }
 
   async changeRoles(id: PartyId | string, roles: readonly PartyRole[]): Promise<Party> {
-    const current = await this.#require(id);
-    const updated = current.withRoles(roles);
-    await this.#repository.save(updated);
+    const state = await this.#stateOf(id);
+    const updated = state.party.withRoles(roles);
+    await this.#repository.update(updated, state.revision);
     return updated;
   }
 
@@ -127,17 +127,17 @@ export class PartyCommands {
   }
 
   async #setActive(id: PartyId | string, active: boolean): Promise<Party> {
-    const current = await this.#require(id);
-    const updated = current.withActive(active);
-    await this.#repository.save(updated);
+    const state = await this.#stateOf(id);
+    const updated = state.party.withActive(active);
+    await this.#repository.update(updated, state.revision);
     return updated;
   }
 
-  async #require(id: PartyId | string): Promise<Party> {
+  async #stateOf(id: PartyId | string): Promise<PartyState> {
     const partyId = toId(id);
-    const found = await this.#repository.findById(partyId);
-    if (found === null) throw PartyApplicationError.notFound(partyId.value);
-    return found;
+    const state = await this.#repository.stateOf(partyId);
+    if (state === null) throw PartyApplicationError.notFound(partyId.value);
+    return state;
   }
 }
 

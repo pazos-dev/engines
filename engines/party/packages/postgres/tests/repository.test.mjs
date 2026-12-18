@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  FiscalIdentification,
   InMemoryPartyRepository,
   PartyApplicationError,
   PartyCommands,
@@ -88,6 +89,16 @@ async function scenario(repository) {
     cursor: firstPage.nextCursor,
   });
   const snapshots = await queries.snapshots(["party-3", "party-1"]);
+  const state = await repository.stateOf((await queries.byId("party-1")).id);
+
+  const duplicateIdError = await failureName(() =>
+    repository.insert(
+      state.party.update({ taxId: FiscalIdentification.create({ type: "CI", value: "22222222" }) }),
+    ),
+  );
+  const staleRevisionError = await failureName(() =>
+    repository.update(state.party.withActive(false), state.revision - 1),
+  );
 
   let duplicateName = null;
   try {
@@ -107,7 +118,18 @@ async function scenario(repository) {
     secondPageCursor: secondPage.nextCursor,
     snapshots: snapshots.map((snapshot) => JSON.stringify(snapshot)),
     duplicateName,
+    duplicateIdError,
+    staleRevisionError,
   };
+}
+
+async function failureName(action) {
+  try {
+    await action();
+    return null;
+  } catch (error) {
+    return error.name;
+  }
 }
 
 test("repository: Postgres behaves like the memory adapter for commands, search and snapshots", async () => {

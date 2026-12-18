@@ -14,9 +14,24 @@ export interface PartyPage {
   readonly nextCursor: PartyId | null;
 }
 
-/** Puerto de persistencia del tercero; lo implementan el adaptador en memoria y Postgres. */
+/** El tercero guardado con su revision optimista: la revision cubre al agregado entero. */
+export interface PartyState {
+  readonly party: Party;
+  readonly revision: number;
+}
+
+/**
+ * Puerto de persistencia del tercero; lo implementan el adaptador en memoria y Postgres.
+ *
+ * `insert` da de alta en revision 1 y rechaza un id existente (`PartyAlreadyExistsError`) o una
+ * identificacion fiscal duplicada (`PartyTaxIdTakenError`). `update` reemplaza la fila en
+ * `expectedRevision + 1` y rechaza si no existe (`PartyNotFoundError`) o si otro escritor la movio
+ * (`PartyStaleError`).
+ */
 export interface PartyRepository {
-  save(party: Party): Promise<void>;
+  insert(party: Party): Promise<void>;
+  update(party: Party, expectedRevision: number): Promise<void>;
+  stateOf(id: PartyId): Promise<PartyState | null>;
   findById(id: PartyId): Promise<Party | null>;
   findByIds(ids: readonly PartyId[]): Promise<readonly Party[]>;
   search(query: PartySearchQuery): Promise<PartyPage>;
