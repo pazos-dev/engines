@@ -32,8 +32,8 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` hecho · `[!]` bloqueado.
 ## Próximo paso
 
 - **T13** · Contabilidad adopta el kernel Money — `engines/contability/odd/tasks/money-kernel-adoption.md`
-  (dependencia T1 cumplida). En paralelo queda disponible **T2** · Arquitectura transversal
-  (`docs/odd/tasks/arquitectura-transversal.md`).
+  (dependencia T1 cumplida). T2 quedó hecha: los contratos transversales viven en `docs/**`
+  (`multiempresa.md`, `outbox-inbox.md`, `idempotencia.md`, `migraciones.md`, `saas-contracts.md`).
 
 ## Orden por fases
 
@@ -70,10 +70,11 @@ ninguno.
 Plan: `docs/odd/tasks/arquitectura-transversal.md` · Issue: [#58](https://github.com/pazos-dev/engines/issues/58) · Fase 1 · Specs S12, S15 · depende de: nada ·
 Abiertos: ninguno.
 
-- [ ] **T2.1** · `docs(architecture): define tenant context and row level security` — `docs/multiempresa.md` con el contrato completo y los tests obligatorios.
-- [ ] **T2.2** · `docs(architecture): define durable outbox, inbox and idempotency` — `docs/outbox-inbox.md` y `docs/idempotencia.md` enlazados.
-- [ ] **T2.3** · `docs(architecture): define versioned postgres migrations` — `docs/migraciones.md` con formato de archivos, runner y regla de no `DROP SCHEMA`.
-- [ ] **T2.4** · `docs(architecture): define saas contracts and provisioning` — `docs/saas-contracts.md` con entidades, contrato de consumo, cupos y provisioning; sin implementación.
+- [x] **T2.1** · `docs(architecture): define tenant context and row level security` — `docs/multiempresa.md` con el contrato completo y los tests obligatorios. — hecho 2026-12-17 · commit 2ae9d4a
+- [x] **T2.2** · `docs(architecture): define durable outbox, inbox and idempotency` — `docs/outbox-inbox.md` y `docs/idempotencia.md` enlazados. — hecho 2026-12-17 · commit 4f16c70
+- [x] **T2.3** · `docs(architecture): define versioned postgres migrations` — `docs/migraciones.md` con formato de archivos, runner y regla de no `DROP SCHEMA`. — hecho 2026-12-17 · commit b083263
+- [x] **T2.4** · `docs(architecture): define saas contracts and provisioning` — `docs/saas-contracts.md` con entidades, contrato de consumo, cupos y provisioning; sin implementación. — hecho 2026-12-17 · commit ba7fe7c
+- Revisión del plan (2026-12-18): correcciones de arquitectura plegadas en `docs/odd/tasks/arquitectura-transversal.md` (`029d9f2`) y los cinco documentos escritos en la rama `docs/arquitectura-transversal`.
 
 ## T3 · Party — `engines/party`
 
