@@ -31,9 +31,9 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` hecho · `[!]` bloqueado.
 
 ## Próximo paso
 
-- **T13** · Contabilidad adopta el kernel Money — `engines/contability/odd/tasks/money-kernel-adoption.md`
-  (dependencia T1 cumplida). T2 quedó hecha: los contratos transversales viven en `docs/**`
-  (`multiempresa.md`, `outbox-inbox.md`, `idempotencia.md`, `migraciones.md`, `saas-contracts.md`).
+- **T3** · Party — `engines/party/odd/tasks/party.md` · Issue [#59](https://github.com/pazos-dev/engines/issues/59) (Fase 2).
+  T13 y T2 quedaron hechas: Fase 1 cerrada. En paralelo queda disponible **T4** · Pricing
+  (`engines/pricing/odd/tasks/pricing.md`, issue #60).
 
 ## Orden por fases
 
@@ -194,4 +194,4 @@ Superficie: repositorio/servicio del host · Abiertos: 6.
 Plan: `engines/contability/odd/tasks/money-kernel-adoption.md` · Issue: [#69](https://github.com/pazos-dev/engines/issues/69) · Fase 1 (después de T1) · Spec S11 ·
 depende de: T1 · Abiertos: 2.
 
-- [ ] **T13.1** · `refactor(contability): use the shared money kernel` — dependencia `@pazos-dev/money`, re-exports/adaptadores en `core/domain/shared/money/`, `MoneyFactor` con `INVALID_FACTOR`, eliminación de la copia duplicada, tests de paridad y gates completos.
+- [x] **T13.1** · `refactor(contability): use the shared money kernel` — dependencia `@pazos-dev/money`, re-exports/adaptadores en `core/domain/shared/money/`, `MoneyFactor` con `INVALID_FACTOR`, eliminación de la copia duplicada, tests de paridad y gates completos. — hecho 2026-12-17 · commit 05be784

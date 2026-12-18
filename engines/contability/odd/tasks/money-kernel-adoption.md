@@ -86,10 +86,13 @@ los DTOs públicos; modificar documentos/specs del motor más allá de anotar la
 
 ## Abiertos (cerrar antes de T13.1)
 
-- Forma exacta del adaptador `MoneyFactor` según lo que finalmente exporte T1 (`Decimal` + alias o
-  solo `Decimal`).
-- Confirmar que el `Money` del kernel mantiene exactamente los nombres públicos actuales
-  (`minorUnits`, `fromDecimal`, `toDecimal`, etc.) para que el re-export sea directo.
+- Cerrado: T1 exporta `Decimal` (sin alias `MoneyFactor`); `MoneyFactor` queda como adaptador local
+  sobre `Decimal` con `numerator`/`denominator`/`toDecimal` y `INVALID_FACTOR` (tope de 12 decimales).
+- Cerrado: el `Money` del kernel conserva los nombres públicos (`fromMinorUnits`, `fromDecimal`,
+  `fromJSON`, `minorUnits`, `currency`, `add`, `subtract`, `multiply`, `divide`, `allocate`, `compare`,
+  `equals`, `toDecimal`, `toJSON`), pero `multiply` recibe `Decimal` y `ExchangeRate.factor` devuelve
+  `Decimal`; el re-export directo rompería a los llamadores que pasan `MoneyFactor`, así que `Money` y
+  `ExchangeRate` quedan como adaptadores finos sobre el kernel y el resto se re-exporta directo.
 
 ## Log
 
@@ -97,3 +100,8 @@ los DTOs públicos; modificar documentos/specs del motor más allá de anotar la
   por separado para abrir sesiones en cada uno; en T1 se extrae el Money ya existente en Contabilidad
   y se revisa qué usar y agregar. Pedido original, revisión y decisiones de arquitectura en
   `odd/tasks/erp-modular.md` (`## Log`, L1–L5). Esta sesión retoma T13.
+- **L2** — T13.1 arrancada (2026-12-17): abiertos cerrados contra `packages/money` (T1): el kernel
+  exporta `Decimal`, no `MoneyFactor`; `Money` y `ExchangeRate` del kernel usan `Decimal` como factor,
+  así que se conservan adaptadores finos locales sobre el kernel con la API y los códigos estables de
+  Contabilidad (`INVALID_FACTOR` vía `MoneyFactor`) y se re-exporta directo el resto (`Currency`,
+  `MoneyError`, `RoundingMode`, catálogo ISO 4217 y DTOs).
