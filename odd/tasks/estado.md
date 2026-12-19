@@ -89,12 +89,12 @@ Abiertos: 4 (ver el plan).
 
 ## T4 · Pricing — `engines/pricing`
 
-Plan: `engines/pricing/odd/tasks/pricing.md` · Issue: [#60](https://github.com/pazos-dev/engines/issues/60) · Fase 2 · Spec S4 · depende de: T1 y T2 · Abiertos: 4.
+Plan: `engines/pricing/odd/tasks/pricing.md` · Issue: [#60](https://github.com/pazos-dev/engines/issues/60) · Fase 2 · Spec S4 · depende de: T1 y T2 · Abiertos: ninguno.
 
 - [ ] **T4.1** · `feat(pricing): scaffold pricing engine packages` — `AGENTS.md`, `README.md`, `packages/core` y `packages/postgres`, tsconfigs, barriles, `tests/public-api.test.mjs`.
-- [ ] **T4.2** · `feat(pricing): add price list and entry domain` — `SellableId` opaco, `PriceList`, `PriceEntry`, vigencia `[from, to)`, reglas de no solape, errores nombrados y tests de límites/inmutabilidad.
-- [ ] **T4.3** · `feat(pricing): add commands, queries and memory adapter` — comandos de lista/precio/oferta; `resolve` y `resolveMany` por fecha; adaptador en memoria; tests de contrato.
-- [ ] **T4.4** · `feat(pricing): persist prices in postgres with exclusion constraint` — schema, migraciones, RLS, constraint de exclusión, tests de concurrencia y paridad.
+- [ ] **T4.2** · `feat(pricing): add price list, entry and offer domain` — `SellableId` opaco, `PriceList`, `PriceEntry`, `Offer`, vigencia `[from, to)`, reglas de no solape, errores nombrados y tests de límites/inmutabilidad.
+- [ ] **T4.3** · `feat(pricing): add commands, queries and memory adapter` — comandos de lista/precio/oferta; `resolve`, `resolveMany`, `resolveOffer` y `resolveOffers` por fecha con `defaultCurrency`; clave de idempotencia en `addPrice`/`addOffer`; adaptador en memoria; tests de contrato.
+- [ ] **T4.4** · `feat(pricing): persist prices in postgres with exclusion constraint` — schema, migraciones (`btree_gist`, exclusiones de entradas y ofertas, `pricing.idempotency_keys`), RLS, constraint de exclusión, tests de concurrencia y paridad.
 - [ ] **T4.5** · `docs(pricing): document pricing model and retire old draft` — README con modelo, puertos, errores y esquema; puntero en `odd/tasks/precios.md` al plan nuevo; verificación final de gates.
 
 ## T5 · Billing — `engines/billing`

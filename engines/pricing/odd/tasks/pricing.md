@@ -2,8 +2,8 @@
 
 Documento de sesión de la tarea T4 del plan maestro `odd/tasks/erp-modular.md`: motor de precios por
 unidad vendible (`sellableId`), multiempresa, en `engines/pricing` con `@pazos-dev/pricing-core` y
-`@pazos-dev/pricing-postgres`. Estado: plan escrito; el detalle fino se cierra antes de T4.1 (ver
-`## Abiertos`).
+`@pazos-dev/pricing-postgres`. Estado: plan escrito; decisiones abiertas cerradas el 2026-12-19
+(ver `## Decisiones cerradas`) y listo para T4.1.
 
 ## Cómo retomar
 
@@ -37,33 +37,47 @@ unidad vendible (`sellableId`), multiempresa, en `engines/pricing` con `@pazos-d
 
 ## Modelo y contrato
 
+- **Configuración del motor** — `defaultCurrency` declarada al instanciar el motor
+  (`PricingConfig`), usada por `resolve`, `resolveMany`, `resolveOffer` y `resolveOffers` cuando no
+  se recibe moneda explícita. Las listas son multi-moneda: una misma lista admite precios en
+  distintas monedas.
 - **`PriceList`** — `{ id, name, active }`; agrupa precios comerciales. Un alta/edición de lista no
   toca precios ya publicados.
 - **`PriceEntry`** — entrada append-only: `{ id, listId, sellableId, amount: Money, validFrom,
-  validTo? (null = abierta), origin: "list" | "offer" | "manual", supersedesId? }`. Una entrada no se
-  edita ni se borra; el cambio de precio agrega la versión siguiente (y cierra la vigencia anterior
-  cuando corresponda).
-- **Resolución** — `resolve(listId, sellableId, at)` determinista (una sola entrada vigente para
-  `(empresa, lista, sellableId, moneda)` en el instante `at`); `resolveMany` en lote para listados
-  (nunca una lectura por ítem); límite `[validFrom, validTo)` con `to` excluyente.
+validTo? (null = abierta), origin: "list" | "manual", supersedesId? }`. Una entrada no se edita ni
+  se borra; el cambio de precio agrega la versión siguiente (y cierra la vigencia anterior cuando
+  corresponda). La moneda es la de `amount` (`Money` del kernel).
+- **`Offer`** — entidad separada y append-only: `{ id, sellableId, amount: Money, validFrom,
+validTo? (null = abierta), supersedesId? }`; sin `listId`. Tiene resolución propia y no compite
+  con el precio de lista; el host decide qué oferta usar.
+- **Resolución** — `resolve(listId, sellableId, at, currency?)` determinista (una sola entrada
+  vigente para `(empresa, lista, sellableId, moneda)` en el instante `at`);
+  `resolveOffer(sellableId, at, currency?)` equivalente sobre ofertas; `resolveMany` y
+  `resolveOffers` en lote para listados (nunca una lectura por ítem); límite `[validFrom, validTo)`
+  con `to` excluyente. Sin `currency` se usa `defaultCurrency` de la configuración.
 - **Comandos** — crear/renombrar/activar/desactivar lista; agregar precio con vigencia; cerrar
-  vigencia; agregar oferta con ventana; consultas de historial append-only.
-- **Puertos** — `PriceListRepository`, `PriceEntryRepository` (o el que fije el diseño concreto).
+  vigencia; agregar oferta con ventana; cerrar vigencia de oferta; `addPrice` y `addOffer` aceptan
+  clave de idempotencia opcional del host; consultas de historial append-only.
+- **Puertos** — `PriceListRepository`, `PriceEntryRepository`, `OfferRepository` (o el que fije el
+  diseño concreto).
 - **Entrada de la resolución** — `sellableId` es un string opaco; Pricing nunca consulta Catalog,
   Party ni Billing. El host resuelve el `sellableId` (por ejemplo `variantId` de un artículo o
   servicio) y el `priceListId` asignado al cliente si corresponde.
 
 ## Invariantes
 
-- Sin solapes de vigencia por `(empresa, lista, sellableId, moneda)` en ningún instante: validación
-  en dominio y constraint de exclusión en Postgres (`btree_gist` o equivalente, con extensión
-  declarada en migración si hace falta) que rechaza dos altas concurrentes aunque el dominio lea antes
-  de escribir.
-- Un único precio vigente por consulta; `resolve` devuelve `null` si no hay entrada vigente (no hay
-  fallback oculto entre artículos y variantes).
+- Sin solapes de vigencia por `(empresa, lista, sellableId, moneda)` en entradas ni por
+  `(empresa, sellableId, moneda)` en ofertas, en ningún instante: validación en dominio y constraint
+  de exclusión en Postgres que rechaza dos altas concurrentes aunque el dominio lea antes de
+  escribir.
+- Un único precio vigente por consulta; `resolve` y `resolveOffer` devuelven `null` si no hay
+  entrada vigente (no hay fallback oculto entre artículos, variantes ni entre lista y oferta).
 - Los importes usan `Money` de `@pazos-dev/money`; nada de `number` para dinero.
-- Los cambios de precio son append-only: se conserva historial consultable con vigencia y origen.
-- Idempotencia en agregar precio/oferta si se expone clave de host (definir en T4.3 según D4).
+- Los cambios de precio y ofertas son append-only: se conserva historial consultable con vigencia y
+  origen.
+- `addPrice` y `addOffer` aceptan clave de idempotencia opcional del host con el contrato de
+  `docs/idempotencia.md`: PK `(company_id, scope, operation, key)`, fingerprint canónico SHA-256 y
+  errores `IDEMPOTENCY_KEY_CONFLICT` / `IDEMPOTENCY_IN_PROGRESS`.
 
 ## Fuera de alcance
 
@@ -82,36 +96,56 @@ implementa nada de su S1 viejo de herencia).
 
 ## Adaptador Postgres
 
-- Schema `pricing`, migraciones `up`/`down`, tablas de listas y entradas, índices para resolución por
-  fecha y lote, constraint de exclusión por `(company_id, list_id, sellable_id, currency, validity)`,
-  RLS `ENABLE` + `FORCE` + `USING`/`WITH CHECK` (D2).
+- Schema `pricing`, migraciones `up`/`down`, tablas `price_lists`, `price_entries` y `offers`,
+  índices para resolución por fecha y lote.
+- Extensiones y exclusión: `CREATE EXTENSION IF NOT EXISTS btree_gist` en la migración inicial;
+  `price_entries` con `EXCLUDE USING gist (company_id WITH =, list_id WITH =, sellable_id WITH =,
+currency WITH =, validity WITH &&)` sobre `validity daterange` generada como `[valid_from,
+valid_to)`; `offers` con `EXCLUDE USING gist (company_id WITH =, sellable_id WITH =, currency WITH
+=, validity WITH &&)`.
+- Idempotencia: tabla `pricing.idempotency_keys` con PK `(company_id, scope, operation, key)` y
+  fingerprint canónico, escrita en la misma transacción que el alta.
+- RLS `ENABLE` + `FORCE` + `USING`/`WITH CHECK` (D2).
 - Adaptador en memoria con paridad de contrato; runner idempotente y tests de concurrencia.
 
 ## Tasks
 
 - **T4.1** · S4 · worker · `feat(pricing): scaffold pricing engine packages` — `AGENTS.md`,
   `README.md`, `packages/core` y `packages/postgres`, tsconfigs, barriles, `tests/public-api.test.mjs`.
-- **T4.2** · S4 · worker · `feat(pricing): add price list and entry domain` — `SellableId` opaco,
-  `PriceList`, `PriceEntry`, vigencia `[from, to)`, reglas de no solape, errores nombrados y tests de
-  límites/inmutabilidad.
+- **T4.2** · S4 · worker · `feat(pricing): add price list, entry and offer domain` — `SellableId`
+  opaco, `PriceList`, `PriceEntry`, `Offer`, vigencia `[from, to)`, reglas de no solape, errores
+  nombrados y tests de límites/inmutabilidad.
 - **T4.3** · S4 · worker · `feat(pricing): add commands, queries and memory adapter` — comandos de
-  lista/precio/oferta; `resolve` y `resolveMany` por fecha; adaptador en memoria; tests de contrato.
+  lista/precio/oferta; `resolve`, `resolveMany`, `resolveOffer` y `resolveOffers` por fecha con
+  `defaultCurrency`; clave de idempotencia en `addPrice`/`addOffer`; adaptador en memoria; tests de
+  contrato.
 - **T4.4** · S4 · worker · `feat(pricing): persist prices in postgres with exclusion constraint` —
-  schema, migraciones, RLS, constraint de exclusión, tests de concurrencia y paridad.
+  schema, migraciones (`btree_gist`, exclusiones de entradas y ofertas, `pricing.idempotency_keys`),
+  RLS, constraint de exclusión, tests de concurrencia y paridad.
 - **T4.5** · S4 · worker · `docs(pricing): document pricing model and retire old draft` — README con
   modelo, puertos, errores y esquema; puntero en `odd/tasks/precios.md` al plan nuevo; verificación
   final de gates.
 
-## Abiertos (cerrar antes de T4.1)
+## Decisiones cerradas (antes de T4.1)
 
-- Moneda por lista o por entrada (la unicidad pide moneda en la clave; falta decidir si una lista
-  restringe monedas).
-- Si una oferta es un origen de la misma entrada o una entidad separada.
-- Forma exacta de la constraint de exclusión y si se requiere la extensión `btree_gist`.
-- Si el host necesita clave de idempotencia en `addPrice` y en qué operación.
+- **Moneda** (2026-12-19) — lista multi-moneda: cada `PriceEntry` lleva su `Money` con moneda; el
+  motor declara `defaultCurrency` en su configuración al instanciarse y las consultas la usan cuando
+  no reciben moneda explícita. Unicidad por `(empresa, lista, sellableId, moneda, vigencia)`.
+- **Oferta** (2026-12-19) — entidad `Offer` separada con resolución propia
+  (`resolveOffer`/`resolveOffers`); no compite con el precio de lista.
+- **Exclusión** (2026-12-19) — `EXCLUDE USING gist` con extensión `btree_gist` declarada en la
+  migración inicial; entradas por `(company_id, list_id, sellable_id, currency, validity)` y ofertas
+  por `(company_id, sellable_id, currency, validity)` sobre `validity daterange` `[from, to)`.
+- **Idempotencia** (2026-12-19) — `addPrice` y `addOffer` aceptan clave de idempotencia opcional del
+  host según `docs/idempotencia.md`, implementada en T4.3 (memoria) y T4.4 (Postgres).
 
 ## Log
 
 - **L1** — Sesión habilitada por el dueño: crear la carpeta de cada motor con los `.md` de cada plan
   por separado para abrir sesiones en cada uno. Pedido original, revisión y decisiones de
   arquitectura en `odd/tasks/erp-modular.md` (`## Log`, L1–L5).
+- **L2** — Decisiones del dueño (2026-12-19), respuestas textuales: "cada modena recibe subentrada
+  pero tiene una por defaul uqe se declara la instanciar en motor en configuraciones." · "Entidad
+  separada Offer" → "Offer separada, resolución propia" · "Clave en T4.3" · "Lista multi-moneda,
+  default del motor". Cerradas en `## Decisiones cerradas`; el abierto de la constraint se resolvió
+  técnicamente con `btree_gist` + `EXCLUDE USING gist`.
