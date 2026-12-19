@@ -7,7 +7,7 @@ import {
   rollbackLastPartyMigration,
   runPartyMigrations,
 } from "../dist/index.js";
-import { adminUrl, poolFor } from "./support/database.mjs";
+import { adminUrl, appUrl, poolFor } from "./support/database.mjs";
 
 test("migrations: builds the party schema from zero and is idempotent", async () => {
   const admin = poolFor(adminUrl);
@@ -184,6 +184,65 @@ test("migrations: upgrading a database with 0001 applied preserves rows and adds
       },
     ]);
   } finally {
+    await admin.end();
+  }
+});
+
+test("migrations: upgrades with data when the owner role has no BYPASSRLS", async () => {
+  const admin = poolFor(adminUrl);
+  const database = new URL(adminUrl).pathname.slice(1);
+  const migrator = poolFor(appUrl("party_migrator", "party_migrator"));
+  try {
+    await admin.query("drop schema if exists party cascade");
+    await admin.query(`do $$ begin
+      if not exists (select 1 from pg_roles where rolname = 'party_migrator') then
+        create role party_migrator login password 'party_migrator';
+      end if;
+      alter role party_migrator with login password 'party_migrator' nosuperuser nocreatedb
+        nocreaterole nobypassrls;
+    end $$;`);
+    await admin.query(`grant create on database ${database} to party_migrator`);
+
+    await migrator.query("create schema party");
+    await migrator.query(
+      `create table party.schema_migrations (
+        version text primary key,
+        name text not null,
+        checksum text not null,
+        applied_at timestamptz not null default now(),
+        applied_by text not null
+      )`,
+    );
+    const first = loadPartyMigrations()[0];
+    await migrator.query(
+      readFileSync(new URL("../migrations/0001_init.up.sql", import.meta.url), "utf8"),
+    );
+    await migrator.query(
+      `insert into party.schema_migrations (version, name, checksum, applied_by)
+       values ($1, $2, $3, $4)`,
+      [first.version, first.name, first.checksum, "previous-release"],
+    );
+    await admin.query(
+      `insert into party.party (company_id, id, kind, name, tax_id_type, tax_id_value, addresses, roles)
+       values ('company-a', 'old-1', 'person', 'ÁLVARO Muñoz', 'CI', '12345672',
+         '[{"line1":"Av. 18 de Julio 1234","city":"Montevideo","country":"UY","isPrimary":true}]'::jsonb,
+         '["customer"]'::jsonb)`,
+    );
+
+    assert.deepEqual((await runPartyMigrations(migrator)).applied, ["0002", "0003"]);
+
+    const rows = await admin.query(
+      "select name, name_folded, revision from party.party where id = 'old-1'",
+    );
+    assert.deepEqual(rows.rows, [
+      { name: "ÁLVARO Muñoz", name_folded: "alvaro munoz", revision: 1 },
+    ]);
+    const owner = await admin.query(
+      "select tableowner from pg_tables where schemaname = 'party' and tablename = 'party'",
+    );
+    assert.equal(owner.rows[0].tableowner, "party_migrator");
+  } finally {
+    await migrator.end();
     await admin.end();
   }
 });

@@ -91,7 +91,10 @@ documentos.
   índice `(company_id, name_folded)` (cubre igualdad y prefijos; la búsqueda por subcadena con `strpos`
   no lo aprovecha, evaluar `pg_trgm` si el volumen lo justifica), `addresses` y `roles` como `jsonb`.
 - Migraciones publicadas inmutables: `0001_init`, `0002_add_revision` y `0003_add_name_folded` (cada
-  una con `up`/`down`). Un cambio posterior de schema va en una migración nueva.
+  una con `up`/`down`). Un cambio posterior de schema va en una migración nueva. La `0003` suspende
+  `FORCE ROW LEVEL SECURITY` dentro de su transacción solo durante el backfill de `name_folded` y la
+  restaura antes de `SET NOT NULL`, para que un rol dueño sin `BYPASSRLS` pueda migrar con datos
+  existentes (cubierto por un test con dueño no privilegiado).
 - RLS `ENABLE` + `FORCE` con política `tenant_isolation` (`USING` y `WITH CHECK` contra
   `current_setting('app.company_id', true)`).
 - `PostgresPartyRepository(pool, { companyId })`: el pool se comparte; cada método abre una
