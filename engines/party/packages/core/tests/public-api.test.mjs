@@ -16,5 +16,6 @@ test("API: the package root exposes the published domain and application surface
     "PartyError",
     "PartyId",
     "PartyQueries",
+    "foldPartyName",
   ]);
 });

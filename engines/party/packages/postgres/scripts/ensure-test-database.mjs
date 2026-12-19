@@ -1,17 +1,20 @@
 import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Pool } from "pg";
 
 const HOST = "127.0.0.1";
 
 /**
  * Base desechable para los tests del adaptador.
  *
- * Con `PARTY_TEST_DATABASE_URL` definida se usa esa base (el runner no la crea ni la borra). Sin
- * ella se levanta un cluster descartable en `tmpdir` con un puerto libre, para que los tests nunca
- * tomen la conexion `DATABASE_URL` de produccion ni compartan datos con otra base.
+ * - Con `PARTY_TEST_DATABASE_URL` se usa solo como servidor administrativo: se crea una base
+ *   temporal unica para esta corrida y se borra al terminar; los tests nunca tocan la base indicada.
+ * - Sin ella se levanta un cluster descartable en `tmpdir` con un puerto libre.
+ * - En ambos casos la conexion de tests es una base temporal `party_test_<hex>`.
  */
 export async function ensureTestDatabase() {
   if (process.env.NODE_ENV === "production") {
@@ -20,7 +23,7 @@ export async function ensureTestDatabase() {
 
   const explicit = process.env.PARTY_TEST_DATABASE_URL;
   if (typeof explicit === "string" && explicit.length > 0) {
-    return { url: explicit, dispose() {} };
+    return temporaryDatabaseOn(explicit);
   }
 
   const data = mkdtempSync(join(tmpdir(), "party-pg-"));
@@ -43,9 +46,11 @@ export async function ensureTestDatabase() {
     started = true;
     waitUntilReady(port);
 
+    const temporary = await temporaryDatabaseOn(`postgres://postgres@${HOST}:${port}/postgres`);
     return {
-      url: `postgres://postgres@${HOST}:${port}/postgres`,
-      dispose() {
+      url: temporary.url,
+      async dispose() {
+        await temporary.dispose();
         if (started) {
           spawnSync("pg_ctl", ["-D", data, "-m", "immediate", "-w", "stop"], { stdio: "ignore" });
         }
@@ -61,6 +66,40 @@ export async function ensureTestDatabase() {
     rmSync(log, { force: true });
     throw error;
   }
+}
+
+async function temporaryDatabaseOn(serverUrl) {
+  const parsed = new URL(serverUrl);
+  if (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:") {
+    throw new Error("PARTY_TEST_DATABASE_URL must be a postgres URL");
+  }
+
+  const name = `party_test_${randomBytes(8).toString("hex")}`;
+  const admin = new Pool({ connectionString: serverUrl });
+  try {
+    await admin.query(`create database ${name}`);
+  } catch (error) {
+    await admin.end();
+    throw error;
+  }
+
+  const testUrl = new URL(serverUrl);
+  testUrl.pathname = `/${name}`;
+
+  return {
+    url: testUrl.toString(),
+    async dispose() {
+      try {
+        await admin.query(
+          "select pg_terminate_backend(pid) from pg_stat_activity where datname = $1 and pid <> pg_backend_pid()",
+          [name],
+        );
+        await admin.query(`drop database if exists ${name}`);
+      } finally {
+        await admin.end();
+      }
+    },
+  };
 }
 
 function freePort() {

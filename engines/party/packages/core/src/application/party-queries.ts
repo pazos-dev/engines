@@ -8,7 +8,7 @@ import {
 } from "../domain/index.js";
 import { decodePartyCursor, encodePartyCursor } from "./cursor.js";
 import { PartyApplicationError } from "./errors.js";
-import type { PartyRepository } from "./ports.js";
+import type { PartyRepository, PartyState } from "./ports.js";
 
 export interface SearchPartiesInput {
   readonly name?: string;
@@ -35,11 +35,11 @@ export class PartyQueries {
     this.#repository = repository;
   }
 
-  async byId(id: PartyId | string): Promise<Party> {
+  async byId(id: PartyId | string): Promise<PartyState> {
     const partyId = toId(id);
-    const found = await this.#repository.findById(partyId);
-    if (found === null) throw PartyApplicationError.notFound(partyId.value);
-    return found;
+    const state = await this.#repository.stateOf(partyId);
+    if (state === null) throw PartyApplicationError.notFound(partyId.value);
+    return state;
   }
 
   async search(input: SearchPartiesInput = {}): Promise<PartySearchResult> {
@@ -100,7 +100,7 @@ export class PartyQueries {
   }
 
   async snapshot(id: PartyId | string): Promise<PartySnapshot> {
-    return (await this.byId(id)).snapshot();
+    return (await this.byId(id)).party.snapshot();
   }
 
   async snapshots(ids: readonly (PartyId | string)[]): Promise<readonly PartySnapshot[]> {

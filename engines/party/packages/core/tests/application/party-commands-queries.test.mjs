@@ -68,8 +68,9 @@ test("PartyCommands: creates an active party and exposes it through queries", as
   assert.equal(created.active, true);
   assert.equal(created.taxId.value, "211003420017");
   assert.deepEqual(created.roles, ["customer", "supplier"]);
-  assert.equal((await queries.byId("party-1")).name, "Ana Pérez");
-  assert.equal((await queries.byId(created.id)).taxCondition, "exento");
+  assert.equal((await queries.byId("party-1")).party.name, "Ana Pérez");
+  assert.equal((await queries.byId(created.id)).party.taxCondition, "exento");
+  assert.equal((await queries.byId("party-1")).revision, 1);
 });
 
 test("PartyCommands: rejects a duplicated fiscal identification in the same company", async () => {
@@ -96,36 +97,41 @@ test("PartyCommands: updates, changes roles and toggles logical deletion", async
     }),
   );
 
-  const updated = await commands.update("party-1", {
-    name: "Ana Pérez López",
-    taxCondition: null,
-    contactEmail: null,
-    contactPhone: "+598 2400 0000",
-    addresses: [address({ city: "Colonia", isPrimary: true })],
-  });
+  const updated = await commands.update(
+    "party-1",
+    {
+      name: "Ana Pérez López",
+      taxCondition: null,
+      contactEmail: null,
+      contactPhone: "+598 2400 0000",
+      addresses: [address({ city: "Colonia", isPrimary: true })],
+    },
+    1,
+  );
 
   assert.equal(updated.name, "Ana Pérez López");
   assert.equal(updated.taxCondition, undefined);
   assert.equal(updated.contactEmail, undefined);
   assert.equal(updated.addresses[0].city, "Colonia");
 
-  const roleChanged = await commands.changeRoles("party-1", ["supplier"]);
+  const roleChanged = await commands.changeRoles("party-1", ["supplier"], 2);
   assert.deepEqual(roleChanged.roles, ["supplier"]);
 
-  const inactive = await commands.deactivate("party-1");
+  const inactive = await commands.deactivate("party-1", 3);
   assert.equal(inactive.active, false);
-  assert.equal((await queries.byId("party-1")).active, false);
-  const active = await commands.activate("party-1");
+  assert.equal((await queries.byId("party-1")).party.active, false);
+  assert.equal((await queries.byId("party-1")).revision, 4);
+  const active = await commands.activate("party-1", 4);
   assert.equal(active.active, true);
 
   await assert.rejects(
-    commands.update("party-1", { taxId: { type: "RUT", value: "211003420017" } }),
+    commands.update("party-1", { taxId: { type: "RUT", value: "211003420017" } }, 5),
     (error) => assertError(error, "PartyTaxIdTakenError", PartyApplicationError),
   );
-  await assert.rejects(commands.changeRoles("party-9", ["customer"]), (error) =>
+  await assert.rejects(commands.changeRoles("party-9", ["customer"], 1), (error) =>
     assertError(error, "PartyNotFoundError", PartyApplicationError),
   );
-  await assert.rejects(commands.changeRoles("party-1", []), (error) =>
+  await assert.rejects(commands.changeRoles("party-1", [], 5), (error) =>
     assertError(error, "InvalidPartyRolesError", PartyError),
   );
   await assert.rejects(queries.byId("party-9"), (error) =>
@@ -153,7 +159,7 @@ test("PartyQueries: searches by name and tax id, paginates with cursor and hides
   await commands.create(
     partyInput({ name: "Acme inactiva", taxId: { type: "RUT", value: "211003420025" } }),
   );
-  await commands.deactivate("party-4");
+  await commands.deactivate("party-4", 1);
 
   const byName = await queries.search({ name: "ACME" });
   assert.deepEqual(
@@ -246,15 +252,23 @@ test("PartyCommands: insert rejects an existing id and update rejects stale revi
 
   const original = await repository.stateOf(created.id);
   assert.equal(original.revision, 1);
-  await commands.update("party-1", { name: "Renamed" });
+  await commands.update("party-1", { name: "Renamed" }, 1);
   const current = await repository.stateOf(PartyId.from("party-1"));
   assert.equal(current.revision, 2);
+
+  // Un formulario que leyo la revision 1 no puede pisar el cambio ya confirmado.
+  await assert.rejects(commands.update("party-1", { name: "Old form" }, 1), (error) =>
+    assertError(error, "PartyStaleError", PartyApplicationError),
+  );
+  assert.equal((await new PartyQueries(repository).byId("party-1")).party.name, "Renamed");
+  await assert.rejects(commands.update("party-1", { name: "No revision" }, 0), (error) =>
+    assertError(error, "InvalidPartyRevisionError", PartyApplicationError),
+  );
 
   await assert.rejects(
     repository.update(original.party.update({ name: "Lost update" }), original.revision),
     (error) => assertError(error, "PartyStaleError", PartyApplicationError),
   );
-  assert.equal((await new PartyQueries(repository).byId("party-1")).name, "Renamed");
 });
 
 test("PartyQueries: snapshots by id and in batch keep order and report missing parties", async () => {

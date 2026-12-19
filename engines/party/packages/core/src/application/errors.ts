@@ -37,4 +37,8 @@ export class PartyApplicationError extends ApplicationError {
   static invalidQuery(message: string): PartyApplicationError {
     return new PartyApplicationError(message, "InvalidPartyQueryError");
   }
+
+  static invalidRevision(message: string): PartyApplicationError {
+    return new PartyApplicationError(message, "InvalidPartyRevisionError");
+  }
 }

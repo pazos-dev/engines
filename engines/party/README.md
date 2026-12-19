@@ -47,12 +47,17 @@ documentos.
     escritor (`PartyStaleError`): actualización optimista, sin sobrescribir cambios ajenos.
 - **`PartyCommands`**: `create`, `update`, `changeRoles`, `activate`, `deactivate`. Recibe un
   `generateId` inyectado por el host; el alta no tiene clave de idempotencia y el reintento se apoya
-  en la unicidad fiscal y la consulta por identificación. Cada mutación lee `stateOf`, construye la
-  nueva entidad y llama a `update` con la revisión leída.
-- **`PartyQueries`**: `byId`, `search` (filtros `name` por subcadena sin distinguir mayúsculas,
-  `taxId` exacto, `role` (`customer` o `supplier`), `includeInactive`, `limit` 1–100 y `cursor` opaco;
-  orden por `id` en orden de punto de código, igual que `collate "C"` en Postgres), `snapshot(id)` y
-  `snapshots(ids)` en lote (mismo orden que la entrada; un id ausente es `PartyNotFoundError`).
+  en la unicidad fiscal y la consulta por identificación. Las mutaciones (`update`, `changeRoles`,
+  `activate`, `deactivate`) reciben `expectedRevision` obligatoria: la lee el consumidor de
+  `queries.byId(id)` (devuelve `{ party, revision }`), y si la revisión guardada no coincide el
+  comando falla con `PartyStaleError` antes de tocar la entidad (protege formularios viejos, no solo
+  carreras entre lectura y escritura). Una revisión inválida es `InvalidPartyRevisionError`.
+- **`PartyQueries`**: `byId` devuelve `{ party, revision }`; `search` (filtros `name` por subcadena
+  sin distinguir mayúsculas ni diacríticos gracias a `foldPartyName` —el mismo plegado en memoria y
+  en `name_folded` de Postgres—, `taxId` exacto, `role` (`customer` o `supplier`), `includeInactive`,
+  `limit` 1–100 y `cursor` opaco; orden por `id` en orden de punto de código, igual que
+  `collate "C"` en Postgres), `snapshot(id)` y `snapshots(ids)` en lote (mismo orden que la entrada;
+  un id ausente es `PartyNotFoundError`).
 
 ## Errores
 
@@ -69,6 +74,7 @@ documentos.
 | `PartyTaxIdTakenError` | identificación fiscal duplicada en la empresa (incluye inactivas) |
 | `InvalidPartyCursorError` | cursor de paginación mal formado |
 | `InvalidPartyQueryError` | `limit` o filtros de búsqueda inválidos |
+| `InvalidPartyRevisionError` | `expectedRevision` no es un entero positivo |
 | `InvalidCompanyScopeError` | el adaptador Postgres se construye sin `companyId` |
 | `PartyMigrationError` | migración con nombre inválido, aplicada modificada o ausente |
 | `InvalidPartyRowError` | una fila persistida no se puede reconstruir como `Party` |
@@ -81,8 +87,11 @@ documentos.
   transacción por migración. `rollbackLastPartyMigration(pool)` revierte la última (desarrollo/tests).
 - `party.party`: `company_id text not null`, PK `(company_id, id)`, único
   `party_tax_id_unique (company_id, tax_id_type, tax_id_value)`, `revision integer not null default 1`,
-  índice `(company_id, lower(name))` (cubre igualdad y prefijos; la búsqueda por subcadena con `strpos`
+  `name_folded text not null` (plegado por `foldPartyName`; backfill Latin-1 en la migración `0003`),
+  índice `(company_id, name_folded)` (cubre igualdad y prefijos; la búsqueda por subcadena con `strpos`
   no lo aprovecha, evaluar `pg_trgm` si el volumen lo justifica), `addresses` y `roles` como `jsonb`.
+- Migraciones publicadas inmutables: `0001_init`, `0002_add_revision` y `0003_add_name_folded` (cada
+  una con `up`/`down`). Un cambio posterior de schema va en una migración nueva.
 - RLS `ENABLE` + `FORCE` con política `tenant_isolation` (`USING` y `WITH CHECK` contra
   `current_setting('app.company_id', true)`).
 - `PostgresPartyRepository(pool, { companyId })`: el pool se comparte; cada método abre una
@@ -115,13 +124,17 @@ pnpm lint           # oxlint
 pnpm format:check   # prettier
 ```
 
-Los tests de Postgres usan `PARTY_TEST_DATABASE_URL` solo si se define explícitamente; nunca leen
-`DATABASE_URL` ni otra conexión de la aplicación. `scripts/run-tests.mjs` levanta un cluster
-Postgres descartable en `tmpdir` con un puerto libre, corre la suite contra él y lo apaga y borra al
-terminar; con `NODE_ENV=production` el runner se niega a arrancar. Cada archivo parte el schema
-`party` desde cero con las mismas migraciones del paquete, crea el rol `party_app` y prueba con ese
-rol real la paridad con memoria, la unicidad concurrente, las revisiones optimistas, la transacción
-compartida y el aislamiento RLS.
+Los tests de Postgres nunca leen `DATABASE_URL` ni otra conexión de la aplicación. Sin
+`PARTY_TEST_DATABASE_URL`, `scripts/run-tests.mjs` levanta un cluster Postgres descartable en
+`tmpdir` con un puerto libre y lo apaga y borra al terminar. Si `PARTY_TEST_DATABASE_URL` está
+definida, se usa solo como servidor administrativo: el runner crea una base temporal única
+`party_test_<hex>`, corre los tests contra ella y la borra al final; la base apuntada no se toca, y
+`tests/support/database.mjs` rechaza cualquier URL que no sea una base `party_test_*` creada así.
+Con `NODE_ENV=production` el runner se niega a arrancar. Cada archivo parte el schema `party` desde
+cero con las mismas migraciones del paquete, crea el rol `party_app` y prueba con ese rol real la
+paridad con memoria (incluidos nombres acentuados), la unicidad concurrente, las revisiones
+optimistas (también dos actualizaciones simultáneas), migradores concurrentes, el upgrade con datos,
+la transacción compartida y el aislamiento RLS.
 
 ## Plan y especificaciones
 

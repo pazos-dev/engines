@@ -73,12 +73,16 @@ async function scenario(repository) {
     }),
   );
 
-  const updated = await commands.update("party-1", {
-    name: "Acme Uruguay S.A.",
-    taxCondition: null,
-    contactPhone: "+598 2400 0000",
-  });
-  const inactive = await commands.deactivate("party-2");
+  const updated = await commands.update(
+    "party-1",
+    {
+      name: "Acme Uruguay S.A.",
+      taxCondition: null,
+      contactPhone: "+598 2400 0000",
+    },
+    1,
+  );
+  const inactive = await commands.deactivate("party-2", 1);
 
   const byName = await queries.search({ name: "acme", includeInactive: true });
   const byTaxId = await queries.search({ taxId: { type: "CI", value: "1.111.111-1" } });
@@ -91,7 +95,7 @@ async function scenario(repository) {
     cursor: firstPage.nextCursor,
   });
   const snapshots = await queries.snapshots(["party-3", "party-1"]);
-  const state = await repository.stateOf((await queries.byId("party-1")).id);
+  const state = await repository.stateOf((await queries.byId("party-1")).party.id);
 
   const duplicateIdError = await failureName(() =>
     repository.insert(
@@ -100,6 +104,9 @@ async function scenario(repository) {
   );
   const staleRevisionError = await failureName(() =>
     repository.update(state.party.withActive(false), state.revision - 1),
+  );
+  const staleFormError = await failureName(() =>
+    commands.update("party-1", { name: "Old form" }, state.revision - 1),
   );
 
   let duplicateName = null;
@@ -124,6 +131,7 @@ async function scenario(repository) {
     duplicateName,
     duplicateIdError,
     staleRevisionError,
+    staleFormError,
   };
 }
 
@@ -210,6 +218,77 @@ test("repository: cursor order matches the memory adapter for case and non-ASCII
   });
 });
 
+test("repository: two simultaneous updates with the same expected revision let one win", async () => {
+  await withDatabase(async (_admin, app) => {
+    const repository = new PostgresPartyRepository(app, { companyId: "company-a" });
+    const commands = new PartyCommands(repository, { generateId: () => "race-update" });
+    const queries = new PartyQueries(repository);
+
+    await commands.create(partyInput({ name: "Original" }));
+    const { revision } = await queries.byId("race-update");
+    const results = await Promise.allSettled([
+      commands.update("race-update", { name: "Writer A" }, revision),
+      commands.update("race-update", { name: "Writer B" }, revision),
+    ]);
+
+    const fulfilled = results.filter((result) => result.status === "fulfilled");
+    const rejected = results.filter((result) => result.status === "rejected");
+    assert.equal(fulfilled.length, 1);
+    assert.equal(rejected.length, 1);
+    assert.equal(rejected[0].reason.name, "PartyStaleError");
+
+    const state = await queries.byId("race-update");
+    assert.equal(state.revision, revision + 1);
+    assert.equal(state.party.name, fulfilled[0].value.name);
+  });
+});
+
+test("repository: searches accented names like the memory adapter", async () => {
+  const names = ["ÁLVARO", "MUÑOZ", "PÉREZ"];
+  const taxes = ["12345672", "22222222", "11111111"];
+
+  async function found(repository) {
+    let index = 0;
+    const commands = new PartyCommands(repository, {
+      generateId: () => {
+        index += 1;
+        return `party-${index}`;
+      },
+    });
+    const queries = new PartyQueries(repository);
+    for (const [position, name] of names.entries()) {
+      const value = taxes[position];
+      if (value === undefined) throw new Error("test tax sequence exhausted");
+      await commands.create(
+        partyInput({ name, taxId: { type: "CI", value }, roles: ["customer"] }),
+      );
+    }
+
+    const searches = ["alvaro", "ALVARO", "Álvaro", "munoz", "MUÑOZ", "perez", "Pérez"];
+    return Promise.all(
+      searches.map(async (name) =>
+        (await queries.search({ name })).items.map((party) => party.name),
+      ),
+    );
+  }
+
+  await withDatabase(async (_admin, app) => {
+    const memory = await found(new InMemoryPartyRepository());
+    const postgres = await found(new PostgresPartyRepository(app, { companyId: "company-a" }));
+
+    assert.deepEqual(postgres, memory);
+    assert.deepEqual(memory, [
+      ["ÁLVARO"],
+      ["ÁLVARO"],
+      ["ÁLVARO"],
+      ["MUÑOZ"],
+      ["MUÑOZ"],
+      ["PÉREZ"],
+      ["PÉREZ"],
+    ]);
+  });
+});
+
 test("repository: RLS isolates companies on a reused connection, across rollback and with the real role", async () => {
   const admin = poolFor(adminUrl);
   const app = poolFor(appUrl(), { max: 1 });
@@ -234,10 +313,16 @@ test("repository: RLS isolates companies on a reused connection, across rollback
       (await queriesB.search({ includeInactive: true })).items.map((party) => party.name),
       ["Empresa B"],
     );
-    // Alternar empresas sobre la misma conexion del pool no mezcla datos.
-    assert.equal((await queriesA.byId("a-1")).name, "Empresa A");
-    assert.equal((await queriesB.byId("b-1")).name, "Empresa B");
-    assert.equal(await repoA.findById((await queriesB.byId("b-1")).id), null);
+    assert.equal((await queriesA.byId("a-1")).party.name, "Empresa A");
+    assert.equal((await queriesB.byId("b-1")).party.name, "Empresa B");
+    assert.equal(await repoA.findById((await queriesB.byId("b-1")).party.id), null);
+
+    // Un comando de la empresa A no puede actualizar un tercero de la empresa B.
+    await assert.rejects(commandsA.update("b-1", { name: "Hacked" }, 1), (error) => {
+      assert.equal(error.name, "PartyNotFoundError");
+      return true;
+    });
+    assert.equal((await queriesB.byId("b-1")).party.name, "Empresa B");
 
     // Si la transaccion hace rollback con el ambito fijado, la conexion vuelve al pool sin residuo.
     const client = await app.connect();
@@ -323,7 +408,7 @@ test("repository: shared transaction mode joins the host unit of work", async ()
       const queries = new PartyQueries(repository);
 
       await commands.create(partyInput({ name: "Transaction Party" }));
-      assert.equal((await queries.byId("tx-1")).name, "Transaction Party");
+      assert.equal((await queries.byId("tx-1")).party.name, "Transaction Party");
       await client.query("rollback");
 
       const outside = new PostgresPartyRepository(app, { companyId: "company-a" });
@@ -338,7 +423,7 @@ test("repository: shared transaction mode joins the host unit of work", async ()
         partyInput({ name: "Committed Party", taxId: { type: "CI", value: "11111111" } }),
       );
       await client.query("commit");
-      assert.equal((await new PartyQueries(outside).byId("tx-1")).name, "Committed Party");
+      assert.equal((await new PartyQueries(outside).byId("tx-1")).party.name, "Committed Party");
     } finally {
       client.release();
     }

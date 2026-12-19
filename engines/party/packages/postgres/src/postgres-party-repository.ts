@@ -4,6 +4,7 @@ import {
   Party,
   PartyApplicationError,
   PartyId,
+  foldPartyName,
   type PartyKind,
   type PartyPage,
   type PartyRepository,
@@ -84,9 +85,9 @@ export class PostgresPartyRepository implements PartyRepository {
     await this.#withCompany(async (client) => {
       try {
         await client.query(
-          `insert into party.party (${COLUMNS})
-           values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11::jsonb, $12, $13)`,
-          this.#params(party),
+          `insert into party.party (${COLUMNS}, name_folded)
+           values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11::jsonb, $12, $13, $14)`,
+          [...this.#params(party), foldPartyName(party.name)],
         );
       } catch (error) {
         throw this.#translate(error, party.id.value);
@@ -110,8 +111,9 @@ export class PostgresPartyRepository implements PartyRepository {
                   roles = $10::jsonb,
                   default_price_list_id = $11,
                   active = $12,
+                  name_folded = $13,
                   revision = revision + 1
-            where id = $1 and revision = $13`,
+            where id = $1 and revision = $14`,
           [
             party.id.value,
             party.kind,
@@ -125,6 +127,7 @@ export class PostgresPartyRepository implements PartyRepository {
             JSON.stringify(party.roles),
             party.defaultPriceListId ?? null,
             party.active,
+            foldPartyName(party.name),
             expectedRevision,
           ],
         );
@@ -191,8 +194,8 @@ export class PostgresPartyRepository implements PartyRepository {
 
       if (!(query.includeInactive ?? false)) conditions.push("active");
       if (query.name !== undefined) {
-        values.push(query.name.toLowerCase());
-        conditions.push(`strpos(lower(name), $${values.length}) > 0`);
+        values.push(foldPartyName(query.name));
+        conditions.push(`strpos(name_folded, $${values.length}) > 0`);
       }
       if (query.taxId !== undefined) {
         values.push(query.taxId.type, query.taxId.value);

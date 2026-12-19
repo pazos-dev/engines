@@ -28,6 +28,6 @@ if (files.length === 0) {
     if (result.error) throw result.error;
     process.exitCode = result.status ?? 1;
   } finally {
-    database.dispose();
+    await database.dispose();
   }
 }

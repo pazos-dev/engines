@@ -1,4 +1,5 @@
 export { DomainError, PartyError } from "./errors.js";
+export { foldPartyName } from "./name-fold.js";
 export { FiscalAddress, type FiscalAddressJSON } from "./fiscal-address.js";
 export {
   FiscalIdentification,

@@ -87,12 +87,16 @@ export class PartyCommands {
     return party;
   }
 
-  async update(id: PartyId | string, input: UpdatePartyInput): Promise<Party> {
+  async update(
+    id: PartyId | string,
+    input: UpdatePartyInput,
+    expectedRevision: number,
+  ): Promise<Party> {
     if (typeof input !== "object" || input === null) {
       throw PartyError.invalidParty("update party input must be an object");
     }
 
-    const state = await this.#stateOf(id);
+    const state = await this.#stateFor(id, expectedRevision);
     const patch: PartyPatch = {
       ...(input.kind !== undefined ? { kind: input.kind } : {}),
       ...(input.name !== undefined ? { name: input.name } : {}),
@@ -111,26 +115,43 @@ export class PartyCommands {
     return updated;
   }
 
-  async changeRoles(id: PartyId | string, roles: readonly PartyRole[]): Promise<Party> {
-    const state = await this.#stateOf(id);
+  async changeRoles(
+    id: PartyId | string,
+    roles: readonly PartyRole[],
+    expectedRevision: number,
+  ): Promise<Party> {
+    const state = await this.#stateFor(id, expectedRevision);
     const updated = state.party.withRoles(roles);
     await this.#repository.update(updated, state.revision);
     return updated;
   }
 
-  async activate(id: PartyId | string): Promise<Party> {
-    return this.#setActive(id, true);
+  async activate(id: PartyId | string, expectedRevision: number): Promise<Party> {
+    return this.#setActive(id, true, expectedRevision);
   }
 
-  async deactivate(id: PartyId | string): Promise<Party> {
-    return this.#setActive(id, false);
+  async deactivate(id: PartyId | string, expectedRevision: number): Promise<Party> {
+    return this.#setActive(id, false, expectedRevision);
   }
 
-  async #setActive(id: PartyId | string, active: boolean): Promise<Party> {
-    const state = await this.#stateOf(id);
+  async #setActive(
+    id: PartyId | string,
+    active: boolean,
+    expectedRevision: number,
+  ): Promise<Party> {
+    const state = await this.#stateFor(id, expectedRevision);
     const updated = state.party.withActive(active);
     await this.#repository.update(updated, state.revision);
     return updated;
+  }
+
+  async #stateFor(id: PartyId | string, expectedRevision: number): Promise<PartyState> {
+    const revision = requireRevision(expectedRevision);
+    const state = await this.#stateOf(id);
+    if (state.revision !== revision) {
+      throw PartyApplicationError.staleRevision(state.party.id.value, revision);
+    }
+    return state;
   }
 
   async #stateOf(id: PartyId | string): Promise<PartyState> {
@@ -143,6 +164,15 @@ export class PartyCommands {
 
 function toId(value: PartyId | string): PartyId {
   return value instanceof PartyId ? value : PartyId.from(value);
+}
+
+function requireRevision(value: unknown): number {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1) {
+    throw PartyApplicationError.invalidRevision(
+      `expectedRevision must be a positive integer, received ${String(value)}`,
+    );
+  }
+  return value;
 }
 
 function toAddresses(value: unknown): readonly FiscalAddress[] {

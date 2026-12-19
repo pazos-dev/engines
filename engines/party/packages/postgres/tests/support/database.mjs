@@ -8,6 +8,12 @@ if (typeof testUrl !== "string" || testUrl.length === 0) {
       "`pnpm test` (it bootstraps a throwaway cluster when the variable is unset)",
   );
 }
+if (!/^\/party_test_[0-9a-f]{16}$/.test(new URL(testUrl).pathname)) {
+  throw new Error(
+    "tests only run against the temporary party_test_* database created by `pnpm test`; " +
+      "do not point PARTY_TEST_DATABASE_URL at a shared or production database",
+  );
+}
 
 export const adminUrl = testUrl;
 

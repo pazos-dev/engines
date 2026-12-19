@@ -140,3 +140,12 @@ Ninguno. Cerrados con el dueño el 2026-12-18 (ver `## Log`, L2).
   asignado (p. ej. `ZZ`); P6 `PostgresPartyRepository.onTransaction(client, scope)` para unirse a la
   transacción compartida del host. Además: orden de cursor por punto de código (`collate "C"`),
   `rollbackLastPartyMigration` seguro sin migraciones y comentario sobre índice/`pg_trgm`.
+- **L4** — Segunda revisión del dueño de la PR #74 (2026-12-18): P1 `PartyQueries.byId` devuelve
+  `{ party, revision }` y los comandos exigen `expectedRevision` (falla `PartyStaleError` si no
+  coincide; un formulario viejo no pisa cambios, `InvalidPartyRevisionError` para revisión inválida);
+  P2 `foldPartyName` pliega diacríticos y mayúsculas en ambos adaptadores y Postgres guarda
+  `name_folded` (migración `0003_add_name_folded`, backfill Latin-1) con pruebas de paridad con
+  `ÁLVARO`, `MUÑOZ` y `PÉREZ`; P3 incluso con `PARTY_TEST_DATABASE_URL` el runner crea una base
+  temporal `party_test_*` y solo la usa para los tests (el soporte rechaza URLs ajenas); P4 tests de
+  dos actualizaciones simultáneas, dos migradores concurrentes, update entre empresas denegado y
+  upgrade desde `0001` con filas existentes verificando datos, revisión y nombre plegado.

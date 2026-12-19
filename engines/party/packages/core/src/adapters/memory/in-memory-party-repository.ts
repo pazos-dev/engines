@@ -1,3 +1,4 @@
+import { foldPartyName } from "../../domain/index.js";
 import type { Party, PartyId } from "../../domain/index.js";
 import { PartyApplicationError } from "../../application/errors.js";
 import type {
@@ -53,11 +54,11 @@ export class InMemoryPartyRepository implements PartyRepository {
   }
 
   async search(query: PartySearchQuery): Promise<PartyPage> {
-    const needle = query.name?.toLowerCase();
+    const needle = query.name === undefined ? undefined : foldPartyName(query.name);
     const items = [...this.#stored.values()]
       .map((stored) => stored.party)
       .filter((party) => (query.includeInactive ?? false) || party.active)
-      .filter((party) => needle === undefined || party.name.toLowerCase().includes(needle))
+      .filter((party) => needle === undefined || foldPartyName(party.name).includes(needle))
       .filter((party) => query.taxId === undefined || party.taxId.equals(query.taxId))
       .filter((party) => query.role === undefined || party.hasRole(query.role))
       .filter((party) => query.cursor === undefined || compareIds(party.id, query.cursor) > 0)

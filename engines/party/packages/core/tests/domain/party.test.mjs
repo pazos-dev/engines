@@ -7,6 +7,7 @@ import {
   Party,
   PartyError,
   PartyId,
+  foldPartyName,
 } from "../../dist/index.js";
 
 function ci(value = "12345672") {
@@ -59,6 +60,12 @@ test("FiscalIdentification: normalizes separators and accepts valid RUT and CI",
   assert.equal(ciId.equals(FiscalIdentification.fromJSON({ type: "ci", value: "12345672" })), true);
   assert.equal(Object.isFrozen(ciId), true);
   assert.equal(Object.isFrozen(ciId.toJSON()), true);
+});
+
+test("foldPartyName: lowercases and strips diacritics for search", () => {
+  assert.equal(foldPartyName("  ÁLVARO Muñoz Pérez "), "alvaro munoz perez");
+  assert.equal(foldPartyName("A\u0301lvaro"), "alvaro");
+  assert.equal(foldPartyName("Acme S.A."), "acme s.a.");
 });
 
 test("FiscalIdentification: rejects bad check digits, formats and types", () => {
