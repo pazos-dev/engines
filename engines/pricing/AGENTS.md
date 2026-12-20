@@ -6,8 +6,7 @@ plan de la tarea vive en `engines/pricing/odd/tasks/pricing.md`.
 
 ## Engineering standard
 
-Aplica `docs/engineering-standard.md` de la raíz y la skill de ingeniería pragmática del motor
-(`.agents/skills/pragmatic-engineering/SKILL.md`). Donde el estándar y este archivo difieran, manda
+Aplica `docs/engineering-standard.md` de la raíz. Donde el estándar y este archivo difieran, manda
 el estándar de la raíz.
 
 En resumen:

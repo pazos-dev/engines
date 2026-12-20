@@ -1,5 +1,12 @@
 # Precios de lista
 
+> **Plan superado (T4.5).** Este borrador quedó reemplazado por el plan vigente del motor de
+> precios: [`engines/pricing/odd/tasks/pricing.md`](../../engines/pricing/odd/tasks/pricing.md).
+> El sujeto pasó a `sellableId` opaco (sin herencia artículo→variante), el dueño es el motor
+> `engines/pricing` y no el catálogo, y la implementación vive en `engines/pricing/packages/`.
+> Se conserva este texto como historial del destino original y de sus decisiones; no se implementa
+> su S1 de herencia ni sus tasks.
+
 > **Dueño: facturación, no el catálogo.** Decisión del dueño: el precio es una entidad propia y no le
 > corresponde al catálogo. Este plan se movió de `engines/catalog` a `odd/tasks`; sigue como
 > borrador y se relee contra ese dueño antes de implementarlo. Las menciones a `catalog`, `Article`
