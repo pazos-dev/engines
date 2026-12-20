@@ -30,6 +30,11 @@ export interface LogoutResult {
  * request. Cerrar dos veces no es un exito silencioso: la segunda vez la sesion ya no esta viva y el
  * caso de uso lo dice, porque "cerre algo que ya estaba cerrado" no es el hecho que ocurrio.
  *
+ * La sesion se resuelve una sola vez, antes del lock, y adentro del lock se revoca por su id con
+ * ese mismo instante. Un refresh concurrente rota el `token_hash` de la misma sesion —mismo id,
+ * misma cadena— sin tomar el lock del usuario; si el cierre releyera por el hash viejo adentro del
+ * lock, encontraria la fila rotada como ausente y fallaria aunque la sesion siguiera viva.
+ *
  * No mira el estado del usuario a proposito: cerrar sesion tiene que funcionar incluso para una
  * cuenta suspendida, que es justo a la que queremos ver salir.
  *
@@ -52,8 +57,9 @@ export class Logout {
     audit: AuditWriter | undefined,
     unitOfWork: UserUnitOfWork,
   ): Promise<LogoutResult> {
-    const apply = async (): Promise<LogoutResult> => {
-      const { session, now } = await requireLiveSession(sessions, tokens, clock, input.token);
+    const { session, now } = await requireLiveSession(sessions, tokens, clock, input.token);
+
+    return unitOfWork.runLocked(session.userId, async () => {
       const revoked = session.revoke(now);
 
       if (!(await sessions.revoke(session.id, now))) {
@@ -83,10 +89,6 @@ export class Logout {
           }),
         ),
       };
-    };
-
-    const preview = await requireLiveSession(sessions, tokens, clock, input.token);
-
-    return unitOfWork.runLocked(preview.session.userId, apply);
+    });
   }
 }

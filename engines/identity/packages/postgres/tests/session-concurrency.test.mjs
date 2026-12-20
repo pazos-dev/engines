@@ -144,6 +144,97 @@ integrationTest("a refresh racing a logout leaves the session revoked", async ()
   });
 });
 
+integrationTest(
+  "logout revokes the live session after a refresh already committed a new token",
+  async () => {
+    await withAdapterDatabase(async ({ pool }) => {
+      const { adapter, user, raw, session } = await seedLiveSession(pool);
+      const previewRead = deferred();
+      const refreshCommitted = deferred();
+      let logoutReads = 0;
+
+      // Fuerza el orden: el preview de Logout lee la fila vieja y espera a que Refresh rote y
+      // confirme; recien entonces Logout entra a su bloqueo. Con la relectura por hash viejo
+      // adentro del lock, esa segunda busqueda ya no encuentra la fila.
+      const logoutSessions = wrapSessions(adapter.sessions, {
+        async findByTokenHash(tokenHash) {
+          const found = await adapter.sessions.findByTokenHash(tokenHash);
+          logoutReads += 1;
+
+          if (logoutReads === 1) {
+            previewRead.resolve();
+            await refreshCommitted.promise;
+          }
+
+          return found;
+        },
+      });
+      const refreshSessions = wrapSessions(adapter.sessions, {
+        async rotate(previousTokenHash, rotated) {
+          const stored = await adapter.sessions.rotate(previousTokenHash, rotated);
+          refreshCommitted.resolve();
+          return stored;
+        },
+      });
+
+      const logoutSettled = Logout.execute(
+        logoutSessions,
+        adapter.tokens,
+        fixedClock(at(1000)),
+        { token: raw },
+        undefined,
+        adapter.userWork,
+      ).then(
+        (value) => ({ status: "fulfilled", value }),
+        (reason) => ({ status: "rejected", reason }),
+      );
+      await previewRead.promise;
+
+      const refreshResult = await Refresh.execute(
+        refreshSessions,
+        adapter.users,
+        adapter.tokens,
+        fixedClock(at(1000)),
+        { token: raw },
+      );
+      const rotatedHash = await adapter.tokens.hash(refreshResult.token);
+      const logoutOutcome = await logoutSettled;
+
+      assert.equal(
+        logoutOutcome.status,
+        "fulfilled",
+        "la revocacion por id siempre encuentra la fila viva",
+      );
+
+      const logoutResult = logoutOutcome.value;
+      assert.equal(logoutResult.session.id, session.id.value);
+      assert.equal(logoutResult.session.status, "revoked");
+      assert.equal(logoutResult.session.revokedAt, at(1000).toISOString());
+      assert.deepEqual(
+        logoutResult.events.map((event) => event.type),
+        ["SessionRevoked"],
+      );
+
+      const { rows } = await pool.query(
+        `select id, company_id, token_hash, revoked_at, closed_at
+           from session
+          where user_id = $1`,
+        [user.id],
+      );
+
+      assert.equal(rows.length, 1, "logout no crea filas de sesion");
+      assert.equal(rows[0].id, session.id.value);
+      assert.equal(rows[0].company_id, session.companyId.value);
+      assert.equal(rows[0].token_hash, rotatedHash);
+      assert.equal(rows[0].revoked_at?.getTime(), at(1000).getTime());
+      assert.equal(rows[0].closed_at, null);
+      assert.notEqual(await adapter.sessions.findByTokenHash(rotatedHash), null);
+      assert.deepEqual(await adapter.sessions.listActiveByUser(userIdOf(user.id), at(2000)), []);
+      assert.equal(await adapter.sessions.findActiveByUser(userIdOf(user.id), at(2000)), null);
+    });
+  },
+);
+
 integrationTest("rotating a revoked session is refused and leaves it revoked", async () => {
   await withAdapterDatabase(async ({ pool }) => {
     const { adapter, tokenHash, session } = await seedLiveSession(pool);
