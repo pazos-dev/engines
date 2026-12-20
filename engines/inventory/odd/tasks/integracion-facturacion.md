@@ -147,3 +147,12 @@ Ninguno. Los tres puntos se cerraron el 2026-12-20 en `## Decisiones de la sesi�
   descuento); corrección acotada de 199 líneas de diff amendeada en el mismo commit y validada por el
   validador dirigido; revisión aprobada y ack quemado (`gentle-ai.review-acknowledged/v1`).
   Advisories informativas: R1-001, R2-001..R2-004, R4-003 (no bloquean).
+- **L5** — 2026-12-20 · T6.3 hecha en commit 098e23e (`feat(inventory): verify shared transaction with
+  billing flow`): prueba de integración en `packages/postgres/tests/shared-transaction.test.mjs`
+  (281 líneas, solo tests; sin cambios de producción ni huecos de adaptador) con 4 casos — reserva,
+  confirmación, marcador de emisión y movimiento de salida en una sola `session.transaction` (vía
+  `InventoryDb.fromSession`), rollback tras fallo de emisión que libera todo, reintento tras commit
+  sin duplicar movimiento ni stock, y entrega parcial que deja la reserva `confirmed` con restante.
+  Verificación observada: inventory `pnpm check` (core 540/540, postgres 258/258) y gates de la raíz
+  verdes. Assess nativo: tier `medium`, 281 líneas, `reviewDue: false` (`under_budget`), sin verifier
+  independiente.

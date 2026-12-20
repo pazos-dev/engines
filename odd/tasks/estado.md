@@ -32,7 +32,7 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` hecho · `[!]` bloqueado.
 ## Próximo paso
 
 - **T6** · Inventory — `engines/inventory/odd/tasks/integracion-facturacion.md` · Issue [#62](https://github.com/pazos-dev/engines/issues/62) (Fase 3).
-  Fase 2 completa: T3 Party y T4 Pricing hechas (T4.5 · 2026-12-19 · commit 7bee5e4). Sigue T6, que depende de T2 (cumplido); Billing depende de T6. T6.1 hecha (verificación de RLS/migraciones, commit b2adce7); T6.2 hecha (commit 44c5336, revisión nativa aprobada); T6.3 en curso 2026-12-20.
+  Fase 2 completa: T3 Party y T4 Pricing hechas (T4.5 · 2026-12-19 · commit 7bee5e4). Sigue T6, que depende de T2 (cumplido); Billing depende de T6. T6.1 hecha (verificación de RLS/migraciones, commit b2adce7); T6.2 hecha (commit 44c5336, revisión nativa aprobada); T6.3 hecha (commit 098e23e, prueba de transacción compartida, assess medium no due); T6.4 en curso 2026-12-20.
 
 ## Orden por fases
 
@@ -119,8 +119,8 @@ T3/T4) · Spec S6 · depende de: T2 · Abiertos: ninguno.
 
 - [~] **T6.1** · `fix(inventory): force row level security and version schema` — RLS `FORCE` con `USING` y `WITH CHECK`, rol de app sin `BYPASSRLS`, migraciones `up`/`down` del schema, tests de aislamiento y de schema desde cero. — hecho 2026-12-20 · commit b2adce7
 - [x] **T6.2** · `feat(inventory): tie reservations to demand references` — reserva por `reference` opaca, confirmación/consumo/liberación idempotentes, errores nombrados y barrido de vencidas respetando referencias confirmadas; tests de concurrencia de la última unidad y consumo repetido. — hecho 2026-12-20 · commit 44c5336
-- [~] **T6.3** · `feat(inventory): verify shared transaction with billing flow` — prueba de integración del patrón de transacción compartida (reserva + emisión en la misma unidad de trabajo, rollback libera, reintento no duplica) y ajustes mínimos del adaptador si hacen falta. — en curso 2026-12-20
-- [ ] **T6.4** · `docs(inventory): document reservation contract for billing` — README con contrato de reservas/consumo por referencia, semántica del barrido, errores y requisitos de migración/RLS; verificación final de gates y suite existente verde.
+- [x] **T6.3** · `feat(inventory): verify shared transaction with billing flow` — prueba de integración del patrón de transacción compartida (reserva + emisión en la misma unidad de trabajo, rollback libera, reintento no duplica) y ajustes mínimos del adaptador si hacen falta. — hecho 2026-12-20 · commit 098e23e
+- [~] **T6.4** · `docs(inventory): document reservation contract for billing` — README con contrato de reservas/consumo por referencia, semántica del barrido, errores y requisitos de migración/RLS; verificación final de gates y suite existente verde. — en curso 2026-12-20
 
 ## T7 · Valuation — `engines/valuation`
 
