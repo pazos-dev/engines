@@ -199,3 +199,10 @@ tstzrange` `[from, to)` con instantes UTC.
   sustituciones concurrentes del mismo precio; evaluar en T4.2/T4.3 si una oferta con `validTo` ya
   fijada puede acortarse para cancelación anticipada (por ahora rige el cierre único desde
   abierta).
+- **L5** — T4.1 hecha (2026-12-19): commit `818acd9` (scaffold de `engines/pricing`: paquetes core y
+  postgres, tsconfigs, barriles, `tests/public-api.test.mjs` y lockfile) y commit `70bf9bc` (links al
+  plan en README de paquetes). Gates observados por el padre: `pnpm check`, `pnpm lint` y
+  `pnpm format:check` verdes. Revisión nativa aprobada y reconocida (`review-ed6844097960da6a`,
+  risk medium, lentes risk+readability); informativas: R2-001 corregida en `70bf9bc` y R2-002
+  (`tsconfig.build.json` redundante) sin cambio. Verificador independiente reportó gap de links
+  corregido y no pudo ejecutar comandos en su sandbox (los gates quedaron observados por el padre).
