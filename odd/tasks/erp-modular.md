@@ -150,11 +150,15 @@ Estas decisiones rigen este plan. Las `D#` citadas sin prefijo pertenecen a
 - **D6** — Factura ≠ entrega. La reserva apunta al documento de demanda (pedido o borrador de venta)
   para sobrevivir entregas parciales; el consumo se hace en la entrega (remito o mostrador), que
   puede coincidir con la emisión. Orders/Deliveries viven dentro de Billing cuando se construyan.
-- **D7** — Pricing: `sellableId` opaco (variante comercial o servicio/variante de servicio); listas,
-  moneda y vigencia `[from, to)` sin solapes por `(empresa, lista, sellableId, moneda)` mediante
-  constraint de exclusión en el adaptador; cambios append-only; resolución determinista por fecha y
-  en lote. El host resuelve el `sellableId` desde el catálogo; Pricing no conoce al catálogo. Se
-  elimina la herencia artículo→variante de `odd/tasks/precios.md`.
+- **D7** — Pricing: `sellableId` opaco (variante comercial o servicio/variante de servicio); listas
+  multi-moneda; `PriceEntry` (`origin: "list" | "manual"`) y `Offer` como entidades separadas, cada
+  una con vigencia `[from, to)` sobre instantes UTC y sin solapes —entradas por `(empresa, lista,
+  sellableId, moneda)` y ofertas por `(empresa, sellableId, moneda)`— mediante constraint de
+  exclusión en el adaptador; cambios append-only con `changePrice` atómico y `validTo` cerrable de
+  forma controlada; `defaultCurrency` configurada por empresa; resolución determinista por instante
+  y en lote con `resolve`/`resolveMany` (lista) y `resolveOffer`/`resolveOffers` (oferta). El host
+  resuelve el `sellableId` desde el catálogo; Pricing no conoce al catálogo. Se elimina la herencia
+  artículo→variante de `odd/tasks/precios.md`.
 - **D8** — Billing reúne ventas y compras con casos de uso e invariantes separados. La venta numera
   con serie propia (tipo de comprobante + punto de venta, número asignado al emitir, no reutilizado).
   La compra no numera con serie propia: registra el comprobante del proveedor (tipo, punto de venta,
@@ -424,27 +428,36 @@ abiertos y log). El plan maestro es el índice de arquitectura y reparto de supe
   `@pazos-dev/pricing-postgres`; reemplaza el borrador `odd/tasks/precios.md`, que se mueve a
   `engines/pricing/odd/tasks/` o se marca como superado con puntero (decisión de D16).
 - **Modelo mínimo**:
-  - `PriceList` (id, nombre, estado) y entrada de precio `PriceEntry` (id, lista, `sellableId` opaco,
-    importe `Money` del kernel, vigencia `[from, to)` con `to` opcional, origen
-    `list | manual | offer`, `supersedesId` opcional). Sin herencia artículo→variante.
-  - Resolución `resolve(listId, sellableId, at)` determinista y `resolveMany` en lote para
-    listados; historial append-only consultable.
-  - Comandos: crear/editar/baja de lista; agregar precio con vigencia; cerrar vigencia; agregar
-    oferta con ventana; no se edita un precio ya publicado, se agrega la versión siguiente.
-- **Invariantes**: sin solapes por `(empresa, lista, sellableId, moneda)` en ningún instante,
-  validado en dominio y garantizado con constraint de exclusión (`btree_gist` o equivalente) en
-  Postgres; importes siempre `Money` del kernel; moneda de la entrada (ver pendiente); un solo
-  precio vigente por consulta; operaciones repetidas con misma clave son idempotentes.
+  - `PriceList` (id, nombre, estado activa/inactiva) con precios multi-moneda.
+  - `PriceEntry` (id, lista, `sellableId` opaco, importe `Money` del kernel con su moneda, vigencia
+    `[from, to)` sobre instantes UTC con `to` opcional, origen `list | manual`, `supersedesId`
+    opcional) y `Offer` como entidad separada (id, `sellableId` opaco, importe `Money`, vigencia
+    `[from, to)` UTC, `supersedesId` opcional), sin `listId`. Sin herencia artículo→variante.
+  - Resolución determinista `resolve(listId, sellableId, at, currency?)` y `resolveMany` en lote;
+    `resolveOffer(sellableId, at, currency?)` y `resolveOffers` con resolución propia, sin competir
+    con la lista; `defaultCurrency` configurada por empresa; historial append-only consultable.
+  - Comandos: crear/renombrar/activar/desactivar lista; agregar precio con vigencia; `changePrice`
+    atómico (cierra la vigencia anterior y publica la nueva en una transacción); cerrar vigencia;
+    agregar oferta con ventana; cerrar vigencia de oferta; `addPrice`/`changePrice`/`addOffer`
+    aceptan clave de idempotencia opcional del host; no se edita el importe de un precio publicado.
+  - Validaciones: importe negativo rechazado, cero permitido; `validTo` posterior a `validFrom`;
+    `supersedesId` de la misma empresa, lista/sellable y moneda; lista inactiva no admite altas ni
+    cambios de precio pero su historial sigue consultable; solo `validTo` puede cerrarse una vez.
+- **Invariantes**: sin solapes por `(empresa, lista, sellableId, moneda)` en entradas ni por
+  `(empresa, sellableId, moneda)` en ofertas, en ningún instante UTC, validado en dominio y
+  garantizado con `EXCLUDE USING gist` (`btree_gist`) en Postgres; importes siempre `Money` del
+  kernel; un solo precio vigente por consulta; operaciones repetidas con misma clave son
+  idempotentes.
 - **Fuera de alcance**: datos de artículo/variante/servicio (Catálogo), reglas por cliente o canal
   (futuro motor de reglas sobre listas), impuestos, conversión de moneda, congelar precio de
   transacción (Billing lo copia como snapshot).
-- **Adaptador Postgres**: schema `pricing`, migraciones, RLS, índice/constraint para resolución por
-  fecha y lote; adaptador en memoria con paridad.
+- **Adaptador Postgres**: schema `pricing`, migraciones, RLS, `tstzrange`/constraint de exclusión,
+  FK compuestas con `company_id` (`price_entries` → `price_lists`, `supersedes_id`), tabla
+  `pricing.idempotency_keys`, índice para resolución por instante y lote; adaptador en memoria con
+  paridad.
 - **Verificación**: tests de límites de ventana (`from` incluyente, `to` excluyente), solapes
-  rechazados también a nivel base bajo concurrencia, resolución por fecha, `resolveMany`, historial
-  append-only; gates completos.
-- **Detalle pendiente**: moneda por lista o por entrada; si las ofertas son un origen de la misma
-  entrada o una entidad aparte; si una lista puede restringir monedas.
+  rechazados también a nivel base bajo concurrencia, resolución por instante, `resolveMany`,
+  `changePrice` atómico, historial append-only; gates completos.
 
 ### T5 · Billing — `engines/billing`
 
