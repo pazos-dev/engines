@@ -2,8 +2,8 @@
 
 Documento de sesión de la tarea T6 del plan maestro `odd/tasks/erp-modular.md`: cambios en
 `engines/inventory` para soportar el flujo reserva→emisión→consumo de Billing y cerrar brechas ya
-relevadas en `docs/engine-fit-system-tech-v2.md` (limitaciones 6 y 9, D13). Estado: abiertos
-cerrados el 2026-12-20 (ver `## Decisiones de la sesión`); listo para T6.1.
+relevadas en `docs/engine-fit-system-tech-v2.md` (limitaciones 6 y 9, D13). Estado: T6 completa
+(T6.1–T6.4 hechas el 2026-12-20); entrega (push/PR) pendiente de decisión del dueño.
 
 ## Cómo retomar
 
@@ -156,3 +156,16 @@ Ninguno. Los tres puntos se cerraron el 2026-12-20 en `## Decisiones de la sesi�
   Verificación observada: inventory `pnpm check` (core 540/540, postgres 258/258) y gates de la raíz
   verdes. Assess nativo: tier `medium`, 281 líneas, `reviewDue: false` (`under_budget`), sin verifier
   independiente.
+- **L6** — 2026-12-20 · T6.4 hecha en commit 151987f (`docs(inventory): document reservation contract
+  for billing`): README de `packages/core` y `packages/postgres` actualizados con el contrato de
+  reservas para Billing — estados y `confirmed`, invariantes de `remainingQuantity`, comandos
+  idempotentes/CAS, consumo parcial, semántica de lector/escritor, catálogo de errores, esquema,
+  migración `003-reservation-confirmed`, requisitos de RLS/rol y transacción compartida con puntero a
+  `tests/shared-transaction.test.mjs`. Estructura verificada en readback (encabezados y términos
+  clave presentes, prosa en español); gates de la raíz verdes (inventory core 540/540, postgres
+  258/258). Assess nativo: riesgo `passive`, `reviewDue: false` (`passive`, solo readback
+  estructural, sin tests). **T6 completa**: T6.1 `b2adce7`, T6.2 `44c5336` (revisión nativa aprobada
+  `review-077bd09f0f2c6e3c`), T6.3 `098e23e`, T6.4 `151987f`. Cortes de slice de la rama
+  `feat/inventory-t6`: T6.1 `b2adce7`/`24a53f5`, T6.2 `44c5336`, cierres documentales
+  `fe83611`/`9c20bc0`, T6.3 `098e23e`, T6.4 `151987f` + cierre. Entrega (push/PR) pendiente de
+  decisión del dueño.
