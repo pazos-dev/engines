@@ -206,3 +206,13 @@ tstzrange` `[from, to)` con instantes UTC.
   risk medium, lentes risk+readability); informativas: R2-001 corregida en `70bf9bc` y R2-002
   (`tsconfig.build.json` redundante) sin cambio. Verificador independiente reportó gap de links
   corregido y no pudo ejecutar comandos en su sandbox (los gates quedaron observados por el padre).
+
+- **L6** — T4.2 hecha (2026-12-19, commit `f5808e3`): dominio en `packages/core/src/domain` con
+  `SellableId`, `PriceList`, `PriceEntry`, `Offer`, vigencia UTC `[from, to)`, cierre controlado de
+  `validTo`, errores nombrados (`INVALID_SELLABLE_ID`, `INVALID_PRICE_LIST`, `PRICE_LIST_INACTIVE`,
+  `INVALID_PRICE_ENTRY`, `INVALID_OFFER`, `NEGATIVE_PRICE`, `INVALID_VALIDITY_WINDOW`,
+  `INVALID_SUPERSEDES`, `OVERLAPPING_VALIDITY`, `VALIDITY_ALREADY_CLOSED`) y helpers de no solape y
+  coherencia de `supersedesId`. 25 tests verdes en `pricing-core`; `pnpm check`, `pnpm lint` y
+  `pnpm format:check` verdes. Assess RDD: riesgo medium, `reviewDue: false` (under budget), sin
+  verificador independiente; self-verification del writer + gates del padre. Slice de 1662 líneas
+  en un solo work-unit (T4.2); registrar el corte de entrega al publicar la PR.
