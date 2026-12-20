@@ -249,3 +249,16 @@ key)`, replay/conflicto/en curso; historial append-only. 48 tests verdes en `pri
   inactiva, error de migración genérico heredado de Party). Gates verdes (`pnpm check`, `pnpm lint`,
   `pnpm format:check`; hubo un fallo previo de `pnpm check` por el flake conocido de `identity-node`
   y el rerun salió verde). Assess RDD medium `reviewDue: false` (under budget). Cierra T4 y la Fase 2.
+
+- **L10** — Revisión de la PR #77 (2026-12-20), commit `c531528` con correcciones P1–P4 más el
+  hallazgo de revisión nativa: P1 bloqueo de fila (`SELECT ... FOR UPDATE`) en mutaciones de lista;
+  P2 `findOverlapping` acotado por ámbito y rango GiST reemplazando escaneos completos, con mapeo
+  `23P01` a `OverlappingValidityError`; P3 importes en `numeric` mediante migración nueva
+  `0002_amount_numeric` (la `0001` queda intacta) con check de entero canónico
+  `amount_minor_units::text ~ '^[0-9]+$'`, escritura string y lectura `BigInt(...)` directa; P4
+  `closeOpen(id, validTo)` unificado en memoria y Postgres. 52 tests de core y 30 de Postgres reales
+  verdes; gates verdes; revisión nativa aprobada y reconocida en la línea sucesora
+  `review-548bd8d836ebb8f4` (tras `recover` con disposición `scope_changed`), con informativas
+  R4-001 (ventana de rewrite/locks de `0002`) y R4-002 (`down` de `0002` falla con importes fuera de
+  64 bits). Verificador independiente no pudo correr Postgres en su sandbox y observó que falta un
+  test de la rama `activate`; la carrera rename/deactivate sí quedó cubierta.

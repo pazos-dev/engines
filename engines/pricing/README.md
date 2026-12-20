@@ -229,19 +229,21 @@ y `code`; los de aplicación son instancias de `PricingApplicationError` (`Appli
 
 ## Persistencia Postgres
 
-- Schema `pricing`, migración inicial `0001_init` con `up`/`down` en
-  `packages/postgres/migrations/`. El `up` crea la extensión compartida `btree_gist` con
-  `create extension if not exists btree_gist`; el `down` elimina las cuatro tablas de negocio pero
-  no el schema ni la extensión (son objetos compartidos de la base).
+- Schema `pricing`, migraciones `0001_init` (schema, tablas, exclusiones, FKs, índices y RLS) y
+  `0002_amount_numeric` (importes a `numeric` conservando filas), cada una con `up`/`down` en
+  `packages/postgres/migrations/`. El `up` de `0001` crea la extensión compartida `btree_gist` con
+  `create extension if not exists btree_gist`; el `down` de `0001` elimina las cuatro tablas de
+  negocio pero no el schema ni la extensión (son objetos compartidos de la base).
 - `pricing.price_lists`: `company_id text not null`, `id text not null`, `name text not null`,
   `active boolean not null default true`, PK `(company_id, id)`.
 - `pricing.price_entries`: `company_id`, `id`, `list_id`, `sellable_id`, `amount_minor_units
-  numeric`, `currency_code text`, `currency_scale smallint`, `valid_from timestamptz not null`,
+  numeric` (era `bigint` en `0001`, migrado por `0002`), `currency_code text`, `currency_scale
+  smallint`, `valid_from timestamptz not null`,
   `valid_to timestamptz null`, `origin text` con check `in ('list', 'manual')`, `supersedes_id
   text`. PK `(company_id, id)`. Columna generada almacenada
   `validity tstzrange generated always as (tstzrange(valid_from, valid_to, '[)'))`. Checks:
-  `price_entries_amount_non_negative` (`amount_minor_units >= 0` y entero:
-  `amount_minor_units = trunc(amount_minor_units)`), `price_entries_currency_scale`
+  `price_entries_amount_non_negative` (`amount_minor_units >= 0` y texto canónico de dígitos:
+  `amount_minor_units::text ~ '^[0-9]+$'`), `price_entries_currency_scale`
   (`currency_scale between 0 and 6`) y `price_entries_validity_window` (`valid_to is null or
   valid_to > valid_from`). FKs compuestas multiempresa: `price_entries_list_fk (company_id, list_id)` a
   `pricing.price_lists (company_id, id)` y `price_entries_supersedes_fk (company_id, supersedes_id)`
@@ -253,8 +255,8 @@ y `code`; los de aplicación son instancias de `PricingApplicationError` (`Appli
 - `pricing.offers`: `company_id`, `id`, `sellable_id`, `amount_minor_units numeric`, `currency_code
   text`, `currency_scale smallint`, `valid_from timestamptz not null`, `valid_to timestamptz null`,
   `supersedes_id text`. PK `(company_id, id)`. Columna generada `validity tstzrange [from, to)`.
-  Checks `offers_amount_non_negative` (`amount_minor_units >= 0` y entero:
-  `amount_minor_units = trunc(amount_minor_units)`), `offers_currency_scale`
+  Checks `offers_amount_non_negative` (`amount_minor_units >= 0` y texto canónico de dígitos:
+  `amount_minor_units::text ~ '^[0-9]+$'`), `offers_currency_scale`
   (`currency_scale between 0 and 6`) y `offers_validity_window` (`valid_to is null or valid_to >
   valid_from`). FK compuesta
   `offers_supersedes_fk (company_id, supersedes_id)` a `pricing.offers (company_id, id)`. Exclusión

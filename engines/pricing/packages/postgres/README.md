@@ -25,8 +25,9 @@ Exporta desde la raíz:
   tstzrange [from, to)`, las exclusiones `price_entries_validity_exclusion` y
   `offers_validity_exclusion`, las FK compuestas multiempresa, los índices de resolución/historial
   y RLS `ENABLE` + `FORCE` con la política `tenant_isolation` en las cuatro tablas de negocio.
-  `amount_minor_units` es `numeric` (no `bigint`) con check de entero no negativo: acepta importes
-  de `Money.minorUnits` por encima de `2^63-1`, se escribe como string y se lee con `BigInt(...)`
+  `0002_amount_numeric` migra `amount_minor_units` de `bigint` a `numeric` (conservando filas, sin
+  reescribir la `0001` ya aplicada) con check de entero no negativo canónico: acepta importes de
+  `Money.minorUnits` por encima de `2^63-1`, se escribe como string y se lee con `BigInt(...)`
   directamente, sin pasar por `number`.
 - **`PricingPostgresError`**: errores propios con `name` `InvalidCompanyScopeError`,
   `PricingMigrationError` o `InvalidPricingRowError` (sin `code`).
