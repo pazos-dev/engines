@@ -216,3 +216,13 @@ tstzrange` `[from, to)` con instantes UTC.
   `pnpm format:check` verdes. Assess RDD: riesgo medium, `reviewDue: false` (under budget), sin
   verificador independiente; self-verification del writer + gates del padre. Slice de 1662 líneas
   en un solo work-unit (T4.2); registrar el corte de entrega al publicar la PR.
+
+- **L7** — T4.3 hecha (2026-12-19, commit `5ab9e85`): aplicación en `packages/core/src/application` y
+  adaptador en memoria (`InMemoryPricingRepository`) con puertos `PriceListRepository`,
+  `PriceEntryRepository`, `OfferRepository` e `IdempotencyRepository`; comandos de lista/precio/oferta
+  con `changePrice` atómico y rollback, `PRICE_LIST_INACTIVE` en altas/cambios y resolución;
+  `resolve`/`resolveMany`/`resolveOffer`/`resolveOffers`; `defaultCurrency` por empresa con
+  `DEFAULT_CURRENCY_NOT_CONFIGURED`; idempotencia SHA-256 pura con `(companyId, scope, operation,
+key)`, replay/conflicto/en curso; historial append-only. 48 tests verdes en `pricing-core`; gates
+  verdes; assess RDD medium `reviewDue: false` (under budget), self-verification del writer y gates
+  del padre. Slice de 2840 líneas en un work-unit.
