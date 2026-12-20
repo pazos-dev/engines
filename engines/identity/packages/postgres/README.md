@@ -138,7 +138,9 @@ estrecha y respalda la convivencia con el índice parcial no único `session_liv
 lecturas de sesión viva (conteo, listado, validación) usan el mismo predicado que `Session.isActiveAt`,
 incluido `issued_at <= now`, así que una fila emitida en el futuro no cuenta ni se lista; las revocaciones
 usan el predicado revocable `REVOCABLE_SESSION` (sin `issued_at <= now`, con token esperado y liveness), así
-que una fila emitida en el futuro sí se puede revocar (T25).
+que una fila emitida en el futuro sí se puede revocar (T25). `Logout` revoca por el `id` que resolvió el
+token en su preview y con ese mismo instante: un `Refresh` concurrente que ya rotó el `token_hash` deja la
+fila viva y revocable por id, no la convierte en una sesión desconocida.
 
 `PgAuditWriter` escribe `security_audit` con la entrada cerrada del core: `action`, `resource`, actor
 y compañía opcionales (claves foráneas), `changes` como arreglo jsonb, `result` (`accepted`/`rejected`),

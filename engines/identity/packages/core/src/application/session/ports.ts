@@ -49,7 +49,9 @@ import type { SessionPageRequest } from "./listing.js";
  * resurreccion. Ahora la unica columna que se mueve es `revoked_at`, y el resto de la fila no tiene
  * por donde cambiar. Responde si la sesion **seguia viva**: una ya revocada, una vencida y una que
  * gasto su tope absoluto responden `false` y no escriben nada, porque anotar una revocacion sobre
- * algo que ya no estaba abierto seria escribir un hecho que no ocurrio.
+ * algo que ya no estaba abierto seria escribir un hecho que no ocurrio. `Logout` usa este `revoke`
+ * con el id que resolvio el token en el preview: un `Refresh` concurrente puede haber rotado el
+ * `token_hash` de la misma fila sin cambiar el id que hay que cerrar.
  *
  * `rotate` cambia el secreto de una sesion viva y abre su ventana: recibe **el hash del token
  * esperado** y la copia rotada. La espera no es un detalle, es la mitad del contrato: el adaptador

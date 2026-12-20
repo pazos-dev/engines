@@ -235,6 +235,17 @@ sessionPolicy: { maxActiveSessionsPerUser: 3, onLimit: "revoke-oldest" }
 - El índice único parcial de una sola sesión fue reemplazado por un índice no único parcial mediante la
   migración v4; la serialización por usuario sigue garantizando que el tope no se supere.
 
+### Cierre y rotación
+
+`Logout` resuelve el token presentado una sola vez con `requireLiveSession` —así que un token
+inexistente, revocado o vencido se rechaza con el mismo vocabulario que en cualquier otro request— y
+adentro del lock del usuario revoca por el `id` de esa sesión, con el mismo instante con el que se
+decidió que servía. Un `Refresh` concurrente rota el `token_hash` de la misma sesión (mismo `id` y
+misma cadena) sin tomar ese lock: si el cierre volviera a resolver por el hash viejo, encontraría la
+fila rotada como ausente y fallaría aunque la sesión siguiera viva. Cerrar dos veces no es éxito
+silencioso: si la escritura no se aplica porque otro request ya revocó, cerró o venció la fila, el
+caso de uso rechaza con `StaleSessionError`.
+
 ## DTOs redactados y tokens
 
 Los resultados de los casos de uso exponen vistas seguras, nunca entidades con hashes:
