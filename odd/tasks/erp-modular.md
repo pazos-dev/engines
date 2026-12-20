@@ -509,9 +509,11 @@ abiertos y log). El plan maestro es el índice de arquitectura y reparto de supe
 - **Verificación**: tests de dominio (totales, redondeo, NC/ND, inmutabilidad), emisión idempotente,
   numeración bajo contención, posteo con replay sin duplicado, fallo de emisión libera reserva,
   timeout fiscal reconcilia; RLS y gates completos.
-- **Detalle pendiente**: país/régimen fiscal; tipos de comprobante y puntos de venta; política de
-  redondeo por comprobante; cuotas/vencimientos; catálogo de roles contables y mapeo; condición
-  frente al IVA por país.
+- **Detalle pendiente**: cerrado como propuestas en `engines/billing/odd/tasks/billing.md`
+  (`## Decisiones de diseño`, DB1–DB10): país y régimen fiscal (Uruguay/DGI/CFE propuesto), tipos de
+  comprobante y series, política de redondeo y momento, cuotas/vencimientos y fecha contable, roles
+  contables y mapeo, snapshot de tercero y tratamiento de impuestos de compra. El dueño confirma o
+  corrige las propuestas en la revisión de la PR del plan.
 
 ### T6 · Inventory — endurecimiento e integración
 
@@ -701,12 +703,16 @@ El monorepo entrega motores; el host (aplicación) es quien compone y debe imple
 ## Abiertos antes de fase 3 (decisiones del dueño)
 
 - País y régimen fiscal del primer adaptador (bloquea la emisión real; no la máquina de estados de
-  Billing ni los tests con doble).
-- Política de redondeo por tipo de comprobante y momento (por línea, por alícuota, por total).
+  Billing ni los tests con doble) — propuesta DB1 en `engines/billing/odd/tasks/billing.md`
+  (Uruguay/DGI/CFE), a confirmar en la revisión de la PR.
+- Política de redondeo por tipo de comprobante y momento (por línea, por alícuota, por total) —
+  propuesta DB3 en `engines/billing/odd/tasks/billing.md`, a confirmar en la revisión de la PR.
 - Método de valoración inicial y su alcance (empresa, depósito o lote); stock negativo.
 - Moneda de lista o por entrada; tratamiento de múltiples monedas en listas y pagos.
-- Identificaciones fiscales y tipos de comprobante del primer país.
-- Catálogo de roles contables y mapeo por empresa.
+- Identificaciones fiscales y tipos de comprobante del primer país — propuestas DB2 y DB6 en
+  `engines/billing/odd/tasks/billing.md`, a confirmar en la revisión de la PR.
+- Catálogo de roles contables y mapeo por empresa — propuesta DB5 en
+  `engines/billing/odd/tasks/billing.md`, a confirmar en la revisión de la PR.
 - Si la plataforma SaaS queda como módulo del host o como motor `platform` aparte.
 - Catálogo inicial de planes y features.
 

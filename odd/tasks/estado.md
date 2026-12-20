@@ -32,7 +32,7 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` hecho · `[!]` bloqueado.
 ## Próximo paso
 
 - **T5** · Billing — `engines/billing/odd/tasks/billing.md` · Issue [#61](https://github.com/pazos-dev/engines/issues/61) (Fase 3).
-  T6 Inventory completa (T6.1–T6.4, 2026-12-20: `b2adce7` · `44c5336` · `098e23e` · `151987f`). Sigue T5 Billing: depende de T1, T2, T3, T4 y T6 (cumplidos); tiene 7 abiertos para cerrar antes de T5.1.
+  T6 Inventory completa (T6.1–T6.4, 2026-12-20: `b2adce7` · `44c5336` · `098e23e` · `151987f`). Sigue T5 Billing: depende de T1, T2, T3, T4 y T6 (cumplidos); el plan quedó detallado con los 7 abiertos como propuestas DB1–DB7 a confirmar en la revisión de la PR del plan.
 
 ## Orden por fases
 
@@ -100,7 +100,7 @@ Plan: `engines/pricing/odd/tasks/pricing.md` · Issue: [#60](https://github.com/
 ## T5 · Billing — `engines/billing`
 
 Plan: `engines/billing/odd/tasks/billing.md` · Issue: [#61](https://github.com/pazos-dev/engines/issues/61) · Fase 3 · Specs S1, S5, S6, S8, S9, S10 · depende de:
-T1, T2, T3, T4 y T6 · Abiertos: 7.
+T1, T2, T3, T4 y T6 · Abiertos: 7 propuestas (DB1–DB7) a confirmar en la revisión de la PR del plan.
 
 - [ ] **T5.1** · `feat(billing): scaffold billing engine packages` — `AGENTS.md`, `README.md`, `packages/core` y `packages/postgres`, tsconfigs, barriles y test de API pública.
 - [ ] **T5.2** · `feat(billing): add document, line and tax domain` — documento, líneas, snapshots, estados borrador/emitido, totales, `TaxDefinition`, política de redondeo congelada, errores y tests de inmutabilidad.
