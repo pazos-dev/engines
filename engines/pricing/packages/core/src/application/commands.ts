@@ -97,7 +97,7 @@ export class PricingCommands {
 
   async renamePriceList(id: string, name: string): Promise<PriceList> {
     return this.#store.run(async (tx) => {
-      const current = await tx.priceLists.findById(id);
+      const current = await tx.priceLists.findById(id, { forUpdate: true });
       if (current === null) throw PricingApplicationError.priceListNotFound(id);
       const updated = current.rename(name);
       await tx.priceLists.update(updated);
@@ -158,8 +158,14 @@ export class PricingCommands {
             assertEntrySupersedes(entry, superseded);
           }
 
-          const existing = await tx.priceEntries.findByList(entry.listId);
-          assertNoEntryOverlap(entry, existing);
+          const overlapping = await tx.priceEntries.findOverlapping(
+            entry.listId,
+            entry.sellableId,
+            entry.currency,
+            entry.validFrom,
+            entry.validTo,
+          );
+          assertNoEntryOverlap(entry, overlapping);
           await tx.priceEntries.insert(entry);
           return entry;
         },
@@ -220,12 +226,18 @@ export class PricingCommands {
           assertEntrySupersedes(entry, previous);
 
           const closed = previous.close(entry.validFrom);
-          if (!(await tx.priceEntries.closeOpen(closed))) {
-            throw PriceEntryError.alreadyClosed(previous.id);
+          if (!(await tx.priceEntries.closeOpen(previous.id, entry.validFrom))) {
+            throw PriceEntryError.alreadyClosed(closed.id);
           }
 
-          const existing = await tx.priceEntries.findByList(entry.listId);
-          assertNoEntryOverlap(entry, existing);
+          const overlapping = await tx.priceEntries.findOverlapping(
+            entry.listId,
+            entry.sellableId,
+            entry.currency,
+            entry.validFrom,
+            entry.validTo,
+          );
+          assertNoEntryOverlap(entry, overlapping);
           await tx.priceEntries.insert(entry);
           return entry;
         },
@@ -240,7 +252,7 @@ export class PricingCommands {
       const entry = await tx.priceEntries.findById(id);
       if (entry === null) throw PricingApplicationError.priceEntryNotFound(id);
       const closed = entry.close(at);
-      if (!(await tx.priceEntries.closeOpen(closed))) {
+      if (!(await tx.priceEntries.closeOpen(id, at))) {
         throw PriceEntryError.alreadyClosed(entry.id);
       }
       return closed;
@@ -285,8 +297,13 @@ export class PricingCommands {
             assertOfferSupersedes(offer, superseded);
           }
 
-          const existing = await tx.offers.list();
-          assertNoOfferOverlap(offer, existing);
+          const overlapping = await tx.offers.findOverlapping(
+            offer.sellableId,
+            offer.currency,
+            offer.validFrom,
+            offer.validTo,
+          );
+          assertNoOfferOverlap(offer, overlapping);
           await tx.offers.insert(offer);
           return offer;
         },
@@ -301,7 +318,7 @@ export class PricingCommands {
       const offer = await tx.offers.findById(id);
       if (offer === null) throw PricingApplicationError.offerNotFound(id);
       const closed = offer.close(at);
-      if (!(await tx.offers.closeOpen(closed))) {
+      if (!(await tx.offers.closeOpen(id, at))) {
         throw OfferError.alreadyClosed(offer.id);
       }
       return closed;
@@ -310,7 +327,7 @@ export class PricingCommands {
 
   async #setPriceListActive(id: string, active: boolean): Promise<PriceList> {
     return this.#store.run(async (tx) => {
-      const current = await tx.priceLists.findById(id);
+      const current = await tx.priceLists.findById(id, { forUpdate: true });
       if (current === null) throw PricingApplicationError.priceListNotFound(id);
       const updated = active ? current.activate() : current.deactivate();
       await tx.priceLists.update(updated);

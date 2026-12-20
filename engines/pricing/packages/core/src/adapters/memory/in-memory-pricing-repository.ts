@@ -7,6 +7,7 @@ import {
 } from "../../domain/index.js";
 import { PricingApplicationError } from "../../application/errors.js";
 import { compareIds } from "../../application/ordering.js";
+import { intervalsOverlap } from "../../domain/instant.js";
 import type {
   IdempotencyClaimRequest,
   IdempotencyClaimResult,
@@ -157,23 +158,28 @@ function createPriceEntryRepository(state: MemoryState): PriceEntryRepository {
       if (!state.priceLists.has(entry.listId)) {
         throw PricingApplicationError.priceListNotFound(entry.listId);
       }
-      const existing = [...state.priceEntries.values()].filter(
-        (candidate) => candidate.listId === entry.listId,
+      const overlapping = overlappingEntries(
+        state,
+        entry.listId,
+        entry.sellableId,
+        entry.currency,
+        entry.validFrom,
+        entry.validTo,
       );
-      assertNoEntryOverlap(entry, existing);
+      assertNoEntryOverlap(entry, overlapping);
       state.priceEntries.set(entry.id, entry);
     },
-    async closeOpen(entry) {
-      if (entry.isOpen || entry.validTo === undefined) {
-        throw PricingApplicationError.invalidCommand("closeOpen requires a closed price entry");
-      }
-      const current = state.priceEntries.get(entry.id);
+    async closeOpen(id, validTo) {
+      const current = state.priceEntries.get(id);
       if (current === undefined || !current.isOpen) return false;
-      state.priceEntries.set(entry.id, entry);
+      state.priceEntries.set(id, current.close(validTo));
       return true;
     },
     async findById(id) {
       return state.priceEntries.get(id) ?? null;
+    },
+    async findOverlapping(listId, sellableId, currency, validFrom, validTo) {
+      return overlappingEntries(state, listId, sellableId, currency, validFrom, validTo);
     },
     async findByList(listId, sellableId) {
       return [...state.priceEntries.values()]
@@ -206,20 +212,27 @@ function createOfferRepository(state: MemoryState): OfferRepository {
       if (state.offers.has(offer.id)) {
         throw PricingApplicationError.offerAlreadyExists(offer.id);
       }
-      assertNoOfferOverlap(offer, [...state.offers.values()]);
+      const overlapping = overlappingOffers(
+        state,
+        offer.sellableId,
+        offer.currency,
+        offer.validFrom,
+        offer.validTo,
+      );
+      assertNoOfferOverlap(offer, overlapping);
       state.offers.set(offer.id, offer);
     },
-    async closeOpen(offer) {
-      if (offer.isOpen || offer.validTo === undefined) {
-        throw PricingApplicationError.invalidCommand("closeOpen requires a closed offer");
-      }
-      const current = state.offers.get(offer.id);
+    async closeOpen(id, validTo) {
+      const current = state.offers.get(id);
       if (current === undefined || !current.isOpen) return false;
-      state.offers.set(offer.id, offer);
+      state.offers.set(id, current.close(validTo));
       return true;
     },
     async findById(id) {
       return state.offers.get(id) ?? null;
+    },
+    async findOverlapping(sellableId, currency, validFrom, validTo) {
+      return overlappingOffers(state, sellableId, currency, validFrom, validTo);
     },
     async list(sellableId) {
       return [...state.offers.values()]
@@ -239,6 +252,46 @@ function createOfferRepository(state: MemoryState): OfferRepository {
         .toSorted(compareOffers);
     },
   };
+}
+
+function overlappingEntries(
+  state: MemoryState,
+  listId: string,
+  sellableId: PriceEntry["sellableId"],
+  currency: PriceEntry["currency"],
+  validFrom: Date,
+  validTo: Date | undefined,
+): readonly PriceEntry[] {
+  const fromMs = validFrom.getTime();
+  const toMs = validTo?.getTime();
+  return [...state.priceEntries.values()]
+    .filter(
+      (entry) =>
+        entry.listId === listId &&
+        entry.sellableId.equals(sellableId) &&
+        entry.currency.equals(currency) &&
+        intervalsOverlap(entry.validFrom.getTime(), entry.validTo?.getTime(), fromMs, toMs),
+    )
+    .toSorted(compareEntries);
+}
+
+function overlappingOffers(
+  state: MemoryState,
+  sellableId: Offer["sellableId"],
+  currency: Offer["currency"],
+  validFrom: Date,
+  validTo: Date | undefined,
+): readonly Offer[] {
+  const fromMs = validFrom.getTime();
+  const toMs = validTo?.getTime();
+  return [...state.offers.values()]
+    .filter(
+      (offer) =>
+        offer.sellableId.equals(sellableId) &&
+        offer.currency.equals(currency) &&
+        intervalsOverlap(offer.validFrom.getTime(), offer.validTo?.getTime(), fromMs, toMs),
+    )
+    .toSorted(compareOffers);
 }
 
 function createIdempotencyRepository(

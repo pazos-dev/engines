@@ -381,6 +381,98 @@ test("constraints: amount and validity checks reject invalid rows at the databas
         ENTRY_INSERT,
         [
           "company-a",
+          "fractional",
+          "list-a",
+          "variant-1",
+          "10.5",
+          new Date("2026-01-01T00:00:00.000Z"),
+          null,
+          null,
+        ],
+        (error) => {
+          assert.equal(error.code, "23514");
+          assert.equal(error.constraint, "price_entries_amount_non_negative");
+          return true;
+        },
+      );
+      await expectSqlError(
+        client,
+        ENTRY_INSERT,
+        [
+          "company-a",
+          "scaled-integral",
+          "list-a",
+          "variant-1",
+          "10.0",
+          new Date("2026-01-01T00:00:00.000Z"),
+          null,
+          null,
+        ],
+        (error) => {
+          assert.equal(error.code, "23514");
+          assert.equal(error.constraint, "price_entries_amount_non_negative");
+          return true;
+        },
+      );
+      await expectSqlError(
+        client,
+        OFFER_INSERT,
+        [
+          "company-a",
+          "offer-negative",
+          "variant-1",
+          "-1",
+          new Date("2026-01-01T00:00:00.000Z"),
+          null,
+          null,
+        ],
+        (error) => {
+          assert.equal(error.code, "23514");
+          assert.equal(error.constraint, "offers_amount_non_negative");
+          return true;
+        },
+      );
+      await expectSqlError(
+        client,
+        OFFER_INSERT,
+        [
+          "company-a",
+          "offer-fractional",
+          "variant-1",
+          "10.5",
+          new Date("2026-01-01T00:00:00.000Z"),
+          null,
+          null,
+        ],
+        (error) => {
+          assert.equal(error.code, "23514");
+          assert.equal(error.constraint, "offers_amount_non_negative");
+          return true;
+        },
+      );
+      await expectSqlError(
+        client,
+        OFFER_INSERT,
+        [
+          "company-a",
+          "offer-scaled-integral",
+          "variant-1",
+          "10.0",
+          new Date("2026-01-01T00:00:00.000Z"),
+          null,
+          null,
+        ],
+        (error) => {
+          assert.equal(error.code, "23514");
+          assert.equal(error.constraint, "offers_amount_non_negative");
+          return true;
+        },
+      );
+      await expectSqlError(
+        client,
+        ENTRY_INSERT,
+        [
+          "company-a",
           "bad-window",
           "list-a",
           "variant-1",

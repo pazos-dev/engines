@@ -15,6 +15,7 @@ test("migrations: builds the pricing schema from zero and is idempotent", async 
 
     assert.deepEqual((await runPricingMigrations(admin, { appliedBy: "migration-test" })).applied, [
       "0001",
+      "0002",
     ]);
     assert.deepEqual(
       (await runPricingMigrations(admin, { appliedBy: "migration-test" })).applied,
@@ -24,12 +25,17 @@ test("migrations: builds the pricing schema from zero and is idempotent", async 
     const ledger = await admin.query(
       "select version, name, checksum, applied_by from pricing.schema_migrations order by version",
     );
-    assert.equal(ledger.rows.length, 1);
+    assert.equal(ledger.rows.length, 2);
     assert.deepEqual(
       ledger.rows.map((row) => [row.version, row.name, row.applied_by]),
-      [["0001", "init", "migration-test"]],
+      [
+        ["0001", "init", "migration-test"],
+        ["0002", "amount_numeric", "migration-test"],
+      ],
     );
-    assert.match(ledger.rows[0].checksum, /^[0-9a-f]{64}$/);
+    for (const row of ledger.rows) {
+      assert.match(row.checksum, /^[0-9a-f]{64}$/);
+    }
 
     const tables = await admin.query(
       `select table_name from information_schema.tables
@@ -69,6 +75,19 @@ test("migrations: builds the pricing schema from zero and is idempotent", async 
       assert.match(generated.generation_expression, /tstzrange\(valid_from, valid_to/);
       assert.match(generated.generation_expression, /\[\)/);
     }
+
+    const amounts = await admin.query(
+      `select table_name, data_type
+         from information_schema.columns
+        where table_schema = 'pricing'
+          and table_name in ('price_entries', 'offers')
+          and column_name = 'amount_minor_units'
+        order by table_name`,
+    );
+    assert.deepEqual(amounts.rows, [
+      { table_name: "offers", data_type: "numeric" },
+      { table_name: "price_entries", data_type: "numeric" },
+    ]);
 
     for (const table of ["price_lists", "price_entries", "offers", "idempotency_keys"]) {
       const rls = await admin.query(
@@ -157,7 +176,7 @@ test("migrations: builds the pricing schema from zero and is idempotent", async 
     const files = loadPricingMigrations();
     assert.deepEqual(
       files.map((file) => file.version),
-      ["0001"],
+      ["0001", "0002"],
     );
     assert.equal(
       files.every((file) => file.down !== null),
@@ -174,6 +193,19 @@ test("migrations: down reverts the last migration and up recreates it", async ()
     await admin.query("drop schema if exists pricing cascade");
     await runPricingMigrations(admin);
 
+    assert.equal(await rollbackLastPricingMigration(admin), "0002");
+    const downgraded = await admin.query(
+      `select table_name, data_type from information_schema.columns
+        where table_schema = 'pricing' and column_name = 'amount_minor_units'
+        order by table_name`,
+    );
+    assert.deepEqual(downgraded.rows, [
+      { table_name: "offers", data_type: "bigint" },
+      { table_name: "price_entries", data_type: "bigint" },
+    ]);
+    assert.deepEqual((await runPricingMigrations(admin)).applied, ["0002"]);
+
+    assert.equal(await rollbackLastPricingMigration(admin), "0002");
     assert.equal(await rollbackLastPricingMigration(admin), "0001");
     for (const table of ["price_lists", "price_entries", "offers", "idempotency_keys"]) {
       const relation = await admin.query(`select to_regclass('pricing.${table}') as name`);
@@ -185,12 +217,39 @@ test("migrations: down reverts the last migration and up recreates it", async ()
     assert.equal(ledger.rows[0].count, 0);
 
     assert.equal(await rollbackLastPricingMigration(admin), null);
-    assert.deepEqual((await runPricingMigrations(admin)).applied, ["0001"]);
+    assert.deepEqual((await runPricingMigrations(admin)).applied, ["0001", "0002"]);
     const recreated = await admin.query("select to_regclass('pricing.price_entries') as name");
     assert.equal(recreated.rows[0].name, "pricing.price_entries");
 
+    assert.equal(await rollbackLastPricingMigration(admin), "0002");
     assert.equal(await rollbackLastPricingMigration(admin), "0001");
     assert.equal(await rollbackLastPricingMigration(admin), null);
+  } finally {
+    await admin.end();
+  }
+});
+
+test("migrations: 0002 upgrades amounts to numeric preserving rows", async () => {
+  const admin = poolFor(adminUrl);
+  try {
+    await admin.query("drop schema if exists pricing cascade");
+    await runPricingMigrations(admin);
+    assert.equal(await rollbackLastPricingMigration(admin), "0002");
+    await admin.query(
+      "insert into pricing.price_lists (company_id, id, name, active) values ('c', 'l', 'Lista', true)",
+    );
+    await admin.query(
+      `insert into pricing.price_entries
+         (company_id, id, list_id, sellable_id, amount_minor_units, currency_code,
+          currency_scale, valid_from, origin)
+       values ('c', 'e', 'l', 's', 10, 'UYU', 2, '2026-01-01T00:00:00Z', 'list')`,
+    );
+
+    assert.deepEqual((await runPricingMigrations(admin)).applied, ["0002"]);
+    const amount = await admin.query(
+      "select amount_minor_units::text as amount from pricing.price_entries where id = 'e'",
+    );
+    assert.equal(amount.rows[0].amount, "10");
   } finally {
     await admin.end();
   }
@@ -247,13 +306,13 @@ test("migrations: two concurrent runners apply each migration once", async () =>
       runPricingMigrations(admin, { appliedBy: "right" }),
     ]);
 
-    assert.deepEqual(results.flatMap((result) => result.applied).toSorted(), ["0001"]);
+    assert.deepEqual(results.flatMap((result) => result.applied).toSorted(), ["0001", "0002"]);
     const ledger = await admin.query(
       "select version from pricing.schema_migrations order by version",
     );
     assert.deepEqual(
       ledger.rows.map((row) => row.version),
-      ["0001"],
+      ["0001", "0002"],
     );
   } finally {
     await admin.end();

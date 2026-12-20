@@ -9,6 +9,12 @@ Exporta desde la raíz:
   `Pool`, cada unidad de trabajo abre una transacción y fija `app.company_id` de forma
   transacción-local; `PostgresPricingRepository.onTransaction(client, scope)` se suma a una
   transacción del host con savepoint por unidad de trabajo y exige que el contexto ya coincida.
+  Los cambios de lista leen la fila con `for update` cuando el comando lo pide
+  (`findById(id, { forUpdate: true })`), de modo que renombrar y desactivar en paralelo conservan
+  ambos efectos. `findOverlapping` filtra por empresa, ámbito y moneda y usa
+  `validity && tstzrange(from, to, '[)')`; `closeOpen(id, validTo)` solo actualiza `valid_to` en una
+  fila abierta y devuelve `false` si no existe o ya estaba cerrada. Las violaciones de exclusión
+  SQL (`23P01`) se traducen a `OverlappingValidityError` (`OVERLAPPING_VALIDITY`).
 - **Migraciones**: `loadPricingMigrations(directory?)` lee `NNNN_<nombre>.{up,down}.sql` y calcula
   el checksum SHA-256 del `up`; `runPricingMigrations(pool, { appliedBy? })` aplica pendientes con
   bloqueo consultivo, verificación de checksums y una transacción por migración, y devuelve
@@ -19,6 +25,9 @@ Exporta desde la raíz:
   tstzrange [from, to)`, las exclusiones `price_entries_validity_exclusion` y
   `offers_validity_exclusion`, las FK compuestas multiempresa, los índices de resolución/historial
   y RLS `ENABLE` + `FORCE` con la política `tenant_isolation` en las cuatro tablas de negocio.
+  `amount_minor_units` es `numeric` (no `bigint`) con check de entero no negativo: acepta importes
+  de `Money.minorUnits` por encima de `2^63-1`, se escribe como string y se lee con `BigInt(...)`
+  directamente, sin pasar por `number`.
 - **`PricingPostgresError`**: errores propios con `name` `InvalidCompanyScopeError`,
   `PricingMigrationError` o `InvalidPricingRowError` (sin `code`).
 - **`PricingCompanyScope`** (tipo reexportado desde el core).

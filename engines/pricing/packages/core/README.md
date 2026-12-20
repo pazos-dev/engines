@@ -20,10 +20,17 @@ Exporta desde la raíz:
   fallan con `DEFAULT_CURRENCY_NOT_CONFIGURED` si falta.
 - **Puertos y unidad de trabajo**: `PriceListRepository`, `PriceEntryRepository`,
   `OfferRepository`, `IdempotencyRepository`, `PricingRepositories`, `PricingUnitOfWork`,
-  `PricingStore` y `PricingCompanyScope`. El registro idempotente usa la clave compuesta
-  `(companyId, scope, operation, key)` y `pricingFingerprint` (JSON canónico + SHA-256 hexadecimal).
+  `PricingStore` y `PricingCompanyScope`. `PriceListRepository.findById(id, { forUpdate: true })`
+  pide bloquear la fila para que renombrar/activar/desactivar conserven cambios concurrentes;
+  `PriceEntryRepository` y `OfferRepository` exponen `closeOpen(id, validTo)` (cierre condicional
+  que solo toca la vigencia y devuelve `false` si falta o ya estaba cerrada) y `findOverlapping`
+  (consulta acotada por ámbito, moneda y vigencia semiabierta para validar solapes sin cargar el
+  historial). El registro idempotente usa la clave compuesta `(companyId, scope, operation, key)` y
+  `pricingFingerprint` (JSON canónico + SHA-256 hexadecimal).
 - **Adaptador en memoria**: `InMemoryPricingRepository(scope)` implementa `PricingStore`, aísla cada
-  empresa, serializa escrituras y revierte la copia de estado ante cualquier fallo.
+  empresa, serializa escrituras y revierte la copia de estado ante cualquier fallo; replica el
+  cierre condicional por id/`validTo` sin reemplazar campos inmutables y la consulta de solapes
+  acotada.
 
 El modelo completo, el catálogo de errores, el comportamiento de los comandos/consultas y el
 contrato de idempotencia están en la [README del motor](../../README.md) y en el

@@ -19,7 +19,7 @@ export interface PriceEntryRow {
   readonly id: string;
   readonly list_id: string;
   readonly sellable_id: string;
-  readonly amount_minor_units: string | number;
+  readonly amount_minor_units: string;
   readonly currency_code: string;
   readonly currency_scale: number;
   readonly valid_from: Date;
@@ -31,7 +31,7 @@ export interface PriceEntryRow {
 export interface OfferRow {
   readonly id: string;
   readonly sellable_id: string;
-  readonly amount_minor_units: string | number;
+  readonly amount_minor_units: string;
   readonly currency_code: string;
   readonly currency_scale: number;
   readonly valid_from: Date;
@@ -80,7 +80,7 @@ export function offerFromRow(row: OfferRow): Offer {
 }
 
 function moneyFromRow(row: {
-  readonly amount_minor_units: string | number;
+  readonly amount_minor_units: string;
   readonly currency_code: string;
   readonly currency_scale: number;
 }): Money {

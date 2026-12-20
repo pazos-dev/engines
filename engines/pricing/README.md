@@ -20,7 +20,10 @@ el `priceListId` que corresponda.
 - **`PriceList`**: `{ id, name, active }` inmutable. `create` normaliza el nombre con `trim` y usa
   `active: true` por defecto; `rename`, `activate` y `deactivate` devuelven una lista nueva y no
   tocan precios ya publicados. Una lista inactiva no admite altas ni cambios de precio ni resolución
-  (`PRICE_LIST_INACTIVE`); su historial y las lecturas de lista siguen disponibles.
+  (`PRICE_LIST_INACTIVE`); su historial y las lecturas de lista siguen disponibles. Renombrar,
+  activar o desactivar leen la lista con bloqueo de fila dentro de la unidad de trabajo
+  (`findById(id, { forUpdate: true })` en Postgres) para que dos cambios concurrentes, por ejemplo
+  renombrar y desactivar, conserven ambos efectos.
 - **`PriceEntry`**: entrada append-only con `{ id, listId, sellableId, amount: Money, validFrom,
   validTo?, origin: "list" | "manual", supersedesId? }`. La vigencia es semiabierta
   `[validFrom, validTo)` sobre instantes UTC (`Date` finitos); `validTo` ausente o `null` en las
@@ -88,13 +91,13 @@ pueden traer `id`; si falta, se usa `generateId` y, si tampoco hay generador, fa
 | Comando | Firma y semántica |
 | --- | --- |
 | `createPriceList` | `(input: CreatePriceListInput): Promise<PriceList>` con `{ id?, name, active? }`; el nombre se normaliza; id duplicado en la empresa → `PriceListAlreadyExistsError` |
-| `renamePriceList` | `(id, name): Promise<PriceList>`; renombra sin tocar precios; lista ausente → `PriceListNotFoundError` |
-| `activatePriceList` / `deactivatePriceList` | `(id): Promise<PriceList>`; cambia `active`; lista ausente → `PriceListNotFoundError` |
-| `addPrice` | `(input: AddPriceInput): Promise<PriceEntry>` con `{ id?, listId, sellableId, amount, validFrom, validTo?, origin?, supersedesId?, idempotencyKey? }`. `origin` por defecto `"list"`. Exige lista existente y activa, `supersedesId` coherente si viene y ausencia de solapes; inserta la entrada |
-| `changePrice` | `(input: ChangePriceInput): Promise<PriceEntry>` con `{ id?, supersedesId, listId, sellableId, amount, validFrom, validTo?, origin?, idempotencyKey? }`. Exige lista activa, entrada anterior existente y coherente; cierra la anterior con `validTo = validFrom` de la nueva, verifica solapes e inserta la nueva. Todo en una transacción; el cierre condicional perdido o la entrada ya cerrada → `VALIDITY_ALREADY_CLOSED` |
-| `closePrice` | `(id, at: Date): Promise<PriceEntry>`; cierra una entrada abierta una sola vez; ausente → `PriceEntryNotFoundError`; ya cerrada o ventana inválida → error de dominio. No recibe clave de idempotencia |
-| `addOffer` | `(input: AddOfferInput): Promise<Offer>` con `{ id?, sellableId, amount, validFrom, validTo?, supersedesId?, idempotencyKey? }`; independiente de las listas; valida `supersedesId` y solapes y agrega la oferta |
-| `closeOffer` | `(id, at: Date): Promise<Offer>`; cierra una oferta abierta una sola vez; ausente → `OfferNotFoundError`; ya cerrada o ventana inválida → error de dominio. No recibe clave de idempotencia |
+| `renamePriceList` | `(id, name): Promise<PriceList>`; renombra con la fila bloqueada en la transacción para no perder un cambio concurrente de `active`, sin tocar precios; lista ausente → `PriceListNotFoundError` |
+| `activatePriceList` / `deactivatePriceList` | `(id): Promise<PriceList>`; cambia `active` con la fila bloqueada en la transacción para no perder un renombre concurrente; lista ausente → `PriceListNotFoundError` |
+| `addPrice` | `(input: AddPriceInput): Promise<PriceEntry>` con `{ id?, listId, sellableId, amount, validFrom, validTo?, origin?, supersedesId?, idempotencyKey? }`. `origin` por defecto `"list"`. Exige lista existente y activa, `supersedesId` coherente si viene y ausencia de solapes consultados con `findOverlapping` (no carga el historial completo); inserta la entrada |
+| `changePrice` | `(input: ChangePriceInput): Promise<PriceEntry>` con `{ id?, supersedesId, listId, sellableId, amount, validFrom, validTo?, origin?, idempotencyKey? }`. Exige lista activa, entrada anterior existente y coherente; cierra solo la vigencia anterior con `validTo = validFrom` de la nueva, consulta solapes con `findOverlapping` e inserta la nueva. Todo en una transacción; el cierre condicional perdido o la entrada ya cerrada → `VALIDITY_ALREADY_CLOSED` |
+| `closePrice` | `(id, at: Date): Promise<PriceEntry>`; cierra una entrada abierta una sola vez usando el cierre condicional por id y `validTo`; ausente → `PriceEntryNotFoundError`; ya cerrada o ventana inválida → error de dominio. No recibe clave de idempotencia |
+| `addOffer` | `(input: AddOfferInput): Promise<Offer>` con `{ id?, sellableId, amount, validFrom, validTo?, supersedesId?, idempotencyKey? }`; independiente de las listas; valida `supersedesId` y solapes consultados con `findOverlapping` y agrega la oferta |
+| `closeOffer` | `(id, at: Date): Promise<Offer>`; cierra una oferta abierta una sola vez usando el cierre condicional por id y `validTo`; ausente → `OfferNotFoundError`; ya cerrada o ventana inválida → error de dominio. No recibe clave de idempotencia |
 
 `PricingCommands` trabaja siempre sobre el `PricingStore` recibido (con su ámbito de empresa); no
 recibe `companyId` por comando.
@@ -130,13 +133,19 @@ moneda explícita en la consulta no necesita el default de la empresa.
 
 ### Puertos y unidad de trabajo
 
-- **`PriceListRepository`**: `insert(list)`, `update(list)`, `findById(id)`, `list()`.
-- **`PriceEntryRepository`**: `insert(entry)`, `closeOpen(entry): Promise<boolean>` (cierre
-  condicional: reemplaza solo si la entrada guardada sigue abierta y devuelve `false` si otro
-  escritor la cerró primero), `findById(id)`, `findByList(listId, sellableId?)`,
+- **`PriceListRepository`**: `insert(list)`, `update(list)`, `findById(id, options?)` (con
+  `options.forUpdate: true` la fila queda bloqueada hasta el fin de la unidad de trabajo; los
+  comandos de renombre/activación/desactivación lo usan para conservar cambios concurrentes),
+  `list()`.
+- **`PriceEntryRepository`**: `insert(entry)`, `closeOpen(id, validTo): Promise<boolean>` (cierre
+  condicional: cierra solo la vigencia de la entrada abierta, nunca reemplaza sus campos
+  inmutables, y devuelve `false` si no existe o ya estaba cerrada), `findById(id)`,
+  `findOverlapping(listId, sellableId, currency, validFrom, validTo?)` (solapes del mismo ámbito y
+  moneda con vigencia semiabierta `[from, to)`), `findByList(listId, sellableId?)` (historial),
   `findVigent(listId, sellableIds, at, currency)` (lectura batch, nunca una por ítem).
-- **`OfferRepository`**: `insert(offer)`, `closeOpen(offer): Promise<boolean>`, `findById(id)`,
-  `list(sellableId?)`, `findVigent(sellableIds, at, currency)` (lectura batch).
+- **`OfferRepository`**: `insert(offer)`, `closeOpen(id, validTo): Promise<boolean>`,
+  `findById(id)`, `findOverlapping(sellableId, currency, validFrom, validTo?)`,
+  `list(sellableId?)` (historial), `findVigent(sellableIds, at, currency)` (lectura batch).
 - **`IdempotencyRepository`**: `claim({ companyId, scope, operation, key, fingerprint })` devuelve
   `{ status: "acquired" }`, `{ status: "replayed", result }`, `{ status: "in_progress" }` o
   `{ status: "conflict" }`; `complete({ companyId, scope, operation, key, result })` marca la clave
@@ -166,7 +175,8 @@ instancia está aislada a su empresa y no comparte estado con otras. `run` seria
 en una cola y trabaja sobre una copia del estado: hace commit solo si el trabajo termina bien y
 descarta la copia si falla, de modo que un error no deja efectos ni claves idempotentes. Las
 lecturas ven solo el estado confirmado. Replica la validación de duplicados, lista existente,
-solapes, cierre condicional y registro idempotente por clave compuesta.
+solapes (con `findOverlapping` acotado), cierre condicional por id y `validTo` sin reemplazar la
+entidad, y registro idempotente por clave compuesta.
 
 ## Errores
 
@@ -225,12 +235,13 @@ y `code`; los de aplicación son instancias de `PricingApplicationError` (`Appli
   no el schema ni la extensión (son objetos compartidos de la base).
 - `pricing.price_lists`: `company_id text not null`, `id text not null`, `name text not null`,
   `active boolean not null default true`, PK `(company_id, id)`.
-- `pricing.price_entries`: `company_id`, `id`, `list_id`, `sellable_id`, `amount_minor_units bigint`,
-  `currency_code text`, `currency_scale smallint`, `valid_from timestamptz not null`, `valid_to
-  timestamptz null`, `origin text` con check `in ('list', 'manual')`, `supersedes_id text`. PK
-  `(company_id, id)`. Columna generada almacenada
+- `pricing.price_entries`: `company_id`, `id`, `list_id`, `sellable_id`, `amount_minor_units
+  numeric`, `currency_code text`, `currency_scale smallint`, `valid_from timestamptz not null`,
+  `valid_to timestamptz null`, `origin text` con check `in ('list', 'manual')`, `supersedes_id
+  text`. PK `(company_id, id)`. Columna generada almacenada
   `validity tstzrange generated always as (tstzrange(valid_from, valid_to, '[)'))`. Checks:
-  `price_entries_amount_non_negative` (`amount_minor_units >= 0`), `price_entries_currency_scale`
+  `price_entries_amount_non_negative` (`amount_minor_units >= 0` y entero:
+  `amount_minor_units = trunc(amount_minor_units)`), `price_entries_currency_scale`
   (`currency_scale between 0 and 6`) y `price_entries_validity_window` (`valid_to is null or
   valid_to > valid_from`). FKs compuestas multiempresa: `price_entries_list_fk (company_id, list_id)` a
   `pricing.price_lists (company_id, id)` y `price_entries_supersedes_fk (company_id, supersedes_id)`
@@ -239,10 +250,11 @@ y `code`; los de aplicación son instancias de `PricingApplicationError` (`Appli
   currency_scale WITH =, validity WITH &&)`. Índices `price_entries_resolution_idx (company_id,
   list_id, sellable_id, currency_code, currency_scale, valid_from, valid_to)` y
   `price_entries_list_history_idx (company_id, list_id, valid_from, id)`.
-- `pricing.offers`: `company_id`, `id`, `sellable_id`, `amount_minor_units bigint`, `currency_code
+- `pricing.offers`: `company_id`, `id`, `sellable_id`, `amount_minor_units numeric`, `currency_code
   text`, `currency_scale smallint`, `valid_from timestamptz not null`, `valid_to timestamptz null`,
   `supersedes_id text`. PK `(company_id, id)`. Columna generada `validity tstzrange [from, to)`.
-  Checks `offers_amount_non_negative` (`amount_minor_units >= 0`), `offers_currency_scale`
+  Checks `offers_amount_non_negative` (`amount_minor_units >= 0` y entero:
+  `amount_minor_units = trunc(amount_minor_units)`), `offers_currency_scale`
   (`currency_scale between 0 and 6`) y `offers_validity_window` (`valid_to is null or valid_to >
   valid_from`). FK compuesta
   `offers_supersedes_fk (company_id, supersedes_id)` a `pricing.offers (company_id, id)`. Exclusión
@@ -251,7 +263,9 @@ y `code`; los de aplicación son instancias de `PricingApplicationError` (`Appli
   `offers_resolution_idx (company_id, sellable_id, currency_code, currency_scale, valid_from,
   valid_to)` y `offers_history_idx (company_id, sellable_id, valid_from, id)`.
   La moneda en el schema se identifica por el par `(currency_code, currency_scale)`, igual que
-  `Money.currency`; por eso la exclusión y las lecturas filtran ambos campos.
+  `Money.currency`; por eso la exclusión y las lecturas filtran ambos campos. `amount_minor_units`
+  es `numeric` sin techo de 64 bits: el adaptador escribe `minorUnits.toString()` y reconstruye con
+  `BigInt(...)` directamente desde el string del driver, nunca pasando por `number`.
 - `pricing.idempotency_keys`: PK `(company_id, scope, operation, key)` con
   `request_fingerprint text not null`, `status text not null check (status in ('in_progress',
   'completed'))`, `operation_id uuid not null default gen_random_uuid()`, `claim_id uuid`,
@@ -285,8 +299,16 @@ PostgresPricingRepository.onTransaction(client: PoolClient, scope: PricingCompan
 - Las filas se reconstruyen a `PriceList`, `PriceEntry` y `Offer` con validación de dominio; una
   fila corrupta falla con `InvalidPricingRowError`. Los errores SQL se traducen a los errores de
   dominio/aplicación correspondientes: PK duplicada → `PriceListAlreadyExistsError` /
-  `PriceEntryAlreadyExistsError` / `OfferAlreadyExistsError`; exclusión (`23P01`) → `OverlappingValidityError`;
-  FK de lista → `PriceListNotFoundError`; FK de `supersedes` → `InvalidSupersedesError`.
+  `PriceEntryAlreadyExistsError` / `OfferAlreadyExistsError`; exclusión (`23P01`) →
+  `OverlappingValidityError` (`OVERLAPPING_VALIDITY`), incluso cuando dos altas concurrentes pasan
+  la consulta previa y la constraint decide el perdedor; FK de lista → `PriceListNotFoundError`; FK
+  de `supersedes` → `InvalidSupersedesError`.
+- Los comandos de lista que derivan una versión nueva leen con `findById(id, { forUpdate: true })`,
+  que agrega `for update` a la lectura dentro de la transacción; el segundo comando espera el
+  commit del primero y parte de la fila actualizada. `closeOpen(id, validTo)` actualiza solo
+  `valid_to` con `where id = $1 and valid_to is null`, y `findOverlapping` usa
+  `validity && tstzrange($from, $to, '[)')` sobre las columnas del ámbito para aprovechar el índice
+  GiST de exclusión sin leer el historial completo.
 - La idempotencia usa `insert ... on conflict (company_id, scope, operation, key) do nothing`;
   si la fila ya existe la lee con `for update` y decide replay/conflicto/en curso por fingerprint y
   estado. `complete` actualiza a `completed` con `result` JSONB solo si sigue `in_progress`.
@@ -326,10 +348,13 @@ de la aplicación:
   cualquier URL de tests que no apunte a una base temporal `pricing_test_<16 hex>`.
 - Cada archivo parte el schema `pricing` desde cero con las migraciones del paquete, crea el rol de
   aplicación con permisos solo sobre las cuatro tablas de negocio y prueba paridad con memoria,
-  constraints (solapes, exclusiones concurrentes, FKs compuestas, checks), migraciones
-  (idempotencia, checksum, `up → down → up`, concurrencia), transacción compartida, idempotencia
-  concurrente, RLS (aislamiento, deny by default sin contexto, contexto ajeno en `WITH CHECK`,
-  alternancia en pool de una conexión, job de background y rol sin `BYPASSRLS`).
+  constraints (solapes, exclusiones concurrentes, FKs compuestas, checks de importe entero no
+  negativo), migraciones (idempotencia, checksum, `up → down → up`, concurrencia), transacción
+  compartida, idempotencia concurrente, concurrencia de listas (renombre + desactivación conservan
+  ambos cambios), solapes dirigidos y mapeo de `23P01`, importes por encima de `2^63-1` y de `10^30`,
+  cierre condicional por id sin reescribir campos inmutables, RLS (aislamiento, deny by default sin
+  contexto, contexto ajeno en `WITH CHECK`, alternancia en pool de una conexión, job de background y
+  rol sin `BYPASSRLS`).
 
 ## Alcance y relación con el borrador anterior
 

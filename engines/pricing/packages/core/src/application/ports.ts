@@ -6,22 +6,35 @@ import type { PricingCompanyScope } from "./scope.js";
 export interface PriceListRepository {
   insert(list: PriceList): Promise<void>;
   update(list: PriceList): Promise<void>;
-  findById(id: string): Promise<PriceList | null>;
+  /**
+   * `forUpdate` pide bloquear la fila hasta el fin de la unidad de trabajo; los comandos que
+   * derivan una lista nueva a partir de la actual lo usan para no perder cambios concurrentes.
+   */
+  findById(id: string, options?: { readonly forUpdate?: boolean }): Promise<PriceList | null>;
   list(): Promise<readonly PriceList[]>;
 }
 
 /**
  * Puerto de entradas de precio de una empresa.
  *
- * `closeOpen` es el cierre condicional: solo reemplaza la entrada guardada si sigue abierta y
- * devuelve false cuando otro escritor la cerro primero. `findVigent` es la lectura en lote de
+ * `closeOpen` es el cierre condicional: cierra solo la vigencia de una entrada abierta y devuelve
+ * false cuando no existe o ya estaba cerrada, sin reemplazar el resto de sus campos inmutables.
+ * `findOverlapping` acota el chequeo de solapes al ambito de la candidata y a su vigencia; las
+ * lecturas de historial completo quedan para las consultas. `findVigent` es la lectura en lote de
  * resolucion: recibe todos los sellableId y devuelve las entradas vigentes en `at`, nunca una
  * entrada por consulta individual.
  */
 export interface PriceEntryRepository {
   insert(entry: PriceEntry): Promise<void>;
-  closeOpen(entry: PriceEntry): Promise<boolean>;
+  closeOpen(id: string, validTo: Date): Promise<boolean>;
   findById(id: string): Promise<PriceEntry | null>;
+  findOverlapping(
+    listId: string,
+    sellableId: SellableId,
+    currency: Currency,
+    validFrom: Date,
+    validTo?: Date,
+  ): Promise<readonly PriceEntry[]>;
   findByList(listId: string, sellableId?: SellableId): Promise<readonly PriceEntry[]>;
   findVigent(
     listId: string,
@@ -34,8 +47,14 @@ export interface PriceEntryRepository {
 /** Puerto de ofertas de una empresa, independiente de las listas de precios. */
 export interface OfferRepository {
   insert(offer: Offer): Promise<void>;
-  closeOpen(offer: Offer): Promise<boolean>;
+  closeOpen(id: string, validTo: Date): Promise<boolean>;
   findById(id: string): Promise<Offer | null>;
+  findOverlapping(
+    sellableId: SellableId,
+    currency: Currency,
+    validFrom: Date,
+    validTo?: Date,
+  ): Promise<readonly Offer[]>;
   list(sellableId?: SellableId): Promise<readonly Offer[]>;
   findVigent(
     sellableIds: readonly SellableId[],

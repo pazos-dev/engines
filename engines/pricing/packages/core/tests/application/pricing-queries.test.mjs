@@ -18,8 +18,9 @@ function instrumentStore(store) {
     priceLists: store.priceLists,
     priceEntries: {
       insert: (entry) => store.priceEntries.insert(entry),
-      closeOpen: (entry) => store.priceEntries.closeOpen(entry),
+      closeOpen: (id, validTo) => store.priceEntries.closeOpen(id, validTo),
       findById: (id) => store.priceEntries.findById(id),
+      findOverlapping: (...args) => store.priceEntries.findOverlapping(...args),
       findByList: (listId, sellableId) => store.priceEntries.findByList(listId, sellableId),
       findVigent: (...args) => {
         reads.entryBatch += 1;
@@ -28,8 +29,9 @@ function instrumentStore(store) {
     },
     offers: {
       insert: (offer) => store.offers.insert(offer),
-      closeOpen: (offer) => store.offers.closeOpen(offer),
+      closeOpen: (id, validTo) => store.offers.closeOpen(id, validTo),
       findById: (id) => store.offers.findById(id),
+      findOverlapping: (...args) => store.offers.findOverlapping(...args),
       list: (sellableId) => store.offers.list(sellableId),
       findVigent: (...args) => {
         reads.offerBatch += 1;

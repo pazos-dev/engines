@@ -83,10 +83,11 @@ function createPriceListRepository(
         }
       });
     },
-    async findById(id: string) {
+    async findById(id: string, options?: { readonly forUpdate?: boolean }) {
       return run(async (client) => {
+        const lock = options?.forUpdate === true ? " for update" : "";
         const { rows } = await client.query<PriceListRow>(
-          "select id, name, active from pricing.price_lists where id = $1",
+          `select id, name, active from pricing.price_lists where id = $1${lock}`,
           [id],
         );
         const row = rows[0];
@@ -136,15 +137,11 @@ function createPriceEntryRepository(
         }
       });
     },
-    async closeOpen(entry: PriceEntry) {
-      const validTo = entry.validTo;
-      if (entry.isOpen || validTo === undefined) {
-        throw PricingApplicationError.invalidCommand("closeOpen requires a closed price entry");
-      }
+    async closeOpen(id: string, validTo: Date) {
       return run(async (client) => {
         const written = await client.query(
           "update pricing.price_entries set valid_to = $2 where id = $1 and valid_to is null",
-          [entry.id, validTo],
+          [id, validTo],
         );
         return (written.rowCount ?? 0) > 0;
       });
@@ -157,6 +154,30 @@ function createPriceEntryRepository(
         );
         const row = rows[0];
         return row === undefined ? null : priceEntryFromRow(row);
+      });
+    },
+    async findOverlapping(listId, sellableId, currency, validFrom, validTo) {
+      return run(async (client) => {
+        const { rows } = await client.query<PriceEntryRow>(
+          `select ${PRICE_ENTRY_COLUMNS} from pricing.price_entries
+            where company_id = $1
+              and list_id = $2
+              and sellable_id = $3
+              and currency_code = $4
+              and currency_scale = $5
+              and validity && tstzrange($6::timestamptz, $7::timestamptz, '[)')
+            order by valid_from asc, id collate "C" asc`,
+          [
+            scope.companyId,
+            listId,
+            sellableId.value,
+            currency.code,
+            currency.scale,
+            validFrom,
+            validTo ?? null,
+          ],
+        );
+        return rows.map(priceEntryFromRow);
       });
     },
     async findByList(listId: string, sellableId) {
@@ -232,15 +253,11 @@ function createOfferRepository(
         }
       });
     },
-    async closeOpen(offer: Offer) {
-      const validTo = offer.validTo;
-      if (offer.isOpen || validTo === undefined) {
-        throw PricingApplicationError.invalidCommand("closeOpen requires a closed offer");
-      }
+    async closeOpen(id: string, validTo: Date) {
       return run(async (client) => {
         const written = await client.query(
           "update pricing.offers set valid_to = $2 where id = $1 and valid_to is null",
-          [offer.id, validTo],
+          [id, validTo],
         );
         return (written.rowCount ?? 0) > 0;
       });
@@ -253,6 +270,28 @@ function createOfferRepository(
         );
         const row = rows[0];
         return row === undefined ? null : offerFromRow(row);
+      });
+    },
+    async findOverlapping(sellableId, currency, validFrom, validTo) {
+      return run(async (client) => {
+        const { rows } = await client.query<OfferRow>(
+          `select ${OFFER_COLUMNS} from pricing.offers
+            where company_id = $1
+              and sellable_id = $2
+              and currency_code = $3
+              and currency_scale = $4
+              and validity && tstzrange($5::timestamptz, $6::timestamptz, '[)')
+            order by valid_from asc, id collate "C" asc`,
+          [
+            scope.companyId,
+            sellableId.value,
+            currency.code,
+            currency.scale,
+            validFrom,
+            validTo ?? null,
+          ],
+        );
+        return rows.map(offerFromRow);
       });
     },
     async list(sellableId) {

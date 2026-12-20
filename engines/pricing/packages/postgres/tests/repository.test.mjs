@@ -2,11 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   InMemoryPricingRepository,
+  Offer,
+  PriceEntry,
   PricingCommands,
   PricingQueries,
   SellableId,
   pricingFingerprint,
 } from "@pazos-dev/pricing-core";
+import { Money } from "@pazos-dev/money";
 import { PostgresPricingRepository, PricingPostgresError } from "../dist/index.js";
 import { UYU, USD, amount, instant, sequence, withDatabase } from "./support/fixtures.mjs";
 
@@ -518,9 +521,6 @@ test("repository: conditional closeOpen lets one concurrent writer win", async (
       amount: amount("10.00"),
       validFrom: instant("2026-01-01T00:00:00.000Z"),
     });
-    const stored = await repository.priceEntries.findById("entry-old");
-    const closedByLeft = stored.close(instant("2026-02-01T00:00:00.000Z"));
-    const closedByRight = stored.close(instant("2026-02-15T00:00:00.000Z"));
 
     const left = await app.connect();
     const right = await app.connect();
@@ -532,8 +532,14 @@ test("repository: conditional closeOpen lets one concurrent writer win", async (
       const repoLeft = PostgresPricingRepository.onTransaction(left, { companyId: "company-a" });
       const repoRight = PostgresPricingRepository.onTransaction(right, { companyId: "company-a" });
 
-      assert.equal(await repoLeft.priceEntries.closeOpen(closedByLeft), true);
-      const second = repoRight.priceEntries.closeOpen(closedByRight);
+      assert.equal(
+        await repoLeft.priceEntries.closeOpen("entry-old", instant("2026-02-01T00:00:00.000Z")),
+        true,
+      );
+      const second = repoRight.priceEntries.closeOpen(
+        "entry-old",
+        instant("2026-02-15T00:00:00.000Z"),
+      );
       await left.query("commit");
       assert.equal(await second, false);
       await right.query("commit");
@@ -894,5 +900,401 @@ test("repository: rejects invalid scopes and mismatched idempotency requests", a
         return true;
       },
     );
+  });
+});
+
+test("repository: concurrent rename and deactivate preserve both changes", async () => {
+  await withDatabase(async (_admin, app) => {
+    const repository = new PostgresPricingRepository(app, { companyId: "company-a" });
+    const commands = new PricingCommands(repository, { generateId: sequence("id") });
+    await commands.createPriceList({ id: "list-1", name: "Mostrador" });
+
+    const delayedStore = {
+      scope: repository.scope,
+      priceLists: repository.priceLists,
+      priceEntries: repository.priceEntries,
+      offers: repository.offers,
+      idempotency: repository.idempotency,
+      run: (work) =>
+        repository.run(async (repositories) =>
+          work({
+            ...repositories,
+            priceLists: {
+              ...repositories.priceLists,
+              findById: async (id, options) => {
+                const found = await repositories.priceLists.findById(id, options);
+                await new Promise((resolve) => setTimeout(resolve, 200));
+                return found;
+              },
+            },
+          }),
+        ),
+    };
+    const delayedCommands = new PricingCommands(delayedStore, { generateId: sequence("race") });
+    await Promise.all([
+      delayedCommands.renamePriceList("list-1", "Salon"),
+      delayedCommands.deactivatePriceList("list-1"),
+    ]);
+
+    const list = await repository.priceLists.findById("list-1");
+    assert.equal(list.name, "Salon");
+    assert.equal(list.active, false);
+  });
+});
+
+async function overlapQueryScenario(repository) {
+  const commands = new PricingCommands(repository, { generateId: sequence("overlap") });
+  await commands.createPriceList({ id: "list-1", name: "Uno" });
+  await commands.createPriceList({ id: "list-2", name: "Dos" });
+  for (const entry of [
+    {
+      id: "entry-1",
+      listId: "list-1",
+      sellableId: "variant-1",
+      amount: amount("10.00"),
+      validFrom: instant("2026-01-01T00:00:00.000Z"),
+      validTo: instant("2026-02-01T00:00:00.000Z"),
+    },
+    {
+      id: "entry-2",
+      listId: "list-1",
+      sellableId: "variant-1",
+      amount: amount("12.00"),
+      validFrom: instant("2026-02-01T00:00:00.000Z"),
+      validTo: instant("2026-03-01T00:00:00.000Z"),
+    },
+    {
+      id: "entry-usd",
+      listId: "list-1",
+      sellableId: "variant-1",
+      amount: amount("5.00", USD),
+      validFrom: instant("2026-01-01T00:00:00.000Z"),
+      validTo: instant("2026-02-01T00:00:00.000Z"),
+    },
+    {
+      id: "entry-sellable",
+      listId: "list-1",
+      sellableId: "variant-2",
+      amount: amount("20.00"),
+      validFrom: instant("2026-01-01T00:00:00.000Z"),
+      validTo: instant("2026-02-01T00:00:00.000Z"),
+    },
+    {
+      id: "entry-list",
+      listId: "list-2",
+      sellableId: "variant-1",
+      amount: amount("30.00"),
+      validFrom: instant("2026-01-01T00:00:00.000Z"),
+      validTo: instant("2026-02-01T00:00:00.000Z"),
+    },
+  ]) {
+    await commands.addPrice(entry);
+  }
+  for (const offer of [
+    {
+      id: "offer-1",
+      sellableId: "variant-1",
+      amount: amount("8.00"),
+      validFrom: instant("2026-01-01T00:00:00.000Z"),
+      validTo: instant("2026-02-01T00:00:00.000Z"),
+    },
+    {
+      id: "offer-2",
+      sellableId: "variant-1",
+      amount: amount("9.00"),
+      validFrom: instant("2026-02-01T00:00:00.000Z"),
+    },
+    {
+      id: "offer-usd",
+      sellableId: "variant-1",
+      amount: amount("3.00", USD),
+      validFrom: instant("2026-01-01T00:00:00.000Z"),
+    },
+  ]) {
+    await commands.addOffer(offer);
+  }
+
+  const variant = SellableId.from("variant-1");
+  return {
+    entriesAll: (
+      await repository.priceEntries.findOverlapping(
+        "list-1",
+        variant,
+        UYU,
+        instant("2026-01-15T00:00:00.000Z"),
+        instant("2026-02-15T00:00:00.000Z"),
+      )
+    ).map((entry) => entry.id),
+    entriesTouchingStart: (
+      await repository.priceEntries.findOverlapping(
+        "list-1",
+        variant,
+        UYU,
+        instant("2026-02-01T00:00:00.000Z"),
+        instant("2026-03-01T00:00:00.000Z"),
+      )
+    ).map((entry) => entry.id),
+    entriesOpenEnded: (
+      await repository.priceEntries.findOverlapping(
+        "list-1",
+        variant,
+        UYU,
+        instant("2026-03-15T00:00:00.000Z"),
+        undefined,
+      )
+    ).map((entry) => entry.id),
+    offersAll: (
+      await repository.offers.findOverlapping(
+        variant,
+        UYU,
+        instant("2026-01-15T00:00:00.000Z"),
+        instant("2026-02-15T00:00:00.000Z"),
+      )
+    ).map((offer) => offer.id),
+    offersTouchingStart: (
+      await repository.offers.findOverlapping(
+        variant,
+        UYU,
+        instant("2026-02-01T00:00:00.000Z"),
+        instant("2026-02-15T00:00:00.000Z"),
+      )
+    ).map((offer) => offer.id),
+  };
+}
+
+test("repository: findOverlapping filters scope and half-open validity and matches memory", async () => {
+  const expected = {
+    entriesAll: ["entry-1", "entry-2"],
+    entriesTouchingStart: ["entry-2"],
+    entriesOpenEnded: [],
+    offersAll: ["offer-1", "offer-2"],
+    offersTouchingStart: ["offer-2"],
+  };
+  const memory = await overlapQueryScenario(
+    new InMemoryPricingRepository({ companyId: "company-a" }),
+  );
+  assert.deepEqual(memory, expected);
+
+  await withDatabase(async (_admin, app) => {
+    const postgres = await overlapQueryScenario(
+      new PostgresPricingRepository(app, { companyId: "company-a" }),
+    );
+    assert.deepEqual(postgres, expected);
+  });
+});
+
+test("repository: SQL exclusion violations map to OverlappingValidityError", async () => {
+  await withDatabase(async (_admin, app) => {
+    const repository = new PostgresPricingRepository(app, { companyId: "company-a" });
+    const commands = new PricingCommands(repository, { generateId: sequence("id") });
+    await commands.createPriceList({ id: "list-1", name: "Mostrador" });
+    await commands.addPrice({
+      id: "entry-1",
+      listId: "list-1",
+      sellableId: "variant-1",
+      amount: amount("10.00"),
+      validFrom: instant("2026-01-01T00:00:00.000Z"),
+      validTo: instant("2026-02-01T00:00:00.000Z"),
+    });
+
+    const overlappingEntry = PriceEntry.create({
+      id: "entry-2",
+      listId: "list-1",
+      sellableId: SellableId.from("variant-1"),
+      amount: amount("11.00"),
+      validFrom: instant("2026-01-15T00:00:00.000Z"),
+      validTo: instant("2026-02-15T00:00:00.000Z"),
+      origin: "list",
+    });
+    await assert.rejects(repository.priceEntries.insert(overlappingEntry), (error) => {
+      assert.equal(error.name, "OverlappingValidityError");
+      assert.equal(error.code, "OVERLAPPING_VALIDITY");
+      return true;
+    });
+
+    await commands.addOffer({
+      id: "offer-1",
+      sellableId: "variant-1",
+      amount: amount("8.00"),
+      validFrom: instant("2026-01-01T00:00:00.000Z"),
+      validTo: instant("2026-02-01T00:00:00.000Z"),
+    });
+    const overlappingOffer = Offer.create({
+      id: "offer-2",
+      sellableId: SellableId.from("variant-1"),
+      amount: amount("9.00"),
+      validFrom: instant("2026-01-15T00:00:00.000Z"),
+      validTo: instant("2026-02-15T00:00:00.000Z"),
+    });
+    await assert.rejects(repository.offers.insert(overlappingOffer), (error) => {
+      assert.equal(error.name, "OverlappingValidityError");
+      assert.equal(error.code, "OVERLAPPING_VALIDITY");
+      return true;
+    });
+  });
+});
+
+test("repository: concurrent overlapping commands let one win with OVERLAPPING_VALIDITY", async () => {
+  await withDatabase(async (_admin, app) => {
+    const repository = new PostgresPricingRepository(app, { companyId: "company-a" });
+    const commands = new PricingCommands(repository);
+    const queries = pricingQueriesFor(repository);
+    await commands.createPriceList({ id: "list-1", name: "Mostrador" });
+
+    const entryResults = await Promise.allSettled([
+      commands.addPrice({
+        id: "entry-a",
+        listId: "list-1",
+        sellableId: "variant-1",
+        amount: amount("10.00"),
+        validFrom: instant("2026-01-01T00:00:00.000Z"),
+      }),
+      commands.addPrice({
+        id: "entry-b",
+        listId: "list-1",
+        sellableId: "variant-1",
+        amount: amount("11.00"),
+        validFrom: instant("2026-01-15T00:00:00.000Z"),
+      }),
+    ]);
+    assert.equal(entryResults.filter((result) => result.status === "fulfilled").length, 1);
+    const entryLoser = entryResults.find((result) => result.status === "rejected");
+    assert.equal(entryLoser.reason.name, "OverlappingValidityError");
+    assert.equal(entryLoser.reason.code, "OVERLAPPING_VALIDITY");
+    assert.equal((await queries.priceHistory("list-1")).length, 1);
+
+    const offerResults = await Promise.allSettled([
+      commands.addOffer({
+        id: "offer-a",
+        sellableId: "variant-1",
+        amount: amount("8.00"),
+        validFrom: instant("2026-01-01T00:00:00.000Z"),
+      }),
+      commands.addOffer({
+        id: "offer-b",
+        sellableId: "variant-1",
+        amount: amount("9.00"),
+        validFrom: instant("2026-01-15T00:00:00.000Z"),
+      }),
+    ]);
+    assert.equal(offerResults.filter((result) => result.status === "fulfilled").length, 1);
+    const offerLoser = offerResults.find((result) => result.status === "rejected");
+    assert.equal(offerLoser.reason.name, "OverlappingValidityError");
+    assert.equal(offerLoser.reason.code, "OVERLAPPING_VALIDITY");
+    assert.equal((await queries.offerHistory("variant-1")).length, 1);
+  });
+});
+
+test("repository: closeOpen only closes validity and matches memory", async () => {
+  async function closeScenario(repository) {
+    const commands = new PricingCommands(repository, { generateId: sequence("close") });
+    await commands.createPriceList({ id: "list-1", name: "Mostrador" });
+    await commands.addPrice({
+      id: "entry-1",
+      listId: "list-1",
+      sellableId: "variant-1",
+      amount: amount("10.00"),
+      validFrom: instant("2026-01-01T00:00:00.000Z"),
+      origin: "manual",
+    });
+    await commands.addOffer({
+      id: "offer-1",
+      sellableId: "variant-1",
+      amount: amount("8.00"),
+      validFrom: instant("2026-01-01T00:00:00.000Z"),
+    });
+    const closedAt = instant("2026-02-01T00:00:00.000Z");
+    return {
+      entryClosed: await repository.priceEntries.closeOpen("entry-1", closedAt),
+      offerClosed: await repository.offers.closeOpen("offer-1", closedAt),
+      entry: entryView(await repository.priceEntries.findById("entry-1")),
+      offer: offerView(await repository.offers.findById("offer-1")),
+      entryClosedAgain: await repository.priceEntries.closeOpen(
+        "entry-1",
+        instant("2026-03-01T00:00:00.000Z"),
+      ),
+      offerClosedAgain: await repository.offers.closeOpen(
+        "offer-1",
+        instant("2026-03-01T00:00:00.000Z"),
+      ),
+      entryMissing: await repository.priceEntries.closeOpen("missing", closedAt),
+      offerMissing: await repository.offers.closeOpen("missing", closedAt),
+    };
+  }
+
+  const memory = await closeScenario(new InMemoryPricingRepository({ companyId: "company-a" }));
+  assert.equal(memory.entryClosed, true);
+  assert.equal(memory.offerClosed, true);
+  assert.equal(memory.entry.listId, "list-1");
+  assert.equal(memory.entry.sellableId, "variant-1");
+  assert.equal(memory.entry.amount.minorUnits, "1000");
+  assert.equal(memory.entry.validFrom, "2026-01-01T00:00:00.000Z");
+  assert.equal(memory.entry.validTo, "2026-02-01T00:00:00.000Z");
+  assert.equal(memory.entry.origin, "manual");
+  assert.equal(memory.entry.supersedesId, null);
+  assert.equal(memory.offer.sellableId, "variant-1");
+  assert.equal(memory.offer.amount.minorUnits, "800");
+  assert.equal(memory.offer.validFrom, "2026-01-01T00:00:00.000Z");
+  assert.equal(memory.offer.validTo, "2026-02-01T00:00:00.000Z");
+  assert.equal(memory.entryClosedAgain, false);
+  assert.equal(memory.offerClosedAgain, false);
+  assert.equal(memory.entryMissing, false);
+  assert.equal(memory.offerMissing, false);
+
+  await withDatabase(async (_admin, app) => {
+    const postgres = await closeScenario(
+      new PostgresPricingRepository(app, { companyId: "company-a" }),
+    );
+    assert.deepEqual(postgres, memory);
+  });
+});
+
+test("repository: amounts beyond bigint round-trip exactly through numeric columns", async () => {
+  const huge = Money.fromMinorUnits(9223372036854775808n, UYU);
+  const astronomical = Money.fromMinorUnits(1000000000000000000000000000001n, UYU);
+
+  async function amountScenario(repository) {
+    const commands = new PricingCommands(repository, { generateId: sequence("big") });
+    const queries = pricingQueriesFor(repository);
+    await commands.createPriceList({ id: "list-1", name: "Mostrador" });
+    const entry = await commands.addPrice({
+      id: "entry-huge",
+      listId: "list-1",
+      sellableId: "variant-1",
+      amount: huge,
+      validFrom: instant("2026-01-01T00:00:00.000Z"),
+    });
+    const offer = await commands.addOffer({
+      id: "offer-astronomical",
+      sellableId: "variant-1",
+      amount: astronomical,
+      validFrom: instant("2026-01-01T00:00:00.000Z"),
+    });
+    return {
+      entry: entryView(entry),
+      offer: offerView(offer),
+      storedEntry: entryView(await repository.priceEntries.findById("entry-huge")),
+      storedOffer: offerView(await repository.offers.findById("offer-astronomical")),
+      resolvedEntry: entryView(
+        await queries.resolve("list-1", "variant-1", instant("2026-01-15T00:00:00.000Z")),
+      ),
+      resolvedOffer: offerView(
+        await queries.resolveOffer("variant-1", instant("2026-01-15T00:00:00.000Z")),
+      ),
+      history: (await queries.priceHistory("list-1")).map(entryView),
+    };
+  }
+
+  const memory = await amountScenario(new InMemoryPricingRepository({ companyId: "company-a" }));
+  assert.equal(memory.storedEntry.amount.minorUnits, "9223372036854775808");
+  assert.equal(memory.storedOffer.amount.minorUnits, "1000000000000000000000000000001");
+
+  await withDatabase(async (_admin, app) => {
+    const postgres = await amountScenario(
+      new PostgresPricingRepository(app, { companyId: "company-a" }),
+    );
+    assert.deepEqual(postgres, memory);
+    assert.equal(postgres.storedEntry.amount.minorUnits, "9223372036854775808");
+    assert.equal(postgres.storedOffer.amount.minorUnits, "1000000000000000000000000000001");
   });
 });
