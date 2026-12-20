@@ -74,6 +74,36 @@ export function connectionStringFor(name) {
   return urlFor(name);
 }
 
+async function waitForNoBackends(admin, name) {
+  const deadline = Date.now() + 2000;
+
+  for (;;) {
+    const { rows } = await admin.query(
+      "select count(*)::int as count from pg_stat_activity where datname = $1",
+      [name],
+    );
+
+    if (rows[0].count === 0 || Date.now() >= deadline) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+/**
+ * `pg-pool` resuelve `end()` cuando saca los clientes de su lista, antes de que los sockets terminen
+ * de cerrarse. Si se ejecuta `DROP DATABASE ... WITH (FORCE)` en esa ventana, el servidor mata una
+ * conexion viva y el cliente recibe un FATAL que nadie escucha. Primero se espera a que no queden
+ * backends en la base; recien despues se borra, y FORCE queda solo como red de seguridad.
+ */
+async function dropDatabase(admin, name) {
+  await waitForNoBackends(admin, name);
+
+  try {
+    await admin.query(`DROP DATABASE IF EXISTS ${name}`);
+  } catch {
+    await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`).catch(() => {});
+  }
+}
+
 /**
  * Corre `work` contra una base descartable y la borra al terminar.
  *
@@ -94,7 +124,7 @@ export async function withDatabase(work) {
     return await work(client, name);
   } finally {
     if (client) await client.end().catch(() => {});
-    await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`).catch(() => {});
+    await dropDatabase(admin, name).catch(() => {});
     await admin.end().catch(() => {});
   }
 }

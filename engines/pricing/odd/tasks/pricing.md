@@ -2,8 +2,7 @@
 
 Documento de sesión de la tarea T4 del plan maestro `odd/tasks/erp-modular.md`: motor de precios por
 unidad vendible (`sellableId`), multiempresa, en `engines/pricing` con `@pazos-dev/pricing-core` y
-`@pazos-dev/pricing-postgres`. Estado: plan escrito; decisiones abiertas cerradas el 2026-12-19
-(ver `## Decisiones cerradas`) y listo para T4.1.
+`@pazos-dev/pricing-postgres`. Estado: T4 completa (T4.1–T4.5 hechas el 2026-12-19; ver `## Log`).
 
 ## Cómo retomar
 
@@ -93,7 +92,9 @@ validTo? (null = abierta), supersedesId? }`, también con instantes UTC `[validF
   el único campo cerrable, una sola vez y de forma controlada. Se conserva historial consultable con
   vigencia y origen.
 - `changePrice` cierra la vigencia anterior y publica la nueva en una sola transacción, con la
-  vigilancia de la exclusión y de la clave de idempotencia si se recibe.
+  vigilancia de la exclusión y de la clave de idempotencia si se recibe; el cierre del precio
+  anterior usa actualización condicional (solo si sigue vigente/abierto) para que dos `changePrice`
+  concurrentes no sustituyan el mismo precio anterior.
 - `addPrice`, `changePrice` y `addOffer` aceptan clave de idempotencia opcional del host con el
   contrato de `docs/idempotencia.md`: PK `(company_id, scope, operation, key)`, fingerprint canónico
   SHA-256 y errores `IDEMPOTENCY_KEY_CONFLICT` / `IDEMPOTENCY_IN_PROGRESS`.
@@ -127,8 +128,9 @@ currency WITH =, validity WITH &&)`.
   `price_entries (company_id, list_id) REFERENCES pricing.price_lists (company_id, id)`, y
   `price_entries (company_id, supersedes_id) REFERENCES pricing.price_entries (company_id, id)` y
   `offers (company_id, supersedes_id) REFERENCES pricing.offers (company_id, id)`.
-- Transacciones: `changePrice` (cerrar vigencia anterior + insertar nueva + registro de idempotencia)
-  corre en una única transacción; un fallo revierte todo.
+- Transacciones: `changePrice` (cerrar vigencia anterior con `UPDATE` condicional + insertar nueva +
+  registro de idempotencia) corre en una única transacción; un fallo revierte todo y un cierre que
+  no afecta la fila esperada se rechaza como carrera perdida.
 - Idempotencia: tabla `pricing.idempotency_keys` con PK `(company_id, scope, operation, key)` y
   fingerprint canónico, escrita en la misma transacción que el alta.
 - RLS `ENABLE` + `FORCE` + `USING`/`WITH CHECK` (D2).
@@ -191,3 +193,72 @@ tstzrange` `[from, to)` con instantes UTC.
   nuevas operaciones pero consultable, `supersedesId` coherente); P5 FK compuesta de `price_entries`
   a `price_lists` con `company_id`; P6 sincronización de `odd/tasks/erp-modular.md` (Offer entidad
   aparte, moneda por empresa, sin origen `offer` en `PriceEntry`).
+- **L4** — Segunda revisión de la PR #75 (2026-12-19), notas para la implementación: `changePrice`
+  cierra el precio anterior con actualización condicional dentro de la transacción para impedir dos
+  sustituciones concurrentes del mismo precio; evaluar en T4.2/T4.3 si una oferta con `validTo` ya
+  fijada puede acortarse para cancelación anticipada (por ahora rige el cierre único desde
+  abierta).
+- **L5** — T4.1 hecha (2026-12-19): commit `818acd9` (scaffold de `engines/pricing`: paquetes core y
+  postgres, tsconfigs, barriles, `tests/public-api.test.mjs` y lockfile) y commit `70bf9bc` (links al
+  plan en README de paquetes). Gates observados por el padre: `pnpm check`, `pnpm lint` y
+  `pnpm format:check` verdes. Revisión nativa aprobada y reconocida (`review-ed6844097960da6a`,
+  risk medium, lentes risk+readability); informativas: R2-001 corregida en `70bf9bc` y R2-002
+  (`tsconfig.build.json` redundante) sin cambio. Verificador independiente reportó gap de links
+  corregido y no pudo ejecutar comandos en su sandbox (los gates quedaron observados por el padre).
+
+- **L6** — T4.2 hecha (2026-12-19, commit `f5808e3`): dominio en `packages/core/src/domain` con
+  `SellableId`, `PriceList`, `PriceEntry`, `Offer`, vigencia UTC `[from, to)`, cierre controlado de
+  `validTo`, errores nombrados (`INVALID_SELLABLE_ID`, `INVALID_PRICE_LIST`, `PRICE_LIST_INACTIVE`,
+  `INVALID_PRICE_ENTRY`, `INVALID_OFFER`, `NEGATIVE_PRICE`, `INVALID_VALIDITY_WINDOW`,
+  `INVALID_SUPERSEDES`, `OVERLAPPING_VALIDITY`, `VALIDITY_ALREADY_CLOSED`) y helpers de no solape y
+  coherencia de `supersedesId`. 25 tests verdes en `pricing-core`; `pnpm check`, `pnpm lint` y
+  `pnpm format:check` verdes. Assess RDD: riesgo medium, `reviewDue: false` (under budget), sin
+  verificador independiente; self-verification del writer + gates del padre. Slice de 1662 líneas
+  en un solo work-unit (T4.2); registrar el corte de entrega al publicar la PR.
+
+- **L7** — T4.3 hecha (2026-12-19, commit `5ab9e85`): aplicación en `packages/core/src/application` y
+  adaptador en memoria (`InMemoryPricingRepository`) con puertos `PriceListRepository`,
+  `PriceEntryRepository`, `OfferRepository` e `IdempotencyRepository`; comandos de lista/precio/oferta
+  con `changePrice` atómico y rollback, `PRICE_LIST_INACTIVE` en altas/cambios y resolución;
+  `resolve`/`resolveMany`/`resolveOffer`/`resolveOffers`; `defaultCurrency` por empresa con
+  `DEFAULT_CURRENCY_NOT_CONFIGURED`; idempotencia SHA-256 pura con `(companyId, scope, operation,
+key)`, replay/conflicto/en curso; historial append-only. 48 tests verdes en `pricing-core`; gates
+  verdes; assess RDD medium `reviewDue: false` (under budget), self-verification del writer y gates
+  del padre. Slice de 2840 líneas en un work-unit.
+
+- **L8** — T4.4 hecha (2026-12-19, commit `9dbe95c`, enmienda del `3722c1d` original):
+  `packages/postgres` con `migrations/0001_init.{up,down}.sql` (`btree_gist`, `tstzrange` generado,
+  exclusiones de entradas y ofertas, PK/FKs compuestas, `pricing.idempotency_keys`, RLS forzada en
+  las cuatro tablas), runner con checksum/bloqueo consultivo/rollback, `PostgresPricingRepository`
+  con transacciones por empresa, `changePrice` atómico condicional e idempotencia, y 23 tests contra
+  Postgres real. Dependencia `@pazos-dev/money` añadida a `pricing-postgres` (lockfile solo ese
+  importer). Revisión nativa aprobada y reconocida (`review-dcc6a0d33add23ab`, riesgo medium, lentes
+  risk/resilience/reliability) tras corrección acotada R1-001 (rol de prueba único por base temporal
+  `pricing_app_<hex>` con password efímero y limpieza, sin tocar el rol global fijo); informativas
+  R3-001, R3-002, R4-001 y R4-002 sin cambio. Verificador independiente no pudo ejecutar comandos en
+  su sandbox (gates observados por el padre: `pnpm check`, `pnpm lint` y `pnpm format:check` verdes;
+  suite postgres 23/23 tras la corrección) y señaló el contrato de códigos de migración
+  (`MIGRATION_CHECKSUM_MISMATCH` / `MIGRATION_MISSING`) que en Party también es un error genérico
+  heredado. Slice de 3117 líneas.
+
+- **L9** — T4.5 hecha (2026-12-19, commit `7bee5e4`): README completo de `engines/pricing` (modelo,
+  API, catálogo de errores, schema/migraciones/RLS, idempotencia, tests y alcance), READMEs de
+  core/postgres actualizados, `odd/tasks/precios.md` marcado superado con puntero al plan y fix del
+  path de skill en `AGENTS.md`; documentadas las precisiones reales (moneda con código+escala,
+  `validTo` getter `undefined`, `resolveMany` y orden de moneda/lista, cierre permitido en lista
+  inactiva, error de migración genérico heredado de Party). Gates verdes (`pnpm check`, `pnpm lint`,
+  `pnpm format:check`; hubo un fallo previo de `pnpm check` por el flake conocido de `identity-node`
+  y el rerun salió verde). Assess RDD medium `reviewDue: false` (under budget). Cierra T4 y la Fase 2.
+
+- **L10** — Revisión de la PR #77 (2026-12-20), commit `c531528` con correcciones P1–P4 más el
+  hallazgo de revisión nativa: P1 bloqueo de fila (`SELECT ... FOR UPDATE`) en mutaciones de lista;
+  P2 `findOverlapping` acotado por ámbito y rango GiST reemplazando escaneos completos, con mapeo
+  `23P01` a `OverlappingValidityError`; P3 importes en `numeric` mediante migración nueva
+  `0002_amount_numeric` (la `0001` queda intacta) con check de entero canónico
+  `amount_minor_units::text ~ '^[0-9]+$'`, escritura string y lectura `BigInt(...)` directa; P4
+  `closeOpen(id, validTo)` unificado en memoria y Postgres. 52 tests de core y 30 de Postgres reales
+  verdes; gates verdes; revisión nativa aprobada y reconocida en la línea sucesora
+  `review-548bd8d836ebb8f4` (tras `recover` con disposición `scope_changed`), con informativas
+  R4-001 (ventana de rewrite/locks de `0002`) y R4-002 (`down` de `0002` falla con importes fuera de
+  64 bits). Verificador independiente no pudo correr Postgres en su sandbox y observó que falta un
+  test de la rama `activate`; la carrera rename/deactivate sí quedó cubierta.
