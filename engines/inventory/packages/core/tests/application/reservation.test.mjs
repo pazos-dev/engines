@@ -54,7 +54,7 @@ function expiringReservationOf(id, reference, expiresAt, status = "active") {
 /** Doble del lector de existencias: solo responde por pares y cuenta cada lectura. */
 function createStockReader(initial = []) {
   const stocks = [...initial];
-  const calls = { findByPairs: 0 };
+  const calls = { findByPairs: 0, lockByPairs: 0 };
 
   return {
     reader: {
@@ -70,6 +70,9 @@ function createStockReader(initial = []) {
       },
       existsInWarehouse: async (warehouseId) =>
         stocks.some((stock) => stock.warehouseId.value === warehouseId.value),
+      lockByPairs: async () => {
+        calls.lockByPairs += 1;
+      },
     },
     calls,
   };
@@ -162,6 +165,7 @@ function createReservationStore(initial = []) {
     findByReference: 0,
     insert: 0,
     updateStatus: 0,
+    consume: 0,
     expireDue: 0,
   };
 
@@ -170,11 +174,16 @@ function createReservationStore(initial = []) {
       calls.findById += 1;
       return reservations.get(id.value) ?? null;
     },
-    findActiveFor: async (pairs) => {
+    findActiveFor: async (pairs, options) => {
       calls.findActiveFor += 1;
+      const counted =
+        options?.includeExpired === true
+          ? ["active", "confirmed", "expired"]
+          : ["active", "confirmed"];
+
       return [...reservations.values()].filter(
         (reservation) =>
-          reservation.status === "active" &&
+          counted.includes(reservation.status) &&
           pairs.some(
             (pair) =>
               reservation.articleId.value === pair.articleId.value &&
@@ -210,11 +219,35 @@ function createReservationStore(initial = []) {
     updateStatus: async (id, status) => {
       calls.updateStatus += 1;
       const stored = reservations.get(id.value);
-      if (stored === undefined) {
+      const allowedSources = {
+        confirmed: ["active"],
+        consumed: ["active", "confirmed"],
+        released: ["active", "confirmed"],
+        expired: ["active"],
+      }[status];
+      if (
+        stored === undefined ||
+        allowedSources === undefined ||
+        !allowedSources.includes(stored.status)
+      ) {
         return false;
       }
 
       reservations.set(id.value, stored.withStatus(status));
+      return true;
+    },
+    consume: async (id, quantity) => {
+      calls.consume += 1;
+      const stored = reservations.get(id.value);
+      if (
+        stored === undefined ||
+        !["active", "confirmed"].includes(stored.status) ||
+        stored.remainingQuantity.value < quantity
+      ) {
+        return false;
+      }
+
+      reservations.set(id.value, stored.consume(quantity));
       return true;
     },
     expireDue: async (now) => {
@@ -254,10 +287,10 @@ function createForbiddenPorts() {
 
   return {
     unitOfWork: { run: refuse },
-    stocks: { findByPairs: refuse },
+    stocks: { findByPairs: refuse, lockByPairs: refuse },
     lots: { describe: refuse },
     reader: { findById: refuse, findActiveFor: refuse, findByReference: refuse },
-    writer: { insert: refuse, updateStatus: refuse },
+    writer: { insert: refuse, updateStatus: refuse, consume: refuse },
   };
 }
 
@@ -280,7 +313,7 @@ test("reserving inserts the reservation and returns it", async () => {
   assert.equal(reserved.id.value, "RSV-1");
   assert.equal(reserved.status, "active");
   assert.equal(reserved.reference, "SALE-9");
-  assert.deepEqual(stocks.calls, { findByPairs: 1 });
+  assert.deepEqual(stocks.calls, { findByPairs: 1, lockByPairs: 1 });
   // El alta consulta el id antes de medir la disponible: es lo que hace idempotente al reintento.
   assert.deepEqual(store.calls, {
     findById: 1,
@@ -288,6 +321,7 @@ test("reserving inserts the reservation and returns it", async () => {
     findByReference: 0,
     insert: 1,
     updateStatus: 0,
+    consume: 0,
     expireDue: 0,
   });
 
@@ -393,7 +427,7 @@ test("a reservation that names an unknown lot is rejected without writing anythi
 
   // Nada escrito y ninguna lectura de existencias: el lote se valida antes de medir la disponible.
   assert.equal(store.size(), 0);
-  assert.deepEqual(stocks.calls, { findByPairs: 0 });
+  assert.deepEqual(stocks.calls, { findByPairs: 0, lockByPairs: 1 });
   assert.deepEqual(lots.asked(), ["LOT-9"]);
 });
 
@@ -415,7 +449,7 @@ test("a reservation that names the lot of another article is rejected", async ()
   );
 
   assert.equal(store.size(), 0);
-  assert.deepEqual(stocks.calls, { findByPairs: 0 });
+  assert.deepEqual(stocks.calls, { findByPairs: 0, lockByPairs: 1 });
 });
 
 test("a closed lot rejects any reservation that names it", async () => {
@@ -438,7 +472,7 @@ test("a closed lot rejects any reservation that names it", async () => {
   );
 
   assert.equal(store.size(), 0);
-  assert.deepEqual(stocks.calls, { findByPairs: 0 });
+  assert.deepEqual(stocks.calls, { findByPairs: 0, lockByPairs: 1 });
 });
 
 test("a reservation accepts a lot born in another warehouse", async () => {
@@ -483,6 +517,51 @@ function createOneShotLotCatalog() {
     asked: () => asked,
   };
 }
+
+test("reserving locks the pair inside the unit of work before reading the stored reservation", async () => {
+  const transaction = createUnitOfWork();
+  const events = [];
+  const stocks = {
+    lockByPairs: async () => {
+      events.push(["lock", transaction.depth()]);
+    },
+    findByPairs: async () => {
+      events.push(["stock", transaction.depth()]);
+      return [stockOf(null, 5)];
+    },
+  };
+  const store = createReservationStore();
+  const reader = {
+    ...store.reader,
+    findById: async (id) => {
+      events.push(["read", transaction.depth()]);
+      return store.reader.findById(id);
+    },
+    findActiveFor: async (pairs) => {
+      events.push(["reservation", transaction.depth()]);
+      return store.reader.findActiveFor(pairs);
+    },
+  };
+
+  await ReservationCommands.reserve(
+    transaction.unitOfWork,
+    stocks,
+    createLotCatalog(),
+    reader,
+    store.writer,
+    reservationDto("RSV-1", "SALE-9", 2),
+  );
+
+  // El bloqueo va primero: un reintento espera al alta en curso y su read-back ya ve la reserva
+  // commiteada; dos reservas sobre la ultima unidad se serializan ahi dentro de la misma transaccion.
+  assert.deepEqual(events, [
+    ["lock", 1],
+    ["read", 1],
+    ["stock", 1],
+    ["reservation", 1],
+  ]);
+  assert.equal(transaction.depth(), 0);
+});
 
 test("the lot is described inside the unit of work", async () => {
   const stocks = createStockReader([stockOf("LOT-1", 10)]);
@@ -643,19 +722,26 @@ test("reserving an invalid identity fails before any port is asked", async () =>
 test("releasing an active reservation moves it to released", async () => {
   const store = createReservationStore([reservationOf("RSV-1", "SALE-9", 3)]);
 
-  const released = await ReservationCommands.release(store.reader, store.writer, "RSV-1");
+  const released = await ReservationCommands.release(
+    unitOfWork,
+    store.reader,
+    store.writer,
+    "RSV-1",
+  );
 
   assert.equal(released, true);
   const found = await ReservationQueries.get(store.reader, "RSV-1");
 
   assert.ok(found instanceof Reservation);
   assert.equal(found.status, "released");
+  assert.equal(found.remainingQuantity.value, 0);
   assert.deepEqual(store.calls, {
     findById: 2,
     findActiveFor: 0,
     findByReference: 0,
     insert: 0,
     updateStatus: 1,
+    consume: 0,
     expireDue: 0,
   });
 });
@@ -663,21 +749,129 @@ test("releasing an active reservation moves it to released", async () => {
 test("consuming an active reservation moves it to consumed", async () => {
   const store = createReservationStore([reservationOf("RSV-1", "SALE-9", 3)]);
 
-  const consumed = await ReservationCommands.consume(store.reader, store.writer, "RSV-1");
+  const consumed = await ReservationCommands.consume(
+    unitOfWork,
+    store.reader,
+    store.writer,
+    "RSV-1",
+  );
 
   assert.equal(consumed, true);
   const found = await ReservationQueries.get(store.reader, "RSV-1");
 
   assert.equal(found.status, "consumed");
+  assert.equal(found.remainingQuantity.value, 0);
+});
+
+test("consuming a partially consumed reservation closes it and zeroes the remainder", async () => {
+  const store = createReservationStore([reservationOf("RSV-1", "SALE-9", 5).consume(2)]);
+
+  const consumed = await ReservationCommands.consume(
+    unitOfWork,
+    store.reader,
+    store.writer,
+    "RSV-1",
+  );
+  const found = await ReservationQueries.get(store.reader, "RSV-1");
+
+  assert.equal(consumed, true);
+  assert.equal(found.status, "consumed");
+  assert.equal(found.remainingQuantity.value, 0);
+});
+
+test("confirming an active reservation moves it to confirmed and keeps its remaining", async () => {
+  const store = createReservationStore([reservationOf("RSV-1", "SALE-9", 3)]);
+
+  const confirmed = await ReservationCommands.confirm(
+    unitOfWork,
+    store.reader,
+    store.writer,
+    "RSV-1",
+  );
+  const found = await ReservationQueries.get(store.reader, "RSV-1");
+
+  assert.equal(confirmed, true);
+  assert.equal(found.status, "confirmed");
+  assert.equal(found.remainingQuantity.value, 3);
+  assert.equal(store.calls.updateStatus, 1);
+});
+
+test("confirming an already confirmed reservation is idempotent and writes nothing", async () => {
+  const store = createReservationStore([reservationOf("RSV-1", "SALE-9", 3, "confirmed")]);
+
+  assert.equal(
+    await ReservationCommands.confirm(unitOfWork, store.reader, store.writer, "RSV-1"),
+    true,
+  );
+  assert.equal((await ReservationQueries.get(store.reader, "RSV-1")).status, "confirmed");
+  assert.equal(store.calls.updateStatus, 0);
+});
+
+test("confirming a reservation in a terminal status fails without writing", async () => {
+  for (const status of ["consumed", "released", "expired"]) {
+    const store = createReservationStore([reservationOf("RSV-1", "SALE-9", 3, status)]);
+
+    await assert.rejects(
+      () => ReservationCommands.confirm(unitOfWork, store.reader, store.writer, "RSV-1"),
+      (error) =>
+        error instanceof ReservationError && error.name === "InvalidReservationTransitionError",
+    );
+    assert.equal(store.calls.updateStatus, 0);
+    assert.equal((await ReservationQueries.get(store.reader, "RSV-1")).status, status);
+  }
+});
+
+test("release, consume and confirm run inside the unit of work", async () => {
+  const store = createReservationStore([
+    reservationOf("RSV-REL", "SALE-1"),
+    reservationOf("RSV-CON", "SALE-2"),
+    reservationOf("RSV-CNF", "SALE-3"),
+  ]);
+  const transaction = createUnitOfWork();
+  const depths = [];
+  const reader = {
+    ...store.reader,
+    findById: async (id) => {
+      depths.push(transaction.depth());
+      return store.reader.findById(id);
+    },
+  };
+  const writer = {
+    ...store.writer,
+    updateStatus: async (id, status) => {
+      depths.push(transaction.depth());
+      return store.writer.updateStatus(id, status);
+    },
+  };
+
+  assert.equal(
+    await ReservationCommands.release(transaction.unitOfWork, reader, writer, "RSV-REL"),
+    true,
+  );
+  assert.equal(
+    await ReservationCommands.consume(transaction.unitOfWork, reader, writer, "RSV-CON"),
+    true,
+  );
+  assert.equal(
+    await ReservationCommands.confirm(transaction.unitOfWork, reader, writer, "RSV-CNF"),
+    true,
+  );
+
+  assert.deepEqual(depths, [1, 1, 1, 1, 1, 1]);
+  assert.equal(transaction.calls.run, 3);
+  assert.equal(transaction.depth(), 0);
 });
 
 test("moving a reservation away from a status it already left fails without writing", async () => {
   const store = createReservationStore([reservationOf("RSV-1", "SALE-9", 3, "released")]);
 
   // Repetir el estado pedido es exito; consumir una liberada es una transicion invalida.
-  assert.equal(await ReservationCommands.release(store.reader, store.writer, "RSV-1"), true);
+  assert.equal(
+    await ReservationCommands.release(unitOfWork, store.reader, store.writer, "RSV-1"),
+    true,
+  );
   await assert.rejects(
-    () => ReservationCommands.consume(store.reader, store.writer, "RSV-1"),
+    () => ReservationCommands.consume(unitOfWork, store.reader, store.writer, "RSV-1"),
     (error) =>
       error instanceof ReservationError && error.name === "InvalidReservationTransitionError",
   );
@@ -685,11 +879,53 @@ test("moving a reservation away from a status it already left fails without writ
   assert.equal((await ReservationQueries.get(store.reader, "RSV-1")).status, "released");
 });
 
-test("releasing or consuming an unknown reservation answers false", async () => {
+test("a lost conditional write resolves true when the reservation already reached the target", async () => {
+  const store = createReservationStore([reservationOf("RSV-1", "SALE-9", 3)]);
+  const writer = {
+    ...store.writer,
+    updateStatus: async (id, status) => {
+      await store.writer.updateStatus(id, status);
+      return false;
+    },
+  };
+
+  assert.equal(await ReservationCommands.confirm(unitOfWork, store.reader, writer, "RSV-1"), true);
+  assert.equal((await ReservationQueries.get(store.reader, "RSV-1")).status, "confirmed");
+});
+
+test("a lost conditional write rejects when the reservation reached another terminal status", async () => {
+  const store = createReservationStore([reservationOf("RSV-1", "SALE-9", 3)]);
+  const writer = {
+    ...store.writer,
+    updateStatus: async (id) => {
+      await store.writer.updateStatus(id, "consumed");
+      return false;
+    },
+  };
+
+  await assert.rejects(
+    () => ReservationCommands.confirm(unitOfWork, store.reader, writer, "RSV-1"),
+    (error) =>
+      error instanceof ReservationError && error.name === "InvalidReservationTransitionError",
+  );
+  assert.equal((await ReservationQueries.get(store.reader, "RSV-1")).status, "consumed");
+});
+
+test("releasing, consuming or confirming an unknown reservation answers false", async () => {
   const store = createReservationStore();
 
-  assert.equal(await ReservationCommands.release(store.reader, store.writer, "RSV-404"), false);
-  assert.equal(await ReservationCommands.consume(store.reader, store.writer, "RSV-404"), false);
+  assert.equal(
+    await ReservationCommands.release(unitOfWork, store.reader, store.writer, "RSV-404"),
+    false,
+  );
+  assert.equal(
+    await ReservationCommands.consume(unitOfWork, store.reader, store.writer, "RSV-404"),
+    false,
+  );
+  assert.equal(
+    await ReservationCommands.confirm(unitOfWork, store.reader, store.writer, "RSV-404"),
+    false,
+  );
   assert.equal(store.calls.updateStatus, 0);
 });
 
@@ -714,6 +950,7 @@ test("listing by reference returns every reservation of that reference", async (
     findByReference: 1,
     insert: 0,
     updateStatus: 0,
+    consume: 0,
     expireDue: 0,
   });
 });
@@ -766,17 +1003,50 @@ test("repeating a reservation answers the stored one even when the available no 
     findByReference: 0,
     insert: 1,
     updateStatus: 0,
+    consume: 0,
     expireDue: 0,
   });
+});
+
+test("reserving counts confirmed reservations by their remaining quantity", async () => {
+  const stocks = createStockReader([stockOf(null, 10)]);
+  const store = createReservationStore([
+    reservationOf("RSV-C", "SALE-C", 5, "confirmed").consume(2),
+    reservationOf("RSV-P", "SALE-P", 4).consume(2),
+  ]);
+
+  // 10 fisicos menos 3 confirmados y 2 activos parciales: 5 disponibles.
+  await assert.rejects(
+    () =>
+      ReservationCommands.reserve(
+        unitOfWork,
+        stocks.reader,
+        createLotCatalog(),
+        store.reader,
+        store.writer,
+        reservationDto("RSV-NEW", "SALE-9", 6),
+      ),
+    (error) =>
+      error instanceof InsufficientAvailableStockError &&
+      error.available === 5 &&
+      error.requested === 6,
+  );
+  assert.equal(store.calls.insert, 0);
 });
 
 test("consuming or releasing twice answers true both times", async () => {
   const store = createReservationStore([reservationOf("RSV-1", "SALE-9", 3)]);
 
-  assert.equal(await ReservationCommands.consume(store.reader, store.writer, "RSV-1"), true);
-  assert.equal(await ReservationCommands.consume(store.reader, store.writer, "RSV-1"), true);
+  assert.equal(
+    await ReservationCommands.consume(unitOfWork, store.reader, store.writer, "RSV-1"),
+    true,
+  );
+  assert.equal(
+    await ReservationCommands.consume(unitOfWork, store.reader, store.writer, "RSV-1"),
+    true,
+  );
   await assert.rejects(
-    () => ReservationCommands.release(store.reader, store.writer, "RSV-1"),
+    () => ReservationCommands.release(unitOfWork, store.reader, store.writer, "RSV-1"),
     (error) =>
       error instanceof ReservationError && error.name === "InvalidReservationTransitionError",
   );
@@ -817,6 +1087,24 @@ test("the sweep at the exact expiry expires the reservation: the expiry is the l
 
   assert.equal((await ReservationCommands.sweepExpired(store.writer, NOW)).length, 1);
   assert.equal((await ReservationQueries.get(store.reader, "RSV-DUE")).status, "expired");
+});
+
+test("the sweep never expires confirmed reservations", async () => {
+  const store = createReservationStore([
+    expiringReservationOf(
+      "RSV-CONFIRMED",
+      "SALE-1",
+      new Date("2026-03-01T10:00:00.000Z"),
+      "confirmed",
+    ),
+  ]);
+
+  assert.deepEqual(await ReservationCommands.sweepExpired(store.writer, NOW), []);
+
+  const found = await ReservationQueries.get(store.reader, "RSV-CONFIRMED");
+
+  assert.equal(found.status, "confirmed");
+  assert.equal(found.remainingQuantity.value, 1);
 });
 
 test("sweeping twice answers nothing the second time", async () => {

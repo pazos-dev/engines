@@ -8,9 +8,10 @@ import type { StockPair } from "../stock/index.js";
 /**
  * Que estados comprometen existencia.
  *
- * Por defecto solo `active`. Quien muestra disponible puede pedir tambien las `expired`: una reserva
- * vencida sigue apartando mercaderia hasta que alguien la libere, y hay quien quiere ver el descuento.
- * El instante no viaja aca porque el dominio no lee reloj: quien barre las vencidas ya movio el estado.
+ * Por defecto las abiertas —`active` y `confirmed`—. Quien muestra disponible puede pedir tambien
+ * las `expired`: una reserva vencida sigue apartando mercaderia hasta que alguien la libere, y hay
+ * quien quiere ver el descuento. El instante no viaja aca porque el dominio no lee reloj: quien
+ * barre las vencidas ya movio el estado.
  */
 export interface ReservationReadOptions {
   readonly includeExpired?: boolean;
@@ -28,9 +29,9 @@ export interface ReservationReader {
   findById(id: ReservationId): Promise<Reservation | null>;
 
   /**
-   * Las reservas **activas** de esos pares, de cualquier lote, ubicacion y referencia, sin orden
-   * garantizado: las consumidas y las liberadas ya no comprometen existencia. Con `includeExpired`
-   * entran tambien las vencidas.
+   * Las reservas **abiertas** de esos pares —`active` y `confirmed`—, de cualquier lote, ubicacion y
+   * referencia, sin orden garantizado: las consumidas y las liberadas ya no comprometen existencia.
+   * Con `includeExpired` entran tambien las vencidas.
    */
   findActiveFor(
     pairs: readonly StockPair[],
@@ -41,7 +42,8 @@ export interface ReservationReader {
   findByReference(reference: string): Promise<readonly Reservation[]>;
 
   /**
-   * Las reservas **activas** cuyo vencimiento ya llego a `now`, sin orden garantizado.
+   * Las reservas **activas** cuyo vencimiento ya llego a `now`, sin orden garantizado. Las
+   * `confirmed` nunca entran: la confirmacion saca a la reserva del barrido.
    *
    * Es la lectura del barrido: `now` lo aporta quien llama porque el dominio no lee el reloj, y una
    * reserva sin vencimiento nunca entra —no vence—. No es `findActiveFor` con otra pregunta: esa
@@ -59,17 +61,27 @@ export type ReservationInsertion =
 /**
  * Escritura sin lectura previa.
  *
- * `insert` no pisa: la reserva guardada es una decision que ya se tomo. `updateStatus` responde si
- * habia una reserva con ese id —no si cambio algo—, porque la transicion ya la valido el agregado
- * antes de pedir la escritura.
+ * `insert` no pisa: la reserva guardada es una decision que ya se tomo.
+ *
+ * `updateStatus` es condicional por estado destino: `confirmed` solo sale de `active`; `consumed` y
+ * `released` salen de `active` o `confirmed`; `expired` sale solo de `active`. Responde `true` solo
+ * si movio una fila desde un origen permitido; un id desconocido o un estado guardado que no es
+ * origen valido responde `false`. `consumed` y `released` cierran con la cantidad restante en cero;
+ * `expired` conserva lo que retenia.
+ *
+ * `consume` es una sola escritura condicional: resta unidades a la restante solo si la reserva esta
+ * abierta y alcanza, y la pasa a `consumed` cuando la restante llega a cero. Responde `true` solo si
+ * actualizo una fila.
  *
  * `expireDue` es el barrido: una sola escritura condicional que pasa a `expired` toda activa cuya
- * fecha ya paso y responde sus ids. La condicion de la transicion —activa y vencida— vive en la
- * propia escritura y no en una lectura previa, porque entre leer y escribir otra transaccion puede
- * consumir la reserva, y el barrido jamas pisa un estado terminal.
+ * fecha ya paso y responde sus ids. Nunca toca `confirmed`. La condicion de la transicion —activa y
+ * vencida— vive en la propia escritura y no en una lectura previa, porque entre leer y escribir otra
+ * transaccion puede consumir la reserva, y el barrido jamas pisa un estado terminal. La cantidad
+ * restante no se reescribe: la vencida conserva lo que retenia.
  */
 export interface ReservationWriter {
   insert(reservation: Reservation): Promise<ReservationInsertion>;
   updateStatus(id: ReservationId, status: ReservationStatus): Promise<boolean>;
+  consume(id: ReservationId, quantity: number): Promise<boolean>;
   expireDue(now: Date): Promise<readonly ReservationId[]>;
 }

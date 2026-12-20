@@ -74,7 +74,7 @@ function createReservationReader(initial = []) {
         asked = pairs;
         return reservations.filter(
           (reservation) =>
-            reservation.status === "active" &&
+            ["active", "confirmed"].includes(reservation.status) &&
             pairs.some(
               (pair) =>
                 reservation.articleId.value === pair.articleId.value &&
@@ -178,6 +178,21 @@ test("a released or consumed reservation does not count as reserved", async () =
 
   assert.equal(levels.reserved.value, 2);
   assert.equal(levels.available.value, 21);
+});
+
+test("levels count confirmed reservations by their remaining quantity", async () => {
+  const stockReader = createStockReader(seeded().stocks);
+  const reservationReader = createReservationReader([
+    reservationOf("RES-1", 4, { status: "confirmed" }).consume(1),
+  ]);
+
+  const levels = await StockQueries.levels(stockReader.reader, reservationReader.reader, {
+    articleId: article,
+    warehouseId: first,
+  });
+
+  assert.equal(levels.reserved.value, 3);
+  assert.equal(levels.available.value, 20);
 });
 
 test("an over-reserved pair answers zero available and keeps the raw reserved", async () => {

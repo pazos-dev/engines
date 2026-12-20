@@ -35,6 +35,7 @@ test("the package exposes exactly the intended public surface", () => {
     "RESERVATION_TRANSITIONS",
     "Reservation",
     "ReservationCommands",
+    "ReservationConsumptionConflictError",
     "ReservationError",
     "ReservationId",
     "ReservationQueries",

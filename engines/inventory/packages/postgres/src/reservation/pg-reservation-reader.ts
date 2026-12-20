@@ -17,13 +17,14 @@ type ReservationRow = {
   lot_id: string | null;
   location_id: string | null;
   quantity: number;
+  remaining_quantity: number;
   status: string;
   reference: string;
   expires_at: Date | null;
 };
 
 const SELECT_RESERVATION =
-  "select id, article_id, warehouse_id, lot_id, location_id, quantity, status, reference, expires_at from reservation";
+  "select id, article_id, warehouse_id, lot_id, location_id, quantity, remaining_quantity, status, reference, expires_at from reservation";
 
 /** Rehidrata la reserva con el constructor y el estado guardado, sin validar transiciones. */
 function toReservation(row: ReservationRow): Reservation {
@@ -41,6 +42,7 @@ function toReservation(row: ReservationRow): Reservation {
     // El check de `reservation.status` en schema.sql es el mismo vocabulario cerrado del dominio,
     // asi que la columna no puede traer un estado que la entidad rechace.
     row.status as ReservationStatus,
+    row.remaining_quantity,
   );
 }
 
@@ -73,10 +75,13 @@ export class PgReservationReader implements ReservationReader {
     }
 
     // Los estados finales no comprometen existencia, y el par se cruza por lote, ubicacion y
-    // referencia: sumar lo comprometido es cosa de quien pregunta. La vencida cuenta solo si la
-    // piden: sigue apartando mercaderia hasta que alguien la libere.
+    // referencia: sumar lo comprometido es cosa de quien pregunta. La vencida se lista solo si la
+    // piden; su cantidad restante ya es cero porque el estado cerrado la deja asi.
     const company = this.#session.requireCompany();
-    const statuses = options?.includeExpired === true ? ["active", "expired"] : ["active"];
+    const statuses =
+      options?.includeExpired === true
+        ? ["active", "confirmed", "expired"]
+        : ["active", "confirmed"];
 
     const { rows } = await this.#session.query<ReservationRow>(
       `${SELECT_RESERVATION}
@@ -116,7 +121,7 @@ export class PgReservationReader implements ReservationReader {
    * La comparacion es `<=` porque el vencimiento es el limite —en `expires_at` exacto la reserva ya
    * vencio— y el instante viaja en UTC, como el que escribe. El `status = 'active'` no es redundante
    * con el indice parcial: una vencida ya barrida no vuelve a aparecer, que es lo que hace idempotente
-   * al barrido.
+   * al barrido, y una confirmada nunca entra.
    */
   async findSweepable(now: Date): Promise<readonly Reservation[]> {
     const company = this.#session.requireCompany();

@@ -285,7 +285,7 @@ function createMinimums(initial = []) {
 function createReservations(initial = []) {
   const reservations = new Map(initial.map((reservation) => [reservation.id.value, reservation]));
   const calls = { findById: 0, findActiveFor: 0, findByReference: 0 };
-  const writes = { insert: 0, updateStatus: 0 };
+  const writes = { insert: 0, updateStatus: 0, consume: 0 };
   let asked = [];
 
   const reader = {
@@ -298,7 +298,7 @@ function createReservations(initial = []) {
       asked = pairs;
       return [...reservations.values()].filter(
         (reservation) =>
-          reservation.status === "active" &&
+          ["active", "confirmed"].includes(reservation.status) &&
           pairs.some(
             (pair) =>
               reservation.articleId.value === pair.articleId.value &&
@@ -329,12 +329,37 @@ function createReservations(initial = []) {
     updateStatus: async (id, status) => {
       writes.updateStatus += 1;
       const stored = reservations.get(id.value);
+      const allowedSources = {
+        confirmed: ["active"],
+        consumed: ["active", "confirmed"],
+        released: ["active", "confirmed"],
+        expired: ["active"],
+      }[status];
 
-      if (stored === undefined) {
+      if (
+        stored === undefined ||
+        allowedSources === undefined ||
+        !allowedSources.includes(stored.status)
+      ) {
         return false;
       }
 
       reservations.set(id.value, stored.withStatus(status));
+      return true;
+    },
+    consume: async (id, quantity) => {
+      writes.consume += 1;
+      const stored = reservations.get(id.value);
+
+      if (
+        stored === undefined ||
+        !["active", "confirmed"].includes(stored.status) ||
+        stored.remainingQuantity.value < quantity
+      ) {
+        return false;
+      }
+
+      reservations.set(id.value, stored.consume(quantity));
       return true;
     },
   };
@@ -347,7 +372,9 @@ function createReservations(initial = []) {
     asked: () => asked,
     get: (id) => reservations.get(id) ?? null,
     active: () =>
-      [...reservations.values()].filter((reservation) => reservation.status === "active"),
+      [...reservations.values()].filter((reservation) =>
+        ["active", "confirmed"].includes(reservation.status),
+      ),
   };
 }
 
@@ -1813,7 +1840,7 @@ test("a registration with a minimum and a consumed reservation alerts with the d
     ["WH-1|3"],
   );
   assert.deepEqual(d.reservations.calls(), { findById: 0, findActiveFor: 1, findByReference: 0 });
-  assert.deepEqual(d.reservations.writes(), { insert: 0, updateStatus: 1 });
+  assert.deepEqual(d.reservations.writes(), { insert: 0, updateStatus: 0, consume: 1 });
 });
 
 test("a movement whose pairs have no minimum does not read again for the alert", async () => {
@@ -2130,13 +2157,13 @@ test("an outbound movement with the reference of an active reservation consumes 
       ...d.reservations,
       writer: {
         ...d.reservations.writer,
-        updateStatus: async (id, status) => {
+        consume: async (id, quantity) => {
           // El hecho y el estado de la reserva son una sola cosa: el consumo ocurre adentro.
           assert.ok(
             d.unitOfWork.depth() > 0,
             "the reservation is consumed inside the unit of work",
           );
-          return d.reservations.writer.updateStatus(id, status);
+          return d.reservations.writer.consume(id, quantity);
         },
       },
     },
@@ -2158,7 +2185,7 @@ test("an outbound movement with the reference of an active reservation consumes 
     saveMany: 1,
   });
   assert.deepEqual(d.reservations.calls(), { findById: 0, findActiveFor: 1, findByReference: 0 });
-  assert.deepEqual(d.reservations.writes(), { insert: 0, updateStatus: 1 });
+  assert.deepEqual(d.reservations.writes(), { insert: 0, updateStatus: 0, consume: 1 });
 });
 
 test("a sale with its own reservation succeeds even when another order reserved part of the pair", async () => {
@@ -2208,7 +2235,7 @@ test("an outbound movement without a reservation fails when another order leaves
   assert.equal(d.stocks.get("ART-1", "WH-1").quantity.value, 10);
   assert.equal(d.stocks.calls().saveMany, 0);
   assert.equal(d.reservations.get("RES-A").status, "active");
-  assert.deepEqual(d.reservations.writes(), { insert: 0, updateStatus: 0 });
+  assert.deepEqual(d.reservations.writes(), { insert: 0, updateStatus: 0, consume: 0 });
 });
 
 test("an outbound movement whose reservation does not cover its quantity fails and keeps it active", async () => {
@@ -2234,7 +2261,7 @@ test("an outbound movement whose reservation does not cover its quantity fails a
   assert.equal(d.stocks.get("ART-1", "WH-1").quantity.value, 10);
   assert.equal(d.stocks.calls().saveMany, 0);
   assert.equal(d.reservations.get("RES-1").status, "active");
-  assert.deepEqual(d.reservations.writes(), { insert: 0, updateStatus: 0 });
+  assert.deepEqual(d.reservations.writes(), { insert: 0, updateStatus: 0, consume: 0 });
 });
 
 test("an inbound movement never consumes anything and never fails for availability", async () => {
@@ -2252,7 +2279,7 @@ test("an inbound movement never consumes anything and never fails for availabili
   assert.equal(result.status, "recorded");
   assert.equal(d.stocks.get("ART-1", "WH-1").quantity.value, 15);
   assert.equal(d.reservations.get("RES-1").status, "active");
-  assert.deepEqual(d.reservations.writes(), { insert: 0, updateStatus: 0 });
+  assert.deepEqual(d.reservations.writes(), { insert: 0, updateStatus: 0, consume: 0 });
   // Una entrada no compite con ninguna reserva: ni siquiera las consulta.
   assert.equal(d.reservations.calls().findActiveFor, 0);
 });
@@ -2284,7 +2311,7 @@ test("a transfer checks only the origin and succeeds when the destination holds 
   assert.equal(d.stocks.get("ART-1", "WH-2").quantity.value, 7);
   // La reserva del destino no se consume: el unico lado que sale es el origen.
   assert.equal(d.reservations.get("RES-D").status, "active");
-  assert.deepEqual(d.reservations.writes(), { insert: 0, updateStatus: 0 });
+  assert.deepEqual(d.reservations.writes(), { insert: 0, updateStatus: 0, consume: 0 });
 });
 
 test("a replay does not consume and does not read the reservations", async () => {
@@ -2304,11 +2331,180 @@ test("a replay does not consume and does not read the reservations", async () =>
   assert.equal(first.status, "recorded");
   assert.equal(second.status, "alreadyRecorded");
   assert.equal(d.reservations.get("RES-1").status, "consumed");
-  assert.deepEqual(d.reservations.writes(), { insert: 0, updateStatus: 1 });
+  assert.deepEqual(d.reservations.writes(), { insert: 0, updateStatus: 0, consume: 1 });
   assert.equal(d.reservations.calls().findActiveFor, 1);
   // El reintento no suma ninguna lectura: las dos son del primer registro.
   assert.equal(d.stocks.calls().findByPairs, 2);
   assert.equal(d.stocks.get("ART-1", "WH-1").quantity.value, 6);
+});
+
+test("a partial consumption keeps the reservation open with its remaining quantity", async () => {
+  const d = deps(
+    [new Stock({ articleId: "ART-1", warehouseId: "WH-1", quantity: 10 })],
+    undefined,
+    "none",
+    [],
+    undefined,
+    [reservationOf("RES-1", 5)],
+  );
+
+  const result = await register(d, saleDto({ reference: "REF-RES-1", quantity: 2 }));
+
+  assert.equal(result.status, "recorded");
+  assert.equal(d.stocks.get("ART-1", "WH-1").quantity.value, 8);
+  const reservation = d.reservations.get("RES-1");
+
+  assert.equal(reservation.status, "active");
+  assert.equal(reservation.quantity.value, 5);
+  assert.equal(reservation.remainingQuantity.value, 3);
+  assert.deepEqual(
+    d.reservations.active().map((one) => one.id.value),
+    ["RES-1"],
+  );
+  assert.deepEqual(d.reservations.writes(), { insert: 0, updateStatus: 0, consume: 1 });
+});
+
+test("consuming the remaining units of a confirmed reservation closes it at zero", async () => {
+  const d = deps(
+    [new Stock({ articleId: "ART-1", warehouseId: "WH-1", quantity: 10 })],
+    undefined,
+    "none",
+    [],
+    undefined,
+    [reservationOf("RES-1", 5, "confirmed")],
+  );
+
+  const first = await register(d, saleDto({ id: "MOV-1", reference: "REF-RES-1", quantity: 2 }));
+
+  assert.equal(first.status, "recorded");
+  assert.equal(d.reservations.get("RES-1").status, "confirmed");
+  assert.equal(d.reservations.get("RES-1").remainingQuantity.value, 3);
+
+  const second = await register(d, saleDto({ id: "MOV-2", reference: "REF-RES-1", quantity: 3 }));
+
+  assert.equal(second.status, "recorded");
+  const reservation = d.reservations.get("RES-1");
+
+  assert.equal(reservation.status, "consumed");
+  assert.equal(reservation.remainingQuantity.value, 0);
+  assert.equal(d.stocks.get("ART-1", "WH-1").quantity.value, 5);
+  assert.deepEqual(d.reservations.active(), []);
+  assert.deepEqual(d.reservations.writes(), { insert: 0, updateStatus: 0, consume: 2 });
+});
+
+test("an outbound movement that exceeds the remaining quantity fails with that remaining", async () => {
+  const d = deps(
+    [new Stock({ articleId: "ART-1", warehouseId: "WH-1", quantity: 10 })],
+    undefined,
+    "none",
+    [],
+    undefined,
+    [reservationOf("RES-1", 5).consume(2)],
+  );
+
+  await assert.rejects(
+    register(d, saleDto({ reference: "REF-RES-1", quantity: 4 })),
+    (error) =>
+      error instanceof InsufficientAvailableStockError &&
+      error.name === "InsufficientAvailableStockError" &&
+      error.available === 3 &&
+      error.requested === 4,
+  );
+
+  const reservation = d.reservations.get("RES-1");
+
+  assert.equal(d.movements.size(), 0);
+  assert.equal(d.stocks.get("ART-1", "WH-1").quantity.value, 10);
+  assert.equal(d.stocks.calls().saveMany, 0);
+  assert.equal(reservation.status, "active");
+  assert.equal(reservation.remainingQuantity.value, 3);
+  assert.deepEqual(d.reservations.writes(), { insert: 0, updateStatus: 0, consume: 0 });
+});
+
+test("a replay of a partial consumption does not reduce the remaining twice", async () => {
+  const d = deps(
+    [new Stock({ articleId: "ART-1", warehouseId: "WH-1", quantity: 10 })],
+    undefined,
+    "none",
+    [],
+    undefined,
+    [reservationOf("RES-1", 5)],
+  );
+  const dto = saleDto({ reference: "REF-RES-1", quantity: 2 });
+
+  const first = await register(d, dto);
+  const second = await register(d, dto);
+
+  assert.equal(first.status, "recorded");
+  assert.equal(second.status, "alreadyRecorded");
+  const reservation = d.reservations.get("RES-1");
+
+  assert.equal(reservation.status, "active");
+  assert.equal(reservation.remainingQuantity.value, 3);
+  assert.equal(d.stocks.get("ART-1", "WH-1").quantity.value, 8);
+  assert.deepEqual(d.reservations.writes(), { insert: 0, updateStatus: 0, consume: 1 });
+  assert.equal(d.reservations.calls().findActiveFor, 1);
+});
+
+test("a failed conditional consumption rejects the movement and leaves it unwritten", async () => {
+  const d = deps(
+    [new Stock({ articleId: "ART-1", warehouseId: "WH-1", quantity: 10 })],
+    undefined,
+    "none",
+    [],
+    undefined,
+    [reservationOf("RES-1", 5)],
+  );
+  const writes = d.reservations.writes();
+  const failing = {
+    ...d,
+    reservations: {
+      ...d.reservations,
+      writer: {
+        ...d.reservations.writer,
+        consume: async () => {
+          writes.consume += 1;
+          return false;
+        },
+      },
+    },
+  };
+
+  await assert.rejects(
+    register(failing, saleDto({ reference: "REF-RES-1", quantity: 2 })),
+    (error) =>
+      error.name === "ReservationConsumptionConflictError" &&
+      error.message ===
+        "the reservation RES-1 could not consume 2 units: another transition changed it" &&
+      error.reservationId.value === "RES-1" &&
+      error.requested === 2,
+  );
+
+  assert.equal(d.movements.size(), 0);
+  assert.equal(d.stocks.get("ART-1", "WH-1").quantity.value, 10);
+  assert.equal(d.stocks.calls().saveMany, 0);
+  assert.equal(d.reservations.get("RES-1").status, "active");
+  assert.equal(d.reservations.get("RES-1").remainingQuantity.value, 5);
+});
+
+test("a partial consumption alerts with the reserved remaining after the movement", async () => {
+  const d = deps(
+    [new Stock({ articleId: "ART-1", warehouseId: "WH-1", quantity: 10 })],
+    undefined,
+    "none",
+    [minimum("ART-1", "WH-1", 8)],
+    undefined,
+    [reservationOf("RES-1", 5).consume(2)],
+  );
+
+  const result = await register(d, saleDto({ reference: "REF-RES-1", quantity: 2 }));
+
+  assert.equal(result.status, "recorded");
+  // Fisica 8, reservado restante 3 - 2 = 1, disponible 7: por debajo del minimo 8.
+  assert.deepEqual(
+    result.alerts.map((alert) => [alert.kind, alert.available.value]),
+    [["belowMinimum", 7]],
+  );
 });
 
 test("a transfer whose fifo allocation reaches the destination identity nets to zero", async () => {

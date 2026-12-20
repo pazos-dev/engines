@@ -35,6 +35,24 @@ export class ReservationError extends DomainError {
     return new ReservationError(message, "InvalidReservationStatusError");
   }
 
+  /**
+   * La cantidad restante solo tiene sentido en una reserva abierta y no puede superar la cantidad
+   * reservada; una cerrada ya no retiene nada.
+   */
+  static invalidRemainingQuantity(
+    message = "reservation remaining quantity must be a positive integer no greater than its quantity",
+  ): ReservationError {
+    return new ReservationError(message, "InvalidReservationRemainingQuantityError");
+  }
+
+  /** Consumir mas unidades de las que quedan comprometidas agotaria una reserva que no las tiene. */
+  static remainingExceeded(remaining: number, requested: number): ReservationError {
+    return new ReservationError(
+      `the reservation has ${remaining} units remaining, not ${requested}`,
+      "ReservationRemainingExceededError",
+    );
+  }
+
   /** El mensaje nombra los dos extremos: quien la atrapa sabe de donde a donde se intento mover. */
   static invalidTransition(from: ReservationStatus, to: ReservationStatus): ReservationError {
     return new ReservationError(

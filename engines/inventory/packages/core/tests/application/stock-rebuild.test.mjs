@@ -628,7 +628,7 @@ test("rebuilding the history after registering the movements reproduces the stor
   const minimums = { findMany: async () => [] };
   // Estos casos no reservan nada: el registro consulta las activas y no consume ninguna.
   const reservations = { findActiveFor: async () => [] };
-  const reservationWriter = { updateStatus: async () => false };
+  const reservationWriter = { updateStatus: async () => false, consume: async () => false };
 
   for (const dto of [inbound, outbound, older, transfer, withLot]) {
     await MovementCommands.register(
@@ -868,7 +868,7 @@ test("rebuilding after registering located movements reproduces the stored stock
   const lots = { describe: async () => null };
   const minimums = { findMany: async () => [] };
   const reservations = { findActiveFor: async () => [] };
-  const reservationWriter = { updateStatus: async () => false };
+  const reservationWriter = { updateStatus: async () => false, consume: async () => false };
   const locations = { existsIn: async () => true };
 
   for (const dto of [inbound, moved]) {
@@ -978,7 +978,7 @@ test("rebuilding after registering a lotless outbound reproduces the stored spli
     // Ningun par tiene minimo y ningun hecho tiene reserva: el registro no vuelve a leer por ellos.
     minimums: { findMany: async () => [] },
     reservations: { findActiveFor: async () => [] },
-    reservationWriter: { updateStatus: async () => false },
+    reservationWriter: { updateStatus: async () => false, consume: async () => false },
     locations: { existsIn: async () => true },
     unitOfWork: ledger.unitOfWork,
   };

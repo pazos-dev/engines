@@ -107,7 +107,10 @@ function createReservationReader(initial = []) {
         calls.findActiveFor += 1;
         asked = pairs;
         options = readOptions;
-        const counted = readOptions?.includeExpired === true ? ["active", "expired"] : ["active"];
+        const counted =
+          readOptions?.includeExpired === true
+            ? ["active", "confirmed", "expired"]
+            : ["active", "confirmed"];
 
         return reservations.filter(
           (reservation) =>
@@ -203,7 +206,7 @@ test("availability answers one reservations read per question, whatever the gran
   assert.deepEqual(reservationReader.calls, { findActiveFor: 2 });
 });
 
-test("availability ignores the expired reservations unless the flag asks to count them", async () => {
+test("availability asks for expired reservations only when the flag is set", async () => {
   const { queries, reservationReader } = availabilityOf(
     [stock("LOT-1", 10, "LOC-1")],
     [
@@ -217,6 +220,7 @@ test("availability ignores the expired reservations unless the flag asks to coun
   const exactWithExpired = await queries.exact(keyOf("LOT-1", "LOC-1"), { includeExpired: true });
   const pairWithExpired = await queries.byPair(pairOf(), { includeExpired: true });
 
+  // La vencida conserva lo que retenia: cuenta solo cuando la bandera la pide.
   assert.equal(exactByDefault.reserved.value, 3);
   assert.equal(pairByDefault.reserved.value, 3);
   assert.equal(exactWithExpired.reserved.value, 7);
@@ -225,6 +229,28 @@ test("availability ignores the expired reservations unless the flag asks to coun
   // La bandera viaja al puerto: el motor no vuelve a leer para decidir el vencimiento.
   assert.equal(reservationReader.options()?.includeExpired, true);
   assert.deepEqual(reservationReader.calls, { findActiveFor: 4 });
+});
+
+test("availability counts confirmed reservations by their remaining quantity", async () => {
+  const confirmed = reservationOf("RSV-CONFIRMED", 5, {
+    lotId: "LOT-1",
+    locationId: "LOC-1",
+    status: "confirmed",
+  }).consume(2);
+  const active = reservationOf("RSV-ACTIVE", 4, {
+    lotId: "LOT-1",
+    locationId: "LOC-1",
+  }).consume(1);
+  const { queries } = availabilityOf([stock("LOT-1", 10, "LOC-1")], [confirmed, active]);
+
+  const exact = await queries.exact(keyOf("LOT-1", "LOC-1"));
+  const pair = await queries.byPair(pairOf());
+
+  // La confirmada retiene 3 y la activa 3: 6 comprometidos y 4 disponibles.
+  assert.equal(exact.reserved.value, 6);
+  assert.equal(exact.available.value, 4);
+  assert.equal(pair.reserved.value, 6);
+  assert.equal(pair.available.value, 4);
 });
 
 test("a key without a stock row answers zero physical with the committed quantity as it is", async () => {

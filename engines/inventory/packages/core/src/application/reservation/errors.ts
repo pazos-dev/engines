@@ -1,3 +1,4 @@
+import type { ReservationId } from "../../domain/reservation/index.js";
 import type { StockPair } from "../stock/index.js";
 import { ApplicationError } from "../shared/errors/application-error.js";
 
@@ -37,6 +38,32 @@ export class InsufficientAvailableStockError extends ApplicationError {
       "InsufficientAvailableStockError",
       pair,
       available,
+      requested,
+    );
+  }
+}
+
+/**
+ * La escrita condicional del consumo no movio la reserva: entre la lectura y la escritura otra
+ * transicion la cerro o le quito unidades. El movimiento no se aplica en silencio.
+ */
+export class ReservationConsumptionConflictError extends ApplicationError {
+  readonly reservationId: ReservationId;
+  readonly requested: number;
+
+  private constructor(message: string, reservationId: ReservationId, requested: number) {
+    super(message, "ReservationConsumptionConflictError");
+    this.reservationId = reservationId;
+    this.requested = requested;
+  }
+
+  static lostRace(
+    reservationId: ReservationId,
+    requested: number,
+  ): ReservationConsumptionConflictError {
+    return new ReservationConsumptionConflictError(
+      `the reservation ${reservationId.value} could not consume ${requested} units: another transition changed it`,
+      reservationId,
       requested,
     );
   }

@@ -126,8 +126,8 @@ async function seed(pool) {
   );
   await pool.query(
     `insert into reservation (company_id, id, article_id, warehouse_id, lot_id, location_id,
-                              quantity, status, reference, expires_at)
-     select $1, 'RSV-' || g, $2, $3, 'LOT-' || (g + 1), null, 1, 'active', 'REF-' || g, null
+                              quantity, remaining_quantity, status, reference, expires_at)
+     select $1, 'RSV-' || g, $2, $3, 'LOT-' || (g + 1), null, 1, 1, 'active', 'REF-' || g, null
        from generate_series(1, $4) g`,
     [COMPANY, ARTICLE, WAREHOUSE, RESERVATIONS],
   );

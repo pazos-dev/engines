@@ -12,3 +12,16 @@ export function totalQuantity(
 ): Quantity {
   return entries.reduce((total, entry) => total.add(entry.quantity), from);
 }
+
+/**
+ * Suma de lo que las reservas abiertas todavia retienen: la restante de cada una, no la original.
+ *
+ * Un consumo parcial deja la reserva abierta con menos cantidad, asi que contar la reservada
+ * original comprometeria existencia que ya salio.
+ */
+export function totalRemainingQuantity(
+  entries: readonly { readonly remainingQuantity: Quantity }[],
+  from: Quantity = new Quantity(0),
+): Quantity {
+  return entries.reduce((total, entry) => total.add(entry.remainingQuantity), from);
+}

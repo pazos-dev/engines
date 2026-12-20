@@ -6,7 +6,12 @@ import { Quantity } from "../shared/value-objects/quantity.js";
 import { StockRules } from "../stock/rules.js";
 import type { LotId } from "../stock/value-objects/lot-id.js";
 import { ReservationError } from "./errors.js";
-import { RESERVATION_STATUSES, RESERVATION_TRANSITIONS, type ReservationStatus } from "./status.js";
+import {
+  isOpenReservationStatus,
+  RESERVATION_STATUSES,
+  RESERVATION_TRANSITIONS,
+  type ReservationStatus,
+} from "./status.js";
 
 /** Reglas de la reserva: cantidad, vencimiento, referencia y transiciones de estado. */
 export class ReservationRules {
@@ -56,6 +61,51 @@ export class ReservationRules {
   /** Ubicacion presente o ausente: `null` es "cualquier ubicacion", igual que el lote. */
   static locationOrNull(value: string | null | undefined): LocationId | null {
     return StockRules.locationOrNull(value);
+  }
+
+  /**
+   * La restante se deduce del estado: abiertas y vencidas conservan lo reservado; consumidas y
+   * liberadas no retienen nada. Si viaja, se valida: abiertas positiva hasta la cantidad,
+   * consumidas y liberadas cero, vencidas un entero entre cero y la cantidad.
+   */
+  static remainingQuantity(
+    status: ReservationStatus,
+    quantity: number,
+    remaining: number | undefined,
+  ): Quantity {
+    if (!isOpenReservationStatus(status)) {
+      if (status === "expired") {
+        const value = remaining ?? quantity;
+
+        if (!Number.isInteger(value) || value < 0 || value > quantity) {
+          throw ReservationError.invalidRemainingQuantity(
+            "an expired reservation must keep an integer remaining quantity up to its quantity",
+          );
+        }
+
+        return new Quantity(value);
+      }
+
+      if (remaining === undefined) {
+        return new Quantity(0);
+      }
+
+      if (remaining !== 0) {
+        throw ReservationError.invalidRemainingQuantity(
+          "a closed reservation cannot have a remaining quantity",
+        );
+      }
+
+      return new Quantity(0);
+    }
+
+    const value = remaining ?? quantity;
+
+    if (!NumberRules.isPositiveInteger(value) || value > quantity) {
+      throw ReservationError.invalidRemainingQuantity();
+    }
+
+    return new Quantity(value);
   }
 
   /** Estado guardado: un texto fuera del vocabulario no es una reserva en un estado conocido. */

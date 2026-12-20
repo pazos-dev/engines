@@ -273,7 +273,7 @@ export class InventoryDb {
 
     return {
       unitOfWork: this.unitOfWork,
-      stocks: this.stocks.reader,
+      stocks: this.stocks.repository,
       lots,
       reservations: this.reservations.reader,
       writer: this.reservations.writer,

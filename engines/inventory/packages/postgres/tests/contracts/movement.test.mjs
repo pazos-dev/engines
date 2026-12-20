@@ -5,15 +5,21 @@ import {
   ArticleId,
   ApplicationError,
   CompanyId,
+  InsufficientAvailableStockError,
   Movement,
+  MovementCommands,
   MovementId,
+  Reservation,
+  ReservationId,
+  Stock,
+  WarehouseId,
 } from "@pazos-dev/inventory-core";
 import {
   movementReaderContract,
   movementWriterContract,
 } from "@pazos-dev/inventory-core/contracts";
 
-import { PgSession } from "../../dist/index.js";
+import { InventoryDb, PgSession } from "../../dist/index.js";
 import {
   ExclusiveWindowUnavailableError,
   MovementReadBackError,
@@ -22,6 +28,7 @@ import {
   SnapshotUnavailableError,
 } from "../../dist/index.js";
 import { TEST_APPLICATION_ROLE, createPool, resetDatabase } from "../support/database.mjs";
+import { silentAlerts } from "../support/alerts.mjs";
 import { seedLocation, seedWarehouse } from "../support/seed.mjs";
 
 const pool = createPool();
@@ -257,6 +264,115 @@ test("movement writer gives up when the conflicting row stays invisible", async 
   );
   equal(invisibleSession.calls.insert, 3);
   equal(invisibleSession.calls.read, 3);
+});
+
+function sale(id, quantity, reference) {
+  return {
+    id,
+    articleId: "ART-1",
+    reason: "sale",
+    originWarehouseId: "WH-1",
+    destinationWarehouseId: null,
+    quantity,
+    occurredAt: JANUARY,
+    reference,
+  };
+}
+
+const pair = { articleId: new ArticleId("ART-1"), warehouseId: new WarehouseId("WH-1") };
+
+/** Puertos ajenos al inventario para el registro contra la base real. */
+function movementCatalogues() {
+  return {
+    articles: { company: COMPANY, describe: async () => ({ exists: true, lotPolicy: "none" }) },
+    lots: { company: COMPANY, describe: async () => null },
+  };
+}
+
+async function seedReservationScenario(quantity = 5) {
+  await resetDatabase(pool);
+  await seedWarehouse(pool, COMPANY, "WH-1", "Central");
+  const engine = InventoryDb.fromSession(new PgSession(pool, COMPANY, TEST_APPLICATION_ROLE));
+  await engine.stocks.repository.saveMany([
+    new Stock({
+      articleId: "ART-1",
+      warehouseId: "WH-1",
+      lotId: null,
+      locationId: null,
+      quantity: 10,
+      version: 1,
+    }),
+  ]);
+  await engine.reservations.writer.insert(
+    new Reservation({
+      id: "RSV-1",
+      articleId: "ART-1",
+      warehouseId: "WH-1",
+      lotId: null,
+      locationId: null,
+      quantity,
+      reference: "SALE-9",
+      expiresAt: null,
+    }),
+  );
+
+  return engine;
+}
+
+test("a movement partially consumes a confirmed reservation and leaves it open with less remaining", async () => {
+  const engine = await seedReservationScenario(5);
+  const id = new ReservationId("RSV-1");
+  equal(await engine.reservations.writer.updateStatus(id, "confirmed"), true);
+  const { articles, lots } = movementCatalogues();
+  const deps = engine.movementDependencies(articles, lots, silentAlerts());
+
+  const first = await MovementCommands.register(deps, sale("MOV-1", 2, "SALE-9"));
+
+  equal(first.status, "recorded");
+  const partial = await engine.reservations.reader.findById(id);
+
+  ok(partial !== null);
+  equal(partial.status, "confirmed");
+  equal(partial.quantity.value, 5);
+  equal(partial.remainingQuantity.value, 3);
+
+  const second = await MovementCommands.register(deps, sale("MOV-2", 3, "SALE-9"));
+
+  equal(second.status, "recorded");
+  const closed = await engine.reservations.reader.findById(id);
+
+  ok(closed !== null);
+  equal(closed.status, "consumed");
+  equal(closed.remainingQuantity.value, 0);
+  const stored = await engine.stocks.reader.findByPairs([pair]);
+
+  equal(stored[0]?.quantity.value, 5);
+});
+
+test("a movement larger than the reservation remainder fails without writing stock or reservation", async () => {
+  const engine = await seedReservationScenario(5);
+  const id = new ReservationId("RSV-1");
+  equal(await engine.reservations.writer.consume(id, 2), true);
+  const { articles, lots } = movementCatalogues();
+  const deps = engine.movementDependencies(articles, lots, silentAlerts());
+
+  await rejects(
+    () => MovementCommands.register(deps, sale("MOV-1", 4, "SALE-9")),
+    (error) =>
+      error instanceof InsufficientAvailableStockError &&
+      error.available === 3 &&
+      error.requested === 4,
+  );
+
+  const reservation = await engine.reservations.reader.findById(id);
+  const stored = await engine.stocks.reader.findByPairs([pair]);
+  const movement = await engine.movements.reader.findById(new MovementId("MOV-1"));
+
+  ok(reservation !== null);
+  equal(reservation.status, "active");
+  equal(reservation.remainingQuantity.value, 3);
+  equal(stored[0]?.quantity.value, 10);
+  equal(movement, null);
 });
 
 test("the adapter errors belong to the application error catalog", () => {

@@ -4,6 +4,7 @@ import type { Quantity } from "../shared/value-objects/quantity.js";
 import type { LotId } from "../stock/index.js";
 import { WarehouseId } from "../warehouse/index.js";
 import type { CreateReservationDto } from "./dto.js";
+import { ReservationError } from "./errors.js";
 import { ReservationId } from "./reservation-id.js";
 import { ReservationRules } from "./rules.js";
 import { RESERVATION_INITIAL_STATUS, type ReservationStatus } from "./status.js";
@@ -16,10 +17,14 @@ import { RESERVATION_INITIAL_STATUS, type ReservationStatus } from "./status.js"
  * ubicacion son opcionales y `null` significa "cualquiera", porque cual se toma es una decision del
  * consumo y no de la reserva.
  *
- * El constructor solo asigna: cada dato pasa por su regla. Nace activa y solo sale de `active` por
- * `withStatus`, que devuelve una reserva nueva y rechaza cualquier transicion que no este permitida.
- * El estado guardado se rehidrata por el segundo parametro, que no valida transiciones: leer una
- * reserva consumida no es moverla.
+ * El constructor solo asigna: cada dato pasa por su regla. Nace activa y solo cambia de estado por
+ * `withStatus` o `consume`, que devuelven una reserva nueva y rechazan cualquier transicion que no
+ * este permitida. El estado guardado se rehidrata por el segundo parametro, que no valida
+ * transiciones: leer una reserva consumida no es moverla.
+ *
+ * `remainingQuantity` es lo que sigue comprometido: en una reserva abierta es positiva y nunca
+ * supera la cantidad reservada; consumida o liberada queda en cero y la vencida conserva lo que
+ * retenia. El consumo parcial la reduce y cierra la reserva recien cuando llega a cero.
  *
  * El vencimiento es dato, no reloj: el core no pregunta que hora es. `isExpiredAt(now)` responde si
  * la fecha ya llego —el vencimiento es el limite, asi que justo en `expiresAt` ya vencio— y quien
@@ -34,11 +39,16 @@ export class Reservation {
   readonly lotId: LotId | null;
   readonly locationId: LocationId | null;
   readonly quantity: Quantity;
+  readonly remainingQuantity: Quantity;
   readonly status: ReservationStatus;
   readonly reference: string;
   readonly expiresAt: Date | null;
 
-  constructor(dto: CreateReservationDto, status: ReservationStatus = RESERVATION_INITIAL_STATUS) {
+  constructor(
+    dto: CreateReservationDto,
+    status: ReservationStatus = RESERVATION_INITIAL_STATUS,
+    remainingQuantity?: number,
+  ) {
     this.id = new ReservationId(dto.id);
     this.articleId = new ArticleId(dto.articleId);
     this.warehouseId = new WarehouseId(dto.warehouseId);
@@ -48,6 +58,11 @@ export class Reservation {
     this.reference = ReservationRules.reference(dto.reference);
     this.expiresAt = ReservationRules.expiresAtOrNull(dto.expiresAt);
     this.status = ReservationRules.status(status);
+    this.remainingQuantity = ReservationRules.remainingQuantity(
+      this.status,
+      this.quantity.value,
+      remainingQuantity,
+    );
     Object.freeze(this);
   }
 
@@ -67,6 +82,37 @@ export class Reservation {
         expiresAt: this.expiresAt,
       },
       status,
+      status === "consumed" || status === "released" ? 0 : this.remainingQuantity.value,
+    );
+  }
+
+  /**
+   * Consume unidades de lo que la reserva retenia: reduce la restante y cierra la reserva recien
+   * cuando llega a cero.
+   */
+  consume(amount: number): Reservation {
+    const requested = ReservationRules.quantity(amount);
+    ReservationRules.assertTransition(this.status, "consumed");
+
+    if (requested.value > this.remainingQuantity.value) {
+      throw ReservationError.remainingExceeded(this.remainingQuantity.value, requested.value);
+    }
+
+    const remaining = this.remainingQuantity.subtract(requested);
+
+    return new Reservation(
+      {
+        id: this.id.value,
+        articleId: this.articleId.value,
+        warehouseId: this.warehouseId.value,
+        lotId: this.lotId?.value ?? null,
+        locationId: this.locationId?.value ?? null,
+        quantity: this.quantity.value,
+        reference: this.reference,
+        expiresAt: this.expiresAt,
+      },
+      remaining.isZero ? "consumed" : this.status,
+      remaining.value,
     );
   }
 

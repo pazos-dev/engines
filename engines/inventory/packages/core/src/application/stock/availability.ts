@@ -3,7 +3,7 @@ import type { Reservation } from "../../domain/reservation/index.js";
 import { StockRules } from "../../domain/stock/rules.js";
 import { WarehouseId } from "../../domain/warehouse/index.js";
 import type { ReservationReader, ReservationReadOptions } from "../reservation/index.js";
-import { totalQuantity } from "../shared/quantity-total.js";
+import { totalQuantity, totalRemainingQuantity } from "../shared/quantity-total.js";
 import { availableLevel, type StockLevels } from "./levels.js";
 import type { StockKey, StockPair, StockReader } from "./ports.js";
 
@@ -65,7 +65,7 @@ export function pairOf(input: AvailabilityPairInput): StockPair {
  * `exact` pregunta por una existencia —un lote en una ubicacion— y `byPair` por el par articulo +
  * almacen cruzando lotes y ubicaciones. La disponible se deriva de las dos lecturas y se recorta en
  * cero; nunca se guarda, porque seria estado redundante que hay que mantener en cada rama de
- * escritura y en la reconstruccion.
+ * escritura y en la reconstruccion. Lo reservado es la cantidad restante de cada reserva abierta.
  *
  * Es una lectura, no una transaccion: la foto de las existencias y la de las reservas pueden no
  * coincidir. Cada pregunta hace una sola lectura de reservas y no un viaje por clave; la exacta
@@ -96,7 +96,7 @@ export class AvailabilityQueries {
     const pair = pairOf(input);
     const physical = totalQuantity(await this.#stocks.findMany([key]));
     const committed = await this.#reservations.findActiveFor([pair], options);
-    const reserved = totalQuantity(committed.filter((one) => namesKey(one, key)));
+    const reserved = totalRemainingQuantity(committed.filter((one) => namesKey(one, key)));
 
     return { physical, reserved, available: availableLevel(physical, reserved) };
   }
@@ -115,7 +115,9 @@ export class AvailabilityQueries {
     // Igual que en `exact`: una sola lectura del par para las dos consultas.
     const pair = pairOf(input);
     const physical = totalQuantity(await this.#stocks.findByPairs([pair]));
-    const reserved = totalQuantity(await this.#reservations.findActiveFor([pair], options));
+    const reserved = totalRemainingQuantity(
+      await this.#reservations.findActiveFor([pair], options),
+    );
 
     return { physical, reserved, available: availableLevel(physical, reserved) };
   }

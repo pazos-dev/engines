@@ -2,7 +2,7 @@ import type { Reservation } from "../../domain/reservation/index.js";
 import type { LotId, Stock } from "../../domain/stock/index.js";
 import { Quantity } from "../../domain/shared/value-objects/quantity.js";
 import type { ReservationReader, ReservationReadOptions } from "../reservation/index.js";
-import { totalQuantity } from "../shared/quantity-total.js";
+import { totalQuantity, totalRemainingQuantity } from "../shared/quantity-total.js";
 import { pairOf, type AvailabilityPairInput } from "./availability.js";
 import { lotIdentity } from "./identity.js";
 import { availableLevel, type StockLevels } from "./levels.js";
@@ -88,7 +88,7 @@ function positionsOf(
     }
 
     const position = positionOf(positions, pair, reservation.lotId);
-    position.reserved = position.reserved.add(reservation.quantity);
+    position.reserved = position.reserved.add(reservation.remainingQuantity);
   }
 
   return positions;
@@ -223,7 +223,7 @@ export class LotAvailabilityQueries {
     const arrivals = await this.#arrivals.firstEntryOrder(keys);
 
     const ordered = [...positions.values()].toSorted(compareByArrival(arrivals));
-    const committedWithoutLot = totalQuantity(
+    const committedWithoutLot = totalRemainingQuantity(
       reservations.filter((reservation) => reservation.lotId === null),
     );
     const spilled = allocateByArrival(ordered, committedWithoutLot);
@@ -232,7 +232,7 @@ export class LotAvailabilityQueries {
     withoutLot.reserved = withoutLot.reserved.add(spilled);
 
     const physical = totalQuantity(stocks);
-    const reserved = totalQuantity(reservations);
+    const reserved = totalRemainingQuantity(reservations);
 
     return {
       physical,

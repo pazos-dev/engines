@@ -94,8 +94,19 @@ async function snapshot(client) {
       where schemaname = current_schema()
       order by tablename, policyname`,
   );
+  const { rows: checks } = await client.query(
+    `select c.relname as table_name, con.conname, pg_get_constraintdef(con.oid) as definition
+       from pg_constraint con
+       join pg_class c on c.oid = con.conrelid
+       join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = current_schema()
+        and c.relname = any($1::text[])
+        and con.contype = 'c'
+      order by table_name, con.conname`,
+    [TABLES],
+  );
 
-  return { tables, columns, policies };
+  return { tables, columns, policies, checks };
 }
 
 test("an empty database gets the baseline and every migration recorded", async () => {
@@ -106,9 +117,9 @@ test("an empty database gets the baseline and every migration recorded", async (
   assert.equal(result.baseline, true);
   assert.deepEqual(
     result.applied.map((entry) => `${entry.number}-${entry.name}`),
-    ["1-rls-force", "2-movement-actor"],
+    ["1-rls-force", "2-movement-actor", "3-reservation-confirmed"],
   );
-  assert.deepEqual(await ledger(client), [1, 2]);
+  assert.deepEqual(await ledger(client), [1, 2, 3]);
 
   const state = await snapshot(client);
 
@@ -131,6 +142,38 @@ test("an empty database gets the baseline and every migration recorded", async (
         column.is_nullable === "YES",
     ),
   );
+  assert.ok(
+    state.columns.some(
+      (column) =>
+        column.table_name === "reservation" &&
+        column.column_name === "remaining_quantity" &&
+        column.is_nullable === "NO",
+    ),
+  );
+  assert.ok(
+    state.checks.some(
+      (check) =>
+        check.table_name === "reservation" &&
+        check.conname === "reservation_remaining_quantity_range",
+    ),
+  );
+  assert.ok(
+    state.checks.some(
+      (check) =>
+        check.table_name === "reservation" &&
+        check.conname === "reservation_remaining_quantity_status",
+    ),
+  );
+  const statusCheck = state.checks.find(
+    (check) => check.table_name === "reservation" && check.conname === "reservation_status_check",
+  );
+
+  assert.match(statusCheck?.definition ?? "", /confirmed/);
+  const { rows: indexes } = await client.query(
+    "select indexdef from pg_indexes where schemaname = current_schema() and indexname = 'reservation_active_pair'",
+  );
+
+  assert.match(indexes[0].indexdef, /confirmed/);
 });
 
 test("creating from scratch and migrating a legacy base reach the same schema", async () => {
@@ -151,6 +194,14 @@ test("creating from scratch and migrating a legacy base reach the same schema", 
     legacyState.columns.some((column) => column.column_name === "actor_id"),
     false,
   );
+  assert.equal(
+    legacyState.columns.some((column) => column.column_name === "remaining_quantity"),
+    false,
+  );
+  assert.equal(
+    legacyState.checks.some((check) => check.conname.startsWith("reservation_remaining")),
+    false,
+  );
   assert.deepEqual(
     legacyState.tables.map((table) => table.forced),
     [false, false, false, false, false, false, false],
@@ -160,35 +211,36 @@ test("creating from scratch and migrating a legacy base reach the same schema", 
     [false, false, false, false, false, false, false],
   );
 
-  // Y desde ahi, solo lo pendiente: 001 y 002 sobre la base que ya existe.
+  // Y desde ahi, solo lo pendiente: 001, 002 y 003 sobre la base que ya existe.
   const forward = await migrateUp(legacy);
 
   assert.equal(forward.baseline, false);
   assert.deepEqual(
     forward.applied.map((entry) => entry.number),
-    [1, 2],
+    [1, 2, 3],
   );
-  assert.deepEqual(await ledger(legacy), [1, 2]);
+  assert.deepEqual(await ledger(legacy), [1, 2, 3]);
   assert.deepEqual(await snapshot(legacy), expected);
 });
 
-test("down reverts the last migration and up applies it again", async () => {
+test("down reverts the reservation migration 003 and up applies it again", async () => {
   const client = clients.get("roundtrip");
   await migrateUp(client);
 
-  const reverted = await migrateDown(client, 2);
+  const reverted = await migrateDown(client, 3);
   const afterDown = await snapshot(client);
 
   assert.deepEqual(
     reverted.map((entry) => entry.number),
-    [2],
+    [3],
   );
-  assert.deepEqual(await ledger(client), [1]);
+  assert.deepEqual(await ledger(client), [1, 2]);
   assert.equal(
-    afterDown.columns.some((column) => column.column_name === "actor_id"),
+    afterDown.columns.some((column) => column.column_name === "remaining_quantity"),
     false,
   );
-  // 001 sigue aplicada: bajar 002 no toca el aislamiento.
+  assert.ok(afterDown.columns.some((column) => column.column_name === "actor_id"));
+  // 001 y 002 siguen aplicadas: bajar 003 no toca el aislamiento ni el actor.
   assert.deepEqual(
     afterDown.tables.map((table) => table.forced),
     [true, true, true, true, true, true, true],
@@ -198,10 +250,12 @@ test("down reverts the last migration and up applies it again", async () => {
 
   assert.deepEqual(
     applied.applied.map((entry) => entry.number),
-    [2],
+    [3],
   );
-  assert.deepEqual(await ledger(client), [1, 2]);
-  assert.ok((await snapshot(client)).columns.some((column) => column.column_name === "actor_id"));
+  assert.deepEqual(await ledger(client), [1, 2, 3]);
+  assert.ok(
+    (await snapshot(client)).columns.some((column) => column.column_name === "remaining_quantity"),
+  );
 });
 
 test("a migration that fails rolls back its schema change and leaves no ledger row", async () => {
@@ -215,13 +269,17 @@ test("a migration that fails rolls back its schema change and leaves no ledger r
 
   await assert.rejects(() => migrateDown(client, 1), /does not exist/);
 
-  // 002 si se revirtio (su transaccion cerro), y 001 no dejo rastro: ni sus politicas reescritas ni
-  // su fila del libro mayor. Eso es lo que commitea junto.
+  // 003 y 002 si se revirtieron (sus transacciones cerraron), y 001 no dejo rastro: ni sus politicas
+  // reescritas ni su fila del libro mayor. Eso es lo que commitea junto.
   assert.deepEqual(await ledger(client), [1]);
   const current = await snapshot(client);
 
   assert.equal(
     current.columns.some((column) => column.column_name === "actor_id"),
+    false,
+  );
+  assert.equal(
+    current.columns.some((column) => column.column_name === "remaining_quantity"),
     false,
   );
   // El rollback devolvio las politicas que el `down` ya habia reescrito, y las tablas siguen forzadas.
