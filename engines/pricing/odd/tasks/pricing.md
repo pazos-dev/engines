@@ -93,7 +93,9 @@ validTo? (null = abierta), supersedesId? }`, también con instantes UTC `[validF
   el único campo cerrable, una sola vez y de forma controlada. Se conserva historial consultable con
   vigencia y origen.
 - `changePrice` cierra la vigencia anterior y publica la nueva en una sola transacción, con la
-  vigilancia de la exclusión y de la clave de idempotencia si se recibe.
+  vigilancia de la exclusión y de la clave de idempotencia si se recibe; el cierre del precio
+  anterior usa actualización condicional (solo si sigue vigente/abierto) para que dos `changePrice`
+  concurrentes no sustituyan el mismo precio anterior.
 - `addPrice`, `changePrice` y `addOffer` aceptan clave de idempotencia opcional del host con el
   contrato de `docs/idempotencia.md`: PK `(company_id, scope, operation, key)`, fingerprint canónico
   SHA-256 y errores `IDEMPOTENCY_KEY_CONFLICT` / `IDEMPOTENCY_IN_PROGRESS`.
@@ -127,8 +129,9 @@ currency WITH =, validity WITH &&)`.
   `price_entries (company_id, list_id) REFERENCES pricing.price_lists (company_id, id)`, y
   `price_entries (company_id, supersedes_id) REFERENCES pricing.price_entries (company_id, id)` y
   `offers (company_id, supersedes_id) REFERENCES pricing.offers (company_id, id)`.
-- Transacciones: `changePrice` (cerrar vigencia anterior + insertar nueva + registro de idempotencia)
-  corre en una única transacción; un fallo revierte todo.
+- Transacciones: `changePrice` (cerrar vigencia anterior con `UPDATE` condicional + insertar nueva +
+  registro de idempotencia) corre en una única transacción; un fallo revierte todo y un cierre que
+  no afecta la fila esperada se rechaza como carrera perdida.
 - Idempotencia: tabla `pricing.idempotency_keys` con PK `(company_id, scope, operation, key)` y
   fingerprint canónico, escrita en la misma transacción que el alta.
 - RLS `ENABLE` + `FORCE` + `USING`/`WITH CHECK` (D2).
@@ -191,3 +194,8 @@ tstzrange` `[from, to)` con instantes UTC.
   nuevas operaciones pero consultable, `supersedesId` coherente); P5 FK compuesta de `price_entries`
   a `price_lists` con `company_id`; P6 sincronización de `odd/tasks/erp-modular.md` (Offer entidad
   aparte, moneda por empresa, sin origen `offer` en `PriceEntry`).
+- **L4** — Segunda revisión de la PR #75 (2026-12-19), notas para la implementación: `changePrice`
+  cierra el precio anterior con actualización condicional dentro de la transacción para impedir dos
+  sustituciones concurrentes del mismo precio; evaluar en T4.2/T4.3 si una oferta con `validTo` ya
+  fijada puede acortarse para cancelación anticipada (por ahora rige el cierre único desde
+  abierta).

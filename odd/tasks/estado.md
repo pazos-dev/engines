@@ -91,7 +91,7 @@ Abiertos: 4 (ver el plan).
 
 Plan: `engines/pricing/odd/tasks/pricing.md` · Issue: [#60](https://github.com/pazos-dev/engines/issues/60) · Fase 2 · Spec S4 · depende de: T1 y T2 · Abiertos: ninguno.
 
-- [ ] **T4.1** · `feat(pricing): scaffold pricing engine packages` — `AGENTS.md`, `README.md`, `packages/core` y `packages/postgres`, tsconfigs, barriles, `tests/public-api.test.mjs`.
+- [~] **T4.1** · `feat(pricing): scaffold pricing engine packages` — `AGENTS.md`, `README.md`, `packages/core` y `packages/postgres`, tsconfigs, barriles, `tests/public-api.test.mjs`. — en curso 2026-12-19
 - [ ] **T4.2** · `feat(pricing): add price list, entry and offer domain` — `SellableId` opaco, `PriceList`, `PriceEntry`, `Offer`, vigencia `[from, to)` sobre instantes UTC, reglas de no solape, validaciones (importe negativo/cero, `validTo > validFrom`, `supersedesId` coherente, lista inactiva), cierre controlado de `validTo`, errores nombrados y tests de límites/inmutabilidad.
 - [ ] **T4.3** · `feat(pricing): add commands, queries and memory adapter` — comandos de lista/precio/oferta incluido `changePrice` atómico; `resolve`, `resolveMany`, `resolveOffer` y `resolveOffers` por instante con `defaultCurrency` por empresa; clave de idempotencia en `addPrice`/`changePrice`/`addOffer`; adaptador en memoria; tests de contrato.
 - [ ] **T4.4** · `feat(pricing): persist prices in postgres with exclusion constraint` — schema, migraciones (`btree_gist`, `tstzrange`, exclusiones de entradas y ofertas, FKs compuestas, `pricing.idempotency_keys`), RLS, transacción de `changePrice`, tests de concurrencia y paridad.
