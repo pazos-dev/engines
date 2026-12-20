@@ -22,7 +22,7 @@ const TABLES = [
   "stock_minimum",
   "reservation",
 ];
-const SCENARIOS = ["fresh", "baseline", "legacy", "roundtrip", "broken"];
+const SCENARIOS = ["fresh", "baseline", "legacy", "roundtrip", "broken", "backfill", "guard"];
 
 const databaseUrl = ensureDatabase();
 const admin = new Pool({ connectionString: databaseUrl });
@@ -94,8 +94,19 @@ async function snapshot(client) {
       where schemaname = current_schema()
       order by tablename, policyname`,
   );
+  const { rows: checks } = await client.query(
+    `select c.relname as table_name, con.conname, pg_get_constraintdef(con.oid) as definition
+       from pg_constraint con
+       join pg_class c on c.oid = con.conrelid
+       join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = current_schema()
+        and c.relname = any($1::text[])
+        and con.contype = 'c'
+      order by table_name, con.conname`,
+    [TABLES],
+  );
 
-  return { tables, columns, policies };
+  return { tables, columns, policies, checks };
 }
 
 test("an empty database gets the baseline and every migration recorded", async () => {
@@ -106,9 +117,9 @@ test("an empty database gets the baseline and every migration recorded", async (
   assert.equal(result.baseline, true);
   assert.deepEqual(
     result.applied.map((entry) => `${entry.number}-${entry.name}`),
-    ["1-rls-force", "2-movement-actor"],
+    ["1-rls-force", "2-movement-actor", "3-reservation-confirmed", "4-movement-reservation"],
   );
-  assert.deepEqual(await ledger(client), [1, 2]);
+  assert.deepEqual(await ledger(client), [1, 2, 3, 4]);
 
   const state = await snapshot(client);
 
@@ -131,6 +142,46 @@ test("an empty database gets the baseline and every migration recorded", async (
         column.is_nullable === "YES",
     ),
   );
+  assert.ok(
+    state.columns.some(
+      (column) =>
+        column.table_name === "movement" &&
+        column.column_name === "reservation_id" &&
+        column.is_nullable === "YES",
+    ),
+  );
+  assert.ok(
+    state.columns.some(
+      (column) =>
+        column.table_name === "reservation" &&
+        column.column_name === "remaining_quantity" &&
+        column.is_nullable === "NO",
+    ),
+  );
+  assert.ok(
+    state.checks.some(
+      (check) =>
+        check.table_name === "reservation" &&
+        check.conname === "reservation_remaining_quantity_range",
+    ),
+  );
+  assert.ok(
+    state.checks.some(
+      (check) =>
+        check.table_name === "reservation" &&
+        check.conname === "reservation_remaining_quantity_status",
+    ),
+  );
+  const statusCheck = state.checks.find(
+    (check) => check.table_name === "reservation" && check.conname === "reservation_status_check",
+  );
+
+  assert.match(statusCheck?.definition ?? "", /confirmed/);
+  const { rows: indexes } = await client.query(
+    "select indexdef from pg_indexes where schemaname = current_schema() and indexname = 'reservation_active_pair'",
+  );
+
+  assert.match(indexes[0].indexdef, /confirmed/);
 });
 
 test("creating from scratch and migrating a legacy base reach the same schema", async () => {
@@ -139,7 +190,7 @@ test("creating from scratch and migrating a legacy base reach the same schema", 
   await fromScratch.query(readSchemaSql());
   const expected = await snapshot(fromScratch);
 
-  // La base vieja es la de antes de este slice: se migra, se revierte 001 y 002 y queda en el estado
+  // La base vieja es la de antes de este slice: se migra, se revierte 001 a 004 y queda en el estado
   // que tenia una base creada con el esquema anterior.
   const legacy = clients.get("legacy");
   await migrateUp(legacy);
@@ -151,6 +202,18 @@ test("creating from scratch and migrating a legacy base reach the same schema", 
     legacyState.columns.some((column) => column.column_name === "actor_id"),
     false,
   );
+  assert.equal(
+    legacyState.columns.some((column) => column.column_name === "reservation_id"),
+    false,
+  );
+  assert.equal(
+    legacyState.columns.some((column) => column.column_name === "remaining_quantity"),
+    false,
+  );
+  assert.equal(
+    legacyState.checks.some((check) => check.conname.startsWith("reservation_remaining")),
+    false,
+  );
   assert.deepEqual(
     legacyState.tables.map((table) => table.forced),
     [false, false, false, false, false, false, false],
@@ -160,35 +223,40 @@ test("creating from scratch and migrating a legacy base reach the same schema", 
     [false, false, false, false, false, false, false],
   );
 
-  // Y desde ahi, solo lo pendiente: 001 y 002 sobre la base que ya existe.
+  // Y desde ahi, solo lo pendiente: 001 a 004 sobre la base que ya existe.
   const forward = await migrateUp(legacy);
 
   assert.equal(forward.baseline, false);
   assert.deepEqual(
     forward.applied.map((entry) => entry.number),
-    [1, 2],
+    [1, 2, 3, 4],
   );
-  assert.deepEqual(await ledger(legacy), [1, 2]);
+  assert.deepEqual(await ledger(legacy), [1, 2, 3, 4]);
   assert.deepEqual(await snapshot(legacy), expected);
 });
 
-test("down reverts the last migration and up applies it again", async () => {
+test("down reverts the reservation migration 003 and up applies it again", async () => {
   const client = clients.get("roundtrip");
   await migrateUp(client);
 
-  const reverted = await migrateDown(client, 2);
+  const reverted = await migrateDown(client, 3);
   const afterDown = await snapshot(client);
 
   assert.deepEqual(
     reverted.map((entry) => entry.number),
-    [2],
+    [4, 3],
   );
-  assert.deepEqual(await ledger(client), [1]);
+  assert.deepEqual(await ledger(client), [1, 2]);
   assert.equal(
-    afterDown.columns.some((column) => column.column_name === "actor_id"),
+    afterDown.columns.some((column) => column.column_name === "remaining_quantity"),
     false,
   );
-  // 001 sigue aplicada: bajar 002 no toca el aislamiento.
+  assert.equal(
+    afterDown.columns.some((column) => column.column_name === "reservation_id"),
+    false,
+  );
+  assert.ok(afterDown.columns.some((column) => column.column_name === "actor_id"));
+  // 001 y 002 siguen aplicadas: bajar 003 no toca el aislamiento ni el actor.
   assert.deepEqual(
     afterDown.tables.map((table) => table.forced),
     [true, true, true, true, true, true, true],
@@ -198,10 +266,97 @@ test("down reverts the last migration and up applies it again", async () => {
 
   assert.deepEqual(
     applied.applied.map((entry) => entry.number),
-    [2],
+    [3, 4],
   );
+  assert.deepEqual(await ledger(client), [1, 2, 3, 4]);
+  assert.ok(
+    (await snapshot(client)).columns.some((column) => column.column_name === "remaining_quantity"),
+  );
+  assert.ok(
+    (await snapshot(client)).columns.some((column) => column.column_name === "reservation_id"),
+  );
+});
+
+test("migration 003 backfills expired reservations with their quantity and closed ones with zero", async () => {
+  const client = clients.get("backfill");
+  await migrateUp(client);
+  await migrateDown(client, 3);
+
   assert.deepEqual(await ledger(client), [1, 2]);
-  assert.ok((await snapshot(client)).columns.some((column) => column.column_name === "actor_id"));
+  await client.query("insert into warehouse (company_id, id, name) values ($1, $2, $3)", [
+    "ACME",
+    "WH-1",
+    "Central",
+  ]);
+  await client.query(
+    `insert into reservation (company_id, id, article_id, warehouse_id, lot_id, location_id, quantity, status, reference, expires_at)
+     values ('ACME', 'RSV-ACTIVE', 'ART-1', 'WH-1', null, null, 5, 'active', 'SALE-1', null),
+            ('ACME', 'RSV-EXPIRED', 'ART-1', 'WH-1', null, null, 4, 'expired', 'SALE-2', null),
+            ('ACME', 'RSV-CONSUMED', 'ART-1', 'WH-1', null, null, 3, 'consumed', 'SALE-3', null),
+            ('ACME', 'RSV-RELEASED', 'ART-1', 'WH-1', null, null, 2, 'released', 'SALE-4', null)`,
+  );
+
+  const applied = await migrateUp(client);
+
+  assert.deepEqual(
+    applied.applied.map((entry) => entry.number),
+    [3, 4],
+  );
+  assert.deepEqual(await ledger(client), [1, 2, 3, 4]);
+  const { rows } = await client.query(
+    "select id, remaining_quantity from reservation where company_id = 'ACME' order by id",
+  );
+
+  assert.deepEqual(rows, [
+    { id: "RSV-ACTIVE", remaining_quantity: 5 },
+    { id: "RSV-CONSUMED", remaining_quantity: 0 },
+    { id: "RSV-EXPIRED", remaining_quantity: 4 },
+    { id: "RSV-RELEASED", remaining_quantity: 0 },
+  ]);
+});
+
+test("migration 003 refuses to revert when it would lose confirmed or partial reservations", async () => {
+  const client = clients.get("guard");
+  await migrateUp(client);
+  await migrateDown(client, 4);
+  await client.query("insert into warehouse (company_id, id, name) values ($1, $2, $3)", [
+    "ACME",
+    "WH-1",
+    "Central",
+  ]);
+
+  const state = async () => {
+    const { rows } = await client.query(
+      "select id, status, remaining_quantity from reservation where company_id = 'ACME' order by id",
+    );
+
+    return { ledger: await ledger(client), snapshot: await snapshot(client), rows };
+  };
+  const guard = (error) =>
+    /003-reservation-confirmed/.test(error.message) && /no se puede revertir/.test(error.message);
+
+  await client.query(
+    `insert into reservation (company_id, id, article_id, warehouse_id, lot_id, location_id, quantity, remaining_quantity, status, reference, expires_at)
+     values ('ACME', 'RSV-CONFIRMED', 'ART-1', 'WH-1', null, null, 5, 5, 'confirmed', 'SALE-1', null)`,
+  );
+  const confirmedState = await state();
+
+  await assert.rejects(() => migrateDown(client, 3), guard);
+  assert.deepEqual(await state(), confirmedState);
+
+  await client.query("delete from reservation where company_id = 'ACME'");
+  await client.query(
+    `insert into reservation (company_id, id, article_id, warehouse_id, lot_id, location_id, quantity, remaining_quantity, status, reference, expires_at)
+     values ('ACME', 'RSV-PARTIAL', 'ART-1', 'WH-1', null, null, 5, 3, 'active', 'SALE-2', null)`,
+  );
+  const partialState = await state();
+
+  await assert.rejects(() => migrateDown(client, 3), guard);
+  assert.deepEqual(await state(), partialState);
+  assert.deepEqual(partialState.ledger, [1, 2, 3]);
+  assert.deepEqual(partialState.rows, [
+    { id: "RSV-PARTIAL", status: "active", remaining_quantity: 3 },
+  ]);
 });
 
 test("a migration that fails rolls back its schema change and leaves no ledger row", async () => {
@@ -215,13 +370,21 @@ test("a migration that fails rolls back its schema change and leaves no ledger r
 
   await assert.rejects(() => migrateDown(client, 1), /does not exist/);
 
-  // 002 si se revirtio (su transaccion cerro), y 001 no dejo rastro: ni sus politicas reescritas ni
-  // su fila del libro mayor. Eso es lo que commitea junto.
+  // 003 y 002 si se revirtieron (sus transacciones cerraron), y 001 no dejo rastro: ni sus politicas
+  // reescritas ni su fila del libro mayor. Eso es lo que commitea junto.
   assert.deepEqual(await ledger(client), [1]);
   const current = await snapshot(client);
 
   assert.equal(
     current.columns.some((column) => column.column_name === "actor_id"),
+    false,
+  );
+  assert.equal(
+    current.columns.some((column) => column.column_name === "remaining_quantity"),
+    false,
+  );
+  assert.equal(
+    current.columns.some((column) => column.column_name === "reservation_id"),
     false,
   );
   // El rollback devolvio las politicas que el `down` ya habia reescrito, y las tablas siguen forzadas.

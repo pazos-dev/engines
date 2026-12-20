@@ -44,6 +44,7 @@ function referencedMovement(
   options: {
     readonly reason?: string;
     readonly reference?: string | null;
+    readonly reservationId?: string | null;
     readonly articleId?: string;
     readonly direction?: "in" | "out";
   } = {},
@@ -55,6 +56,7 @@ function referencedMovement(
     articleId: options.articleId ?? "ART-1",
     reason: options.reason ?? "purchase",
     reference: options.reference ?? null,
+    reservationId: options.reservationId ?? null,
     originWarehouseId: direction === "out" ? "WH-1" : null,
     originLocationId: direction === "out" ? "LOC-1" : null,
     destinationWarehouseId: direction === "in" ? "WH-1" : null,
@@ -118,6 +120,22 @@ export function movementReaderContract({
 
     ok(found !== null);
     equal(found.id.value, second.id.value);
+  });
+
+  test("movement reader returns the reservation the movement declared", async () => {
+    const reader = await createReader([
+      referencedMovement("MOV-RESERVED", {
+        reason: "sale",
+        direction: "out",
+        reference: "SALE-9",
+        reservationId: "  RSV-7  ",
+      }),
+    ]);
+
+    const listed = await reader.list(page(1, 0));
+
+    equal(listed.length, 1);
+    equal(listed[0]?.reservationId?.value, "RSV-7");
   });
 
   test("movement reader answers null for an unknown id", async () => {

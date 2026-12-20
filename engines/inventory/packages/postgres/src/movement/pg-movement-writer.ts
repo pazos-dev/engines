@@ -38,9 +38,9 @@ export class MovementReadBackError extends ApplicationError {
 type InsertedRow = { readonly id: string };
 
 const INSERT = `insert into movement (company_id, id, article_id, reason, reference, actor_id,
-  origin_warehouse_id, origin_lot_id, origin_location_id, destination_warehouse_id,
+  reservation_id, origin_warehouse_id, origin_lot_id, origin_location_id, destination_warehouse_id,
   destination_lot_id, destination_location_id, quantity, occurred_at)
-values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 on conflict (company_id, id) do nothing
 returning id`;
 
@@ -128,6 +128,8 @@ export class PgMovementWriter implements MovementWriter {
         // El actor es un dato del hecho y `null` es un hecho del sistema: la columna no distingue
         // "no se sabe" de "no hubo", porque no hay otra respuesta que darle a la auditoria.
         movement.actorId,
+        // La reserva explicita puede faltar: `null` es un hecho que no la declaro.
+        movement.reservationId?.value ?? null,
         movement.origin?.value ?? null,
         declaredLot(movement, "out"),
         movement.originLocation?.value ?? null,

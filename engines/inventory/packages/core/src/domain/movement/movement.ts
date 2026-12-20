@@ -1,4 +1,5 @@
 import type { LocationId } from "../location/index.js";
+import type { ReservationId } from "../reservation/index.js";
 import { ArticleId } from "../shared/index.js";
 import type { Quantity } from "../shared/value-objects/quantity.js";
 import type { WarehouseId } from "../warehouse/index.js";
@@ -38,7 +39,8 @@ import { MovementId } from "./value-objects/movement-id.js";
  * El motivo explica el hecho y ademas lo limita: cada motivo admite ciertas direcciones, asi que
  * una venta no puede aumentar la existencia. La referencia es opaca: el core la guarda recortada y
  * no la usa para decidir nada. El actor es la identidad opaca de quien registro el hecho: `null` es
- * un hecho del sistema y no un dato que falte.
+ * un hecho del sistema y no un dato que falte. La reserva es la identidad opaca de la reserva que el
+ * hecho consume: `null` deja que la referencia y el par elijan la unica abierta.
  */
 export class Movement {
   readonly id: MovementId;
@@ -46,6 +48,7 @@ export class Movement {
   readonly reason: MovementReason;
   readonly reference: string | null;
   readonly actorId: string | null;
+  readonly reservationId: ReservationId | null;
   readonly origin: WarehouseId | null;
   readonly destination: WarehouseId | null;
   readonly originLocation: LocationId | null;
@@ -66,6 +69,7 @@ export class Movement {
     this.reason = MovementRules.reason(dto.reason);
     this.reference = MovementRules.reference(dto.reference);
     this.actorId = MovementRules.actorOrNull(dto.actorId);
+    this.reservationId = MovementRules.reservationOrNull(dto.reservationId);
     this.origin = MovementRules.warehouseOrNull(dto.originWarehouseId);
     this.destination = MovementRules.warehouseOrNull(dto.destinationWarehouseId);
     this.originLocation = MovementRules.locationOrNull(dto.originLocationId);
@@ -112,6 +116,7 @@ export class Movement {
         reason: this.reason,
         reference: this.reference,
         actorId: this.actorId,
+        reservationId: this.reservationId?.value ?? null,
         originWarehouseId: this.origin?.value ?? null,
         destinationWarehouseId: this.destination?.value ?? null,
         originLotId: declaredLot("out"),

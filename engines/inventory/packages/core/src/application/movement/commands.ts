@@ -11,8 +11,12 @@ import { Quantity } from "../../domain/shared/value-objects/quantity.js";
 import { Stock, type LotId } from "../../domain/stock/index.js";
 import { StockRules } from "../../domain/stock/rules.js";
 import type { WarehouseId } from "../../domain/warehouse/index.js";
-import { InsufficientAvailableStockError } from "../reservation/index.js";
-import { totalQuantity } from "../shared/quantity-total.js";
+import {
+  InsufficientAvailableStockError,
+  ReservationConsumptionConflictError,
+  ReservationSelectionAmbiguousError,
+  ReservationTargetNotOpenError,
+} from "../reservation/index.js";
 import type { StockMinimumKey, StockPair } from "../stock/index.js";
 import { pairIdentity, stockIdentity } from "../stock/index.js";
 import { availableLevel } from "../stock/levels.js";
@@ -47,19 +51,41 @@ function affectedPairs(movement: Movement): readonly StockMinimumKey[] {
  * Totales por par de algo con cantidad —existencias o reservas—: el minimo no distingue ni lote ni
  * referencia.
  */
-function pairTotals(
-  entries: readonly {
-    readonly articleId: ArticleId;
-    readonly warehouseId: WarehouseId;
-    readonly quantity: Quantity;
-  }[],
-): ReadonlyMap<string, Quantity> {
+function pairTotals<T extends { readonly articleId: ArticleId; readonly warehouseId: WarehouseId }>(
+  entries: readonly T[],
+  amountOf: (entry: T) => Quantity,
+): Map<string, Quantity> {
   const totals = new Map<string, Quantity>();
 
   for (const entry of entries) {
     const key = pairIdentity(entry.articleId, entry.warehouseId);
-    totals.set(key, totalQuantity([entry], totals.get(key)));
+    const total = totals.get(key) ?? new Quantity(0);
+
+    totals.set(key, total.add(amountOf(entry)));
   }
+
+  return totals;
+}
+
+/**
+ * Lo que las reservas abiertas retienen despues del movimiento: su restante antes del hecho menos lo
+ * que el consumo se lleva. El consumo solo toca la reserva del par de salida.
+ */
+function reservedAfterMovement(
+  active: readonly Reservation[],
+  consumed: Reservation | null,
+  consumedQuantity: number,
+): ReadonlyMap<string, Quantity> {
+  const totals = pairTotals(active, (reservation) => reservation.remainingQuantity);
+
+  if (consumed === null) {
+    return totals;
+  }
+
+  const key = pairIdentity(consumed.articleId, consumed.warehouseId);
+  const held = totals.get(key) ?? new Quantity(0);
+
+  totals.set(key, held.subtract(new Quantity(consumedQuantity)));
 
   return totals;
 }
@@ -81,11 +107,14 @@ function outboundPair(movement: Movement): StockPair | null {
 }
 
 /**
- * La reserva activa que este hecho consume: la de su referencia, en el par que sale.
+ * La reserva abierta que este hecho consume: la de su referencia en el par que sale, o la que el
+ * hecho nombra por id.
  *
  * Se busca entre las activas ya leidas y no por `findByReference`, porque la reserva solo cuenta si
  * es de ese par: una reserva con la misma referencia en otro almacen es de otra orden. La reserva
- * es del par y no del lote, asi que cubre el lote que el movimiento haya declarado.
+ * es del par y no del lote, asi que cubre el lote que el movimiento haya declarado. Un id explicito
+ * tiene que ser exactamente una candidata abierta; sin id, varias candidatas son ambiguas y el
+ * hecho tiene que decir cual, nunca elegir la primera en silencio.
  */
 function reservationToConsume(
   movement: Movement,
@@ -93,19 +122,44 @@ function reservationToConsume(
   active: readonly Reservation[],
 ): Reservation | null {
   const reference = movement.reference;
+  const declared = movement.reservationId;
+
+  if (declared !== null) {
+    if (reference === null || pair === null) {
+      throw ReservationTargetNotOpenError.notOpen(declared);
+    }
+
+    const target = active.find(
+      (reservation) =>
+        reservation.id.equals(declared) &&
+        reservation.reference === reference &&
+        reservation.articleId.equals(pair.articleId) &&
+        reservation.warehouseId.equals(pair.warehouseId),
+    );
+
+    if (target === undefined) {
+      throw ReservationTargetNotOpenError.notOpen(declared);
+    }
+
+    return target;
+  }
 
   if (reference === null || pair === null) {
     return null;
   }
 
-  return (
-    active.find(
-      (reservation) =>
-        reservation.reference === reference &&
-        reservation.articleId.equals(pair.articleId) &&
-        reservation.warehouseId.equals(pair.warehouseId),
-    ) ?? null
+  const candidates = active.filter(
+    (reservation) =>
+      reservation.reference === reference &&
+      reservation.articleId.equals(pair.articleId) &&
+      reservation.warehouseId.equals(pair.warehouseId),
   );
+
+  if (candidates.length > 1) {
+    throw ReservationSelectionAmbiguousError.ambiguous(reference, pair, candidates.length);
+  }
+
+  return candidates[0] ?? null;
 }
 
 /**
@@ -121,10 +175,9 @@ function pairAvailable(
   pair: StockPair,
   physical: ReadonlyMap<string, Quantity>,
   reserved: ReadonlyMap<string, Quantity>,
-  consumed: Reservation | null,
 ): number {
   const key = pairIdentity(pair.articleId, pair.warehouseId);
-  const committed = (reserved.get(key)?.value ?? 0) - (consumed?.quantity.value ?? 0);
+  const committed = reserved.get(key)?.value ?? 0;
 
   return (physical.get(key)?.value ?? 0) - committed;
 }
@@ -152,22 +205,18 @@ async function stockAlerts(
   pairs: readonly StockPair[],
   outKeys: ReadonlySet<string>,
   thresholds: ReadonlyMap<string, Quantity>,
-  active: readonly Reservation[],
-  consumed: Reservation | null,
+  reserved: ReadonlyMap<string, Quantity>,
 ): Promise<readonly StockAlert[]> {
   if (pairs.length === 0) {
     return [];
   }
 
   // Lee lo que `saveMany` acaba de escribir, no la lectura de antes repetida.
-  const physical = pairTotals(await deps.stocks.findByPairs(pairs));
-  // Las reservas son las que se leyeron antes de escribir menos la que el hecho consume: una reserva
-  // que otra transaccion commitee en el medio no entra en este aviso. El aviso es informativo y la
+  const physical = pairTotals(await deps.stocks.findByPairs(pairs), (stock) => stock.quantity);
+  // Lo reservado es la lectura de antes menos la cantidad consumida por el hecho: una reserva que
+  // otra transaccion commitee en el medio no entra en este aviso. El aviso es informativo y la
   // ventana es la misma que tenia la segunda lectura que esto reemplaza, asi que se prefiere el viaje
   // menos a una foto que igual no puede ser exacta bajo el aislamiento por defecto.
-  const reserved = pairTotals(
-    active.filter((reservation) => consumed === null || !reservation.equals(consumed)),
-  );
   const alerts: StockAlert[] = [];
 
   for (const pair of pairs) {
@@ -366,26 +415,28 @@ export class MovementCommands {
         pairStocks.map((stock) => [stockIdentity(stock.articleId, stock), stock] as const),
       );
       const consumed = reservationToConsume(movement, outbound, active);
+      const physical = pairTotals(pairStocks, (stock) => stock.quantity);
 
       // Todo lo que puede rechazar el hecho se decide antes de escribir: ni la existencia ni el
       // estado de la reserva se tocan si la disponible no alcanza.
-      if (outbound !== null) {
-        if (consumed !== null && consumed.quantity.value < movement.quantity.value) {
-          // La reserva de la referencia no cubre el hecho: lo disponible para esta salida es lo que
-          // esa reserva comprometio, no lo que quede en el resto del par.
-          throw InsufficientAvailableStockError.exceeds(
-            outbound,
-            consumed.quantity.value,
-            movement.quantity.value,
-          );
-        }
-
-        const available = pairAvailable(
+      if (
+        outbound !== null &&
+        consumed !== null &&
+        consumed.remainingQuantity.value < movement.quantity.value
+      ) {
+        // La reserva de la referencia no cubre el hecho: lo disponible para esta salida es lo que
+        // esa reserva todavia retiene, no lo que quede en el resto del par.
+        throw InsufficientAvailableStockError.exceeds(
           outbound,
-          pairTotals(pairStocks),
-          pairTotals(active),
-          consumed,
+          consumed.remainingQuantity.value,
+          movement.quantity.value,
         );
+      }
+
+      const reserved = reservedAfterMovement(active, consumed, movement.quantity.value);
+
+      if (outbound !== null) {
+        const available = pairAvailable(outbound, physical, reserved);
 
         if (movement.quantity.value > available) {
           throw InsufficientAvailableStockError.exceeds(
@@ -408,7 +459,14 @@ export class MovementCommands {
       }
 
       if (consumed !== null) {
-        await deps.reservationWriter.updateStatus(consumed.id, "consumed");
+        const consumedNow = await deps.reservationWriter.consume(
+          consumed.id,
+          movement.quantity.value,
+        );
+
+        if (!consumedNow) {
+          throw ReservationConsumptionConflictError.lostRace(consumed.id, movement.quantity.value);
+        }
       }
 
       // Dos aplicaciones pueden tocar la misma identidad —un traslado del mismo almacen cuyo reparto
@@ -445,7 +503,7 @@ export class MovementCommands {
         outbound === null
           ? pairs.filter((pair) => thresholds.has(pairIdentity(pair.articleId, pair.warehouseId)))
           : pairs;
-      const alerts = await stockAlerts(deps, alertPairs, outKeys, thresholds, active, consumed);
+      const alerts = await stockAlerts(deps, alertPairs, outKeys, thresholds, reserved);
 
       // Adentro de la transaccion: el aviso y el hecho commitean juntos —un sink que falla revierte
       // el registro y nada queda a medias, y el reintento sale por read-back antes de llegar aca,

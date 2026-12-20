@@ -13,6 +13,7 @@ import {
   MovementError,
   MovementId,
   Quantity,
+  ReservationId,
   WarehouseError,
   WarehouseId,
 } from "../../dist/index.js";
@@ -525,4 +526,44 @@ test("the self-transfer rule compares the whole identity: a different location i
   });
 
   assert.equal(movement.kind, "transfer");
+});
+
+test("the reservation is opaque identity: absent is null, present is trimmed, blank is rejected", () => {
+  assert.equal(new Movement(entering).reservationId, null);
+  assert.equal(new Movement({ ...entering, reservationId: null }).reservationId, null);
+
+  const reserved = new Movement({ ...entering, reservationId: "  RSV-7  " });
+
+  assert.ok(reserved.reservationId instanceof ReservationId);
+  assert.equal(reserved.reservationId.value, "RSV-7");
+  assert.ok(Object.isFrozen(reserved.reservationId));
+  assert.ok(Object.isFrozen(reserved));
+
+  for (const reservationId of ["", "   "]) {
+    assert.throws(
+      () => new Movement({ ...entering, reservationId }),
+      (error) =>
+        error instanceof MovementError &&
+        error.name === "InvalidMovementReservationError" &&
+        error.message === "movement reservation must be a non-empty string or null",
+    );
+  }
+});
+
+test("withAllocation preserves the reservation named by the movement", () => {
+  const declared = new Movement({
+    ...entering,
+    reason: "sale",
+    originWarehouseId: "WH-1",
+    destinationWarehouseId: null,
+    quantity: 5,
+    reservationId: "RSV-7",
+  });
+  const allocated = declared.withAllocation([
+    { direction: "out", lotId: new LotId("LOT-1"), locationId: null, quantity: new Quantity(5) },
+  ]);
+
+  assert.equal(allocated.reservationId.value, "RSV-7");
+  assert.equal(allocated.reference, null);
+  assert.ok(Object.isFrozen(allocated));
 });

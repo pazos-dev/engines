@@ -413,7 +413,10 @@ function createReservationStore() {
   return {
     findById: async (id) => reservations.get(id.value) ?? null,
     findActiveFor: async (pairs, options) => {
-      const counted = options?.includeExpired === true ? ["active", "expired"] : ["active"];
+      const counted =
+        options?.includeExpired === true
+          ? ["active", "confirmed", "expired"]
+          : ["active", "confirmed"];
 
       return [...reservations.values()].filter(
         (reservation) =>
@@ -443,16 +446,38 @@ function createReservationStore() {
     },
     updateStatus: async (id, status) => {
       const stored = reservations.get(id.value);
-      if (stored === undefined) {
+      const allowedSources = {
+        confirmed: ["active"],
+        consumed: ["active", "confirmed"],
+        released: ["active", "confirmed"],
+        expired: ["active"],
+      }[status];
+      if (
+        stored === undefined ||
+        allowedSources === undefined ||
+        !allowedSources.includes(stored.status)
+      ) {
         return false;
       }
 
-      // Reintentar el mismo estado no es una transicion: responde que si y no cambia nada.
-      if (stored.status === status) {
-        return true;
+      reservations.set(id.value, stored.withStatus(status));
+      return true;
+    },
+    consume: async (id, quantity) => {
+      if (!Number.isInteger(quantity) || quantity <= 0) {
+        return false;
       }
 
-      reservations.set(id.value, stored.withStatus(status));
+      const stored = reservations.get(id.value);
+      if (
+        stored === undefined ||
+        !["active", "confirmed"].includes(stored.status) ||
+        stored.remainingQuantity.value < quantity
+      ) {
+        return false;
+      }
+
+      reservations.set(id.value, stored.consume(quantity));
       return true;
     },
     expireDue: async (now) => {

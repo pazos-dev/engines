@@ -9,12 +9,17 @@ export interface MovementWriterContractFactory {
   readonly createWriter: () => MovementWriter | Promise<MovementWriter>;
 }
 
-function sampleMovement(id: string, actorId: string | null = null): Movement {
+function sampleMovement(
+  id: string,
+  actorId: string | null = null,
+  reservationId: string | null = null,
+): Movement {
   return new Movement({
     id,
     articleId: "ART-1",
     reason: "purchase",
     actorId,
+    reservationId,
     originWarehouseId: null,
     destinationWarehouseId: "WH-1",
     destinationLocationId: "LOC-1",
@@ -95,5 +100,25 @@ export function movementWriterContract({ createWriter }: MovementWriterContractF
 
     ok(insertion.status === "alreadyRecorded");
     equal(insertion.movement.actorId, null);
+  });
+
+  test("movement writer hands back the reservation the movement declared", async () => {
+    const writer = await createWriter();
+    await writer.insert(sampleMovement("MOV-1", null, "  RSV-7  "));
+
+    const insertion = await writer.insert(sampleMovement("MOV-1", null, "  RSV-7  "));
+
+    ok(insertion.status === "alreadyRecorded");
+    equal(insertion.movement.reservationId?.value, "RSV-7");
+  });
+
+  test("movement writer hands back a null reservation for a movement without one", async () => {
+    const writer = await createWriter();
+    await writer.insert(sampleMovement("MOV-1"));
+
+    const insertion = await writer.insert(sampleMovement("MOV-1"));
+
+    ok(insertion.status === "alreadyRecorded");
+    equal(insertion.movement.reservationId, null);
   });
 }

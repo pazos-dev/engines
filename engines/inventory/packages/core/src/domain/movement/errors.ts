@@ -57,6 +57,13 @@ export class MovementError extends DomainError {
     return new MovementError(message, "InvalidMovementActorError");
   }
 
+  /** La reserva que el hecho nombra tiene que ser una identidad valida, no un texto en blanco. */
+  static invalidReservation(
+    message = "movement reservation must be a non-empty string or null",
+  ): MovementError {
+    return new MovementError(message, "InvalidMovementReservationError");
+  }
+
   /**
    * Falta el lote de una entrada.
    *

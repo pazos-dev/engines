@@ -31,8 +31,8 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` hecho · `[!]` bloqueado.
 
 ## Próximo paso
 
-- **T6** · Inventory — `engines/inventory/odd/tasks/integracion-facturacion.md` · Issue [#62](https://github.com/pazos-dev/engines/issues/62) (Fase 3).
-  Fase 2 completa: T3 Party y T4 Pricing hechas (T4.5 · 2026-12-19 · commit 7bee5e4). Sigue T6, que depende de T2 (cumplido); Billing depende de T6.
+- **T5** · Billing — `engines/billing/odd/tasks/billing.md` · Issue [#61](https://github.com/pazos-dev/engines/issues/61) (Fase 3).
+  T6 Inventory completa (T6.1–T6.4, 2026-12-20: `b2adce7` · `44c5336` · `098e23e` · `151987f`). Sigue T5 Billing: depende de T1, T2, T3, T4 y T6 (cumplidos); tiene 7 abiertos para cerrar antes de T5.1.
 
 ## Orden por fases
 
@@ -115,12 +115,14 @@ T1, T2, T3, T4 y T6 · Abiertos: 7.
 ## T6 · Inventory — integración con facturación y endurecimiento
 
 Plan: `engines/inventory/odd/tasks/integracion-facturacion.md` · Issue: [#62](https://github.com/pazos-dev/engines/issues/62) · Fase 3 (puede arrancar en paralelo a
-T3/T4) · Spec S6 · depende de: T2 · Abiertos: 3.
+T3/T4) · Spec S6 · depende de: T2 · Abiertos: ninguno.
 
-- [ ] **T6.1** · `fix(inventory): force row level security and version schema` — RLS `FORCE` con `USING` y `WITH CHECK`, rol de app sin `BYPASSRLS`, migraciones `up`/`down` del schema, tests de aislamiento y de schema desde cero.
-- [ ] **T6.2** · `feat(inventory): tie reservations to demand references` — reserva por `reference` opaca, confirmación/consumo/liberación idempotentes, errores nombrados y barrido de vencidas respetando referencias confirmadas; tests de concurrencia de la última unidad y consumo repetido.
-- [ ] **T6.3** · `feat(inventory): verify shared transaction with billing flow` — prueba de integración del patrón de transacción compartida (reserva + emisión en la misma unidad de trabajo, rollback libera, reintento no duplica) y ajustes mínimos del adaptador si hacen falta.
-- [ ] **T6.4** · `docs(inventory): document reservation contract for billing` — README con contrato de reservas/consumo por referencia, semántica del barrido, errores y requisitos de migración/RLS; verificación final de gates y suite existente verde.
+- [~] **T6.1** · `fix(inventory): force row level security and version schema` — RLS `FORCE` con `USING` y `WITH CHECK`, rol de app sin `BYPASSRLS`, migraciones `up`/`down` del schema, tests de aislamiento y de schema desde cero. — hecho 2026-12-20 · commit b2adce7
+- [x] **T6.2** · `feat(inventory): tie reservations to demand references` — reserva por `reference` opaca, confirmación/consumo/liberación idempotentes, errores nombrados y barrido de vencidas respetando referencias confirmadas; tests de concurrencia de la última unidad y consumo repetido. — hecho 2026-12-20 · commit 44c5336
+- [x] **T6.3** · `feat(inventory): verify shared transaction with billing flow` — prueba de integración del patrón de transacción compartida (reserva + emisión en la misma unidad de trabajo, rollback libera, reintento no duplica) y ajustes mínimos del adaptador si hacen falta. — hecho 2026-12-20 · commit 098e23e
+- [x] **T6.4** · `docs(inventory): document reservation contract for billing` — README con contrato de reservas/consumo por referencia, semántica del barrido, errores y requisitos de migración/RLS; verificación final de gates y suite existente verde. — hecho 2026-12-20 · commit 151987f
+- T6 completa (2026-12-20): T6.1 `b2adce7` · T6.2 `44c5336` (revisión nativa aprobada `review-077bd09f0f2c6e3c`) · T6.3 `098e23e` · T6.4 `151987f`; assess de T6.3 (medium) y T6.4 (passive) no due.
+- Revisión PR #78 (2026-12-20): 3 hallazgos + cuidado de rollback corregidos en `d6b91e2` (backfill de `expired` en 003, `reservationId` explícito con migración 004, `consume` no positivo, down de 003 guardado); revisión nativa `review-7112087bea20e97c` aprobada y ack quemado; advisories informativos R2-001, R3-001, R3-002, R4-001.
 
 ## T7 · Valuation — `engines/valuation`
 

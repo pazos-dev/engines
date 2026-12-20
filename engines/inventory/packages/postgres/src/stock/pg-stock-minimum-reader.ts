@@ -23,9 +23,10 @@ type BelowMinimumRow = {
 };
 
 /**
- * La disponible del par es fisica menos reservas activas, recortada en cero, y esa cuenta no se
- * guarda: se hace en la misma consulta que la compara con el minimo, para que la lectura global y el
- * aviso del registro no puedan decir numeros distintos del mismo par.
+ * La disponible del par es fisica menos la cantidad restante de las reservas abiertas (activas y
+ * confirmadas), recortada en cero, y esa cuenta no se guarda: se hace en la misma consulta que la
+ * compara con el minimo, para que la lectura global y el aviso del registro no puedan decir numeros
+ * distintos del mismo par.
  *
  * Las sumas van por par y por separado —una fuente para `stock` y otra para `reservation`— porque un
  * `join` de las dos multiplicaria las filas: tres existencias por dos reservas son seis filas, y la
@@ -42,9 +43,9 @@ with physical as (
    where company_id = $1
    group by article_id, warehouse_id
 ), committed as (
-  select article_id, warehouse_id, sum(quantity)::int as quantity
+  select article_id, warehouse_id, sum(remaining_quantity)::int as quantity
     from reservation
-   where company_id = $1 and status = 'active'
+   where company_id = $1 and status in ('active', 'confirmed')
    group by article_id, warehouse_id
 )
 select levels.article_id, levels.warehouse_id, levels.available, levels.minimum

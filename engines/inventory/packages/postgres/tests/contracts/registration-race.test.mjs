@@ -55,6 +55,7 @@ const reservations = {
 const reservationWriter = {
   insert: async () => ({ status: "inserted" }),
   updateStatus: async () => false,
+  consume: async () => false,
 };
 
 // La ubicacion existe en el almacen del efecto: la siembra del fixture la creo.

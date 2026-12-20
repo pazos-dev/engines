@@ -90,7 +90,10 @@ function createReservationReader(initial = []) {
     reader: {
       findActiveFor: async (pairs, options) => {
         calls.findActiveFor += 1;
-        const counted = options?.includeExpired === true ? ["active", "expired"] : ["active"];
+        const counted =
+          options?.includeExpired === true
+            ? ["active", "confirmed", "expired"]
+            : ["active", "confirmed"];
 
         return reservations.filter(
           (reservation) =>
@@ -196,6 +199,23 @@ test("a reservation that names a lot binds to that lot whatever its location", a
     ["LOT-OLD", 10, 0, 10],
     ["LOT-NEW", 5, 4, 1],
   ]);
+});
+
+test("a confirmed reservation splits by its remaining quantity", async () => {
+  const { queries } = lotAvailabilityOf(
+    [stock("LOT-OLD", 5), stock("LOT-NEW", 5)],
+    [reservationOf("RSV-CONFIRMED", 4, { lotId: "LOT-NEW", status: "confirmed" }).consume(3)],
+    new Map([arrivalOf("LOT-OLD", 1), arrivalOf("LOT-NEW", 2)]),
+  );
+
+  const levels = await queries.byPair(pairOf());
+
+  assert.deepEqual(summary(levels), [
+    ["LOT-OLD", 5, 0, 5],
+    ["LOT-NEW", 5, 1, 4],
+  ]);
+  assert.equal(levels.reserved.value, 1);
+  assert.equal(levels.available.value, 9);
 });
 
 test("a reservation that names a lot the pair has no stock of still binds to that lot", async () => {

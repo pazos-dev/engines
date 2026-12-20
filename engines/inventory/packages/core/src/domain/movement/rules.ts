@@ -1,4 +1,5 @@
 import type { LocationId } from "../location/index.js";
+import { ReservationId } from "../reservation/index.js";
 import { Quantity } from "../shared/value-objects/quantity.js";
 import { DateRules } from "../shared/rules/date.js";
 import { NumberRules } from "../shared/rules/number.js";
@@ -100,6 +101,24 @@ export class MovementRules {
     }
 
     return TextRules.normalizeText(value);
+  }
+
+  /**
+   * Reserva abierta que el hecho nombra para consumir.
+   *
+   * Ausente es `null`: la referencia y el par deciden la unica candidata. Presente tiene que ser una
+   * identidad valida y recortada, como toda identidad opaca de este dominio.
+   */
+  static reservationOrNull(value: string | null | undefined): ReservationId | null {
+    if (value === null || value === undefined) {
+      return null;
+    }
+
+    if (!TextRules.isNonEmptyText(value)) {
+      throw MovementError.invalidReservation();
+    }
+
+    return new ReservationId(value);
   }
 
   static kind(effects: readonly StockEffect[]): MovementKind {

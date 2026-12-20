@@ -6,8 +6,8 @@ import {
   type ReservationStatus,
 } from "../../domain/reservation/index.js";
 import type { LotCatalog, UnitOfWork } from "../movement/index.js";
-import { totalQuantity } from "../shared/quantity-total.js";
-import type { StockPair, StockReader } from "../stock/index.js";
+import { totalQuantity, totalRemainingQuantity } from "../shared/quantity-total.js";
+import type { StockPair, StockRepository } from "../stock/index.js";
 import { InsufficientAvailableStockError } from "./errors.js";
 import type { ReservationReader, ReservationWriter } from "./ports.js";
 
@@ -54,19 +54,22 @@ export class ReservationCommands {
    * Reserva existencia del par articulo + almacen y devuelve la reserva guardada.
    *
    * La disponible se calcula aca y no en el dominio: es la existencia fisica del par menos lo que
-   * las reservas activas ya comprometieron, y las dos cosas se leen por puertos. Se leen una sola
-   * vez cada una —`findByPairs` y `findActiveFor`—, primero la fisica y despues lo reservado, y la
-   * escritura ocurre recien cuando la cantidad entra en la disponible.
+   * las reservas abiertas ya comprometieron —su cantidad restante—, y las dos cosas se leen por
+   * puertos. Se leen una sola vez cada una —`findByPairs` y `findActiveFor`—, primero la fisica y
+   * despues lo reservado, y la escritura ocurre recien cuando la cantidad entra en la disponible.
    *
-   * El alta entera —el read-back del reintento, la validacion del lote, las dos lecturas y la
-   * escritura— corre adentro de la unidad de trabajo: el lote puede cerrarse entre la validacion y la
-   * escritura, y sin la transaccion la reserva quedaria adentro de un lote que ya se cerro. El
-   * reintento sale por read-back adentro de la misma unidad y sin consultar el maestro, porque la
-   * reserva guardada es la respuesta y no hay nada que validar de nuevo.
+   * El par se bloquea con `lockByPairs` antes del read-back y de la disponible: un reintento espera
+   * al alta en curso y la lee commiteada, y dos altas sobre la ultima unidad se serializan ahi.
+   *
+   * El alta entera —el bloqueo, el read-back del reintento, la validacion del lote, las dos lecturas
+   * y la escritura— corre adentro de la unidad de trabajo: el lote puede cerrarse entre la
+   * validacion y la escritura, y sin la transaccion la reserva quedaria adentro de un lote que ya se
+   * cerro. El reintento sale por read-back adentro de la misma unidad y sin consultar el maestro,
+   * porque la reserva guardada es la respuesta y no hay nada que validar de nuevo.
    */
   static async reserve(
     unitOfWork: UnitOfWork,
-    stocks: StockReader,
+    stocks: StockRepository,
     lots: LotCatalog,
     reservations: ReservationReader,
     writer: ReservationWriter,
@@ -80,6 +83,9 @@ export class ReservationCommands {
     };
 
     return unitOfWork.run(async () => {
+      // El bloqueo va primero para que el reintento del mismo id lea la reserva ya commiteada.
+      await stocks.lockByPairs([pair]);
+
       // Reintento del mismo alta: la respuesta es la reserva que ya existe. Medir la disponible aca
       // volveria a contar esta misma reserva y el reintento de una operacion exitosa fallaria.
       const stored = await reservations.findById(reservation.id);
@@ -90,7 +96,7 @@ export class ReservationCommands {
       await assertLot(lots, reservation);
 
       const physical = totalQuantity(await stocks.findByPairs([pair])).value;
-      const reserved = totalQuantity(await reservations.findActiveFor([pair])).value;
+      const reserved = totalRemainingQuantity(await reservations.findActiveFor([pair])).value;
       const available = physical - reserved;
 
       if (reservation.quantity.value > available) {
@@ -104,22 +110,39 @@ export class ReservationCommands {
     });
   }
 
-  /** Libera una reserva activa. Responde si habia una reserva con ese id. */
+  /** Libera una reserva abierta. Responde si habia una reserva con ese id. */
   static async release(
+    unitOfWork: UnitOfWork,
     reservations: ReservationReader,
     writer: ReservationWriter,
     id: string,
   ): Promise<boolean> {
-    return ReservationCommands.moveTo(reservations, writer, id, "released");
+    return ReservationCommands.moveTo(unitOfWork, reservations, writer, id, "released");
   }
 
-  /** Consume una reserva activa: la existencia comprometida pasa a ser salida. */
+  /** Consume una reserva abierta: la existencia comprometida pasa a ser salida. */
   static async consume(
+    unitOfWork: UnitOfWork,
     reservations: ReservationReader,
     writer: ReservationWriter,
     id: string,
   ): Promise<boolean> {
-    return ReservationCommands.moveTo(reservations, writer, id, "consumed");
+    return ReservationCommands.moveTo(unitOfWork, reservations, writer, id, "consumed");
+  }
+
+  /**
+   * Confirma una reserva activa: sigue reteniendo existencia y sale del barrido.
+   *
+   * Es idempotente sobre una reserva ya confirmada y falla con transicion invalida sobre un estado
+   * terminal. Un id desconocido responde `false`.
+   */
+  static async confirm(
+    unitOfWork: UnitOfWork,
+    reservations: ReservationReader,
+    writer: ReservationWriter,
+    id: string,
+  ): Promise<boolean> {
+    return ReservationCommands.moveTo(unitOfWork, reservations, writer, id, "confirmed");
   }
 
   /**
@@ -139,31 +162,41 @@ export class ReservationCommands {
   }
 
   /**
-   * Lee la reserva, la mueve con la regla del agregado y pide la escritura.
+   * Lee la reserva, la mueve con la regla del agregado y pide la escritura, todo en una unidad.
    *
    * La ausencia es una respuesta —`false`: no hubo fila que actualizar— y la transicion invalida
    * falla como error de dominio antes de escribir: una reserva liberada no se consume.
    */
   private static async moveTo(
+    unitOfWork: UnitOfWork,
     reservations: ReservationReader,
     writer: ReservationWriter,
     id: string,
     status: ReservationStatus,
   ): Promise<boolean> {
-    const reservation = await reservations.findById(new ReservationId(id));
+    const reservationId = new ReservationId(id);
 
-    if (reservation === null) {
-      return false;
-    }
+    return unitOfWork.run(async () => {
+      while (true) {
+        const reservation = await reservations.findById(reservationId);
 
-    // Reintento de una operacion ya hecha: el estado pedido es la respuesta, no un error. La regla
-    // del agregado sigue decidiendo cuando el estado es otro.
-    if (reservation.status === status) {
-      return true;
-    }
+        if (reservation === null) {
+          return false;
+        }
 
-    const moved = reservation.withStatus(status);
+        // Reintento de una operacion ya hecha: el estado pedido es la respuesta, no un error. La regla
+        // del agregado sigue decidiendo cuando el estado es otro.
+        if (reservation.status === status) {
+          return true;
+        }
 
-    return writer.updateStatus(moved.id, moved.status);
+        const moved = reservation.withStatus(status);
+
+        // Si la escritura condicional perdio, se relee: el estado real decide y el ciclo termina.
+        if (await writer.updateStatus(moved.id, moved.status)) {
+          return true;
+        }
+      }
+    });
   }
 }

@@ -34,6 +34,8 @@ function reservation(
   articleId: string = article,
   warehouseId: string = first,
   expiresAt: Date | null = null,
+  quantity = 1,
+  remainingQuantity?: number,
 ): Reservation {
   return new Reservation(
     {
@@ -42,11 +44,12 @@ function reservation(
       warehouseId,
       lotId: null,
       locationId: null,
-      quantity: 1,
+      quantity,
       reference,
       expiresAt,
     },
     status,
+    remainingQuantity,
   );
 }
 
@@ -83,40 +86,56 @@ export function reservationReaderContract({
     equal(found, null);
   });
 
-  test("reservation reader returns only the active reservations of the asked pairs", async () => {
+  test("reservation reader returns only the open reservations of the asked pairs", async () => {
     const reader = await createReader();
     await seedReservations(reader, [
       reservation("RSV-ACTIVE", "SALE-1"),
-      reservation("RSV-RELEASED", "SALE-2", "released"),
-      reservation("RSV-CONSUMED", "SALE-3", "consumed"),
-      reservation("RSV-EXPIRED", "SALE-4", "expired"),
-      reservation("RSV-OTHER-WAREHOUSE", "SALE-5", "active", article, second),
-      reservation("RSV-OTHER-ARTICLE", "SALE-6", "active", otherArticle, first),
+      reservation("RSV-CONFIRMED", "SALE-2", "confirmed"),
+      reservation("RSV-RELEASED", "SALE-3", "released"),
+      reservation("RSV-CONSUMED", "SALE-4", "consumed"),
+      reservation("RSV-EXPIRED", "SALE-5", "expired"),
+      reservation("RSV-OTHER-WAREHOUSE", "SALE-6", "active", article, second),
+      reservation("RSV-OTHER-ARTICLE", "SALE-7", "active", otherArticle, first),
     ]);
 
     const one = await reader.findActiveFor([pair(first)]);
     const both = await reader.findActiveFor([pair(first), pair(second)]);
 
-    // Los estados finales no comprometen existencia: solo la activa del par pedido.
-    deepEqual(ids(one), ["RSV-ACTIVE"]);
-    deepEqual(ids(both), ["RSV-ACTIVE", "RSV-OTHER-WAREHOUSE"]);
+    // Los estados finales no comprometen existencia: las abiertas del par pedido si, confirmadas incluidas.
+    deepEqual(ids(one), ["RSV-ACTIVE", "RSV-CONFIRMED"]);
+    deepEqual(ids(both), ["RSV-ACTIVE", "RSV-CONFIRMED", "RSV-OTHER-WAREHOUSE"]);
   });
 
   test("reservation reader counts the expired ones only when the flag asks for them", async () => {
     const reader = await createReader();
     await seedReservations(reader, [
       reservation("RSV-ACTIVE", "SALE-1"),
-      reservation("RSV-EXPIRED", "SALE-2", "expired"),
-      reservation("RSV-RELEASED", "SALE-3", "released"),
-      reservation("RSV-CONSUMED", "SALE-4", "consumed"),
+      reservation("RSV-CONFIRMED", "SALE-2", "confirmed"),
+      reservation("RSV-EXPIRED", "SALE-3", "expired"),
+      reservation("RSV-RELEASED", "SALE-4", "released"),
+      reservation("RSV-CONSUMED", "SALE-5", "consumed"),
     ]);
 
     const byDefault = await reader.findActiveFor([pair(first)]);
     const withExpired = await reader.findActiveFor([pair(first)], { includeExpired: true });
 
     // La vencida sigue apartando mercaderia hasta que alguien la libere: la bandera decide si cuenta.
-    deepEqual(ids(byDefault), ["RSV-ACTIVE"]);
-    deepEqual(ids(withExpired), ["RSV-ACTIVE", "RSV-EXPIRED"]);
+    deepEqual(ids(byDefault), ["RSV-ACTIVE", "RSV-CONFIRMED"]);
+    deepEqual(ids(withExpired), ["RSV-ACTIVE", "RSV-CONFIRMED", "RSV-EXPIRED"]);
+  });
+
+  test("reservation reader returns the remaining quantity of a partially consumed reservation", async () => {
+    const reader = await createReader();
+    await seedReservations(reader, [
+      reservation("RSV-PARTIAL", "SALE-9", "confirmed", article, first, null, 5, 2),
+    ]);
+
+    const found = await reader.findById(reservation("RSV-PARTIAL", "SALE-9").id);
+
+    ok(found !== null);
+    equal(found.status, "confirmed");
+    equal(found.quantity.value, 5);
+    equal(found.remainingQuantity.value, 2);
   });
 
   test("reservation reader returns every status of a reference", async () => {
@@ -162,6 +181,15 @@ export function reservationReaderContract({
         "RSV-CONSUMED",
         "SALE-5",
         "consumed",
+        article,
+        first,
+        new Date("2026-02-01T00:00:00.000Z"),
+      ),
+      // El barrido expira solo las activas: una confirmada vencida queda como esta.
+      reservation(
+        "RSV-CONFIRMED-DUE",
+        "SALE-6",
+        "confirmed",
         article,
         first,
         new Date("2026-02-01T00:00:00.000Z"),

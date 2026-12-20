@@ -11,9 +11,9 @@ import type { MovementAllocationEntry } from "@pazos-dev/inventory-core";
  * empresa es el alcance del motor, no un dato del hecho.
  */
 export const MOVEMENT_COLUMNS =
-  "company_id, id, article_id, reason, reference, actor_id, origin_warehouse_id, origin_lot_id, " +
-  "origin_location_id, destination_warehouse_id, destination_lot_id, destination_location_id, " +
-  "quantity, occurred_at";
+  "company_id, id, article_id, reason, reference, actor_id, reservation_id, origin_warehouse_id, " +
+  "origin_lot_id, origin_location_id, destination_warehouse_id, destination_lot_id, " +
+  "destination_location_id, quantity, occurred_at";
 
 /** Fila cruda de `movement`, sin interpretar: lote y ubicacion son columnas opcionales por lado. */
 export type MovementRow = {
@@ -23,6 +23,7 @@ export type MovementRow = {
   readonly reason: string;
   readonly reference: string | null;
   readonly actor_id: string | null;
+  readonly reservation_id: string | null;
   readonly origin_warehouse_id: string | null;
   readonly origin_lot_id: string | null;
   readonly origin_location_id: string | null;
@@ -47,6 +48,7 @@ export function movementFromRow(row: MovementRow): Movement {
     reason: row.reason,
     reference: row.reference,
     actorId: row.actor_id,
+    reservationId: row.reservation_id,
     originWarehouseId: row.origin_warehouse_id,
     originLotId: row.origin_lot_id,
     originLocationId: row.origin_location_id,

@@ -99,9 +99,9 @@ async function seed(pool) {
 
   const started = process.hrtime.bigint();
   await pool.query(
-    `insert into movement (company_id, id, article_id, reason, destination_warehouse_id,
-                           destination_lot_id, quantity, occurred_at)
-     select $1, 'MOV-' || g, $2, 'purchase', $3, 'LOT-' || (((g - 1) / $5) + 1), 1,
+    `insert into movement (company_id, id, article_id, reason, reservation_id,
+                           destination_warehouse_id, destination_lot_id, quantity, occurred_at)
+     select $1, 'MOV-' || g, $2, 'purchase', null, $3, 'LOT-' || (((g - 1) / $5) + 1), 1,
             '2026-01-01T00:00:00Z'::timestamptz
        from generate_series(1, $4) g`,
     [COMPANY, ARTICLE, WAREHOUSE, movements, blockSize],
@@ -126,8 +126,8 @@ async function seed(pool) {
   );
   await pool.query(
     `insert into reservation (company_id, id, article_id, warehouse_id, lot_id, location_id,
-                              quantity, status, reference, expires_at)
-     select $1, 'RSV-' || g, $2, $3, 'LOT-' || (g + 1), null, 1, 'active', 'REF-' || g, null
+                              quantity, remaining_quantity, status, reference, expires_at)
+     select $1, 'RSV-' || g, $2, $3, 'LOT-' || (g + 1), null, 1, 1, 'active', 'REF-' || g, null
        from generate_series(1, $4) g`,
     [COMPANY, ARTICLE, WAREHOUSE, RESERVATIONS],
   );
