@@ -2,8 +2,8 @@
 
 Documento de sesión de la tarea T6 del plan maestro `odd/tasks/erp-modular.md`: cambios en
 `engines/inventory` para soportar el flujo reserva→emisión→consumo de Billing y cerrar brechas ya
-relevadas en `docs/engine-fit-system-tech-v2.md` (limitaciones 6 y 9, D13). Estado: plan escrito;
-detalle fino a cerrar antes de T6.1 (ver `## Abiertos`).
+relevadas en `docs/engine-fit-system-tech-v2.md` (limitaciones 6 y 9, D13). Estado: abiertos
+cerrados el 2026-12-20 (ver `## Decisiones de la sesión`); listo para T6.1.
 
 ## Cómo retomar
 
@@ -36,6 +36,28 @@ detalle fino a cerrar antes de T6.1 (ver `## Abiertos`).
 - **D17** — Migraciones versionadas `up`/`down`, schema SQL en el repo, tests de concurrencia y
   aislamiento.
 
+## Decisiones de la sesión (2026-12-20)
+
+- **Q1 · Confirmación** — la reserva gana un estado explícito `confirmed`: transiciones
+  `active → confirmed → consumed | released`; `confirm` es idempotente sobre `confirmed` y falla con
+  transición inválida sobre estados terminales. El barrido (`sweepExpired`/`expireDue`) expira solo
+  reservas `active` vencidas y nunca toca `confirmed`. `confirmed` sigue reteniendo stock (descuenta
+  disponibilidad igual que `active`). Se mantiene `active → consumed` directo (consumo total en un
+  movimiento, compatible con la suite actual) y `confirmed → released` para la compensación de
+  Billing. Requiere ampliar el `check` de estado en Postgres (migración nueva) y `ReservationStatus`.
+- **Q2 · Reference** — `reference` sigue siendo un string opaco libre (trim, no vacío), sin formato
+  impuesto; puede haber N reservas por documento (una por línea/artículo), ya cubierto por el índice
+  no único `(company_id, reference)`.
+- **Q3 · Transacción compartida** — se mantiene el patrón actual: el caller abre
+  `session.transaction(...)` sobre una `PgSession` y comparte la sesión (`InventoryDb.fromSession`)
+  para que otro motor (Billing) se una a la misma unidad de trabajo. No se exporta handle nuevo; T6.3
+  lo documenta y lo cubre con una prueba de integración (reserva + emisión en la misma unidad,
+  rollback libera, reintento no duplica).
+- **Q4 · Consumo parcial** — entra en T6.2: `Reservation` lleva cantidad restante (columna nueva en
+  Postgres, migración); un movimiento descuenta su cantidad de la reserva que matchea
+  `reference` + artículo + depósito y la reserva pasa a `consumed` cuando la restante llega a cero.
+  Un movimiento consume como máximo una reserva; si la restante no alcanza, error nombrado.
+
 ## Alcance
 
 ### 1. RLS y migraciones
@@ -51,10 +73,11 @@ detalle fino a cerrar antes de T6.1 (ver `## Abiertos`).
 
 - Reserva ligada a `reference` opaca (documento de demanda): `reserve`, `release`, `consume` y
   `sweepExpired` con idempotencia por referencia/línea; errores nombrados.
-- Barrido de reservas vencidas (limitación 9 del fit): nada escribe `expired` hoy; el barrido respeta
-  las reservas ya referenciadas/confirmadas por un documento.
-- Semántica de confirmación/consumo: el adaptador de Billing debe poder reservar antes de emitir y
-  consumir/liberar después, sin duplicar movimientos ni reservas al reintentar.
+- Barrido de reservas vencidas (limitación 9 del fit): expira solo `active` vencidas y nunca toca
+  `confirmed`.
+- Semántica de confirmación/consumo: el adaptador de Billing reserva antes de emitir, confirma al
+  emitir y consume/libera después (parcial o total), sin duplicar movimientos ni reservas al
+  reintentar.
 - Patrón de transacción compartida del adaptador (`transaction` se une a la abierta por quien llama)
   verificado para que Billing e Inventory commiteen juntos reserva y emisión; cuando un motor se
   extraiga a servicio, se pasa a lease + coordinador (D5).
@@ -68,36 +91,49 @@ cambia el modelo de lotes ni FIFO/FEFO en esta tarea.
 
 ## Tasks
 
-- **T6.1** · D2, D17 · worker · `fix(inventory): force row level security and version schema` — RLS
-  `FORCE` con `USING` y `WITH CHECK`, rol de app sin `BYPASSRLS`, migraciones `up`/`down` del schema,
-  tests de aislamiento y de schema desde cero.
-- **T6.2** · S6 · worker · `feat(inventory): tie reservations to demand references` — reserva por
-  `reference` opaca, confirmación/consumo/liberación idempotentes, errores nombrados y barrido de
-  vencidas respetando referencias confirmadas; tests de concurrencia de la última unidad y consumo
-  repetido.
+- **T6.1** · D2, D17 · worker · `fix(inventory): force row level security and version schema` —
+  verificar y cerrar huecos sobre lo ya existente (RLS `FORCE` con `USING` y `WITH CHECK`, rol de app
+  sin `BYPASSRLS`, migraciones `up`/`down` con ledger, tests de aislamiento y de schema desde cero);
+  agregar `003-reservation-reference.{up,down}.sql` si hay bases creadas con el baseline anterior.
+- **T6.2** · S6 · worker · `feat(inventory): tie reservations to demand references` — estado
+  `confirmed` y `confirm` idempotente; barrido solo sobre `active` vencidas; consumo parcial con
+  cantidad restante (`reservation.remaining_quantity` + migración) y error nombrado si no alcanza;
+  `release`/`consume` dentro de `UnitOfWork`; `updateStatus` condicional por estado; errores
+  nombrados; tests de concurrencia de la última unidad y consumo repetido.
 - **T6.3** · S6 · worker · `feat(inventory): verify shared transaction with billing flow` — prueba de
-  integración del patrón de transacción compartida (reserva + emisión en la misma unidad de trabajo,
-  rollback libera, reintento no duplica) y ajustes mínimos del adaptador si hacen falta.
+  integración del patrón de transacción compartida (misma `PgSession`/`InventoryDb.fromSession`,
+  reserva + emisión en la misma unidad de trabajo, rollback libera, reintento no duplica) y ajustes
+  mínimos del adaptador si hacen falta.
 - **T6.4** · S6 · worker · `docs(inventory): document reservation contract for billing` — README con
-  contrato de reservas/consumo por referencia, semántica del barrido, errores y requisitos de
-  migración/RLS; verificación final de gates y suite existente verde.
+  contrato de reservas/confirmación/consumo parcial por referencia, semántica del barrido, errores y
+  requisitos de migración/RLS; verificación final de gates y suite existente verde.
 
 ## Verificación
 
 Suite existente del motor verde más tests nuevos de RLS, concurrencia (última unidad, consumo
 repetido), migraciones y transacción compartida; gates completos de la raíz.
 
-## Abiertos (cerrar antes de T6.1)
+## Abiertos
 
-- Si la reserva gana un estado explícito de "confirmada para documento" o alcanza con `active` +
-  `reference` y la operación de confirmar marca la referencia; semántica exacta del barrido cuando el
-  documento referenciado ya existe.
-- Formato/opacidad de `reference` y si se necesita más de una reserva por documento (una por línea).
-- Confirmar el patrón de transacción compartida actual (`transaction` del adaptador) y si requiere
-  algún método/opción nuevo.
+Ninguno. Los tres puntos se cerraron el 2026-12-20 en `## Decisiones de la sesión`.
 
 ## Log
 
 - **L1** — Sesión habilitada por el dueño: crear la carpeta de cada motor con los `.md` de cada plan
   por separado para abrir sesiones en cada uno. Pedido original, revisión y decisiones de
   arquitectura en `odd/tasks/erp-modular.md` (`## Log`, L1–L5). Esta sesión retoma T6.
+- **L2** — 2026-12-20 · Decisiones del dueño para cerrar los abiertos antes de T6.1: (1) estado
+  explícito `confirmed` para la reserva, barrido solo sobre `active` vencidas; (2) `reference` opaca
+  libre, N reservas por documento; (3) mantener `PgSession` + `InventoryDb.fromSession` como patrón
+  de transacción compartida y probarlo en T6.3; (4) consumo parcial en T6.2 con cantidad restante.
+  Evidencia del árbol: T6.1 (FORCE + WITH CHECK, migraciones 001/002, runner con ledger, tests) y
+  parte de T6.2 (`reference`, `findByReference`, `sweepExpired`) ya existen; faltan migración de
+  `reservation.reference`, `confirm`, consumo parcial, `release`/`consume` dentro de `UnitOfWork` y
+  `updateStatus` condicional por estado.
+- **L3** — 2026-12-20 · T6.1 verificado sin cambios de código: `pnpm check` en `engines/inventory`
+  verde (typecheck + build + `packages/postgres` 242/242, incluidos `rls-force.test.mjs`,
+  `migrations.test.mjs`, `application-role.test.mjs`, `isolation*.test.mjs`). `reservation.reference`
+  está en el baseline desde el import (`06-reservation.sql`, sin cambios desde `832dfc4`) y el harness
+  de migraciones vino después (`447e7d4`); una base legacy (baseline menos 001 y 002) ya la tiene, así
+  que no hace falta migración `003`. RLS `FORCE` + `USING`/`WITH CHECK` en las 7 tablas, guardia de
+  rol de app y ledger con tests fresh/legacy/roundtrip/broken: todo ya presente.
