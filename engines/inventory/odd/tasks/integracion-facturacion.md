@@ -137,3 +137,13 @@ Ninguno. Los tres puntos se cerraron el 2026-12-20 en `## Decisiones de la sesi�
   de migraciones vino después (`447e7d4`); una base legacy (baseline menos 001 y 002) ya la tiene, así
   que no hace falta migración `003`. RLS `FORCE` + `USING`/`WITH CHECK` en las 7 tablas, guardia de
   rol de app y ledger con tests fresh/legacy/roundtrip/broken: todo ya presente.
+- **L4** — 2026-12-20 · T6.2 implementada en commit 44c5336 (`feat(inventory): tie reservations to
+  demand references`): estado `confirmed` + `confirm`, consumo parcial por `remainingQuantity`,
+  `release`/`consume`/`confirm` dentro de `UnitOfWork`, `updateStatus`/`consume` condicionales,
+  bloqueo de par en `reserve`, migración `003-reservation-confirmed` y tests. Verificación observada:
+  inventory `pnpm check` (core 540/540, postgres 254/254) y gates de la raíz verdes. Revisión nativa
+  (lineage `review-077bd09f0f2c6e3c`, tier high, presupuesto de corrección 200): devolvió 5 críticos
+  (idempotencia de `reserve` con lock, `false` de `moveTo` en carrera, `includeExpired` sin
+  descuento); corrección acotada de 199 líneas de diff amendeada en el mismo commit y validada por el
+  validador dirigido; revisión aprobada y ack quemado (`gentle-ai.review-acknowledged/v1`).
+  Advisories informativas: R1-001, R2-001..R2-004, R4-003 (no bloquean).
