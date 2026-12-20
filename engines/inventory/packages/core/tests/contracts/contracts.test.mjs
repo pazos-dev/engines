@@ -464,6 +464,10 @@ function createReservationStore() {
       return true;
     },
     consume: async (id, quantity) => {
+      if (!Number.isInteger(quantity) || quantity <= 0) {
+        return false;
+      }
+
       const stored = reservations.get(id.value);
       if (
         stored === undefined ||

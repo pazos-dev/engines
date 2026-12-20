@@ -203,6 +203,38 @@ export function reservationWriterContract({
     equal(found.remainingQuantity.value, 2);
   });
 
+  test("reservation writer refuses non-positive quantities and leaves the reservation unchanged", async () => {
+    const { writer, reader } = await createHarness();
+    const stored = reservation("RSV-1", "SALE-9");
+    await writer.insert(stored);
+
+    equal(await writer.consume(stored.id, -2), false);
+    equal(await writer.consume(stored.id, 0), false);
+
+    const found = await reader.findById(stored.id);
+
+    ok(found !== null);
+    equal(found.status, "active");
+    equal(found.remainingQuantity.value, 2);
+  });
+
+  test("reservation writer refuses non-positive quantities on a partially consumed confirmed reservation", async () => {
+    const { writer, reader } = await createHarness();
+    const stored = sizedReservation("RSV-1", "SALE-9", 5);
+    await writer.insert(stored);
+    equal(await writer.updateStatus(stored.id, "confirmed"), true);
+    equal(await writer.consume(stored.id, 2), true);
+
+    equal(await writer.consume(stored.id, -2), false);
+    equal(await writer.consume(stored.id, 0), false);
+
+    const found = await reader.findById(stored.id);
+
+    ok(found !== null);
+    equal(found.status, "confirmed");
+    equal(found.remainingQuantity.value, 3);
+  });
+
   test("reservation writer refuses to consume an unknown or closed reservation", async () => {
     const { writer, reader } = await createHarness();
     const stored = reservation("RSV-1", "SALE-9");

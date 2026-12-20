@@ -39,6 +39,7 @@ test("catching the movement error covers every case of the aggregate", () => {
     { ...entering, reason: "adjustment", originWarehouseId: "WH-2" },
     { ...entering, reason: "gift" },
     { ...entering, reason: "sale" },
+    { ...entering, reservationId: "   " },
   ]) {
     assert.throws(
       () => new Movement(dto),

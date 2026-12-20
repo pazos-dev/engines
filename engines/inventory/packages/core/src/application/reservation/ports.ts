@@ -70,8 +70,9 @@ export type ReservationInsertion =
  * `expired` conserva lo que retenia.
  *
  * `consume` es una sola escritura condicional: resta unidades a la restante solo si la reserva esta
- * abierta y alcanza, y la pasa a `consumed` cuando la restante llega a cero. Responde `true` solo si
- * actualizo una fila.
+ * abierta y alcanza, y la pasa a `consumed` cuando la restante llega a cero. La cantidad tiene que
+ * ser un entero positivo: una cantidad cero, negativa o fraccionaria no consume nada y responde
+ * `false`. Responde `true` solo si actualizo una fila.
  *
  * `expireDue` es el barrido: una sola escritura condicional que pasa a `expired` toda activa cuya
  * fecha ya paso y responde sus ids. Nunca toca `confirmed`. La condicion de la transicion —activa y

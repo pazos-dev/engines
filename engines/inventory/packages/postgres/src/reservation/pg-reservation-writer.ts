@@ -106,8 +106,16 @@ export class PgReservationWriter implements ReservationWriter {
   /**
    * Consumo en una sola escritura condicional: resta unidades solo si la reserva esta abierta y
    * alcanza, y la cierra cuando la restante llega a cero.
+   *
+   * Una cantidad no positiva o fraccionaria no toca ninguna fila: sin la guarda, restar un negativo
+   * aumentaria la restante. La misma condicion viaja en el `where` para que la base tampoco pueda
+   * aplicar una cantidad invalida.
    */
   async consume(id: ReservationId, quantity: number): Promise<boolean> {
+    if (!Number.isInteger(quantity) || quantity <= 0) {
+      return false;
+    }
+
     const company = this.#session.requireCompany();
 
     const { rows } = await this.#session.query<{ id: string }>(
@@ -116,6 +124,7 @@ export class PgReservationWriter implements ReservationWriter {
         "status = case when remaining_quantity = $3 then 'consumed' else status end " +
         "where company_id = $1 and id = $2 " +
         "and status in ('active', 'confirmed') " +
+        "and $3 > 0 " +
         "and remaining_quantity >= $3 " +
         "returning id",
       [company.value, id.value, quantity],

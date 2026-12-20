@@ -1,13 +1,14 @@
 -- 003 · reserva confirmada y cantidad restante para el consumo parcial.
 --
 -- El estado confirmado retiene existencia y sale del barrido; la columna remaining_quantity guarda
--- lo que la reserva todavia compromete. El backfill es seguro: con el vocabulario viejo solo
--- `active` retenia stock, asi que las demas filas nacen cerradas en cero.
+-- lo que la reserva todavia compromete. El backfill conserva lo que retenia el vocabulario viejo:
+-- `active` y `expired` retenian la cantidad entera —una vencida sigue descontando en disponible con
+-- `includeExpired`—, y `consumed` y `released` ya no retenian nada.
 
 alter table reservation add column remaining_quantity integer;
 
 update reservation
-   set remaining_quantity = case when status = 'active' then quantity else 0 end;
+   set remaining_quantity = case when status in ('active', 'expired') then quantity else 0 end;
 
 alter table reservation alter column remaining_quantity set not null;
 

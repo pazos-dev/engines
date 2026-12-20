@@ -14,6 +14,8 @@ import type { WarehouseId } from "../../domain/warehouse/index.js";
 import {
   InsufficientAvailableStockError,
   ReservationConsumptionConflictError,
+  ReservationSelectionAmbiguousError,
+  ReservationTargetNotOpenError,
 } from "../reservation/index.js";
 import type { StockMinimumKey, StockPair } from "../stock/index.js";
 import { pairIdentity, stockIdentity } from "../stock/index.js";
@@ -105,11 +107,14 @@ function outboundPair(movement: Movement): StockPair | null {
 }
 
 /**
- * La reserva abierta que este hecho consume: la de su referencia, en el par que sale.
+ * La reserva abierta que este hecho consume: la de su referencia en el par que sale, o la que el
+ * hecho nombra por id.
  *
  * Se busca entre las activas ya leidas y no por `findByReference`, porque la reserva solo cuenta si
  * es de ese par: una reserva con la misma referencia en otro almacen es de otra orden. La reserva
- * es del par y no del lote, asi que cubre el lote que el movimiento haya declarado.
+ * es del par y no del lote, asi que cubre el lote que el movimiento haya declarado. Un id explicito
+ * tiene que ser exactamente una candidata abierta; sin id, varias candidatas son ambiguas y el
+ * hecho tiene que decir cual, nunca elegir la primera en silencio.
  */
 function reservationToConsume(
   movement: Movement,
@@ -117,19 +122,44 @@ function reservationToConsume(
   active: readonly Reservation[],
 ): Reservation | null {
   const reference = movement.reference;
+  const declared = movement.reservationId;
+
+  if (declared !== null) {
+    if (reference === null || pair === null) {
+      throw ReservationTargetNotOpenError.notOpen(declared);
+    }
+
+    const target = active.find(
+      (reservation) =>
+        reservation.id.equals(declared) &&
+        reservation.reference === reference &&
+        reservation.articleId.equals(pair.articleId) &&
+        reservation.warehouseId.equals(pair.warehouseId),
+    );
+
+    if (target === undefined) {
+      throw ReservationTargetNotOpenError.notOpen(declared);
+    }
+
+    return target;
+  }
 
   if (reference === null || pair === null) {
     return null;
   }
 
-  return (
-    active.find(
-      (reservation) =>
-        reservation.reference === reference &&
-        reservation.articleId.equals(pair.articleId) &&
-        reservation.warehouseId.equals(pair.warehouseId),
-    ) ?? null
+  const candidates = active.filter(
+    (reservation) =>
+      reservation.reference === reference &&
+      reservation.articleId.equals(pair.articleId) &&
+      reservation.warehouseId.equals(pair.warehouseId),
   );
+
+  if (candidates.length > 1) {
+    throw ReservationSelectionAmbiguousError.ambiguous(reference, pair, candidates.length);
+  }
+
+  return candidates[0] ?? null;
 }
 
 /**

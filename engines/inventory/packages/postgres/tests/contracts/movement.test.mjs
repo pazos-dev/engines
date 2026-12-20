@@ -289,6 +289,39 @@ function movementCatalogues() {
   };
 }
 
+async function seedReservations(entries) {
+  await resetDatabase(pool);
+  await seedWarehouse(pool, COMPANY, "WH-1", "Central");
+  const engine = InventoryDb.fromSession(new PgSession(pool, COMPANY, TEST_APPLICATION_ROLE));
+  await engine.stocks.repository.saveMany([
+    new Stock({
+      articleId: "ART-1",
+      warehouseId: "WH-1",
+      lotId: null,
+      locationId: null,
+      quantity: 10,
+      version: 1,
+    }),
+  ]);
+
+  for (const [id, quantity] of entries) {
+    await engine.reservations.writer.insert(
+      new Reservation({
+        id,
+        articleId: "ART-1",
+        warehouseId: "WH-1",
+        lotId: null,
+        locationId: null,
+        quantity,
+        reference: "SALE-9",
+        expiresAt: null,
+      }),
+    );
+  }
+
+  return engine;
+}
+
 async function seedReservationScenario(quantity = 5) {
   await resetDatabase(pool);
   await seedWarehouse(pool, COMPANY, "WH-1", "Central");
@@ -373,6 +406,59 @@ test("a movement larger than the reservation remainder fails without writing sto
   equal(reservation.remainingQuantity.value, 3);
   equal(stored[0]?.quantity.value, 10);
   equal(movement, null);
+});
+
+test("a movement with an explicit reservation id consumes that reservation among several matches", async () => {
+  const engine = await seedReservations([
+    ["RSV-1", 3],
+    ["RSV-2", 4],
+  ]);
+  const { articles, lots } = movementCatalogues();
+  const deps = engine.movementDependencies(articles, lots, silentAlerts());
+
+  const result = await MovementCommands.register(deps, {
+    ...sale("MOV-1", 2, "SALE-9"),
+    reservationId: "RSV-2",
+  });
+
+  equal(result.status, "recorded");
+  const untouched = await engine.reservations.reader.findById(new ReservationId("RSV-1"));
+  const consumed = await engine.reservations.reader.findById(new ReservationId("RSV-2"));
+
+  equal(untouched?.status, "active");
+  equal(untouched?.remainingQuantity.value, 3);
+  equal(consumed?.status, "active");
+  equal(consumed?.quantity.value, 4);
+  equal(consumed?.remainingQuantity.value, 2);
+  equal((await engine.stocks.reader.findByPairs([pair]))[0]?.quantity.value, 8);
+});
+
+test("a movement whose reference matches several open reservations fails with ambiguity and writes nothing", async () => {
+  const engine = await seedReservations([
+    ["RSV-1", 3],
+    ["RSV-2", 4],
+  ]);
+  const { articles, lots } = movementCatalogues();
+  const deps = engine.movementDependencies(articles, lots, silentAlerts());
+
+  await rejects(
+    () => MovementCommands.register(deps, sale("MOV-1", 2, "SALE-9")),
+    (error) =>
+      error instanceof ApplicationError &&
+      error.name === "ReservationSelectionAmbiguousError" &&
+      error.message ===
+        "2 open reservations match reference SALE-9 for article ART-1 in the warehouse WH-1: pass reservationId to choose one",
+  );
+
+  const first = await engine.reservations.reader.findById(new ReservationId("RSV-1"));
+  const second = await engine.reservations.reader.findById(new ReservationId("RSV-2"));
+
+  equal(first?.status, "active");
+  equal(first?.remainingQuantity.value, 3);
+  equal(second?.status, "active");
+  equal(second?.remainingQuantity.value, 4);
+  equal((await engine.stocks.reader.findByPairs([pair]))[0]?.quantity.value, 10);
+  equal(await engine.movements.reader.findById(new MovementId("MOV-1")), null);
 });
 
 test("the adapter errors belong to the application error catalog", () => {

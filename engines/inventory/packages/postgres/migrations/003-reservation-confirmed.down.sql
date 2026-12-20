@@ -1,10 +1,20 @@
--- 003 · vuelta atras: la cantidad restante se pierde y el vocabulario vuelve sin `confirmed`.
+-- 003 · vuelta atras: el vocabulario vuelve sin `confirmed` y la cantidad restante se pierde.
 --
--- Es destructivo y se sabe: si hay reservas confirmadas pasan a `active`, porque el esquema viejo
--- no conoce la confirmacion, y la cantidad restante de un consumo parcial se pierde con la columna.
--- Quien revierte una base con consumo parcial se queda sin ese dato.
+-- La guarda de arriba impide revertir una base con reservas confirmadas o con una restante distinta
+-- de la que el esquema viejo asume (`quantity` para activas y vencidas, cero para cerradas): bajar
+-- la migracion perderia la confirmacion o el consumo parcial. Una base limpia se revierte entera.
 
-update reservation set status = 'active' where status = 'confirmed';
+do $$
+begin
+  if exists (
+    select 1
+      from reservation
+     where status = 'confirmed'
+        or remaining_quantity <> case when status in ('active', 'expired') then quantity else 0 end
+  ) then
+    raise exception 'la migracion 003-reservation-confirmed no se puede revertir: hay reservas confirmadas o con consumo parcial que el esquema anterior perderia';
+  end if;
+end $$;
 
 drop index reservation_active_pair;
 create index reservation_active_pair

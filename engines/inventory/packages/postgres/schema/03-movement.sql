@@ -8,6 +8,9 @@ create table movement (
   -- actor conocido: no todo movimiento lo tiene y no hay otra respuesta que darle a la auditoria. No
   -- lleva indice porque no se consulta por actor: es el dato, no un criterio de busqueda.
   actor_id                 text,
+  -- Reserva abierta que el hecho consume, como identidad opaca del propio inventario. Nula es un
+  -- movimiento que no la declaro: el registro la resuelve por referencia cuando hay una sola abierta.
+  reservation_id           text,
   origin_warehouse_id      text,
   origin_lot_id            text,
   origin_location_id       text,

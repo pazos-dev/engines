@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  ApplicationError,
   ArticleId,
   ArticleIdError,
   InsufficientAvailableStockError,
@@ -471,7 +472,7 @@ function minimum(articleId, warehouseId, value) {
  * Reserva del par, activa salvo que se pida otro estado: el aviso mira la cantidad comprometida del
  * par, de cualquier referencia.
  */
-function reservationOf(id, quantity, status = "active", pair = {}) {
+function reservationOf(id, quantity, status = "active", pair = {}, reference = `REF-${id}`) {
   const reservation = new Reservation({
     id,
     articleId: pair.articleId ?? "ART-1",
@@ -479,7 +480,7 @@ function reservationOf(id, quantity, status = "active", pair = {}) {
     lotId: null,
     locationId: null,
     quantity,
-    reference: `REF-${id}`,
+    reference,
     expiresAt: null,
   });
 
@@ -2485,6 +2486,193 @@ test("a failed conditional consumption rejects the movement and leaves it unwrit
   assert.equal(d.stocks.calls().saveMany, 0);
   assert.equal(d.reservations.get("RES-1").status, "active");
   assert.equal(d.reservations.get("RES-1").remainingQuantity.value, 5);
+});
+
+test("an explicit reservation id consumes exactly that reservation among several matches", async () => {
+  const d = deps(
+    [new Stock({ articleId: "ART-1", warehouseId: "WH-1", quantity: 10 })],
+    undefined,
+    "none",
+    [],
+    undefined,
+    [
+      reservationOf("RES-1", 3, "active", {}, "SALE-9"),
+      reservationOf("RES-2", 4, "active", {}, "SALE-9"),
+    ],
+  );
+
+  const result = await register(
+    d,
+    saleDto({ reference: "SALE-9", quantity: 2, reservationId: "  RES-2  " }),
+  );
+
+  assert.equal(result.status, "recorded");
+  assert.equal(result.movement.reservationId.value, "RES-2");
+  assert.equal(d.reservations.get("RES-1").status, "active");
+  assert.equal(d.reservations.get("RES-1").remainingQuantity.value, 3);
+  assert.equal(d.reservations.get("RES-2").status, "active");
+  assert.equal(d.reservations.get("RES-2").remainingQuantity.value, 2);
+  assert.equal(d.stocks.get("ART-1", "WH-1").quantity.value, 8);
+  assert.deepEqual(d.reservations.writes(), { insert: 0, updateStatus: 0, consume: 1 });
+});
+
+test("a reference matching several open reservations without an id is ambiguous and writes nothing", async () => {
+  const d = deps(
+    [new Stock({ articleId: "ART-1", warehouseId: "WH-1", quantity: 10 })],
+    undefined,
+    "none",
+    [],
+    undefined,
+    [
+      reservationOf("RES-1", 3, "active", {}, "SALE-9"),
+      reservationOf("RES-2", 4, "active", {}, "SALE-9"),
+    ],
+  );
+
+  await assert.rejects(
+    register(d, saleDto({ reference: "SALE-9", quantity: 2 })),
+    (error) =>
+      error instanceof ApplicationError &&
+      error.name === "ReservationSelectionAmbiguousError" &&
+      error.message ===
+        "2 open reservations match reference SALE-9 for article ART-1 in the warehouse WH-1: pass reservationId to choose one" &&
+      error.reference === "SALE-9" &&
+      error.pair.articleId.value === "ART-1" &&
+      error.pair.warehouseId.value === "WH-1" &&
+      error.candidates === 2,
+  );
+
+  assert.equal(d.movements.size(), 0);
+  assert.equal(d.stocks.get("ART-1", "WH-1").quantity.value, 10);
+  assert.equal(d.stocks.calls().saveMany, 0);
+  assert.equal(d.reservations.get("RES-1").status, "active");
+  assert.equal(d.reservations.get("RES-1").remainingQuantity.value, 3);
+  assert.equal(d.reservations.get("RES-2").status, "active");
+  assert.equal(d.reservations.get("RES-2").remainingQuantity.value, 4);
+  assert.deepEqual(d.reservations.writes(), { insert: 0, updateStatus: 0, consume: 0 });
+});
+
+test("an explicit reservation id that is unknown, closed or from another reference or pair writes nothing", async () => {
+  const cases = [
+    {
+      name: "unknown id",
+      reservations: [reservationOf("RES-1", 3, "active", {}, "SALE-9")],
+      dto: saleDto({ reference: "SALE-9", quantity: 2, reservationId: "RES-404" }),
+    },
+    {
+      name: "closed reservation",
+      reservations: [reservationOf("RES-1", 3, "released", {}, "SALE-9")],
+      dto: saleDto({ reference: "SALE-9", quantity: 2, reservationId: "RES-1" }),
+    },
+    {
+      name: "foreign reference",
+      reservations: [reservationOf("RES-1", 3, "active", {}, "OTHER-9")],
+      dto: saleDto({ reference: "SALE-9", quantity: 2, reservationId: "RES-1" }),
+    },
+    {
+      name: "foreign pair",
+      reservations: [reservationOf("RES-1", 3, "active", { warehouseId: "WH-2" }, "SALE-9")],
+      dto: saleDto({ reference: "SALE-9", quantity: 2, reservationId: "RES-1" }),
+    },
+  ];
+
+  for (const { name, reservations, dto } of cases) {
+    const d = deps(
+      [new Stock({ articleId: "ART-1", warehouseId: "WH-1", quantity: 10 })],
+      undefined,
+      "none",
+      [],
+      undefined,
+      reservations,
+    );
+
+    await assert.rejects(
+      register(d, dto),
+      (error) =>
+        error instanceof ApplicationError &&
+        error.name === "ReservationTargetNotOpenError" &&
+        error.reservationId.value === dto.reservationId &&
+        error.message ===
+          `the reservation ${dto.reservationId} is not an open target for this movement`,
+      name,
+    );
+    assert.equal(d.movements.size(), 0, name);
+    assert.equal(d.stocks.get("ART-1", "WH-1").quantity.value, 10, name);
+    assert.equal(d.stocks.calls().saveMany, 0, name);
+    assert.deepEqual(d.reservations.writes(), { insert: 0, updateStatus: 0, consume: 0 }, name);
+  }
+});
+
+test("a movement without a reference or outbound side rejects an explicit reservation id and writes nothing", async () => {
+  const reservations = [reservationOf("RES-1", 4, "active", {}, "SALE-9")];
+  const inbound = deps(
+    [new Stock({ articleId: "ART-1", warehouseId: "WH-1", quantity: 10 })],
+    undefined,
+    "none",
+    [],
+    undefined,
+    reservations,
+  );
+  const noReference = deps(
+    [new Stock({ articleId: "ART-1", warehouseId: "WH-1", quantity: 10 })],
+    undefined,
+    "none",
+    [],
+    undefined,
+    reservations,
+  );
+
+  await assert.rejects(
+    register(inbound, { ...enteringDto, reference: "SALE-9", reservationId: "RES-1" }),
+    (error) =>
+      error instanceof ApplicationError &&
+      error.name === "ReservationTargetNotOpenError" &&
+      error.reservationId.value === "RES-1" &&
+      error.message === "the reservation RES-1 is not an open target for this movement",
+  );
+  await assert.rejects(
+    register(noReference, saleDto({ quantity: 2, reservationId: "RES-1" })),
+    (error) =>
+      error instanceof ApplicationError &&
+      error.name === "ReservationTargetNotOpenError" &&
+      error.reservationId.value === "RES-1" &&
+      error.message === "the reservation RES-1 is not an open target for this movement",
+  );
+
+  for (const d of [inbound, noReference]) {
+    assert.equal(d.movements.size(), 0);
+    assert.equal(d.stocks.get("ART-1", "WH-1").quantity.value, 10);
+    assert.equal(d.stocks.calls().saveMany, 0);
+    assert.equal(d.reservations.get("RES-1").status, "active");
+    assert.equal(d.reservations.get("RES-1").remainingQuantity.value, 4);
+    assert.deepEqual(d.reservations.writes(), { insert: 0, updateStatus: 0, consume: 0 });
+  }
+});
+
+test("a replay of a movement with an explicit reservation id returns alreadyRecorded", async () => {
+  const d = deps(
+    [new Stock({ articleId: "ART-1", warehouseId: "WH-1", quantity: 10 })],
+    undefined,
+    "none",
+    [],
+    undefined,
+    [
+      reservationOf("RES-1", 3, "active", {}, "SALE-9"),
+      reservationOf("RES-2", 4, "active", {}, "SALE-9"),
+    ],
+  );
+  const dto = saleDto({ reference: "SALE-9", quantity: 2, reservationId: "RES-2" });
+
+  const first = await register(d, dto);
+  const second = await register(d, dto);
+
+  assert.equal(first.status, "recorded");
+  assert.equal(second.status, "alreadyRecorded");
+  assert.equal(second.movement.reservationId.value, "RES-2");
+  assert.equal(d.reservations.get("RES-2").remainingQuantity.value, 2);
+  assert.equal(d.reservations.get("RES-1").remainingQuantity.value, 3);
+  assert.deepEqual(d.reservations.writes(), { insert: 0, updateStatus: 0, consume: 1 });
+  assert.equal(d.reservations.calls().findActiveFor, 1);
 });
 
 test("a partial consumption alerts with the reserved remaining after the movement", async () => {

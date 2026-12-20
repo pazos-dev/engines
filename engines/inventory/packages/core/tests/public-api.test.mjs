@@ -39,6 +39,8 @@ test("the package exposes exactly the intended public surface", () => {
     "ReservationError",
     "ReservationId",
     "ReservationQueries",
+    "ReservationSelectionAmbiguousError",
+    "ReservationTargetNotOpenError",
     "Stock",
     "StockError",
     "StockMinimum",

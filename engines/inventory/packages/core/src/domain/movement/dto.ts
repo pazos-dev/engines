@@ -8,6 +8,8 @@
  * `reason` es obligatorio: un hecho sin motivo no se puede leer ni auditar despues. `reference` es
  * opaca y opcional, la aporta quien registra el hecho; el core no la interpreta. `actorId` es la
  * identidad opaca de quien lo registro: ausente o `null` es un hecho del sistema, sin actor conocido.
+ * `reservationId` nombra la reserva abierta que el hecho consume: ausente o `null` deja que la
+ * referencia y el par resuelvan la unica candidata.
  *
  * El lote y la ubicacion los declara quien registra el hecho, uno por almacen: no hay asignacion
  * automatica. Si el articulo se sigue por lote, declararlo es obligatorio; si no, declararlo es un
@@ -23,6 +25,8 @@ export interface CreateMovementDto {
   readonly reference?: string | null;
   /** Identidad opaca de quien registro el hecho; ausente o null es un hecho del sistema. */
   readonly actorId?: string | null;
+  /** Reserva abierta que el hecho consume; ausente o null la resuelve por referencia y par. */
+  readonly reservationId?: string | null;
   /** Almacen de origen, o null cuando el articulo solo entra. */
   readonly originWarehouseId: string | null;
   /** Almacen de destino, o null cuando el articulo solo sale. */

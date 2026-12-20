@@ -1,5 +1,10 @@
 export { ReservationCommands } from "./commands.js";
-export { InsufficientAvailableStockError, ReservationConsumptionConflictError } from "./errors.js";
+export {
+  InsufficientAvailableStockError,
+  ReservationConsumptionConflictError,
+  ReservationSelectionAmbiguousError,
+  ReservationTargetNotOpenError,
+} from "./errors.js";
 export type {
   ReservationInsertion,
   ReservationReader,
