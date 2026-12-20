@@ -226,3 +226,18 @@ tstzrange` `[from, to)` con instantes UTC.
 key)`, replay/conflicto/en curso; historial append-only. 48 tests verdes en `pricing-core`; gates
   verdes; assess RDD medium `reviewDue: false` (under budget), self-verification del writer y gates
   del padre. Slice de 2840 líneas en un work-unit.
+
+- **L8** — T4.4 hecha (2026-12-19, commit `9dbe95c`, enmienda del `3722c1d` original):
+  `packages/postgres` con `migrations/0001_init.{up,down}.sql` (`btree_gist`, `tstzrange` generado,
+  exclusiones de entradas y ofertas, PK/FKs compuestas, `pricing.idempotency_keys`, RLS forzada en
+  las cuatro tablas), runner con checksum/bloqueo consultivo/rollback, `PostgresPricingRepository`
+  con transacciones por empresa, `changePrice` atómico condicional e idempotencia, y 23 tests contra
+  Postgres real. Dependencia `@pazos-dev/money` añadida a `pricing-postgres` (lockfile solo ese
+  importer). Revisión nativa aprobada y reconocida (`review-dcc6a0d33add23ab`, riesgo medium, lentes
+  risk/resilience/reliability) tras corrección acotada R1-001 (rol de prueba único por base temporal
+  `pricing_app_<hex>` con password efímero y limpieza, sin tocar el rol global fijo); informativas
+  R3-001, R3-002, R4-001 y R4-002 sin cambio. Verificador independiente no pudo ejecutar comandos en
+  su sandbox (gates observados por el padre: `pnpm check`, `pnpm lint` y `pnpm format:check` verdes;
+  suite postgres 23/23 tras la corrección) y señaló el contrato de códigos de migración
+  (`MIGRATION_CHECKSUM_MISMATCH` / `MIGRATION_MISSING`) que en Party también es un error genérico
+  heredado. Slice de 3117 líneas.
