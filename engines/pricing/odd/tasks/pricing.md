@@ -2,8 +2,7 @@
 
 Documento de sesión de la tarea T4 del plan maestro `odd/tasks/erp-modular.md`: motor de precios por
 unidad vendible (`sellableId`), multiempresa, en `engines/pricing` con `@pazos-dev/pricing-core` y
-`@pazos-dev/pricing-postgres`. Estado: plan escrito; decisiones abiertas cerradas el 2026-12-19
-(ver `## Decisiones cerradas`) y listo para T4.1.
+`@pazos-dev/pricing-postgres`. Estado: T4 completa (T4.1–T4.5 hechas el 2026-12-19; ver `## Log`).
 
 ## Cómo retomar
 
@@ -241,3 +240,12 @@ key)`, replay/conflicto/en curso; historial append-only. 48 tests verdes en `pri
   suite postgres 23/23 tras la corrección) y señaló el contrato de códigos de migración
   (`MIGRATION_CHECKSUM_MISMATCH` / `MIGRATION_MISSING`) que en Party también es un error genérico
   heredado. Slice de 3117 líneas.
+
+- **L9** — T4.5 hecha (2026-12-19, commit `7bee5e4`): README completo de `engines/pricing` (modelo,
+  API, catálogo de errores, schema/migraciones/RLS, idempotencia, tests y alcance), READMEs de
+  core/postgres actualizados, `odd/tasks/precios.md` marcado superado con puntero al plan y fix del
+  path de skill en `AGENTS.md`; documentadas las precisiones reales (moneda con código+escala,
+  `validTo` getter `undefined`, `resolveMany` y orden de moneda/lista, cierre permitido en lista
+  inactiva, error de migración genérico heredado de Party). Gates verdes (`pnpm check`, `pnpm lint`,
+  `pnpm format:check`; hubo un fallo previo de `pnpm check` por el flake conocido de `identity-node`
+  y el rerun salió verde). Assess RDD medium `reviewDue: false` (under budget). Cierra T4 y la Fase 2.
