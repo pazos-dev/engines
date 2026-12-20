@@ -169,3 +169,16 @@ Ninguno. Los tres puntos se cerraron el 2026-12-20 en `## Decisiones de la sesi�
   `feat/inventory-t6`: T6.1 `b2adce7`/`24a53f5`, T6.2 `44c5336`, cierres documentales
   `fe83611`/`9c20bc0`, T6.3 `098e23e`, T6.4 `151987f` + cierre. Entrega (push/PR) pendiente de
   decisión del dueño.
+- **L7** — 2026-12-20 · Correcciones de la revisión de la PR #78 (commit d6b91e2, `fix(inventory):
+  address PR #78 review findings`), 795 líneas de diff: backfill de `expired` en la 003 con
+  `quantity` (`includeExpired` sigue descontando) y `down` de 003 con guarda que rechaza revertir si
+  hay confirmadas o consumo parcial; `reservationId` opcional en `Movement`/DTO con columna
+  `movement.reservation_id` y migración `004-movement-reservation`, selección explícita/ambigua/
+  target no abierto con errores nombrados (`ReservationTargetNotOpenError`,
+  `ReservationSelectionAmbiguousError`); `consume` rechaza cantidades no positivas en Postgres y en
+  el store en memoria (contrato); tests de backfill con filas legacy, rollback guardado, selección
+  explícita y roundtrip de migraciones; READMEs actualizados. Verificación observada: inventory
+  `pnpm check` (core 552/552, postgres 267/267) y gates de la raíz verdes. Revisión nativa (lineage
+  `review-7112087bea20e97c`, tier high por escalado de migración/persistencia): aprobada al primer
+  paso y ack quemado (`gentle-ai.review-acknowledged/v1`); advisories informativos no bloqueantes
+  R2-001, R3-001, R3-002, R4-001.

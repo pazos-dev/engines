@@ -122,6 +122,7 @@ T3/T4) · Spec S6 · depende de: T2 · Abiertos: ninguno.
 - [x] **T6.3** · `feat(inventory): verify shared transaction with billing flow` — prueba de integración del patrón de transacción compartida (reserva + emisión en la misma unidad de trabajo, rollback libera, reintento no duplica) y ajustes mínimos del adaptador si hacen falta. — hecho 2026-12-20 · commit 098e23e
 - [x] **T6.4** · `docs(inventory): document reservation contract for billing` — README con contrato de reservas/consumo por referencia, semántica del barrido, errores y requisitos de migración/RLS; verificación final de gates y suite existente verde. — hecho 2026-12-20 · commit 151987f
 - T6 completa (2026-12-20): T6.1 `b2adce7` · T6.2 `44c5336` (revisión nativa aprobada `review-077bd09f0f2c6e3c`) · T6.3 `098e23e` · T6.4 `151987f`; assess de T6.3 (medium) y T6.4 (passive) no due.
+- Revisión PR #78 (2026-12-20): 3 hallazgos + cuidado de rollback corregidos en `d6b91e2` (backfill de `expired` en 003, `reservationId` explícito con migración 004, `consume` no positivo, down de 003 guardado); revisión nativa `review-7112087bea20e97c` aprobada y ack quemado; advisories informativos R2-001, R3-001, R3-002, R4-001.
 
 ## T7 · Valuation — `engines/valuation`
 
