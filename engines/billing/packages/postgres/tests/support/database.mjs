@@ -29,6 +29,8 @@ const APPLICATION_TABLES = [
   "billing.outbox_message",
   "billing.outbox_delivery",
   "billing.inbox_message",
+  "billing.tax_definitions",
+  "billing.rounding_policies",
 ];
 
 export function poolFor(url, options = {}) {

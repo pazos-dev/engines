@@ -24,3 +24,4 @@ export {
   type OutboxStore,
   type UnitOfWork,
 } from "./shared/index.js";
+export type { RoundingPolicyStore, TaxDefinitionStore } from "./invoicing/index.js";

@@ -16,7 +16,26 @@ T5.1 dejó el scaffold publicable del motor y la skill `pragmatic-engineering` a
 T5.2 incorpora los fundamentos transversales: `CompanyScope` y puertos de unidad de trabajo,
 sesión/transacción compartida en PostgreSQL con `app.company_id` transaccional, migraciones
 versionadas del schema `billing` con RLS forzada, y los primitivos durables de idempotencia, outbox
-e inbox. Dominio comercial, cálculo exacto y casos de uso llegan en T5.3 en adelante.
+e inbox. T5.3 agrega el cálculo comercial exacto (líneas tipadas, precios con snapshot, descuentos
+por línea/globales, impuestos inclusivos/exclusivos, moneda y redondeo congelado) y la configuración
+versionada de definiciones tributarias y políticas de redondeo por empresa, con su adaptador
+PostgreSQL (`0002_configuration`). Los agregados comerciales y casos de uso llegan en T5.4+.
+
+## Cálculo y configuración (T5.3)
+
+- `CommercialCalculation.calculate` valida y congela el resultado con `RoundingPolicy` (defaults
+  `HALF_UP` + `per-line`). La secuencia aprobada A2/L24 es bruto → descuento de línea → neto →
+  descuento global repartido con `Money.allocate` por neto de línea → impuestos; exclusivo
+  `round(neto × tasa)`; inclusivo aditivo `round(incluido × tasa / (1 + Σ))` con
+  `base = incluido − Σ impuestos`; `per-tax` suma bases por definición, multiplica una vez y reparte
+  por base. Los totales siempre cumplen `total = net + impuestos` en unidades menores y se rechaza
+  overflow `BIGINT`/`Decimal` sin truncar.
+- `TaxDefinition` es una versión inmutable por empresa y código con vigencia `[validFrom, validUntil)`
+  y tratamiento de compra `credit`/`cost`; no se solapan vigencias del mismo código. Los snapshots
+  del cálculo conservan definición, tasa, base, importe y tratamiento aunque la configuración cambie.
+- `RoundingPolicySetting` fija `RoundingPolicy` por empresa y tipo de documento. Los puertos
+  `TaxDefinitionStore` y `RoundingPolicyStore` se implementan en `@pazos-dev/billing-postgres` y se
+  exponen como `BillingDb.taxDefinitions` y `BillingDb.roundingPolicies`.
 
 ## Paquetes
 

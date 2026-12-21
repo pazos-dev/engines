@@ -18,6 +18,7 @@ test("migrations: builds the billing schema from zero and is idempotent", async 
 
     assert.deepEqual((await runBillingMigrations(admin, { appliedBy: "migration-test" })).applied, [
       "0001",
+      "0002",
     ]);
     assert.deepEqual(
       (await runBillingMigrations(admin, { appliedBy: "migration-test" })).applied,
@@ -27,12 +28,17 @@ test("migrations: builds the billing schema from zero and is idempotent", async 
     const ledger = await admin.query(
       "select version, name, checksum, applied_by from billing.schema_migrations order by version",
     );
-    assert.equal(ledger.rows.length, 1);
+    assert.equal(ledger.rows.length, 2);
     assert.deepEqual(
       ledger.rows.map((row) => [row.version, row.name, row.applied_by]),
-      [["0001", "init", "migration-test"]],
+      [
+        ["0001", "init", "migration-test"],
+        ["0002", "configuration", "migration-test"],
+      ],
     );
-    assert.match(ledger.rows[0].checksum, /^[0-9a-f]{64}$/);
+    for (const row of ledger.rows) {
+      assert.match(row.checksum, /^[0-9a-f]{64}$/);
+    }
 
     const tables = await admin.query(
       `select table_name from information_schema.tables
@@ -45,7 +51,9 @@ test("migrations: builds the billing schema from zero and is idempotent", async 
         "inbox_message",
         "outbox_delivery",
         "outbox_message",
+        "rounding_policies",
         "schema_migrations",
+        "tax_definitions",
       ],
     );
 
@@ -158,9 +166,10 @@ test("migrations: builds the billing schema from zero and is idempotent", async 
     const files = loadBillingMigrations();
     assert.deepEqual(
       files.map((file) => file.version),
-      ["0001"],
+      ["0001", "0002"],
     );
     assert.equal(files[0].down !== null, true);
+    assert.equal(files[1].down !== null, true);
   } finally {
     await admin.end();
   }
@@ -172,6 +181,11 @@ test("migrations: down reverts cleanly and up recreates the schema", async () =>
     await admin.query("drop schema if exists billing cascade");
     await runBillingMigrations(admin);
 
+    assert.equal(await rollbackLastBillingMigration(admin), "0002");
+    for (const table of ["tax_definitions", "rounding_policies"]) {
+      const relation = await admin.query(`select to_regclass('billing.${table}') as name`);
+      assert.equal(relation.rows[0].name, null, `${table} was dropped`);
+    }
     assert.equal(await rollbackLastBillingMigration(admin), "0001");
     for (const table of BUSINESS_TABLES) {
       const relation = await admin.query(`select to_regclass('billing.${table}') as name`);
@@ -183,8 +197,8 @@ test("migrations: down reverts cleanly and up recreates the schema", async () =>
     assert.equal(ledger.rows[0].count, 0);
     assert.equal(await rollbackLastBillingMigration(admin), null);
 
-    assert.deepEqual((await runBillingMigrations(admin)).applied, ["0001"]);
-    for (const table of BUSINESS_TABLES) {
+    assert.deepEqual((await runBillingMigrations(admin)).applied, ["0001", "0002"]);
+    for (const table of [...BUSINESS_TABLES, "tax_definitions", "rounding_policies"]) {
       const relation = await admin.query(`select to_regclass('billing.${table}') as name`);
       assert.equal(relation.rows[0].name, `billing.${table}`);
     }
@@ -234,13 +248,13 @@ test("migrations: two concurrent runners apply the migration once", async () => 
       runBillingMigrations(admin, { appliedBy: "right" }),
     ]);
 
-    assert.deepEqual(results.flatMap((result) => result.applied).toSorted(), ["0001"]);
+    assert.deepEqual(results.flatMap((result) => result.applied).toSorted(), ["0001", "0002"]);
     const ledger = await admin.query(
       "select version from billing.schema_migrations order by version",
     );
     assert.deepEqual(
       ledger.rows.map((row) => row.version),
-      ["0001"],
+      ["0001", "0002"],
     );
   } finally {
     await admin.end();
