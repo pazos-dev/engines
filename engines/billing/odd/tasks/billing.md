@@ -186,6 +186,8 @@ corrige en la revisión de la PR; ninguna bloquea T5.1 (scaffold) ni las partes 
 - **DB11 · Alcance y estructura — opción C (aprobada por el dueño en el paso 1).** Billing será un motor comercial modular único, no un motor estricto de facturas ni cinco motores independientes. Mantendrá `@pazos-dev/billing-core` y `@pazos-dev/billing-postgres`, con módulos internos separados por responsabilidad: `sales` (presupuestos, pedidos y ventas), `purchases` (pedidos de compra y compras), `invoicing` (facturas, impuestos y notas), `fulfillment` (entregas, recepciones y devoluciones) y `obligations` (cuotas, importes y vencimientos). Los flujos sencillos de venta/compra no tendrán pasos intermedios obligatorios. Inventory conserva stock físico, Treasury la liquidación, Contabilidad los asientos, Pricing los precios de catálogo y Warranty las garantías; el host coordina los motores.
   - Se amplía el alcance conceptual de T5 respecto del borrador inicial. Las secciones y tasks previas que posponen presupuestos, pedidos, remitos/recepciones o devoluciones se revisarán durante los siguientes pasos; no son una decisión de exclusión ratificada. Las entidades, contratos, estados, orden de implementación y alcance de cada entrega siguen abiertos; no se autoriza implementar código todavía.
 
+- **DB12 · Modelo comercial — opción B (aprobada en el paso 2).** `Sale` y `Purchase` serán entidades comerciales independientes, con líneas propias (`SaleLine`, `PurchaseLine`) y reglas de negocio diferenciadas. Comparten objetos de valor y cálculos cuando representen exactamente la misma semántica (dinero, cantidad, descuentos, impuestos y moneda); no una entidad genérica `CommercialOperation` ni una jerarquía que obligue a compartir invariantes. Venta/compra, comprobante fiscal, cumplimiento físico y liquidación son hechos diferenciados y no se confunden en un único agregado. Las referencias con facturas, presupuestos, pedidos, entregas y recepciones, sus cardinalidades, campos y estados se concretarán en los pasos siguientes. La decisión amplía y prevalece sobre el modelo provisional centrado únicamente en `Document`; no supone aún implementación ni aprobación de los demás detalles del plan.
+
 ## Modelo y contratos
 
 ### Identidad, tenant y valores
@@ -616,3 +618,5 @@ T5.7; DB4 → T5.2/T5.4; DB5 → T5.6; DB6 → T5.2; DB7 → T5.5.
   compra) para confirmar en la revisión de la PR. Sin implementación.
 
 - **L3** — Paso 1 de revisión: el dueño eligió explícitamente la opción C, motor comercial modular. Se registra DB11; las siguientes decisiones se revisan de a una, sin implementación.
+
+- **L4** — Paso 2 de revisión: el dueño eligió B, entidades `Sale` y `Purchase` independientes con valores y cálculos compartidos. Se registra DB12, sin implementar código.
