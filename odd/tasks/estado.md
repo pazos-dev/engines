@@ -32,7 +32,7 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` hecho · `[!]` bloqueado.
 ## Próximo paso
 
 - **T5** · Billing — `engines/billing/odd/tasks/billing.md` · Issue [#61](https://github.com/pazos-dev/engines/issues/61) (Fase 3).
-  T6 Inventory completa (T6.1–T6.4, 2026-12-20: `b2adce7` · `44c5336` · `098e23e` · `151987f`). Sigue T5 Billing: depende de T1, T2, T3, T4 y T6 (cumplidos); 18 decisiones aprobadas DB11–DB28; plan consolidado en PR #80, pendiente de revisión final antes de T5.1. Resolver abiertos por tarea y aplicar skill pragmatic-engineering.
+  T6 Inventory completa (T6.1–T6.4, 2026-12-20: `b2adce7` · `44c5336` · `098e23e` · `151987f`). Sigue T5 Billing: depende de T1, T2, T3, T4 y T6 (cumplidos); 18 decisiones aprobadas DB11–DB28; plan consolidado revisado (PR #80). **T5.1 en curso 2026-12-20**. Resolver abiertos por tarea y aplicar skill pragmatic-engineering.
 
 ## Orden por fases
 
@@ -99,9 +99,9 @@ Plan: `engines/pricing/odd/tasks/pricing.md` · Issue: [#60](https://github.com/
 
 ## T5 · Billing — `engines/billing`
 
-Plan: `engines/billing/odd/tasks/billing.md` · Issue: [#61](https://github.com/pazos-dev/engines/issues/61) · Fase 3 · Specs S1, S5, S6, S8, S9, S10 · depende de: T1, T2, T3, T4 y T6. 18 decisiones DB11–DB28 aprobadas; plan consolidado pendiente de revisión final PR #80. Abiertos A1–A12 por tarea, uso obligatorio de pragmatic-engineering. Sin código iniciado.
+Plan: `engines/billing/odd/tasks/billing.md` · Issue: [#61](https://github.com/pazos-dev/engines/issues/61) · Fase 3 · Specs S1, S5, S6, S8, S9, S10 · depende de: T1, T2, T3, T4 y T6. 18 decisiones DB11–DB28 aprobadas; plan consolidado revisado (PR #80). Abiertos A1–A12 por tarea, uso obligatorio de pragmatic-engineering. T5.1 en curso 2026-12-20.
 
-- [ ] **T5.1** · `feat(billing): scaffold packages and pragmatic engineering` · depende de: — · Paquetes core/postgres, AGENTS.md, skill pragmatic-engineering adaptada a Billing, README, exports, compilación y API pública mínima. Verificar AGENTS, estándar, workspace y test de importación.
+- [~] **T5.1** · `feat(billing): scaffold packages and pragmatic engineering` · depende de: — · Paquetes core/postgres, AGENTS.md, skill pragmatic-engineering adaptada a Billing, README, exports, compilación y API pública mínima. Verificar AGENTS, estándar, workspace y test de importación. — en curso 2026-12-20
 - [ ] **T5.2** · `feat(billing): establish tenant transactions and durable commands` · depende de: T5.1 · Puertos de UoW, ámbito empresa/actor, adaptador y migraciones base, RLS, idempotencia y Outbox/Inbox conforme a contratos transversales. Tests reales de rollback, replay, claves en conflicto y pool multitenant.
 - [ ] **T5.3** · `feat(billing): implement exact commercial calculations` · depende de: T5.2 · Líneas tipadas, Money/Decimal, precios/snapshots, descuentos por línea/globales, impuestos inclusivos/exclusivos, monedas y redondeo; configuración de tasas y políticas con su adaptador. Vectores, propiedades y reparto exacto.
 - [ ] **T5.4** · `feat(billing): implement quotes and independent sales` · depende de: T5.3 · Quote y Sale con líneas propias, conversiones y venta directa, estados y confirmación, edición optimista, permisos de precio, persistencia y CQRS. Tests de snapshots, vencimiento y no duplicar conversión.
