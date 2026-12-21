@@ -1,0 +1,248 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import {
+  BillingMigrationError,
+  loadBillingMigrations,
+  rollbackLastBillingMigration,
+  runBillingMigrations,
+} from "../dist/index.js";
+import { adminUrl, poolFor } from "./support/database.mjs";
+
+const BUSINESS_TABLES = ["idempotency_keys", "inbox_message", "outbox_delivery", "outbox_message"];
+
+test("migrations: builds the billing schema from zero and is idempotent", async () => {
+  const admin = poolFor(adminUrl);
+  try {
+    await admin.query("drop schema if exists billing cascade");
+
+    assert.deepEqual((await runBillingMigrations(admin, { appliedBy: "migration-test" })).applied, [
+      "0001",
+    ]);
+    assert.deepEqual(
+      (await runBillingMigrations(admin, { appliedBy: "migration-test" })).applied,
+      [],
+    );
+
+    const ledger = await admin.query(
+      "select version, name, checksum, applied_by from billing.schema_migrations order by version",
+    );
+    assert.equal(ledger.rows.length, 1);
+    assert.deepEqual(
+      ledger.rows.map((row) => [row.version, row.name, row.applied_by]),
+      [["0001", "init", "migration-test"]],
+    );
+    assert.match(ledger.rows[0].checksum, /^[0-9a-f]{64}$/);
+
+    const tables = await admin.query(
+      `select table_name from information_schema.tables
+       where table_schema = 'billing' order by table_name`,
+    );
+    assert.deepEqual(
+      tables.rows.map((row) => row.table_name),
+      [
+        "idempotency_keys",
+        "inbox_message",
+        "outbox_delivery",
+        "outbox_message",
+        "schema_migrations",
+      ],
+    );
+
+    for (const table of BUSINESS_TABLES) {
+      const rls = await admin.query(
+        `select c.relrowsecurity, c.relforcerowsecurity
+           from pg_class c join pg_namespace n on n.oid = c.relnamespace
+          where n.nspname = 'billing' and c.relname = $1`,
+        [table],
+      );
+      assert.equal(rls.rows[0].relrowsecurity, true, `${table} RLS enabled`);
+      assert.equal(rls.rows[0].relforcerowsecurity, true, `${table} RLS forced`);
+
+      const policy = await admin.query(
+        `select qual, with_check from pg_policies
+          where schemaname = 'billing' and tablename = $1 and policyname = 'tenant_isolation'`,
+        [table],
+      );
+      assert.equal(policy.rows.length, 1, `${table} tenant_isolation policy`);
+      assert.match(policy.rows[0].qual, /current_setting/);
+      assert.match(policy.rows[0].qual, /app\.company_id/);
+      assert.match(policy.rows[0].with_check, /current_setting/);
+      assert.match(policy.rows[0].with_check, /app\.company_id/);
+    }
+
+    const role = await admin.query(
+      "select rolsuper, rolbypassrls from pg_roles where rolname = 'erp_outbox_coordinator'",
+    );
+    assert.equal(role.rows.length, 1);
+    assert.equal(role.rows[0].rolsuper, false);
+    assert.equal(role.rows[0].rolbypassrls, false);
+
+    for (const table of ["outbox_message", "outbox_delivery"]) {
+      const policy = await admin.query(
+        `select roles::text as roles, qual, with_check from pg_policies
+          where schemaname = 'billing' and tablename = $1
+            and policyname = 'outbox_coordinator'`,
+        [table],
+      );
+      assert.equal(policy.rows.length, 1, `${table} coordinator policy`);
+      assert.match(policy.rows[0].roles, /erp_outbox_coordinator/);
+      assert.match(policy.rows[0].qual, /true/);
+      assert.match(policy.rows[0].with_check, /true/);
+    }
+
+    const idempotencyPk = await admin.query(
+      `select a.attname from pg_index i
+         join pg_attribute a on a.attrelid = i.indrelid and a.attnum = any(i.indkey)
+        where i.indrelid = 'billing.idempotency_keys'::regclass and i.indisprimary
+        order by array_position(i.indkey, a.attnum)`,
+    );
+    assert.deepEqual(
+      idempotencyPk.rows.map((row) => row.attname),
+      ["company_id", "scope", "operation", "key"],
+    );
+
+    const outboxMessageConstraints = await admin.query(
+      `select contype, pg_get_constraintdef(oid) as definition
+         from pg_constraint where conrelid = 'billing.outbox_message'::regclass`,
+    );
+    assert.ok(
+      outboxMessageConstraints.rows.some(
+        (row) => row.contype === "p" && row.definition.includes("(company_id, producer, id)"),
+      ),
+    );
+    assert.ok(
+      outboxMessageConstraints.rows.some(
+        (row) =>
+          row.contype === "u" && row.definition.includes("(company_id, topic, idempotency_key)"),
+      ),
+    );
+    assert.ok(
+      outboxMessageConstraints.rows.some(
+        (row) => row.contype === "c" && row.definition.includes("payloadVersion"),
+      ),
+    );
+
+    const outboxDeliveryConstraints = await admin.query(
+      `select contype, pg_get_constraintdef(oid) as definition
+         from pg_constraint where conrelid = 'billing.outbox_delivery'::regclass`,
+    );
+    assert.ok(
+      outboxDeliveryConstraints.rows.some(
+        (row) =>
+          row.contype === "f" &&
+          row.definition.includes(
+            "FOREIGN KEY (company_id, producer, message_id) REFERENCES billing.outbox_message(company_id, producer, id)",
+          ),
+      ),
+    );
+    assert.ok(
+      outboxDeliveryConstraints.rows.some(
+        (row) =>
+          row.contype === "p" &&
+          row.definition.includes("(company_id, producer, message_id, consumer)"),
+      ),
+    );
+
+    const inboxPk = await admin.query(
+      `select a.attname from pg_index i
+         join pg_attribute a on a.attrelid = i.indrelid and a.attnum = any(i.indkey)
+        where i.indrelid = 'billing.inbox_message'::regclass and i.indisprimary
+        order by array_position(i.indkey, a.attnum)`,
+    );
+    assert.deepEqual(
+      inboxPk.rows.map((row) => row.attname),
+      ["company_id", "producer", "consumer", "message_id"],
+    );
+
+    const files = loadBillingMigrations();
+    assert.deepEqual(
+      files.map((file) => file.version),
+      ["0001"],
+    );
+    assert.equal(files[0].down !== null, true);
+  } finally {
+    await admin.end();
+  }
+});
+
+test("migrations: down reverts cleanly and up recreates the schema", async () => {
+  const admin = poolFor(adminUrl);
+  try {
+    await admin.query("drop schema if exists billing cascade");
+    await runBillingMigrations(admin);
+
+    assert.equal(await rollbackLastBillingMigration(admin), "0001");
+    for (const table of BUSINESS_TABLES) {
+      const relation = await admin.query(`select to_regclass('billing.${table}') as name`);
+      assert.equal(relation.rows[0].name, null, `${table} was dropped`);
+    }
+    const ledger = await admin.query(
+      "select count(*)::int as count from billing.schema_migrations",
+    );
+    assert.equal(ledger.rows[0].count, 0);
+    assert.equal(await rollbackLastBillingMigration(admin), null);
+
+    assert.deepEqual((await runBillingMigrations(admin)).applied, ["0001"]);
+    for (const table of BUSINESS_TABLES) {
+      const relation = await admin.query(`select to_regclass('billing.${table}') as name`);
+      assert.equal(relation.rows[0].name, `billing.${table}`);
+    }
+  } finally {
+    await admin.end();
+  }
+});
+
+test("migrations: checksum mismatch and missing applied versions are rejected", async () => {
+  const admin = poolFor(adminUrl);
+  try {
+    await admin.query("drop schema if exists billing cascade");
+    await runBillingMigrations(admin);
+    await admin.query(
+      "update billing.schema_migrations set checksum = repeat('0', 64) where version = '0001'",
+    );
+
+    await assert.rejects(runBillingMigrations(admin), (error) => {
+      assert.ok(error instanceof BillingMigrationError);
+      assert.equal(error.code, "MIGRATION_CHECKSUM_MISMATCH");
+      assert.match(error.message, /0001/);
+      return true;
+    });
+
+    await admin.query("delete from billing.schema_migrations");
+    await admin.query(
+      `insert into billing.schema_migrations (version, name, checksum, applied_by)
+       values ('9999', 'ghost', repeat('a', 64), 'test')`,
+    );
+    await assert.rejects(runBillingMigrations(admin), (error) => {
+      assert.ok(error instanceof BillingMigrationError);
+      assert.equal(error.code, "MIGRATION_MISSING");
+      assert.match(error.message, /9999/);
+      return true;
+    });
+  } finally {
+    await admin.end();
+  }
+});
+
+test("migrations: two concurrent runners apply the migration once", async () => {
+  const admin = poolFor(adminUrl);
+  try {
+    await admin.query("drop schema if exists billing cascade");
+    const results = await Promise.all([
+      runBillingMigrations(admin, { appliedBy: "left" }),
+      runBillingMigrations(admin, { appliedBy: "right" }),
+    ]);
+
+    assert.deepEqual(results.flatMap((result) => result.applied).toSorted(), ["0001"]);
+    const ledger = await admin.query(
+      "select version from billing.schema_migrations order by version",
+    );
+    assert.deepEqual(
+      ledger.rows.map((row) => row.version),
+      ["0001"],
+    );
+  } finally {
+    await admin.end();
+  }
+});

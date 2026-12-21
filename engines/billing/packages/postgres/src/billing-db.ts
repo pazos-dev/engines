@@ -1,0 +1,54 @@
+import type { IdempotencyStore, InboxStore, OutboxStore } from "@pazos-dev/billing-core";
+import { Pool } from "pg";
+import type { PoolConfig } from "pg";
+
+import { PgIdempotencyStore } from "./idempotency/index.js";
+import { PgInboxStore } from "./inbox/index.js";
+import { PgOutboxStore } from "./outbox/index.js";
+import { PgSession } from "./pg/index.js";
+import { PgUnitOfWork } from "./pg/index.js";
+
+/**
+ * Fachada del adaptador PostgreSQL de Billing sobre un pool y una sesion.
+ *
+ * `connect` abre un pool propio que `close` cierra; `fromSession` comparte una sesion ya creada con
+ * el host para unir transacciones anidadas. Cada unidad de trabajo fija `app.company_id` de forma
+ * transaccion-local a partir del `CompanyScope`; no hay operaciones de negocio fuera de una UoW.
+ */
+export class BillingDb {
+  readonly session: PgSession;
+  readonly unitOfWork: PgUnitOfWork;
+  readonly idempotency: IdempotencyStore;
+  readonly outbox: OutboxStore;
+  readonly inbox: InboxStore;
+  #owned: Pool | null;
+
+  private constructor(session: PgSession, owned: Pool | null) {
+    this.session = session;
+    this.unitOfWork = new PgUnitOfWork(session);
+    this.idempotency = new PgIdempotencyStore(session);
+    this.outbox = new PgOutboxStore(session);
+    this.inbox = new PgInboxStore(session);
+    this.#owned = owned;
+
+    Object.freeze(this);
+  }
+
+  static connect(config: PoolConfig | string): BillingDb {
+    const options: PoolConfig = typeof config === "string" ? { connectionString: config } : config;
+    const pool = new Pool(options);
+
+    return new BillingDb(new PgSession(pool), pool);
+  }
+
+  static fromSession(session: PgSession): BillingDb {
+    return new BillingDb(session, null);
+  }
+
+  async close(): Promise<void> {
+    const owned = this.#owned;
+    this.#owned = null;
+
+    await owned?.end();
+  }
+}
