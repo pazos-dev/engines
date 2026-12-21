@@ -3,8 +3,8 @@
 Documento de sesión de la tarea T5 del plan maestro `odd/tasks/erp-modular.md`: motor de facturación
 multiempresa con ventas, compras, impuestos, numeración, obligaciones, contabilización por outbox y
 puerto fiscal, en `engines/billing` con `@pazos-dev/billing-core` y `@pazos-dev/billing-postgres`.
-Estado: plan detallado escrito; las propuestas de `## Decisiones de diseño` (DB1–DB7) se confirman en
-la revisión de la PR antes de arrancar T5.1. Sin código ni rama de implementación.
+Estado: plan en revisión iterativa con el dueño. El alcance modular (DB11) está aprobado; las
+propuestas y el detalle del dominio se cierran paso a paso antes de implementar. Sin código ni rama de implementación.
 
 ## Cómo retomar
 
@@ -180,6 +180,11 @@ corrige en la revisión de la PR; ninguna bloquea T5.1 (scaffold) ni las partes 
   `billing.cost-recorded`, `billing.fiscal-authorization-requested`. El host es dueño del ruteo
   `topic → consumidor` y del coordinador; los payloads son autocontenidos (snapshot del documento o
   de la línea), así el consumidor no vuelve a consultar Billing dentro de su UoW.
+
+## Decisiones aprobadas en la revisión
+
+- **DB11 · Alcance y estructura — opción C (aprobada por el dueño en el paso 1).** Billing será un motor comercial modular único, no un motor estricto de facturas ni cinco motores independientes. Mantendrá `@pazos-dev/billing-core` y `@pazos-dev/billing-postgres`, con módulos internos separados por responsabilidad: `sales` (presupuestos, pedidos y ventas), `purchases` (pedidos de compra y compras), `invoicing` (facturas, impuestos y notas), `fulfillment` (entregas, recepciones y devoluciones) y `obligations` (cuotas, importes y vencimientos). Los flujos sencillos de venta/compra no tendrán pasos intermedios obligatorios. Inventory conserva stock físico, Treasury la liquidación, Contabilidad los asientos, Pricing los precios de catálogo y Warranty las garantías; el host coordina los motores.
+  - Se amplía el alcance conceptual de T5 respecto del borrador inicial. Las secciones y tasks previas que posponen presupuestos, pedidos, remitos/recepciones o devoluciones se revisarán durante los siguientes pasos; no son una decisión de exclusión ratificada. Las entidades, contratos, estados, orden de implementación y alcance de cada entrega siguen abiertos; no se autoriza implementar código todavía.
 
 ## Modelo y contratos
 
@@ -609,3 +614,5 @@ T5.7; DB4 → T5.2/T5.4; DB5 → T5.6; DB6 → T5.2; DB7 → T5.5.
   quedaron como propuestas DB1–DB7 (país Uruguay/DGI/CFE, tipos/series/numeración, redondeo,
   obligaciones/cuotas/fecha contable, roles contables y mapeo, snapshot de tercero, impuestos de
   compra) para confirmar en la revisión de la PR. Sin implementación.
+
+- **L3** — Paso 1 de revisión: el dueño eligió explícitamente la opción C, motor comercial modular. Se registra DB11; las siguientes decisiones se revisan de a una, sin implementación.
