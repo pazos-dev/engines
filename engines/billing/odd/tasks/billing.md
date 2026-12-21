@@ -190,6 +190,8 @@ corrige en la revisión de la PR; ninguna bloquea T5.1 (scaffold) ni las partes 
 
 - **DB13 · Presupuestos y pedidos — opción B (aprobada en el paso 3).** El presupuesto (`Quote`) es una propuesta comercial independiente, separada de la operación, con identidad e historial propios. Su aceptación puede originar una `Sale`; una venta directa no requiere presupuesto. El pedido de venta o compra es el compromiso de una `Sale` o `Purchase` confirmada, no un agregado `SalesOrder`/`PurchaseOrder` redundante que duplique líneas y cantidades. Se podrá generar un documento de pedido asociado a la operación. Las facturas, entregas y recepciones se gestionan independientemente y admiten cumplimiento parcial; no se duplican por confirmar el pedido. Se conserva la propuesta original al convertirla; las variantes, revisiones, aceptación, vencimiento y alcance de cotizaciones de proveedores, así como los estados definitivos, cardinalidades y reglas de conversión, se detallarán en los próximos pasos. No se autoriza aún implementar código.
 
+- **DB14 · Documentos y facturación — opción C (aprobada en el paso 4).** La facturación es parcial y consolidada: una `Sale`/`Purchase` puede originar varias facturas, y una factura puede documentar varias operaciones compatibles de la misma dirección, empresa, tercero y moneda (N:M). Cada línea de factura conserva la trazabilidad hacia su(s) línea(s) de origen y la cantidad/importe imputados (`InvoiceLineSource`, nombre y estructura sujetos al detalle de contratos). No se mezclan ventas con compras; los datos comerciales/fiscales del comprobante se congelan al emitir. El saldo facturable se valida bajo concurrencia, para impedir facturar dos veces la misma cantidad o superar lo comprometido; las correcciones por notas y el efecto de sus estados se detallarán en el paso correspondiente. La emisión, la entrega/recepción y el cobro/pago siguen siendo hechos independientes. Los documentos simples 1:1 se soportan sin pasos adicionales obligatorios. No se autoriza todavía implementar código.
+
 ## Modelo y contratos
 
 ### Identidad, tenant y valores
@@ -624,3 +626,5 @@ T5.7; DB4 → T5.2/T5.4; DB5 → T5.6; DB6 → T5.2; DB7 → T5.5.
 - **L4** — Paso 2 de revisión: el dueño eligió B, entidades `Sale` y `Purchase` independientes con valores y cálculos compartidos. Se registra DB12, sin implementar código.
 
 - **L5** — Paso 3 de revisión: el dueño eligió B, presupuesto independiente y pedido integrado en Sale o Purchase. Se registra DB13; se continúa con documentos y facturación sin implementación.
+
+- **L6** — Paso 4 de revisión (2026-12-21): el dueño eligió C, facturación parcial y consolidada, con trazabilidad por línea de origen. Se registra DB14; se continúa con líneas de productos y servicios sin implementación.
