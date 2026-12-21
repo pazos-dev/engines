@@ -622,9 +622,11 @@ El monorepo entrega motores; el host (aplicación) es quien compone y debe imple
 
 1. **Resolución de tenant**: sesión autenticada de Identity → `CompanyScope` → adapters; nunca desde
    un parámetro confiable del frontend.
-2. **Coordinador de venta**: resolver snapshots (Catálogo, Party, Pricing, Warranty) → borrador de
-   Billing → reserva en Inventory → emisión en Billing en la misma unidad de trabajo → outbox para
-   asiento, garantía y consumo/entrega; reintentos idempotentes.
+2. **Coordinador comercial**: resolver snapshots (Catálogo, Party, Pricing, Warranty) → comandos de
+   Billing (Quote/Sale/Purchase; facturación parcial o consolidada; Delivery/GoodsReceipt/Return y
+   obligaciones) → coordinar Inventory (reserva/consumo/entrada y lotes), Treasury, Warranty y
+   Contabilidad por hechos durables del outbox; en monolito puede compartir la UoW; reintentos
+   idempotentes y reconciliación por identidad estable (DB20–DB26).
 3. **Worker de contabilización**: tomar pedidos del outbox de Billing, postear en Contabilidad con
    `createEntryDraft` + `postEntry`, devolver `entryId` y marcar estado.
 4. **Inyección del adaptador fiscal** en Billing y reconciliación de solicitudes pendientes.
@@ -633,17 +635,11 @@ El monorepo entrega motores; el host (aplicación) es quien compone y debe imple
 
 ## Abiertos antes de fase 3 (decisiones del dueño)
 
-- País y régimen fiscal del primer adaptador (bloquea la emisión real; no la máquina de estados de
-  Billing ni los tests con doble) — propuesta DB1 en `engines/billing/odd/tasks/billing.md`
-  (Uruguay/DGI/CFE), a confirmar en la revisión de la PR.
-- Política de redondeo por tipo de comprobante y momento (por línea, por alícuota, por total) —
-  propuesta DB3 en `engines/billing/odd/tasks/billing.md`, a confirmar en la revisión de la PR.
+- Billing (T5): 18 decisiones DB11–DB28 aprobadas; el plan consolidado de
+  `engines/billing/odd/tasks/billing.md` mantiene los detalles A1–A12 a cerrar con el dueño antes de
+  cada tarea afectada.
 - Método de valoración inicial y su alcance (empresa, depósito o lote); stock negativo.
 - Moneda de lista o por entrada; tratamiento de múltiples monedas en listas y pagos.
-- Identificaciones fiscales y tipos de comprobante del primer país — propuestas DB2 y DB6 en
-  `engines/billing/odd/tasks/billing.md`, a confirmar en la revisión de la PR.
-- Catálogo de roles contables y mapeo por empresa — propuesta DB5 en
-  `engines/billing/odd/tasks/billing.md`, a confirmar en la revisión de la PR.
 - Si la plataforma SaaS queda como módulo del host o como motor `platform` aparte.
 - Catálogo inicial de planes y features.
 
