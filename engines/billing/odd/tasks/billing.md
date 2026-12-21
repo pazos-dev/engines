@@ -1,23 +1,16 @@
-# Billing — motor de facturación (ventas y compras)
+# Billing — motor comercial modular (T5)
 
-Documento de sesión de la tarea T5 del plan maestro `odd/tasks/erp-modular.md`: motor de facturación
-multiempresa con ventas, compras, impuestos, numeración, obligaciones, contabilización por outbox y
-puerto fiscal, en `engines/billing` con `@pazos-dev/billing-core` y `@pazos-dev/billing-postgres`.
-Estado: plan en revisión iterativa con el dueño. El alcance modular (DB11) está aprobado; las
-propuestas y el detalle del dominio se cierran paso a paso antes de implementar. Sin código ni rama de implementación.
+**Estado:** diseño consolidado; las 18 decisiones de arquitectura DB11–DB28 fueron aprobadas por el dueño. Pendiente de revisión final del plan en PR #80 antes de comenzar la implementación. Ninguna task de código se da por iniciada o completada.
+
+Plan maestro: `odd/tasks/erp-modular.md`. Tablero: `odd/tasks/estado.md`. Issue espejo: #61. Fase 3; depende de T1, T2, T3, T4 y T6 (el tablero los registra cumplidos). Specs S1, S5, S6, S8, S9, S10. Superficie de código: `engines/billing/**`; cambios transversales imprescindibles de workspace/tablero se ajustan al AGENTS y se coordinan.
 
 ## Cómo retomar
 
-- Tarea **T5** · Specs **S1, S5, S6, S8, S9, S10** · Fase 3 · depende de T1, T2, T3, T4 y T6 (todos
-  cumplidos).
-- Superficie de edición: `engines/billing/**`.
-- Leer este documento completo hasta `## Log`. Ningún motor importa el paquete de otro ni lee sus
-  tablas: Party, Pricing, Catálogo, Inventory, Warranty y Contabilidad se referencian por ids opacos,
-  snapshots que entrega el host o puertos inyectados (D1). Todo importe, tasa y redondeo usa
-  `@pazos-dev/money` (D3).
-- Tablero: al arrancar y al cerrar cada task, marcá su estado en `odd/tasks/estado.md` (regla y
-  leyenda en el tablero).
-- Gates: `pnpm check`, `pnpm lint`, `pnpm format:check`.
+1. Leer este documento hasta el Log, el AGENTS raíz y el del motor, `docs/engineering-standard.md` y las convenciones transversales aplicables (tenant, idempotencia, outbox, migraciones). Verificar contratos reales de Money e Inventory, no asumir firmas.
+2. **Skill obligatoria: `pragmatic-engineering`**. Fuente verificada: `engines/inventory/.agents/skills/pragmatic-engineering/SKILL.md` (derivada de pragmatic-engineering v3.0); T5.1 adapta la skill y sus referencias a Billing en `engines/billing/.agents/skills/pragmatic-engineering/`, sin inventar reglas ni copiar convenciones incompatibles. Leer las referencias de capa y el checklist de revisión antes de cada cambio; el estándar raíz prevalece. Si falta la skill o hay conflicto con una decisión, resolverlo antes de escribir código.
+3. Leer la tarea, sus dependencias y los abiertos que le corresponden; resolverlos explícitamente con el dueño. Actualizar tablero e issue espejo al iniciar/cerrar, nunca marcar hecho sin evidencia.
+4. Aplicar TDD por comportamiento público, la solución completa mínima, reutilizar reglas existentes, sin mocks; fakes funcionales para fronteras externas y PostgreSQL real para persistencia. Un commit verificado por tarea; gates `pnpm check`, `pnpm lint`, `pnpm format:check` y pruebas de la tarea.
+5. Las decisiones aprobadas tienen precedencia sobre las propuestas iniciales DB1–DB10 y partes del plan maestro que hayan quedado desactualizadas. El modelo operativo y las tareas siguientes sustituyen el borrador antiguo; los nombres/contratos que se indican como propuestas no son aprobación implícita.
 
 ## Specs
 
@@ -53,135 +46,9 @@ propuestas y el detalle del dominio se cierran paso a paso antes de implementar.
   > clientes."
   > "Son dos contextos empresariales distintos."
 
-## Decisiones heredadas del plan maestro
-
-- **D1** — Monolito modular; el host coordina. Snapshots e ids opacos, nunca imports entre motores.
-- **D3** — Todo importe, factor y redondeo usa `@pazos-dev/money`: `Money` (`minorUnits` `bigint` +
-  `Currency`), `Decimal` (coeficiente + escala, hasta 12 decimales), `Currency`, `ExchangeRate` y
-  `RoundingMode` (`HALF_UP | HALF_EVEN | DOWN`).
-- **D4** — Outbox/inbox y coordinador persistente del host. Los efectos posteriores al hecho (pedido
-  de asiento, garantía otorgada, entrega/consumo, documentos) se escriben en el outbox dentro de la
-  misma transacción que el hecho; el coordinador reclama trabajos con su tenant, reintenta con
-  backoff y cada consumidor es idempotente. La primera implementación del outbox vive en el schema
-  de Billing.
-- **D5** — La reserva confirmada y la emisión de la venta van en la misma unidad de trabajo (los
-  adaptadores comparten la transacción del pool, D17). Si la emisión falla antes del commit, no hay
-  reserva que compensar; compensación y TTL son red de seguridad; los efectos posteriores van por
-  outbox.
-- **D6** — Factura ≠ entrega: la reserva apunta al documento de demanda (pedido/borrador); el consumo
-  se hace en la entrega (remito o mostrador), que puede coincidir con la emisión. Orders/Deliveries
-  viven dentro de Billing cuando se construyan.
-- **D8** — Ventas y compras con casos de uso e invariantes separados. La venta numera con serie
-  propia (tipo de comprobante + punto de venta/serie, número asignado al emitir, no reutilizado). La
-  compra registra el comprobante del proveedor (tipo, serie, número, identificación fiscal
-  congelada) más un número interno de recepción; no usa serie propia.
-- **D9** — Billing captura el costo de compra y sus componentes (flete, seguros, impuestos no
-  recuperables, percepciones); Valuation es dueño de la valoración y el costo de ventas.
-- **D10** — Dos estados independientes: comercial (emitida inmutable) y contable
-  (`pendiente → contabilizado | fallido`). Al emitir se encola un pedido de asiento; el host lo
-  postea en Contabilidad con `createEntryDraft` + `postEntry` (clave de idempotencia = documento) y
-  guarda el `entryId` en Billing. Mapeo por empresa `rol contable → ledger/journal/cuenta`; la
-  cotización y la política de redondeo quedan congeladas en el documento. Contabilidad no cambia su
-  contrato ni conoce documentos comerciales.
-- **D11** — Puerto fiscal del host inyectado en Billing: emisión con estado de solicitud al organismo
-  (`borrador → solicitando → emitida | rechazada`); número y CAE pueden venir del organismo según
-  país; un timeout se reconcilia consultando, nunca se asume fallo.
-- **D12** — La venta congela el snapshot de política de garantía que entrega el host y encola la
-  garantía otorgada por outbox (Warranty la crea); `startsAt` no es necesariamente la fecha de
-  factura.
-- **D13** — Billing es dueño de las obligaciones (comprobantes, notas, cuotas y vencimientos); el
-  saldo derivado es de la vista/Treasury, no se guarda como verdad en Billing.
-- **D14** — Billing comercial no conoce planes, suscripciones SaaS, entitlements ni proveedores de
-  pago.
-- **D16** — Superficie exclusiva `engines/billing/**`.
-- **D17** — Migraciones versionadas, schema SQL en el repo y verificación de concurrencia.
-
-## Decisiones de diseño (propuestas a confirmar en la revisión de la PR)
-
-Los siete abiertos que quedaban se redactan acá como propuestas concretas. El dueño las confirma o
-corrige en la revisión de la PR; ninguna bloquea T5.1 (scaffold) ni las partes neutrales de T5.2.
-
-- **DB1 · País y régimen fiscal del primer adaptador** — **Propuesta: Uruguay, DGI, CFE** (Comprobante
-  Fiscal Electrónico: e-Factura, e-Nota de Crédito, e-Nota de Débito). Es coherente con Party, que ya
-  fijó solo Uruguay (`RUT`/`CI`, `country: UY`). Billing no implementa DGI: define `FiscalPort`, la
-  máquina de estados fiscal, un doble de pruebas y un stub manual; el adaptador real es T12/host.
-  Elegir otro país cambia los códigos de tipo/serie del adaptador, no el modelo de Billing.
-- **DB2 · Tipos de comprobante, series y numeración** — Tipos de Billing: `sale-invoice`,
-  `sale-credit-note`, `sale-debit-note` (numeración propia) y `purchase-invoice` (sin serie propia).
-  La venta numera con `DocumentSeries` por `(tipo, código de serie)`, donde el código de serie es el
-  "punto de venta/serie" del país (Uruguay: letras `A`, `B`, `C`); número entero positivo `1..999999`
-  asignado al emitir con lock de fila y nunca reutilizado: un comprobante rechazado por el organismo
-  conserva su número quemado. La compra guarda del proveedor `{ typeCode, series, number }` más un
-  `receptionNumber` interno por empresa (contador propio con lock, único); el comprobante del
-  proveedor es único por `(empresa, proveedor, tipo, serie, número)`.
-- **DB3 · Política de redondeo y momento** — `RoundingPolicy { mode: RoundingMode, taxTiming:
-  "per-line" | "per-tax" }`, configurada por empresa y tipo de comprobante en la configuración del
-  motor (patrón de `defaultCurrency` en Pricing) y congelada en el documento. Cálculo con el kernel:
-  `bruto = unitPrice.multiply(quantity, mode)` (redondea a la escala de la moneda); descuento sobre
-  el bruto con el mismo `mode`; neto de línea = bruto − descuento; `per-line`: cada impuesto de cada
-  línea `neto.multiply(rate, mode)` y se suma por definición de impuesto; `per-tax`: se suma la base
-  neta por definición (exacta, en unidades menores) y se multiplica una sola vez por la alícuota con
-  `mode`. `total = neto + impuestos + componentes de costo`, siempre igual a la suma de las partes ya
-  redondeadas. Default propuesto: `HALF_UP` + `per-line`. Matriz de tests: 3 modos × 2 momentos,
-  alícuotas 22 % / 10 %, cantidades fraccionarias y descuentos porcentuales.
-- **DB4 · Obligaciones, cuotas y fecha contable desde el inicio** — el documento congela
-  `issuedAt` (instante UTC) y `accountingDate` (`YYYY-MM-DD`, default la fecha de emisión). Al
-  emitir se generan `PaymentObligation` por cada cuota (`installments` del comando o una sola con
-  `dueDate`); montos positivos que suman exactamente el total (reparto con `Money.allocate` cuando
-  las cuotas vienen por proporción). NC/ND generan obligaciones propias con su `kind`
-  (`invoice | debit-note | credit-note`), referenciando el documento origen. El saldo derivado
-  (obligaciones − notas − pagos imputados) es vista del host/Treasury (D13), no verdad guardada en
-  Billing; Treasury consume `obligationId` opaco.
-- **DB5 · Catálogo de roles contables y mapeo por empresa** — roles estables (códigos en inglés):
-  `accounts-receivable`, `sales-revenue`, `output-tax`, `accounts-payable`, `purchase-cost`,
-  `input-tax`. Mapeo por empresa (comando `setAccountingMapping`): `{ ledgerId, journalId, accounts:
-  Record<Rol, AccountId> }` con ids opacos de Contabilidad. Si falta un rol usado por el asiento, el
-  trabajo se marca `fallido` con `AccountingMappingIncompleteError` y el comprobante emitido no se
-  toca. El `periodId` lo resuelve el worker del host al armar el `CreateEntryDraftInput`
-  (Contabilidad es dueño de los períodos); Billing aporta `ledgerId`, `journalId`, `accountId` por
-  rol, fecha contable y descripción. `entryId` en Contabilidad = `documentId` (opaco y estable);
-  clave de idempotencia = `documentId`.
-- **DB6 · Snapshot de tercero y condición fiscal** — el documento congela el `PartySnapshot` que ya
-  expone Party (`partyId`, `kind`, `name`, `taxId { type, value }`, `fiscalAddress`,
-  `taxCondition?`) sin agregar campos al contrato de Party. `taxCondition` viaja como texto opaco y
-  lo interpreta el adaptador fiscal del país (DB1). Billing valida lo neutral: nombre no vacío,
-  identificación fiscal presente y domicilio presente. Si el país pide un dato que Party no expone,
-  se agrega primero a Party (fuera de esta superficie) y el snapshot de Billing lo copia al congelar.
-- **DB7 · Impuestos de compra: costo vs crédito fiscal** — cada `TaxDefinition` declara `code`,
-  `name`, `rate: Decimal` y `purchaseTreatment: "credit" | "cost"`. En compras, `credit` se postea
-  en `input-tax` y no integra costo; `cost` (no recuperable) integra la base de costo igual que los
-  componentes de costo explícitos (`freight`, `insurance`, `perception`, `other`), que viajan en el
-  comprobante y forman parte del total. `costBase = neto + impuestos cost + componentes de costo =
-  total − impuestos credit`; la entrada contable de compra debita `purchase-cost` por `costBase`,
-  debita `input-tax` por los créditos y acredita `accounts-payable` por el total (balancea exacto).
-  `getPurchaseCost(documentId)` y el outbox llevan el desglose por línea con el reparto exacto
-  (`Money.allocate` con los netos de línea como pesos). Propuesta: IVA `credit`; percepciones
-  `cost`.
-- **DB8 · Tres ejes de estado independientes** — comercial (`draft → issued`, inmutable al emitir),
-  fiscal (`not-required | pending → requesting → authorized | rejected`) y contable (`pending →
-  posted | failed`). Aclaración sobre D11: el estado fiscal se llama `authorized/rejected` para no
-  confundirlo con la emisión comercial `issued`; la solicitud al organismo corre por outbox (fuera
-  de la transacción de emisión) y un timeout queda en `requesting` y se reconcilia consultando,
-  nunca se asume rechazo. La numeración es interna por defecto (`internal`); si un país numera desde
-  el organismo (`external`), número y código de autorización se completan una sola vez al autorizar.
-- **DB9 · Reserva, emisión y entrega** — en la UoW de `issueSale` se reserva (si no existía) y se
-  confirma en Inventory vía `StockPort` inyectado por el host, sobre la misma sesión/transacción
-  (D5/D17); si la UoW falla, el rollback no deja número consumido ni reserva confirmada (la reserva
-  `active` la barre el TTL de Inventory y `release` es red de seguridad). La entrega mostrador
-  (`delivery: "counter"`) encola `billing.inventory-consume-requested` por outbox (D4); la diferida
-  (`delivery: "deferred"`) deja la reserva `confirmed` y la consumirá el remito futuro (fuera de
-  T5). La compra encola `billing.inventory-inbound-requested`, sin reserva.
-- **DB10 · Outbox: temas, payload y claves** — productor `billing` con las tablas de
-  `docs/outbox-inbox.md` en su schema (`outbox_message`, `outbox_delivery`); `topic` con forma
-  `billing.<hecho>-requested`/`billing.<hecho>-recorded`, `payloadVersion: 1`, `aggregateId =
-  documentId`, clave de idempotencia del mensaje `${topic}:${documentId}` (más `:${lineId}` en
-  garantía). Temas: `billing.posting-requested`, `billing.warranty-grant-requested`,
-  `billing.inventory-consume-requested`, `billing.inventory-inbound-requested`,
-  `billing.cost-recorded`, `billing.fiscal-authorization-requested`. El host es dueño del ruteo
-  `topic → consumidor` y del coordinador; los payloads son autocontenidos (snapshot del documento o
-  de la línea), así el consumidor no vuelve a consultar Billing dentro de su UoW.
-
 ## Decisiones aprobadas en la revisión
+
+Registro histórico de las elecciones del dueño. Las referencias a pasos siguientes y al borrador provisional reflejan el momento en que se aprobó cada decisión; las secciones consolidadas de abajo contienen el plan operativo.
 
 - **DB11 · Alcance y estructura — opción C (aprobada por el dueño en el paso 1).** Billing será un motor comercial modular único, no un motor estricto de facturas ni cinco motores independientes. Mantendrá `@pazos-dev/billing-core` y `@pazos-dev/billing-postgres`, con módulos internos separados por responsabilidad: `sales` (presupuestos, pedidos y ventas), `purchases` (pedidos de compra y compras), `invoicing` (facturas, impuestos y notas), `fulfillment` (entregas, recepciones y devoluciones) y `obligations` (cuotas, importes y vencimientos). Los flujos sencillos de venta/compra no tendrán pasos intermedios obligatorios. Inventory conserva stock físico, Treasury la liquidación, Contabilidad los asientos, Pricing los precios de catálogo y Warranty las garantías; el host coordina los motores.
   - Se amplía el alcance conceptual de T5 respecto del borrador inicial. Las secciones y tasks previas que posponen presupuestos, pedidos, remitos/recepciones o devoluciones se revisarán durante los siguientes pasos; no son una decisión de exclusión ratificada. Las entidades, contratos, estados, orden de implementación y alcance de cada entrega siguen abiertos; no se autoriza implementar código todavía.
@@ -218,419 +85,268 @@ corrige en la revisión de la PR; ninguna bloquea T5.1 (scaffold) ni las partes 
 
 - **DB27 · API pública y contratos — opción B (aprobada en el paso 17).** Billing se consume como biblioteca/framework-neutral; el host compone dependencias y decide el transporte (HTTP, RPC, llamadas locales u otro). Se aplica CQRS con comandos explícitos por intención y caso de uso, invariantes validadas por el dominio y transacciones según el contrato; consultas independientes optimizadas mediante puertos/proyecciones de lectura, sin efectos comerciales ni necesidad de reconstruir agregados para listados. Se definen DTO tipados, contratos públicos explícitos, errores de dominio/aplicación identificables y encapsulación de detalles internos; no se exponen repositorios como CRUD público ni se permite asignar estados arbitrariamente. El contexto multiempresa autorizado (`CompanyScope`, actor) se establece en el host y se propaga a la UoW; no se confía en un `companyId` libre del DTO comercial. Las consultas respetan el aislamiento, admiten filtros y paginación (cursor estable para listados, límites y orden determinista según las convenciones del repo). La composición usa inyección de dependencias explícita y puertos, snapshots, ids opacos y eventos durables para integrar otros motores sin importar sus entidades internas. El host traduce errores a su transporte, resuelve autorización y coordina procesos entre motores. Se contemplan comandos y consultas por presupuestos, ventas, compras, facturación, devoluciones, fulfillment, obligaciones y configuración, con superficies específicas de integración y reconciliación fiscal/contable; los nombres, DTO, contratos de composición, errores exactos, filtros y estructura de carpetas se concretarán en la consolidación y no se consideran implementados. No se incorpora un servidor HTTP al core ni se autoriza todavía implementar código.
 
-## Modelo y contratos
+- **DB28 · Estrategia de implementación — opción B (aprobada en el paso 18).** Desarrollo incremental por funcionalidades completas, fundamentos compartidos primero; Clean Architecture y CQRS, TDD (RED/GREEN/REFACTOR), persistencia progresiva, pruebas unitarias y de contratos, PostgreSQL real, aislamiento multiempresa, concurrencia, idempotencia y benchmarks reproducibles. Una tarea, un commit verificado; no se difieren todas las migraciones/pruebas hasta el final. Antes de diseñar, implementar o revisar cada tarea se aplica obligatoriamente la skill `pragmatic-engineering` (ingeniería pragmática), adaptada a Billing conforme al estándar del monorepo. La selección y consolidación del plan no constituyen autorización de implementación ni evidencia de pruebas ejecutadas.
 
-### Identidad, tenant y valores
+## Modelo y contratos consolidados
 
-- Ids opacos no vacíos que aporta el host: `documentId`, `lineId`, `taxDefinitionId`, `seriesId`,
-  `partyId`, `sellableId`, `warehouseId`, `accountId`, `ledgerId`, `journalId`. `obligationId` es
-  determinista (`<documentId>#<índice>`) para que el replay sea idempotente sin generador de ids.
-- `companyId` y `actorId` (opcional para auditoría) vienen del `CompanyScope` de la UoW; nunca en un
-  DTO de negocio ni en la salida (D2). Un documento o definición de otra empresa no existe para la
-  consulta y su id se rechaza también por PK/FKs compuestas.
-- Dinero: `Money` con la moneda del documento; cantidades `Decimal` (hasta 12 decimales); tasas
-  `Decimal`; nada de `number` para importes ni cantidades. `ExchangeRate` opcional congelado cuando
-  la moneda del documento no es la moneda funcional (la funcional la conoce el host/Contabilidad).
-- Entidades inmutables (`Object.freeze`), validan al construir, sin reloj propio: `issuedAt` y
-  `now` los pasa quien llama; un errores nombrados con fábricas sobre `BillingError` (dominio) o
-  `ApplicationError` (aplicación), un concepto por clase.
+### 1. Límites y composición
 
-### Documento (`Document`)
+```mermaid
+flowchart TD
+  Host["Host: autorización y coordinación"] --> Core["billing-core"]
+  Core --> Sales["sales: Quote / Sale"]
+  Core --> Purchases["purchases: Purchase"]
+  Core --> Invoicing["invoicing: Invoice / Notes"]
+  Core --> Fulfillment["fulfillment: Delivery / GoodsReceipt / Return"]
+  Core --> Obligations["obligations: PaymentObligation"]
+  Host --> PG["billing-postgres"]
+  PG -. implementa puertos .-> Core
+  Host --> External["Party / Catalog / Pricing / Inventory / Warranty / Treasury / Contabilidad / Valuation / Fiscal"]
+```
 
-- Campos: `id`, `type` (`sale-invoice | sale-credit-note | sale-debit-note | purchase-invoice`),
-  `state` (`draft | issued`), `currency`, `exchangeRate?`, `party` (`PartySnapshot` congelado),
-  `lines`, `taxes` (resumen por definición: `taxDefinitionId`, `code`, `rate`, `base`, `amount`),
-  `roundingPolicy` (congelada), `totals { net, taxTotal, costComponentsTotal?, total }`,
-  `accountingDate`, `issuedAt?`, `sourceDocumentId?` (notas), `purchase?` (DB2/DB7), `fiscal` (DB8),
-  `createdBy?`/`issuedBy?` (actor opaco).
-- Estados comercial y reglas: `draft` admite `updateSaleDraft` (reemplaza el cuerpo gris y recalcula
-  totales); `issued` es inmutable: toda mutación del contenido comercial falla con
-  `IssuedDocumentImmutableError`. La única completitud posterior permitida es el número y el código
-  de autorización fiscales en numeración `external`, una sola vez (DB8).
-- `DocumentLine`: `id`, `description`, `sellableId?`, `quantity: Decimal` (> 0),
-  `unitPrice: Money` (≥ 0; negativo rechazado), `discount` (`{ kind: "amount", amount: Money }` o
-  `{ kind: "rate", rate: Decimal }`, default 0; descuento > bruto rechazado), `net: Money`, `taxes`
-  (por línea: `taxDefinitionId`, `code`, `rate`, `base`, `amount`), `total: Money`,
-  `stock { effect: "goods" | "service", warehouseId? }`, `priceRef?: { listId?, priceId? }`,
-  `warrantyPolicy?` (snapshot opaco congelado que entrega el host; Billing no lo interpreta).
-  `effect: "goods"` exige cantidad entera positiva y `warehouseId`; `service` no reserva ni consume.
-- Totales con kernel: `neto = Σ netos`, `taxTotal = Σ impuestos`, `total = neto + taxTotal +
-  componentsTotal` (componentes solo en compra); `Money.allocate` para cuotas y para repartir
-  componentes de costo. No existe residuo de redondeo fuera de `totals`.
-- Snapshots: el borrador de venta recibe del host el `PartySnapshot`, la resolución de precio
-  (importe y `priceRef`), los ids de `TaxDefinition` y el snapshot de política de garantía; Billing
-  congela todo al crear el borrador (las alícuotas se copian del `TaxDefinition` vigente en ese
-  momento) y la emisión no vuelve a leer maestros.
+Dos paquetes publicables, `@pazos-dev/billing-core` (dominio puro y aplicación CQRS) y `@pazos-dev/billing-postgres` (repositorios, consultas y transacciones). Módulos por responsabilidad; compartido solo para semántica común. No imports de otros motores ni acceso directo a sus tablas; Money es el kernel compartido permitido. Host resuelve permisos, snapshots y referencias; puertos para capacidades externas necesarias. Sin framework, reloj del sistema ni I/O en dominio. Dependencias explícitas en aplicación, composición en host. Una implementación en monolito modular puede compartir sesión; el core también soporta despliegue separado con coordinación durable.
 
-### Obligaciones (`PaymentObligation`)
+| Autoridad | Datos y responsabilidades |
+| --- | --- |
+| Party | Identidad y datos de clientes/proveedores por empresa |
+| Catalog | Artículos/servicios y presentaciones comerciales |
+| Pricing | Listas, vigencias y ofertas |
+| Billing | Propuesta, compromiso, documentos fiscales/comerciales, cumplimiento, obligaciones, costo de compra informado |
+| Inventory | Existencias, disponibilidad, lotes, FIFO, reservas y movimientos físicos |
+| Warranty | Políticas, garantías concretas y reclamos |
+| Treasury | Cobros, pagos, anticipos, imputaciones, reembolsos y conciliación |
+| Contabilidad | Plan de cuentas, períodos, asientos y libros |
+| Valuation | Valor de existencias, costo de ventas y ajustes de valor |
+| Adaptador fiscal/host | Requisitos locales, autorización, formatos, firmas y evidencias |
 
-- `{ id, documentId, sourceDocumentId?, kind: "invoice" | "debit-note" | "credit-note", dueDate:
-  "YYYY-MM-DD", amount: Money }`; `amount` positivo; el signo lo da `kind` al derivar saldo. Se
-  crean al emitir (una por cuota o una por `dueDate`) y no se editan: una nota genera las suyas.
-- Consulta `listObligations(documentId)` —keyset— y `listObligationsBySource(sourceDocumentId)`;
-  Treasury imputa pagos por `obligationId` en su propio motor.
+### 2. Modelo comercial y sus referencias
 
-### Numeración (`DocumentSeries`)
+Los nombres son de diseño, no contratos publicados. `Sale` y `Purchase` son agregados independientes; no se crea `CommercialOperation` ni una jerarquía artificial. `Quote` es independiente; el pedido es Sale/Purchase confirmado, no un agregado duplicado. Venta directa sin Quote. Cotizaciones de proveedor y conversión/revisiones: detalle por cerrar en T5.4/T5.5.
 
-- `DocumentSeries { id, type (sale-invoice | sale-credit-note | sale-debit-note), seriesCode,
-  nextNumber, maxNumber (999999 por defecto), active }`; única por `(type, seriesCode)` dentro de
-  la empresa. Comandos `registerSeries` y `deactivateSeries` (la serie inactiva no emite; su
-  historial sigue consultable).
-- Asignación en la UoW de la emisión: lock de fila de la serie (`SELECT ... FOR UPDATE` en
-  Postgres), `number = nextNumber`, incremento de `nextNumber`; unicidad
-  `(company_id, type, series_id, number)` en la tabla de documentos; agotada la serie →
-  `SeriesExhaustedError`. Un número asignado en una UoW que hace rollback no se consume.
-- Compra: no usa `DocumentSeries`. `receptionNumber` sale del contador por empresa
-  (`billing.purchase_reception_counter`, fila bloqueada `FOR UPDATE`) y es único por empresa.
-- Numeración `external` (config por empresa y tipo): la serie guarda el número propuesto o nulo y el
-  número definitivo lo completa la autorización fiscal una sola vez (DB8).
+| Concepto | Campos/relaciones mínimas propuestas |
+| --- | --- |
+| Quote / QuoteLine | id, contraparte, moneda, propuesta y líneas, vigencia, estado, revisión, referencia de conversión; historial de condiciones |
+| Sale / SaleLine | id, cliente snapshot, quoteId opcional, revisión, estado, moneda, fechas; líneas comerciales y snapshots por línea |
+| Purchase / PurchaseLine | id, proveedor snapshot, revisión, estado, moneda, fechas; líneas comerciales, precio negociado y componentes de costo |
+| Invoice / InvoiceLine | id, dirección venta/compra, contraparte y snapshot fiscal, moneda, fecha contable/emisión, estado, serie/número, política de redondeo, desgloses e importes; factura de proveedor conserva identificación original |
+| InvoiceLineSource | invoiceLineId + sourceLineId (tipo e id comercial), cantidad e importes imputados, trazabilidad; N:M |
+| Delivery / GoodsReceipt | id, líneas de cumplimiento, fuente comercial, cantidad, almacén, referencia de reserva/movimiento/lote, estado y fecha efectiva |
+| Return | id y líneas, dirección, referencia de entrega/recepción/movimiento, cantidades, destino, motivo, actor |
+| CreditNote / DebitNote | referencia de comprobante y líneas originales cuando aplique, motivo, actor, importes e impuestos, dirección y serie fiscal |
+| PaymentObligation | id, documento, contraparte, dirección, importe/moneda, tipo, cuota, vencimiento y fechas |
+| TaxDefinition / RoundingPolicy / DocumentSeries | configuración por empresa con vigencias y snapshots |
+| PostingJob / FiscalOperation | hecho, estado, claves estables, intentos, resultados y referencias externas |
 
-### Notas de crédito y débito
+```mermaid
+flowchart LR
+  Q["Quote"] --> S["Sale"]
+  S --> SL["SaleLine"]
+  P["Purchase"] --> PL["PurchaseLine"]
+  SL --> IS["InvoiceLineSource"]
+  PL --> IS
+  IS --> IL["InvoiceLine"]
+  IL --> I["Invoice"]
+  I --> O["PaymentObligation"]
+  I --> N["CreditNote / DebitNote"]
+  SL --> D["Delivery"]
+  PL --> R["GoodsReceipt"]
+  D --> Ret["Return"]
+  R --> Ret
+```
 
-- `issueCreditNote(input)` / `issueDebitNote(input)`: `sourceDocumentId` apunta a una `sale-invoice`
-  emitida de la misma empresa y misma moneda; el snapshot de tercero y la cotización se copian del
-  origen si no se pasan; tienen líneas, impuestos y total propios y usan serie propia (DB2).
-- Regla de crédito disponible: `disponible = total(factura) + Σ ND emitidas − Σ NC emitidas`. Una NC
-  no puede superar el disponible (`CreditNoteExceedsBalanceError`); una ND no tiene techo. La
-  validación corre con la fila de la factura bloqueada (`FOR UPDATE`) en la misma UoW que asigna el
-  número e inserta la nota, para que dos NC concurrentes no se pasen del disponible.
-- Cada NC/ND crea sus obligaciones (DB4), su trabajo de posteo compensatorio u homónimo (T5.6) y,
-  si corresponde, su solicitud fiscal. Las notas no reservan/consumen stock ni otorgan garantía en
-  T5 (devoluciones fuera de alcance).
+Las flechas representan referencias/flujo, no FKs a motores externos. Facturación N:M para operaciones compatibles en empresa, dirección, tercero y moneda; cada asignación por línea conserva cantidad e importe. La confirmación congela condiciones; la emisión congela comprobante. Facturar, entregar y liquidar son hechos distintos. No se puede exceder el saldo facturable acumulado, incluso bajo concurrencia. Consolidar no duplica precios ni descuentos ya distribuidos. Las notas no reabren automáticamente el derecho de refacturar: se debe aprobar la regla específica (T5.10).
 
-### Compra (`purchase-invoice`)
+### 3. Identidad, líneas, precios, snapshots
 
-- `registerPurchase(input)` — un solo comando idempotente; el documento nace `issued`. Input: `party`
-  (snapshot del proveedor), `supplierVoucher { typeCode, series, number }`, `currency`,
-  `exchangeRate?`, `accountingDate`, `dueDate`/`installments?`, `lines` (mismas reglas que venta;
-  `stock.effect: "goods" | "service"`), `taxDefinitionIds`/impuestos por línea,
-  `costComponents: [{ kind: "freight" | "insurance" | "perception" | "other", amount: Money,
-  description? }]`.
-- Validaciones: `supplierVoucher` con campos no vacíos; único por `(empresa, proveedor, tipo, serie,
-  número)` (`DuplicatePurchaseVoucherError`); `receptionNumber` asignado por Billing; totales y
-  `costBase` según DB7; componentes de costo con `amount ≥ 0` y reparto por línea con
-  `Money.allocate` usando el neto de cada línea como peso (si todos los pesos son 0 →
-  `InvalidCostComponentError`).
-- Outbox: `billing.inventory-inbound-requested` (si hay líneas `goods`),
-  `billing.posting-requested` y `billing.cost-recorded`. `getPurchaseCost(documentId)` devuelve
-  `{ currency, lines: [{ lineId, sellableId, quantity, net, assignedCost, costBase }],
-  costBaseTotal }` para Valuation (T7).
+`CompanyScope` y actor autorizado del host; no se acepta tenant libre del DTO. IDs opacos, no asumir UUID. Snapshot de tercero con los campos que exponga Party (nombre, identificación/condición fiscal, domicilio cuando corresponda); validar requisitos neutrales y delegar exigencias locales. Identificación fiscal no siempre obligatoria en el core. Guardar referencias y versiones de condiciones, no consultar nuevamente Pricing para facturar un compromiso confirmado.
 
-### Ejes de estado (comercial, fiscal, contable)
+Tipos de línea: `product`, `service`, `manual-service`, `charge`. Catálogo por sellableId; servicios manuales/cargos pueden no pertenecer a catálogo. Cuando exista efecto físico: ArticleId, almacén, cantidad entera positiva representable por Inventory y, opcionalmente, lotes; host resuelve y valida referencias. Servicio/cargo no mueve stock ni se usa para eludir control. Vincular WorkOrder y movimientos ya consumidos para no repetirlos.
 
-- **Comercial**: `draft → issued`. Lo fija `issueSale`/`issueCreditNote`/`issueDebitNote` (y
-  `registerPurchase` nace emitido) en la misma UoW que numera, congela y escribe el outbox.
-- **Fiscal** (tipos de venta con `FiscalPort` configurado; `not-required` en compra o cuando la
-  empresa no está obligada): `pending → requesting → authorized | rejected`. `issue*` deja
-  `pending`; el worker del host reclama `billing.fiscal-authorization-requested`, pasa a
-  `requesting` al llamar (`markFiscalRequesting`) y registra el resultado con
-  `recordFiscalAuthorization` / `recordFiscalRejection`. `pending → requesting → pending` no se usa:
-  un timeout deja `requesting` y el worker reconcilia con `query({ operationId: documentId })`;
-  nunca se asume rechazo. Transición inválida → `InvalidFiscalTransitionError`; resultado repetido
-  igual es replay, distinto → `FiscalResultConflictError`. Un rechazo no revierte el estado
-  comercial ni el contable: la corrección es decisión operativa (nueva emisión o nota).
-- **Contable**: `PostingJob.status` `pending → posted | failed`; `failed → pending` por
-  `retryPosting` (conserva `attempts` y limpia `lastError`); `posted` es terminal. `posted` repetido
-  con el mismo `entryId` es replay; distinto → `PostingResultConflictError`. Un fallo contable o
-  fiscal no invalida el comprobante emitido (D10).
+Precio de referencia de lista/oferta, precio manual acordado, precio aplicado con moneda, fuente, actor y motivo de modificación autorizada; no modificar Pricing desde Billing. Borrador editable y recálculo explícito; confirmación congela importes comerciales, descuentos y conversiones. Descuentos por línea y globales, importe o porcentaje, distribución determinista; acumulación según política explícita. Modificaciones de confirmados mediante operación validada y trazable; emitidos inmutables.
 
-### Puertos inyectados por el host
+### 4. Cálculo monetario y fiscal neutral
 
-- **`StockPort`** (contrato de Billing; el host lo implementa sobre Inventory en la misma UoW/PgSession):
-  - `reserve({ reference, items })`: `items = [{ sellableId, warehouseId, quantity: number (entero
-    positivo) }]`; reserva para el `reference` opaco (= `documentId`); idempotente por
-    `(reference, sellableId, warehouseId)`. Falla con el error de Inventory si no hay disponible.
-  - `confirm({ reference })`: confirma todas las reservas abiertas de la referencia; idempotente.
-  - `consume({ reference, items })`: registra el movimiento de salida por la referencia y consume
-    la reserva en la misma UoW (lo usa el consumidor del outbox de entrega con el mismo semántica);
-    conflicto → error de Inventory y rollback.
-  - `release({ reference })`: libera las reservas abiertas de la referencia (red de seguridad).
-  - Billing lo usa en `reserveSaleStock`/`issueSale` (`reserve`/`confirm`) y en `releaseSaleStock`
-    (`release`); las cantidades se validan antes (entero positivo para `goods`; 0 rechazado).
-- **`FiscalPort`** (lo implementa el host/T12; Billing define la interfaz y un stub manual de pruebas):
-  - `requestIssue(request: FiscalIssueRequest): Promise<FiscalIssueResult>` y
-    `query({ operationId }): Promise<FiscalIssueResult>`.
-  - `FiscalIssueRequest`: `{ operationId: documentId, payloadVersion: 1, type, seriesCode, number?,
-    issuedAt, accountingDate, currency, party, lines, taxes, totals }` (snapshot congelado).
-  - `FiscalIssueResult`: `{ status: "authorized", authorizationCode, authorizedAt, number? }` |
-    `{ status: "rejected", reason, code? }` | `{ status: "pending" }`. Un timeout o error de red del
-    adaptador se trata como `pending`: el worker consulta por `operationId` antes de reintentar; el
-    adaptador es idempotente por `operationId`.
-- **Contabilidad** no es un puerto de Billing: el worker del host arma
-  `Accounting.createEntryDraft` + `Accounting.postEntry` con lo que devuelve
-  `getPostingDispatch(documentId)` (ver Contabilización).
-- **Lecturas del host** (no puertos): Party, Pricing, Catálogo y Warranty se resuelven del lado del
-  host antes de llamar a Billing; Billing recibe snapshots e ids opacos.
+Una moneda por documento; moneda funcional de empresa/Contabilidad; precio original en otra moneda se convierte explícitamente con ExchangeRate externo, fuente y vigencia. Snapshot de conversión al confirmar y cotización contable al emitir cuando corresponda. Money (minorUnits bigint, moneda) y Decimal exactos; sin number para dinero/tasas. RoundingPolicy por empresa y tipo, congelada; modos permitidos por kernel y momentos por línea o por impuesto. Descuentos globales y residuos se asignan de forma determinista; totales y desgloses cuadran en unidades menores.
 
-### Outbox y trabajos
+TaxDefinition por empresa, código, nombre, tasa Decimal, vigencia y tratamiento de compra recuperable/no recuperable. Cero, uno o varios impuestos por línea, precio inclusivo/exclusivo, tasa cero/exento/no sujeto diferenciados. Host determina aplicación; adaptador valida requisitos jurisdiccionales. Snapshot de base, tasa, importe, código, tratamiento y política al emitir. No asumir tasas sumables ni invertir impuestos compuestos sin regla. Para precios exclusivos y tasas independientes: neto tras descuentos + impuestos = total; para inclusivos descomponer el precio en base + impuesto sin volver a añadir el impuesto incluido. Redondeo total por impuesto requiere asignar a líneas el residuo exacto y preservar el total. Ejemplos de cálculo y vectores se acuerdan antes de T5.3. HALF_UP + per-line es propuesta de default, no decisión ratificada.
 
-- Seis temas (DB10), todos con `payloadVersion: 1` y payload autocontenido:
-  - `billing.posting-requested` — `{ documentId, kind: "issue" | "reversal" }`; lo escribe toda
-    emisión y `retryPosting` (clave distinta por intento: `posting:<documentId>:<attempt>`).
-  - `billing.warranty-grant-requested` — por línea con `warrantyPolicy`: `{ documentId, lineId,
-    partyId, sellableId, policyId?, policySnapshot }`; clave `…:<documentId>:<lineId>`.
-  - `billing.inventory-consume-requested` — `{ reference: documentId, items }` para ventas con
-    `delivery: "counter"` y líneas `goods`.
-  - `billing.inventory-inbound-requested` — `{ documentId, reference, items }` para compras con
-    líneas `goods`.
-  - `billing.cost-recorded` — `{ documentId, currency, exchangeRate?, costBaseTotal, lines }`
-    (costo por línea ya repartido) para Valuation.
-  - `billing.fiscal-authorization-requested` — `{ documentId }` para ventas/notas con fiscal
-    requerido.
-- Escritura: las filas de outbox se insertan en la misma UoW que el hecho (D4), con el mismo
-  `company_id` del scope. El host reclama con `FOR UPDATE SKIP LOCKED`, lease, backoff y requeue
-  manual según `docs/outbox-inbox.md`; cada consumidor aplica el efecto + inbox en una UoW (D4).
-- `PostingJob` (`pending | posted | failed`, `attempts`, `lastError?`, `entryId?`) es el registro
-  durable del estado contable; el outbox es el disparador. Reintentar el posteo no duplica asiento:
-  la clave en Contabilidad es `documentId` y `posted` con el mismo `entryId` es replay.
+Compra: conservar neto, impuestos recuperables/no recuperables, componentes de costo (flete, seguro u otros) y su asignación por línea. Evitar contar dos veces cargos que ya forman parte de una línea. El costo informado excluye recuperables y representa solo componentes atribuibles según la política; no se identifica costo de compra con costo de venta ni con toda la deuda al proveedor. Valuation decide valoración y ajustes de recepción/factura. `Money.allocate` para repartos y cuotas dentro de límites del kernel. Límites SQL y transporte exactos; rechazar overflow y cantidades inválidas, no truncar.
 
-### Contabilización y mapeo
+### 5. Ciclos de vida y cambios
 
-- `PostingJob` (uno por documento, `documentId` como id): `kind`, `status`, `attempts`,
-  `lastError?`, `entryId?`, `accountingDate`, `currency`, `exchangeRate?`, `lines: [{ role, side:
-  "debit" | "credit", amount: Money, description, taxCode? }]`.
-- Líneas deterministas desde el documento (DB5/DB7):
-  - Venta: débito `accounts-receivable` por el total; crédito `sales-revenue` por el neto; crédito
-    `output-tax` por cada impuesto (una línea por definición, con `taxCode`).
-  - Nota de crédito: espejo exacto (débito `sales-revenue` y `output-tax`, crédito
-    `accounts-receivable`). Nota de débito: igual que la venta.
-  - Compra: débito `purchase-cost` por `costBase` (una línea de neto y una por componente de costo o
-    impuesto `cost`, con descripción), débito `input-tax` por los impuestos `credit`, crédito
-    `accounts-payable` por el total.
-  - Todo asiento balancea exacto en unidades menores (`Σ débitos = Σ créditos`), invariante testeada.
-- `getPostingDispatch(documentId)` (consulta para el worker del host): `{ entryId: documentId,
-  idempotencyKey: documentId, ledgerId, journalId, accountingDate, description, lines: [{ lineId,
-  accountId, side, amount: MoneyJSON, description? }], rates? }`. Aplica el mapeo por empresa; si
-  falta un rol usado → `AccountingMappingIncompleteError`. El worker aporta `periodId` (períodos de
-  Contabilidad) y llama `createEntryDraft` + `postEntry`; luego `recordPostingSuccess(documentId,
-  entryId)` o `recordPostingFailure(documentId, error)`.
-- `recordPostingSuccess` guarda `entryId` y pasa a `posted`; `recordPostingFailure` incrementa
-  `attempts`, guarda `lastError` y pasa a `failed`. `retryPosting(documentId, { idempotencyKey })`
-  pasa `failed → pending` y encola un `billing.posting-requested` nuevo.
+Estados propuestos (validación de transiciones en dominio; no setters genéricos):
 
-### Idempotencia
+| Entidad/eje | Estados o progreso |
+| --- | --- |
+| Quote | draft, sent, accepted, rejected, expired, cancelled |
+| Sale / Purchase | draft, confirmed, closed, cancelled |
+| Invoice / Note | draft, issued (contenido inmutable); corrección explícita |
+| Facturación | none / partial / complete, derivado por fuentes |
+| Entrega/recepción | pendiente / parcial / completa, derivado de hechos efectivos |
+| Reserva | sin reserva / parcial / completa, desde Inventory |
+| Pago y vencimiento | dimensiones independientes derivadas por Treasury/host |
+| Fiscal | not-required / pending / requesting / authorized / rejected; resultado incierto reconciliable |
+| Contable | pending / posted / failed; reintento durable |
 
-- Según `docs/idempotencia.md`: tabla `billing.idempotency_keys` con PK `(company_id, scope,
-  operation, key)`, `status in_progress | completed`, `operation_id`, `claim_id`,
-  `request_fingerprint` (SHA-256 de JSON canónico sin números flotantes), `result`/`ref`,
-  `expires_at`. Se escribe en la misma UoW que el efecto; el rollback no deja clave.
-- Operaciones y claves: obligatorias en `issueSale` (`issue-sale`), `issueCreditNote`
-  (`issue-credit-note`), `issueDebitNote` (`issue-debit-note`), `registerPurchase`
-  (`register-purchase`); opcionales en `reserveSaleStock` (`reserve-sale-stock`), `releaseSaleStock`
-  y comandos de configuración (series, impuestos, mapeo, cuotas no aplican). `scope` = `companyId`.
-- Replay: misma clave + mismo fingerprint devuelve exactamente el resultado guardado; distinto
-  fingerprint → `IdempotencyKeyConflictError` (código `IDEMPOTENCY_KEY_CONFLICT`); en curso →
-  `IdempotencyInProgressError` (`IDEMPOTENCY_IN_PROGRESS`).
-- Efectos externos en dos fases (posteo contable y solicitud fiscal): identificador estable
-  `operationId = documentId`, reclamo temporal por `claim_id`, reconciliación por `operationId`
-  antes de reintentar; nunca reintento ciego.
+No bloquear toda operación comercial por un fallo posterior fiscal/contable salvo reglas que impidan legalmente la validez de emisión; no confundir estado interno con autorización legal. Los datos fiscales que lleguen después completan metadatos de forma controlada, nunca reescriben importes. Cancelación de draft, liberación de demanda restante o corrección de una operación con efectos requieren comandos distintos según condiciones. No borrar movimientos, facturas ni liquidaciones. El cierre no se deduce de un único estado; cerrar reglas de elegibilidad por fase.
 
-### Errores
+### 6. Fulfillment e Inventory
 
-- Dominio (`BillingError`): `InvalidDocumentTypeError`, `InvalidDocumentStateError` /
-  `IssuedDocumentImmutableError`, `InvalidDocumentLineError`, `InvalidQuantityError`,
-  `InvalidDiscountError`, `InvalidCurrencyError`, `InvalidPartySnapshotError`,
-  `InvalidTaxDefinitionError`, `InvalidRoundingPolicyError`, `InvalidObligationPlanError`,
-  `CreditNoteExceedsBalanceError`, `InvalidDocumentReferenceError`, `InvalidSeriesError`,
-  `InvalidPurchaseVoucherError`, `InvalidCostComponentError`, `InvalidStockQuantityError`,
-  `InvalidFiscalTransitionError`, `InvalidPostingTransitionError`.
-- Aplicación: `DocumentNotFoundError`, `SeriesNotFoundError`, `SeriesInactiveError`,
-  `SeriesExhaustedError`, `TaxDefinitionNotFoundError`, `DuplicatePurchaseVoucherError`,
-  `AccountingMappingIncompleteError`, `AccountingRoleNotFoundError`, `IdempotencyKeyConflictError`,
-  `IdempotencyInProgressError`, `FiscalResultConflictError`, `PostingResultConflictError`,
-  `PostingJobNotFoundError`, `FiscalStateNotApplicableError`.
-- Un concepto, una clase, con fábricas nombradas; sin filtrar datos de otra empresa en el mensaje.
+Reservar demanda de Sale, reduce disponible y no stock físico. Billing registra el compromiso, la entrega o recepción y referencia a operaciones reales; Inventory valida disponibilidad, almacén, lote, cantidad, reserva y ejecuta el movimiento. Lotes explícitos o FIFO cuando no se indica; si lote explícito es insuficiente no sustituir silenciosamente. Confirmar/consumir/liberar con identidad estable de demanda y operación de cumplimiento, no de factura. Entregas parciales descuentan solo lo entregado; recepciones parciales ingresan solo lo recibido. Factura no es movimiento. En mostrador se pueden coordinar confirmación, factura y entrega sin exponer estados intermedios innecesarios; reserva requerida según política acordada. En sesión compartida coordinar UoW y rollback; en bases separadas usar reservas, pasos durables, conciliación y compensaciones (no transacción distribuida ficticia). Registrar fulfillment completado solo tras confirmar el efecto; reintentos de resultado desconocido consultan por identidad estable.
 
-### Consultas
+StockPort (propuesta de capacidades, no firmas): reserve, confirm, consume, release, receive, return y lectura/reconciliación de efectos; revisar contratos realmente existentes de Inventory y acuerdo de cantidades/lotes antes de T5.8/T5.9. Si faltan capacidades no se inventa adaptación ni se modifica otro motor fuera de superficie: acordar el cambio. No duplicar stock de WorkOrder.
 
-- `getDocument(documentId)`, `getDocumentByNumber({ type, seriesId, number })`,
-  `listDocuments({ type?, partyId?, seriesId?, from?, to? }, { after, limit })` con cursor keyset y
-  `hasMore` (patrón de los otros motores), `listObligations(documentId)`,
-  `listObligationsBySource(sourceDocumentId)`, `getPurchaseCost(documentId)`,
-  `getPostingJob(documentId)`, `getPostingDispatch(documentId)`, `getAccountingMapping()`,
-  `listTaxDefinitions()`, `listSeries()`.
-- Toda lectura respeta el `CompanyScope` de la UoW; ids de otra empresa responden "no existe".
+### 7. Devoluciones y notas
 
-### Comandos (superficie pública del core)
+Return físico de venta (entrada) o compra (salida), vinculado a entregas/recepciones y movimientos. Destino validado (disponible, revisión, defectuoso, etc. según Inventory). Nota de crédito reduce el importe; débito aumenta por causa válida. Ambas direcciones, parcial/total, vinculables a devolución, no correspondencia forzada. Descuentos posteriores/errores de servicios pueden corregirse sin stock; devolución previa a factura puede no requerir nota. Control concurrente de cantidad efectivamente entregada/recibida menos devoluciones y de créditos acumulados sobre importes elegibles; debitar exige causa, no se aplica indiscriminadamente tope de crédito. Mantener moneda, contraparte, snapshots y trazabilidad; política del adaptador decide bases/tasas de corrección cuando corresponda. Treasury aplica créditos/reembolsos, Contabilidad registra compensaciones. No alterar documento ni movimiento histórico.
 
-- Ventas: `createSaleDraft`, `updateSaleDraft`, `discardSaleDraft` (solo en `draft`),
-  `reserveSaleStock`, `releaseSaleStock`, `issueSale`, `issueCreditNote`, `issueDebitNote`.
-- Compras: `registerPurchase`.
-- Contabilidad: `setAccountingMapping`, `recordPostingSuccess`, `recordPostingFailure`,
-  `retryPosting`.
-- Fiscal: `markFiscalRequesting`, `recordFiscalAuthorization`, `recordFiscalRejection`.
-- Configuración: `registerTaxDefinition`, `setTaxDefinitionActive`, `registerSeries`,
-  `deactivateSeries`.
-- `issueSale` recibe `delivery: "counter" | "deferred"` (default `deferred`), `dueDate`/`installments`
-  e `idempotencyKey`; si hay `reserveSaleStock` previo, la UoW de emisión confirma esas reservas
-  abiertas por `reference = documentId` (si no existían, las crea y confirma).
+### 8. Obligaciones y Treasury
+
+Al emitir/registrar un comprobante válidamente, persistir las obligaciones correspondientes en misma UoW. Una cuota o muchas, fechas/importe personalizados o proporciones, suman exactamente el importe exigible con Money.allocate; cero y vencimientos especiales requieren regla explícita. Las notas son hechos de corrección económicos propios; no sobrescribir cuotas históricas. No duplicar el crédito sumándolo y restándolo en dos lugares. Treasury puede tener anticipos previos a factura, relaciones N:M de pago/obligación, correcciones imputadas y créditos; maneja saldos a favor, métodos/cajas, reembolso y multimoneda. Saldo y vencimiento son vistas derivadas, reconstruibles. El host ofrece resumen integrado sin almacenar editable el saldo como otra fuente de verdad.
+
+### 9. Warranty
+
+Snapshots de política acordada por línea para producto/servicio, proveedor o cliente; Warranty mantiene políticas, garantías otorgadas, vigencia, reclamos y resoluciones. Hechos relevantes de entrega, recepción, servicio y devolución; inicio determinado por Warranty según política y hecho real, no necesariamente factura. Identidad de garantía por origen y cobertura de cantidad/unidad; ni facturación parcial ni reintento duplican cobertura. Solicitud durable si aplica, host ejecuta resolución explícita mediante los motores correspondientes.
+
+### 10. Contabilidad, Valuation y reconocimiento
+
+Hechos económicos autocontenidos con origen, contraparte, fecha contable, moneda, cotización, neto/impuestos/componentes y clasificación. Rol comercial configurable por empresa a cuenta/ledger/journal opacos; ejemplos accounts-receivable, sales-revenue, output-tax, accounts-payable, purchase-cost, input-tax, no catálogo definitivo. Worker host resuelve período y mapeo, construye solicitud y Contabilidad valida/posta. PostingJob durable por hecho con intento, estado y referencias, no obligar un asiento por documento si política exige otra cardinalidad. Contabilización de facturas, costos de mercancía/servicios, costo de venta y liquidaciones se distingue por hecho y regla de reconocimiento; evitar doble posteo con Valuation/Treasury. Correcciones compensatorias/complementarias. Si falta mapeo o Contabilidad falla, no se altera una factura emitida: error, reconciliación, reintento idempotente. Claves estables por empresa y hecho, no por intento; reintentos conservan identidad y, si ya se despachó, el payload económico.
+
+### 11. Fiscal y numeración
+
+Identidad interna opaca, número comercial, identificación fiscal separables. DocumentSeries por empresa/tipo/serie y otras dimensiones requeridas. Asignación interna en UoW con lock y unique; al rollback sin asignación committed no consumir número si el contrato lo permite, nunca reutilizar indebidamente una identidad ya registrada/autorizada/rechazada. Externa: FiscalPort solicita/consulta por operationId estable, resultado pending/authorized/rejected; completar fiscalNumber y evidencia según adaptador sin duplicar. Timeout es estado desconocido: consultar/reconciliar antes de reintentar. Configuración de series, agotamiento y unicidad por ámbito. Comprobante de compra externo: identidad completa del emisor, tipo/serie/número/fecha y registro interno; unique por empresa y emisor/identificación fiscal completa según contrato.
+
+Uruguay es el primer adaptador previsto; implementación concreta DGI/CFE, reglas de validez, rangos y formatos se verifican con fuentes oficiales en T12/host, no se fijan aquí. Core define contrato y máquina de estados, admite not-required. XML oficial, firma, QR si exigido y certificados son responsabilidad del adaptador; PDF/impresión y distribución del servicio documental/host. Billing almacena referencias y evidencias fiscales, no secretos.
+
+### 12. Outbox, idempotencia y recuperación
+
+Seguir `docs/outbox-inbox.md` e `idempotencia.md` del repo. Transacción que guarda un hecho también persiste los mensajes exigidos, ámbito empresa y resultado idempotente. Mensaje payloadVersion, topic, aggregateId, operationId, idempotencyKey, payload autocontenido con snapshot suficiente y referencia causal; no volver a consultar datos mutables para reconstruir el efecto. Topics propuestos:
+
+| Tema | Disparador / identidad del efecto |
+| --- | --- |
+| billing.sale-confirmed / billing.purchase-confirmed | confirmación por operación |
+| billing.invoice-issued / billing.purchase-invoice-registered | documento emitido/registrado |
+| billing.delivery-completed / billing.goods-received / billing.return-completed | fulfillment confirmado, id de movimiento/operación |
+| billing.inventory-consume-requested / billing.inventory-inbound-requested | solicitud durable de fulfillment cuando la coordinación lo requiera; no por factura |
+| billing.cost-recorded | hecho de costo de compra, desglose y vínculos a recepción/linea |
+| billing.posting-requested | hecho contable estable, dispatch/version controlado |
+| billing.warranty-grant-requested | origen comercial + cobertura efectiva/unidad |
+| billing.fiscal-authorization-requested | id de operación fiscal/documento |
+| billing.credit-note-issued / billing.debit-note-issued | corrección económica por documento |
+
+No emitir dos topics que generen dos efectos iguales; definir consumidor y causación por contrato. Host reclama trabajos con tenant, lease, backoff, SKIP LOCKED, requeue, inbox por consumidor y efecto en una UoW; eventos al menos una vez. Si falla tras aplicar efecto pero antes de confirmar respuesta, reconciliar por id externo estable antes de reenviar. Separar identificador del mensaje/intento de la clave de efecto. Guardar metadata y errores sin secretos. Idempotency keys por company/scope/operation/key, fingerprint canónico sin floats, resultado persistido; replay igual, conflicto si cambia, in-progress controlado; expiración no puede habilitar duplicación de un comprobante/efecto durable. Usar constraints de negocio además de claves.
+
+### 13. API pública CQRS
+
+Comandos explícitos (nombres ilustrativos, ajustar antes de implementar), DTO tipados, errores de concepto con fábricas nombradas, sin HTTP ni CRUD de repositorios. Consultas por puertos de lectura y DTO sin efectos, filtro y cursor keyset estable; acceso ajeno responde como inexistente.
+
+| Módulo | Comandos propuestos | Consultas propuestas |
+| --- | --- | --- |
+| sales | create/update/send/accept/reject/cancelQuote, convertQuote, create/update/confirm/close/cancelSale | getQuote, listQuotes, getSale, listSales |
+| purchases | create/update/confirm/close/cancelPurchase | getPurchase, listPurchases |
+| invoicing | createInvoiceDraft, updateInvoiceDraft, issueInvoice, registerPurchaseInvoice, issueCreditNote, issueDebitNote, registerSeries, registerTaxDefinition, setRoundingPolicy | getInvoice, listInvoices, getByFiscalNumber, getBillingProgress, listSeries, listTaxDefinitions |
+| fulfillment | reserveSaleStock, releaseSaleStock, registerDelivery, registerGoodsReceipt, registerReturn | listDeliveries, listGoodsReceipts, listReturns, getFulfillmentProgress |
+| obligations | generación controlada por emisión/notas; no CRUD de saldo | listObligations, listObligationsBySource |
+| integración | setAccountingMapping, recordPostingSuccess/Failure, retryPosting, markFiscalRequesting, recordFiscalAuthorization/Rejection | getPostingJob, getPostingDispatch, getFiscalStatus, getPurchaseCost |
+
+Validar idempotencia/revision y autorizaciones según caso; comandos de alto impacto no se invocan como setters. Los ejemplos de errores son categorías, no clases aprobadas: concepto no encontrado, estado inválido, cantidad/importe excedido, stock insuficiente, conflicto de revisión/idempotencia, series agotadas, duplicado proveedor, configuración incompleta, resultado externo conflictivo. Exportaciones nombradas, ESM NodeNext, barriles y solo símbolos públicos necesarios. Contexto de empresa se propaga por UoW. Transportes y serialización de bigint/Decimal al DTO del host son explícitos y exactos.
 
 ## Adaptador Postgres
 
-- Schema `billing` en `engines/billing/packages/postgres`. Tablas:
-  - `billing.documents` — PK `(company_id, id)`; `type`, `state`, `currency`, `exchange_rate` (jsonb
-    o columnas `factor`/escala), `party_snapshot jsonb`, `rounding_policy jsonb`, `totals` (importes
-    en `bigint` de unidades menores + moneda), `accounting_date`, `issued_at`, `series_id`,
-    `number`, `source_document_id`, `purchase` (jsonb), `fiscal` (columnas de estado y autorización).
-    Unique parcial `(company_id, type, series_id, number) WHERE number IS NOT NULL`; FK compuesta
-    `(company_id, source_document_id) → documents`; checks de totales ≥ 0 y número > 0.
-  - `billing.document_lines` — PK `(company_id, document_id, line_id)`; `quantity numeric(38,12)`,
-    importes `bigint` de unidades menores, `stock_effect`, `warehouse_id`, `price_list_id`,
-    `price_id`, `warranty_policy jsonb`; FK compuesta al documento.
-  - `billing.document_line_taxes` / `billing.document_taxes` — bases e importes por definición,
-    alícuota `numeric` con la escala del `Decimal`.
-  - `billing.document_obligations` — PK `(company_id, id)`; `document_id`, `source_document_id`,
-    `kind`, `due_date`, `amount_minor bigint`; FK compuesta al documento.
-  - `billing.document_series` — PK `(company_id, id)`; unique `(company_id, type, series_code)`;
-    `next_number`, `max_number`, `active`.
-  - `billing.purchase_reception_counter` — PK `company_id`, `next_number` (lock `FOR UPDATE` en el
-    registro de compra).
-  - `billing.tax_definitions` — PK `(company_id, id)`; unique `(company_id, code)`; `rate numeric`,
-    `purchase_treatment`, `active`.
-  - `billing.accounting_mapping` (PK `company_id`: `ledger_id`, `journal_id`) y
-    `billing.accounting_mapping_accounts` (PK `(company_id, role)`: `account_id`, FK compuesta al
-    header).
-  - `billing.posting_jobs` — PK `(company_id, document_id)`; `status`, `attempts`, `last_error`,
-    `entry_id`, `accounting_date`, `currency`, `exchange_rate`; `billing.posting_job_lines`
-    (`role`, `side`, `amount_minor`, `description`, `tax_code`).
-  - `billing.outbox_message` y `billing.outbox_delivery` según `docs/outbox-inbox.md` (mismas
-    columnas, PK y unique `(company_id, topic, idempotency_key)`; `payload jsonb` con
-    `payloadVersion`).
-  - `billing.idempotency_keys` — PK `(company_id, scope, operation, key)`, fingerprint, status,
-    result/ref, expires_at.
-- Aislamiento: todas las tablas de negocio con `company_id NOT NULL`, PK/unique compuestas y FKs
-  compuestas que incluyen `company_id`; RLS `ENABLE` + `FORCE` con `USING` y `WITH CHECK
-  (company_id = current_setting('app.company_id', true))`; rol de app sin `BYPASSRLS` y no dueño del
-  schema; la UoW fija `set_config('app.company_id', $1, true)` (tx-local) — sin setting, deniega
-  todo. Política del coordinador de outbox `to erp_outbox_coordinator` (`using/with check true`) y
-  lectura de `company_id` desde la fila, como en `docs/outbox-inbox.md`.
-- Locks y transiciones: serie `SELECT ... FOR UPDATE` al numerar; factura origen bloqueada
-  `FOR UPDATE` al emitir NC/ND; contador de recepción bloqueado en compras; transiciones de estado
-  con `UPDATE ... WHERE status = <origen>` y verificación de filas afectadas (carrera perdida →
-  error de transición/conflicto); idempotencia y outbox escritos en la misma UoW.
-- Migraciones: `engines/billing/packages/postgres/migrations/NNNN_nombre.up.sql` (+ `.down.sql`),
-  runner idempotente con advisory lock y `billing.schema_migrations` según `docs/migraciones.md`;
-  baseline desde cero, sin `DROP SCHEMA` y sin `CREATE INDEX CONCURRENTLY` en migraciones.
-- Transacción compartida: `BillingDb.fromSession(session)` construye todos los puertos sobre la
-  sesión del host; `transaction` anidada se une a la abierta (patrón de Inventory, D17). El mismo
-  `PgSession` alimenta el `StockPort` del host: reserva, confirmación, numeración y emisión
-  commitean o hacen rollback juntos.
-- Outbox: claim `FOR UPDATE SKIP LOCKED`, lease renovable, backoff exponencial y requeue manual de
-  `failed` según `docs/outbox-inbox.md`, implementados en este adaptador (primera implementación del
-  outbox, D4).
-- Paridad de contrato y mismos errores observables que el adaptador en memoria; tests de
-  integración contra Postgres real (aislamiento, concurrencia, migraciones).
+Schema `billing` y migraciones incrementales por funcionalidad. Tablas propuestas: quotes/quote_lines, sales/sale_lines, purchases/purchase_lines, invoices/invoice_lines/invoice_line_sources, document_series, tax_definitions/versiones, desglose de impuestos y componentes de costo, payment_obligations, deliveries/delivery_lines, goods_receipts/receipt_lines, returns/return_lines, credit/debit notes (pueden compartir infraestructura documental), accounting_mapping, posting_jobs, fiscal_operations, idempotency_keys, outbox_message/outbox_delivery e inbox según convención transversal. No DDL final aprobado.
 
-## Invariantes
+- Todas las tablas de negocio: company_id obligatorio, PK/unique/FK internas compuestas por empresa, checks de importes/cantidades y estados, restricciones de identidad fiscal. No FKs entre motores. RLS ENABLE + FORCE, USING y WITH CHECK; rol de aplicación no dueño ni BYPASSRLS; ámbito fijado local a la transacción conforme al contrato transversal vigente (no inventar otro nombre de setting); denegar sin ámbito. Rol worker limitado con políticas explícitas, no tenant elegido por cliente.
+- Money minorUnits BIGINT (validar rango contra bigint JS), Decimal exacto NUMERIC con escala validada, identificadores opacos, DATE para fechas contables, TIMESTAMPTZ para instantes; JSONB para snapshots/versionados donde aporte valor, relaciones críticas e importes consultables normalizados. No pérdida de precisión al serializar.
+- Concurrencia optimista por revision para borradores; bloqueo de fila/actualización condicional en transición crítica, serie, saldo facturable, cumplimiento y créditos acumulados; locks de varias fuentes en orden determinista para reducir deadlocks y revalidar límites dentro de la misma UoW. Constraints como última barrera. Índices por company_id, filtros y cursor; medir planes de ejecución con datos reproducibles.
+- Unit of Work sobre una PgSession compartida cuando el host use una base común; sesión anidada se une conforme a patrón vigente. Sin acceso directo a otros schemas para escribir. Despliegues separados coordinan eventos y compensaciones.
+- Migraciones versionadas up/down según docs/migraciones.md, advisory lock y checksum; baseline y upgrades comprobados, sin DROP SCHEMA en producción. No cambios destructivos ni nuevas dependencias sin confirmación.
 
-1. Emitido es inmutable: ninguna operación cambia líneas, importes, partes, moneda, política de
-   redondeo ni fechas de un documento emitido; solo el número/código fiscal puede completarse una
-   vez en numeración `external`.
-2. Totales = suma de partes redondeadas con `@pazos-dev/money`: `total = neto + impuestos +
-   componentes`; nunca `number` para dinero; sin residuo de redondeo oculto.
-3. Numeración única y no reutilizada por `(empresa, tipo, serie)` aun con concurrencia; el número se
-   asigna dentro de la UoW de emisión; un rechazo fiscal no reintegra el número.
-4. NC/ND referencian una factura emitida de la misma empresa y moneda y no exceden
-   `total(factura) + Σ ND − Σ NC`; dos notas concurrentes no se pasan del disponible.
-5. Los ejes comercial, fiscal y contable son independientes: ninguna transición de uno invalida el
-   otro, y un timeout fiscal nunca se lee como rechazo.
-6. Toda operación con clave de idempotencia `(empresa, operación, clave)` y fingerprint canónico:
-   el replay devuelve el mismo resultado; otro fingerprint falla; una UoW fallida no deja clave ni
-   número consumido.
-7. La reserva confirmada y la emisión comparten UoW: si la emisión falla no queda reserva confirmada
-   ni número consumido, y la compensación/`release` es red de seguridad.
-8. El outbox se escribe en la misma UoW que el hecho; cada consumidor es idempotente vía inbox; el
-   reintento de posteo no duplica asiento en Contabilidad (misma clave `documentId`).
-9. Aislamiento por `company_id` con RLS forzado (`ENABLE`+`FORCE`, `USING`+`WITH CHECK`); un id de
-   otra empresa se rechaza también por PK/FKs compuestas.
-10. Compra: `costBase = total − impuestos credit`, la suma del costo repartido por línea es
-    exactamente `costBase`, el comprobante del proveedor es único por `(empresa, proveedor, tipo,
-    serie, número)` y el número interno de recepción es único por empresa.
-11. Todo asiento contable balancea exacto (`Σ débitos = Σ créditos`) y se construye determinísticamente
-    desde el documento congelado.
+## Invariantes y aceptación
 
-## Verificación
+- Aislamiento de empresa en lectura y escritura, incluso con ids iguales, FK y conexiones de pool reutilizadas; denegar ámbito vacío.
+- Factura emitida y condiciones acordadas inmutables; cambios explícitos y auditables; sin sobreescritura por pérdida de revisión.
+- Totales, desgloses, redondeos, reparto de descuentos/tributos/cuotas exactos; rechazar mezcla de monedas no convertida, overflow y cantidades inválidas.
+- No sobrefacturación ni sobreentrega/sobrerrecepción/sobredevolución/sobrecrédito por concurrencia; identidad comercial/fiscal y comprobante proveedor únicos por ámbito.
+- Reserva no modifica existencias; movimiento solo al confirmar cumplimiento; productos/servicios y repuestos previamente consumidos distinguidos. FIFO/lote delegado y trazable.
+- Una ocurrencia de efecto lógico pese a replays, duplicados y resultados desconocidos; no prometer exactamente una vez de transporte. Rollback local íntegro, outbox durable, recuperación explícita fuera de transacción.
+- Obligaciones y correcciones trazables, sin saldo editable duplicado; pagos/cobros de Treasury no cambian factura histórica.
+- Cada hecho contable tiene identidad y no duplica asiento; garantías no se duplican por facturación parcial; fiscal timeout no equivale a rechazo.
 
-- **Dominio**: matriz de redondeo (3 modos × 2 momentos) con vectores calculados a mano; totales,
-  descuentos por importe y por tasa, cantidades fraccionarias; inmutabilidad del emitido; validación
-  de series/notas/obligaciones; errores nombrados por caso límite.
-- **Numeración**: emisión concurrente sobre la misma serie → números distintos, secuenciales y sin
-  huecos; rollback no consume número; serie agotada; rechazo fiscal no reutiliza número.
-- **Ventas**: `issueSale` idempotente (mismo resultado en replay, conflicto con otro fingerprint);
-  fallo del `StockPort` hace rollback de número, reserva y outbox; emisión con reserva previa
-  confirma; `counter` encola consumo y `deferred` no; garantía encola por línea con política.
-- **Compras**: número de recepción único bajo concurrencia; comprobante de proveedor duplicado
-  rechazado; reparto de componentes suma exacto; `costBase` y líneas del asiento balancean;
-  `getPurchaseCost` coincide con el documento.
-- **Notas**: NC parcial hasta el disponible y exceso rechazado; concurrencia de dos NC respeta el
-  disponible; ND sin techo; asiento compensatorio y `kind` de obligación correctos.
-- **Contabilización**: replay de `recordPostingSuccess` no duplica; `failed → pending` reintenta con
-  la misma clave; `getPostingDispatch` con mapeo incompleto falla con error nombrado; líneas por rol
-  y `taxCode` correctas.
-- **Fiscal**: `pending → requesting → authorized`; `rejected` explícito; timeout deja `requesting` y
-  `query` reconcilia; transición inválida y resultado conflictivo rechazados.
-- **Outbox**: mensajes escritos en la misma UoW; claim con lease, backoff y requeue en Postgres;
-  consumidor repetido no duplica (inbox); payload autocontenido con `payloadVersion: 1`.
-- **Postgres**: RLS aislamiento entre empresas (lecturas y escrituras), app role sin `BYPASSRLS`,
-  migraciones desde cero / upgrade / checksum / idempotencia y down, paridad con memoria, locks de
-  serie y de factura origen bajo concurrencia; suite real contra Postgres.
-- **Gates**: `pnpm check`, `pnpm lint`, `pnpm format:check` verdes antes de cada cierre de task.
+## Verificación y metodología (DB28)
+
+**Pragmatic engineering obligatorio** antes de diseñar/codificar/refactorizar/revisar: inspección de concepto, reglas, errores, barrel, pruebas y referencias de la skill. Solución completa mínima; cada abstracción justifica una responsabilidad. TypeScript estricto, ESM NodeNext, exportaciones nombradas, entidades inmutables, puertos en application, errores por concepto según estándar, comentarios solo para motivos no obvios. No mocks: fakes funcionales y pruebas a través de API pública; PostgreSQL real, no emulación para RLS/locks. No dependencia, cambio de contrato/esquema/capa no previsto sin permiso. TDD RED/GREEN/REFACTOR, nunca debilitar pruebas. Leer checklist y verificar diff antes de cerrar.
+
+- Unitarias y propiedades: matriz de RoundingMode × per-line/per-tax, impuestos inclusivos/exclusivos, descuentos, conversiones y distribuciones, estados, etiquetas fiscales, error y límites con ejemplos calculados independientemente; no usar el algoritmo bajo prueba como oráculo.
+- Aplicación/contratos: snapshots al confirmar/emitir, conversión Quote, casos independientes, factura parcial/consolidada, cuotas, notas, trazabilidad; fakes externos funcionales, resultados inciertos y efectos idempotentes.
+- PostgreSQL real: RLS con rol de app, FK cross-tenant, rollback, revisión optimista, locks y contención real sobre fuentes múltiples, series, fulfillment, crédito e idempotencia; migraciones baseline/upgrade/down según contrato, pool reutilizado, índices y paginación.
+- Flujos de aceptación: venta mostrador, pedido/entregas diferidas, compra con recepción parcial, servicio y reparación ya consumida, crédito sin devolución, devolución parcial con nota, cuotas y pago por contrato, fallos de fiscal/Contabilidad/Warranty; comprobar que no se duplican efectos. Si un motor todavía no existe, declarar qué se valida solo por contrato y qué queda para integración real con su tarea propia (sin bloquear con dependencia circular).
+- Benchmarks reproducibles con seed, dataset, hardware/entorno, configuración SQL, warmup/carga, concurrencia, errores/conflictos, p50/p95/p99, ops/s, memoria y contención. Medir cálculo por número de líneas, comandos críticos, emisión/series, listados, outbox e idempotencia. Baseline antes de fijar metas, sin sacrificar seguridad/durabilidad para ganar latencia.
+- Gates por tarea, desde raíz: pnpm check, pnpm lint, pnpm format:check y suites específicas (build antes si las pruebas importan dist). Registrar qué se corrió y qué quedó sin verificar; no mostrar PASS sin evidencia.
 
 ## Tasks
 
-- **T5.1** · S1, S5 · worker · `feat(billing): scaffold billing engine packages` — `AGENTS.md`,
-  `README.md`, `packages/core` y `packages/postgres`, tsconfigs, barriles, `@pazos-dev/money` como
-  dependencia del core y `tests/public-api.test.mjs`. Cierre: estructura en `pnpm-workspace` sin
-  tocar otros motores, gates verdes y test de API pública pasando.
-- **T5.2** · S5 · worker · `feat(billing): add document, line and tax domain` — documento, líneas,
-  `PartySnapshot` y snapshots congelados, estados `draft | issued` con inmutabilidad,
-  `TaxDefinition` con `purchaseTreatment`, `RoundingPolicy` (modo + momento) congelada, cálculo de
-  totales con la matriz de redondeo, `PaymentObligation`/cuotas, errores nombrados y tests de
-  límites, matriz e inmutabilidad.
-- **T5.3** · S5 · worker · `feat(billing): add sale numbering and credit/debit notes` —
-  `DocumentSeries` por tipo y `seriesCode` con asignación bajo lock, agotamiento y no reutilización
-  (incluido rechazo), NC/ND contra crédito disponible con validación concurrente, obligaciones de
-  notas y tests de límites y concurrencia.
-- **T5.4** · S6 · worker · `feat(billing): add sale draft, reservation and issue use cases` —
-  `createSaleDraft`/`updateSaleDraft`/`discardSaleDraft`, `reserveSaleStock`/`releaseSaleStock`,
-  `issueSale` con `StockPort` en la misma UoW, idempotencia obligatoria, replay, outbox de
-  `posting-requested`/`warranty-grant-requested`/`inventory-consume-requested` y tests de fallo de
-  emisión, rollback y replay.
-- **T5.5** · S5 · worker · `feat(billing): add purchase use cases and cost components` — factura de
-  compra con número de proveedor único, número interno de recepción, `purchaseTreatment`
-  (`credit | cost`), componentes de costo con reparto por línea, `getPurchaseCost`, outbox de
-  `inventory-inbound-requested`/`posting-requested`/`cost-recorded` y tests.
-- **T5.6** · S9, S10 · worker · `feat(billing): add posting jobs and accounting mapping` — jobs de
-  posteo `pending/posted/failed` con `attempts`/`lastError`/`entryId`, mapeo por empresa por rol,
-  líneas deterministas y balanceadas, `getPostingDispatch`, claim/replay idempotente,
-  `retryPosting` desde outbox y tests de reintento sin duplicado.
-- **T5.7** · S6 · worker · `feat(billing): add fiscal port and emission state machine` — interfaz
-  `FiscalPort`, estados `pending/requesting/authorized/rejected`, `markFiscalRequesting`,
-  `recordFiscalAuthorization`/`recordFiscalRejection`, outbox de solicitud, reconciliación por
-  consulta tras timeout, numeración `external` opcional y doble de pruebas.
-- **T5.8** · S6 · worker · `feat(billing): persist billing in postgres with rls and locks` — schema
-  `billing`, migraciones y runner, RLS forzado, locks de series/factura origen/contador de
-  recepción, outbox e idempotencia, transacción compartida vía `fromSession`, tests de integración,
-  concurrencia de numeración y notas y paridad.
-- **T5.9** · S1, S5 · worker · `docs(billing): document sales, purchases, posting and fiscal contracts`
-  — README con modelo, puertos (`StockPort`, `FiscalPort`), errores, esquema, outbox y contratos con
-  el host, Inventory, Contabilidad, Warranty y Valuation; verificación final de gates.
+Orden incremental. Cada tarea incorpora dominio/aplicación/infraestructura y pruebas donde aplique; no dejar todos los adaptadores para el final. Dependencias explícitas; se conserva el prefijo T5 y se reemplaza la antigua lista T5.1–T5.9, que no había comenzado. T5.1 solo después de revisión final del plan. No empezar una task con abiertos bloqueantes sin resolver.
+
+- **T5.1** · `feat(billing): scaffold packages and pragmatic engineering` · depende de: — · Paquetes core/postgres, AGENTS.md, skill pragmatic-engineering adaptada a Billing, README, exports, compilación y API pública mínima. Verificar AGENTS, estándar, workspace y test de importación.
+
+- **T5.2** · `feat(billing): establish tenant transactions and durable commands` · depende de: T5.1 · Puertos de UoW, ámbito empresa/actor, adaptador y migraciones base, RLS, idempotencia y Outbox/Inbox conforme a contratos transversales. Tests reales de rollback, replay, claves en conflicto y pool multitenant.
+
+- **T5.3** · `feat(billing): implement exact commercial calculations` · depende de: T5.2 · Líneas tipadas, Money/Decimal, precios/snapshots, descuentos por línea/globales, impuestos inclusivos/exclusivos, monedas y redondeo; configuración de tasas y políticas con su adaptador. Vectores, propiedades y reparto exacto.
+
+- **T5.4** · `feat(billing): implement quotes and independent sales` · depende de: T5.3 · Quote y Sale con líneas propias, conversiones y venta directa, estados y confirmación, edición optimista, permisos de precio, persistencia y CQRS. Tests de snapshots, vencimiento y no duplicar conversión.
+
+- **T5.5** · `feat(billing): implement independent purchases` · depende de: T5.3, T5.4 · Purchase y PurchaseLine, pedido integrado, precios negociados, desglose de costos, confirmación y consultas; sin entradas físicas automáticas. Tests de compras y estados independientes.
+
+- **T5.6** · `feat(billing): implement invoice sources and series` · depende de: T5.4, T5.5 · Invoice y líneas de origen N:M, facturación parcial/consolidada, límites y locks, series locales/externas, unicidad de comprobante de proveedor. Borradores; emisión pública se habilita con obligaciones en T5.7. Tests de numeración concurrente y allocations.
+
+- **T5.7** · `feat(billing): issue invoices and payment obligations` · depende de: T5.6 · Emisión/registro inmutable con obligaciones por cobrar/pagar, cuotas, fechas y outbox; interoperabilidad con Treasury por ids opacos. Tests de atomicidad, importes exactos y replay; política de reserva de bienes se integra en T5.8 antes de habilitar venta de mercancía en el host.
+
+- **T5.8** · `feat(billing): integrate reservations and deliveries` · depende de: T5.4, T5.7 · StockPort, reservas por demanda, Delivery y entregas parciales, almacén/lote o FIFO, consumo y liberación, venta de mostrador coordinada, protección de repuestos ya consumidos. Tests con contratos reales de Inventory, rollback y concurrencia.
+
+- **T5.9** · `feat(billing): implement goods receipts and cost dispatch` · depende de: T5.5, T5.7, T5.8 · GoodsReceipt y recepciones parciales con entrada efectiva, trazabilidad a compras/facturas/lotes; captura y asignación de componentes de costo y hechos para Valuation, sin duplicar valoraciones. Tests de sobrerrecepción, reintentos y reconciliación.
+
+- **T5.10** · `feat(billing): implement returns and economic corrections` · depende de: T5.7, T5.8, T5.9 · Return y notas de crédito/débito de venta y compra, vínculos por línea, cantidades/importe acumulados, correcciones de obligaciones y hechos compensatorios. Tests de parcialidad, concurrencia y no producir stock por una nota.
+
+- **T5.11** · `feat(billing): integrate durable accounting dispatch` · depende de: T5.7, T5.9, T5.10 · Mapeo por empresa, PostingJob, hechos, errores, reintentos y referencias a asientos; contrato con host/Contabilidad y coordinación con Valuation/Treasury. Tests de balance bajo política definida y reconciliación de respuesta perdida.
+
+- **T5.12** · `feat(billing): integrate fiscal authorization and reconciliation` · depende de: T5.6, T5.7, T5.10 · FiscalPort, series externas, estados independientes, evidencia y outbox; fakes funcionales y pruebas de timeout/consulta/replay/rechazo, sin DGI real dentro de Billing.
+
+- **T5.13** · `feat(billing): integrate warranty grant requests` · depende de: T5.8, T5.9, T5.10 · Snapshots y hechos de entrega, recepción, servicio y devolución por cobertura; contrato durable con Warranty, sin duplicar garantías por factura parcial. Tests con fakes funcionales y contratos.
+
+- **T5.14** · `test(billing): verify end-to-end contracts and concurrency` · depende de: T5.1–T5.13 · Flujos completos de mostrador, entrega diferida, compras, crédito, servicios y fallos; suites PostgreSQL/RLS, migraciones, concurrencia y seguridad. Integraciones aún no disponibles se verifican por contrato y quedan declaradas.
+
+- **T5.15** · `perf(billing): add reproducible engine benchmarks` · depende de: T5.14 · Benchmarks core/adapter, latencias, throughput y contención con perfiles y semillas reproducibles; informar entorno, carga y errores sin umbrales inventados.
+
+- **T5.16** · `docs(billing): document public contracts and release readiness` · depende de: T5.14, T5.15 · README, ejemplos, contratos, schema, operaciones y errores, runbook de outbox y reconciliación; evidencia de gates, aceptación y checklist final. No declarar integración externa real si solo se probó contrato.
 
 ## Fuera de alcance
 
-Catálogo, stock físico (Inventory), cuentas contables reales (solo referencias del mapeo),
-Tesorería (cobros, pagos, imputaciones, conciliación) y el saldo derivado, entidades de garantía
-(solo se encola el hecho), PDF/documentos (servicio transversal), planes y suscripciones SaaS,
-medios de pago, declaraciones juradas y libros, determinación de impuestos por país (se configura),
-devoluciones de compra y notas sobre compras, remitos/pedidos (Orders/Deliveries, D6/D15) y el
-adaptador fiscal real del país (T12/host).
+Catálogo y sus precios maestros; stock físico (Inventory); pagos/medios de pago/bancos/conciliación y financiación avanzada (Treasury u otro motor); plan de cuentas, libros y asientos reales (Contabilidad); valoración y costo de ventas (Valuation); entidades de garantías y reclamos (Warranty); detalle de reparaciones (Work Orders); logística avanzada/RMA; workflow configurable; reglas fiscales nacionales, declaraciones, firma/credenciales y adaptador real (T12/host); PDF/almacenamiento documental; suscripciones SaaS y entitlements.
+
+Presupuestos, pedidos integrados, facturación parcial/consolidada, entregas/recepciones, devoluciones y notas de compra/venta **sí forman parte** de T5. Las integraciones con motores aún no construidos son contratos y hechos durables, no sus implementaciones internas.
 
 ## Abiertos
 
-Ninguno bloqueante para T5.1–T5.3. Los siete abiertos previos quedaron redactados como propuestas
-DB1–DB7 en `## Decisiones de diseño`; el dueño las confirma o corrige en la revisión de esta PR y,
-si cambia alguna, se actualiza este documento antes de la task afectada: DB1/DB2/DB3 → T5.2–T5.4 y
-T5.7; DB4 → T5.2/T5.4; DB5 → T5.6; DB6 → T5.2; DB7 → T5.5.
+Las 18 decisiones de arquitectura están cerradas. Este listado mantiene explícitos los detalles que el dueño aún no aprobó; no se usan valores provisionales como reglas definitivas. Antes de cada task afectada, acordar, anotar y añadir vectores de aceptación; no abrir código hasta revisar esta consolidación.
+
+| Ref | Por cerrar | Antes de |
+| --- | --- | --- |
+| A1 | Leer skill de origen antes de T5.1 y adaptar durante esa tarea; composición/convenciones transversales, contrato tenant, límites de Money/Decimal, API y DDL inicial UoW/outbox antes de T5.2 | T5.1–T5.2 |
+| A2 | Secuencia de bruto, descuentos, impuestos inclusivos/exclusivos, compuestos, retenciones y base fiscal; política defaults HALF_UP/per-line, acumulación, tie-break de repartos, precisión y límites | T5.3 |
+| A3 | Quote revisiones/vencimiento, cotizaciones proveedor, cardinalidad y conversión; permisos de override y cambios posteriores a confirmación, cierre/cancelación | T5.4–T5.5 |
+| A4 | Distribución de importes/descuentos/impuestos en facturación parcial, compatibilidad fiscal de consolidación, identidad emisor y series, rangos internos; cuándo se exige reserva según operación | T5.6–T5.8 |
+| A5 | Fecha contable por defecto, cuotas cero/fechas, reprogramaciones, efectos de notas, asignación a cuotas y contratos Treasury | T5.7/T5.10 |
+| A6 | Contratos reales Inventory (lotes/reserva/consumo parcial), pedidos sin stock/backorder, TTL, reservas y fronteras UoW, entrega/recepción y costo posterior; estados de cumplimiento | T5.8–T5.9 |
+| A7 | Límite acreditable, refacturación tras NC, causas/documentos de corrección y devoluciones a proveedor; tratamiento histórico y fiscal | T5.10 |
+| A8 | Reconocimiento contable, roles/mapeos, cuentas y contrapartidas, costo recuperable/no recuperable, efectos Valuation/Treasury, cardinalidad de asientos y protocolo de retry | T5.11 |
+| A9 | Contrato FiscalPort, evidencia, numeración externa y validez por política; requisitos oficiales de Uruguay solo en adaptador T12 | T5.12 |
+| A10 | Garantías por cantidad/unidad, identidad, inicio, extensión/reemplazo, devolución y contratos de Warranty | T5.13 |
+| A11 | DTO, métodos, errores, filtros, DDL, índices, módulos y nombres definitivos por slice; contratos externos aún pendientes deben quedar identificados | Cada task |
+| A12 | Dataset y métricas baseline y requisitos no funcionales medibles, reportar resultados reales | T5.15 |
+
+### Correspondencia con el borrador previo
+
+DB1 y DB2 → DB25 (país y series, sin rangos fiscales hardcodeados); DB3 → DB17/DB18; DB4 → DB22; DB5 → DB24; DB6 → DB15/DB16/DB17/DB25 (snapshot neutral); DB7 → DB17/DB24 (costos); DB8 → DB19/DB25; DB9 → DB20 (movimiento por cumplimiento independiente); DB10 → DB20/DB23/DB24/DB25/DB26/DB27 (mensajes por hecho). D5 del maestro aplica reserva/confirmación coordinada cuando corresponde, no liga absolutamente facturación y consumo ni exige una transacción distribuida. El modelo activo de este documento prevalece frente a los ejemplos y alternativas anteriores. El historial Git conserva todo el borrador original.
 
 ## Log
 
@@ -680,3 +396,5 @@ T5.7; DB4 → T5.2/T5.4; DB5 → T5.6; DB6 → T5.2; DB7 → T5.5.
 - **L18** — Paso 16 de revisión (2026-12-21): el dueño eligió B, persistencia modular multiempresa, Core independiente, adaptador PostgreSQL, schema propio por motor, despliegue compartido o independiente, tablas por responsabilidad, company_id obligatorio, relaciones compuestas, RLS, concurrencia optimista y bloqueos puntuales, Unit of Work, idempotencia, Outbox y migraciones SQL. Se registra DB26 y se continúa con API pública, CQRS y contratos del host (paso 17).
 
 - **L19** — Paso 17 de revisión (2026-12-21): el dueño eligió B, API modular con CQRS, comandos explícitos, consultas optimizadas, DTO tipados, inyección de dependencias, contratos públicos, contexto multiempresa, errores tipados, filtros y paginación, integración mediante puertos, snapshots y eventos e independencia de HTTP y frameworks. Se registra DB27 y se continúa con estrategia de implementación, pruebas, benchmarks y aceptación (paso 18).
+
+- **L20** — Paso 18 de revisión (2026-12-21): el dueño eligió B, desarrollo incremental por funcionalidades, fundamentos compartidos, Clean Architecture y CQRS, TDD, persistencia progresiva, pruebas con PostgreSQL real, aislamiento, concurrencia, idempotencia, benchmarks reproducibles y un commit verificado por tarea. Se registra DB28 y se consolida el modelo, los abiertos, el roadmap y la verificación; se añade el uso obligatorio de pragmatic-engineering por petición expresa. No se inicia implementación.
