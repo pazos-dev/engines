@@ -188,6 +188,8 @@ corrige en la revisión de la PR; ninguna bloquea T5.1 (scaffold) ni las partes 
 
 - **DB12 · Modelo comercial — opción B (aprobada en el paso 2).** `Sale` y `Purchase` serán entidades comerciales independientes, con líneas propias (`SaleLine`, `PurchaseLine`) y reglas de negocio diferenciadas. Comparten objetos de valor y cálculos cuando representen exactamente la misma semántica (dinero, cantidad, descuentos, impuestos y moneda); no una entidad genérica `CommercialOperation` ni una jerarquía que obligue a compartir invariantes. Venta/compra, comprobante fiscal, cumplimiento físico y liquidación son hechos diferenciados y no se confunden en un único agregado. Las referencias con facturas, presupuestos, pedidos, entregas y recepciones, sus cardinalidades, campos y estados se concretarán en los pasos siguientes. La decisión amplía y prevalece sobre el modelo provisional centrado únicamente en `Document`; no supone aún implementación ni aprobación de los demás detalles del plan.
 
+- **DB13 · Presupuestos y pedidos — opción B (aprobada en el paso 3).** El presupuesto (`Quote`) es una propuesta comercial independiente, separada de la operación, con identidad e historial propios. Su aceptación puede originar una `Sale`; una venta directa no requiere presupuesto. El pedido de venta o compra es el compromiso de una `Sale` o `Purchase` confirmada, no un agregado `SalesOrder`/`PurchaseOrder` redundante que duplique líneas y cantidades. Se podrá generar un documento de pedido asociado a la operación. Las facturas, entregas y recepciones se gestionan independientemente y admiten cumplimiento parcial; no se duplican por confirmar el pedido. Se conserva la propuesta original al convertirla; las variantes, revisiones, aceptación, vencimiento y alcance de cotizaciones de proveedores, así como los estados definitivos, cardinalidades y reglas de conversión, se detallarán en los próximos pasos. No se autoriza aún implementar código.
+
 ## Modelo y contratos
 
 ### Identidad, tenant y valores
@@ -620,3 +622,5 @@ T5.7; DB4 → T5.2/T5.4; DB5 → T5.6; DB6 → T5.2; DB7 → T5.5.
 - **L3** — Paso 1 de revisión: el dueño eligió explícitamente la opción C, motor comercial modular. Se registra DB11; las siguientes decisiones se revisan de a una, sin implementación.
 
 - **L4** — Paso 2 de revisión: el dueño eligió B, entidades `Sale` y `Purchase` independientes con valores y cálculos compartidos. Se registra DB12, sin implementar código.
+
+- **L5** — Paso 3 de revisión: el dueño eligió B, presupuesto independiente y pedido integrado en Sale o Purchase. Se registra DB13; se continúa con documentos y facturación sin implementación.
