@@ -5,6 +5,7 @@ export function toPaymentObligationDto(obligation: PaymentObligation): PaymentOb
   return Object.freeze({
     id: obligation.id,
     invoiceId: obligation.invoiceId,
+    noteId: obligation.noteId,
     direction: obligation.direction,
     partyId: obligation.partyId,
     currency: obligation.currency,

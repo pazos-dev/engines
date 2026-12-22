@@ -1,7 +1,12 @@
 import { DocumentSeriesError } from "./document-series-error.js";
 
 export type DocumentType =
-  "sale-invoice" | "sale-credit-note" | "sale-debit-note" | "purchase-invoice";
+  | "sale-invoice"
+  | "sale-credit-note"
+  | "sale-debit-note"
+  | "purchase-invoice"
+  | "purchase-credit-note"
+  | "purchase-debit-note";
 export type DocumentSeriesNumbering = "internal" | "external";
 
 export const DEFAULT_SERIES_RANGE_FROM = 1;
@@ -12,6 +17,8 @@ const DOCUMENT_TYPES: readonly DocumentType[] = [
   "sale-credit-note",
   "sale-debit-note",
   "purchase-invoice",
+  "purchase-credit-note",
+  "purchase-debit-note",
 ];
 
 export interface DocumentSeriesProps {

@@ -1,5 +1,5 @@
 import { ObligationError } from "../../domain/index.js";
-import type { ObligationDirection } from "../../domain/index.js";
+import type { ObligationDirection, ObligationKind } from "../../domain/index.js";
 import { PaginationRules } from "../shared/pagination/rules.js";
 import type { KeysetPage } from "../shared/pagination/page.js";
 import type { ListObligationsQuery, PaymentObligationDto } from "./dto.js";
@@ -37,14 +37,22 @@ export class ObligationQueries {
   }
 }
 
+const KINDS: readonly ObligationKind[] = ["invoice", "credit-note", "debit-note"];
+
 function obligationFilter(query: ListObligationsQuery): ObligationFilter {
   const invoiceId = query.invoiceId === undefined ? null : requireInvoiceId(query.invoiceId);
+  const noteId = query.noteId === undefined ? null : requireNoteId(query.noteId);
   const direction = query.direction;
   if (direction !== undefined && direction !== "receivable" && direction !== "payable") {
     throw ObligationError.invalidDirection(direction);
   }
+  if (query.kind !== undefined && !KINDS.includes(query.kind)) {
+    throw ObligationError.invalidKind(query.kind);
+  }
   return {
     ...(invoiceId === null ? {} : { invoiceId }),
+    ...(noteId === null ? {} : { noteId }),
+    ...(query.kind === undefined ? {} : { kind: query.kind }),
     ...(direction === undefined ? {} : { direction: direction as ObligationDirection }),
   };
 }
@@ -52,6 +60,13 @@ function obligationFilter(query: ListObligationsQuery): ObligationFilter {
 function requireInvoiceId(value: unknown): string {
   if (typeof value !== "string" || value.trim() === "") {
     throw ObligationError.invalidInvoiceId();
+  }
+  return value.trim();
+}
+
+function requireNoteId(value: unknown): string {
+  if (typeof value !== "string" || value.trim() === "") {
+    throw ObligationError.invalidNoteId();
   }
   return value.trim();
 }

@@ -14,7 +14,8 @@ import { decodeCurrency } from "../sales/document-codec.js";
 
 interface ObligationRow {
   readonly id: string;
-  readonly invoice_id: string;
+  readonly invoice_id: string | null;
+  readonly note_id: string | null;
   readonly direction: string;
   readonly party_id: string;
   readonly currency_code: string;
@@ -25,8 +26,8 @@ interface ObligationRow {
   readonly sequence: number;
 }
 
-const OBLIGATION_COLUMNS = `id, invoice_id, direction, party_id, currency_code, currency_scale,
-  amount_minor::text as amount_minor, due_date::text as due_date, kind, sequence`;
+const OBLIGATION_COLUMNS = `id, invoice_id, note_id, direction, party_id, currency_code,
+  currency_scale, amount_minor::text as amount_minor, due_date::text as due_date, kind, sequence`;
 
 /** Repositorio Postgres de obligaciones de pago inmutables creadas al emitir comprobantes. */
 export class PgObligationStore implements ObligationReader, ObligationWriter {
@@ -41,13 +42,14 @@ export class PgObligationStore implements ObligationReader, ObligationWriter {
     for (const obligation of obligations) {
       await this.#session.query(
         `insert into billing.payment_obligations
-           (company_id, id, invoice_id, direction, party_id, currency_code, currency_scale,
-            amount_minor, due_date, kind, sequence)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9::date, $10, $11)`,
+           (company_id, id, invoice_id, note_id, direction, party_id, currency_code,
+            currency_scale, amount_minor, due_date, kind, sequence)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::date, $11, $12)`,
         [
           scope.companyId,
           obligation.id,
           obligation.invoiceId,
+          obligation.noteId,
           obligation.direction,
           obligation.partyId,
           obligation.currency.code,
@@ -88,6 +90,14 @@ export class PgObligationStore implements ObligationReader, ObligationWriter {
       values.push(filter.invoiceId);
       conditions.push(`invoice_id = $${values.length}`);
     }
+    if (filter.noteId !== undefined) {
+      values.push(filter.noteId);
+      conditions.push(`note_id = $${values.length}`);
+    }
+    if (filter.kind !== undefined) {
+      values.push(filter.kind);
+      conditions.push(`kind = $${values.length}`);
+    }
     if (filter.direction !== undefined) {
       values.push(filter.direction);
       conditions.push(`direction = $${values.length}`);
@@ -112,7 +122,7 @@ function mapObligation(row: ObligationRow): PaymentObligationEntity {
       "unsupported direction",
     );
   }
-  if (row.kind !== "invoice") {
+  if (row.kind !== "invoice" && row.kind !== "credit-note" && row.kind !== "debit-note") {
     throw BillingPostgresError.invalidStoredValue("payment_obligations.kind", "unsupported kind");
   }
   const currency = decodeCurrency(row.currency_code, row.currency_scale);
@@ -120,6 +130,7 @@ function mapObligation(row: ObligationRow): PaymentObligationEntity {
   return new PaymentObligation({
     id: row.id,
     invoiceId: row.invoice_id,
+    noteId: row.note_id,
     direction: row.direction,
     partyId: row.party_id,
     amount,

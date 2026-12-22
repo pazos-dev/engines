@@ -3,9 +3,10 @@ import type {
   DeliveryLine,
   GoodsReceipt,
   GoodsReceiptLine,
+  Return,
+  ReturnLine,
 } from "../../domain/fulfillment/index.js";
-import type { GoodsReceiptDto } from "./dto.js";
-import type { DeliveryDto } from "./dto.js";
+import type { DeliveryDto, GoodsReceiptDto, ReturnDto } from "./dto.js";
 
 export function toDeliveryDto(delivery: Delivery): DeliveryDto {
   return Object.freeze({
@@ -133,6 +134,86 @@ function sameGoodsReceiptLine(left: GoodsReceiptLine, right: GoodsReceiptLine): 
   if (
     left.purchaseLineId !== right.purchaseLineId ||
     left.warehouseId !== right.warehouseId ||
+    !left.quantity.equals(right.quantity)
+  ) {
+    return false;
+  }
+  if (left.lots === null || right.lots === null) {
+    return left.lots === right.lots;
+  }
+  if (left.lots.length !== right.lots.length) return false;
+  const leftLots = [...left.lots].toSorted((a, b) =>
+    a.lotId < b.lotId ? -1 : a.lotId > b.lotId ? 1 : 0,
+  );
+  const rightLots = [...right.lots].toSorted((a, b) =>
+    a.lotId < b.lotId ? -1 : a.lotId > b.lotId ? 1 : 0,
+  );
+  return leftLots.every((lot, index) => {
+    const other = rightLots[index];
+    return other !== undefined && lot.lotId === other.lotId && lot.quantity.equals(other.quantity);
+  });
+}
+
+export function toReturnDto(entry: Return): ReturnDto {
+  return Object.freeze({
+    id: entry.id,
+    direction: entry.direction,
+    saleId: entry.saleId,
+    purchaseId: entry.purchaseId,
+    reason: entry.reason,
+    actorId: entry.actorId,
+    occurredAt: entry.occurredAt === null ? null : new Date(entry.occurredAt.getTime()),
+    lines: Object.freeze(
+      entry.lines.map((line) =>
+        Object.freeze({
+          sourceLineId: line.sourceLineId,
+          quantity: line.quantity,
+          warehouseId: line.warehouseId,
+          lots:
+            line.lots === null
+              ? null
+              : Object.freeze(
+                  line.lots.map((lot) =>
+                    Object.freeze({ lotId: lot.lotId, quantity: lot.quantity }),
+                  ),
+                ),
+          destination: line.destination,
+        }),
+      ),
+    ),
+  });
+}
+
+export function sameReturnContent(left: Return, right: Return): boolean {
+  if (
+    left.id !== right.id ||
+    left.direction !== right.direction ||
+    left.saleId !== right.saleId ||
+    left.purchaseId !== right.purchaseId ||
+    left.reason !== right.reason ||
+    left.actorId !== right.actorId ||
+    !sameOccurredAt(left.occurredAt, right.occurredAt) ||
+    left.lines.length !== right.lines.length
+  ) {
+    return false;
+  }
+  const leftLines = [...left.lines].toSorted((a, b) =>
+    a.sourceLineId < b.sourceLineId ? -1 : a.sourceLineId > b.sourceLineId ? 1 : 0,
+  );
+  const rightLines = [...right.lines].toSorted((a, b) =>
+    a.sourceLineId < b.sourceLineId ? -1 : a.sourceLineId > b.sourceLineId ? 1 : 0,
+  );
+  return leftLines.every((line, index) => {
+    const other = rightLines[index];
+    return other !== undefined && sameReturnLine(line, other);
+  });
+}
+
+function sameReturnLine(left: ReturnLine, right: ReturnLine): boolean {
+  if (
+    left.sourceLineId !== right.sourceLineId ||
+    left.warehouseId !== right.warehouseId ||
+    left.destination !== right.destination ||
     !left.quantity.equals(right.quantity)
   ) {
     return false;

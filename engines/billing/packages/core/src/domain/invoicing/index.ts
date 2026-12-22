@@ -11,6 +11,24 @@ export type {
 } from "./document-series.js";
 export { RoundingPolicySettingError, TaxDefinitionError } from "./errors.js";
 export { InvoiceError } from "./invoice-errors.js";
+export { NoteError } from "./note-errors.js";
+export {
+  CreditNote,
+  DebitNote,
+  type Note,
+  type NoteKind,
+  type NoteProps,
+  type NoteStatus,
+  type NoteTotals,
+} from "./note.js";
+export { NoteLine } from "./note-line.js";
+export type { NoteLineProps } from "./note-line.js";
+export { NoteAllocator } from "./note-allocation.js";
+export type {
+  NoteAllocationInput,
+  NoteAllocationResult,
+  NoteCreditState,
+} from "./note-allocation.js";
 export {
   Invoice,
   type InvoiceDirection,

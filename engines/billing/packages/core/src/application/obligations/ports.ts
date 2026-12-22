@@ -1,7 +1,9 @@
-import type { ObligationDirection, PaymentObligation } from "../../domain/index.js";
+import type { ObligationDirection, ObligationKind, PaymentObligation } from "../../domain/index.js";
 
 export interface ObligationFilter {
   readonly invoiceId?: string | undefined;
+  readonly noteId?: string | undefined;
+  readonly kind?: ObligationKind | undefined;
   readonly direction?: ObligationDirection | undefined;
 }
 

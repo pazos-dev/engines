@@ -5,9 +5,12 @@ import type {
   DocumentSeriesNumbering,
   DocumentType,
   InvoiceDirection,
+  InvoiceLineSnapshot,
   InvoiceSourceType,
   InvoiceStatus,
   IssuerSnapshotValue,
+  NoteKind,
+  NoteStatus,
   PaymentPlanInput,
   PartySnapshotProps,
   PriceSnapshot,
@@ -130,6 +133,71 @@ export interface ListInvoicesQuery {
   readonly status?: InvoiceStatus | undefined;
   readonly direction?: InvoiceDirection | undefined;
   readonly partyId?: string | undefined;
+}
+
+export interface NoteLineInputDto {
+  readonly invoiceLineId: string;
+  readonly amount: Money;
+}
+
+export interface IssueNoteDto {
+  readonly id: string;
+  readonly invoiceId: string;
+  readonly reason: string;
+  readonly actorId: string;
+  readonly seriesId?: string | null | undefined;
+  readonly returnId?: string | null | undefined;
+  readonly accountingDate?: string | undefined;
+  readonly dueDate?: string | undefined;
+  readonly lines: readonly NoteLineInputDto[];
+  readonly idempotencyKey: string;
+}
+
+export interface NoteLineDto {
+  readonly invoiceLineId: string;
+  readonly sourceLineTotal: Money;
+  readonly amount: Money;
+  readonly net: Money;
+  readonly taxes: readonly SourceUsageTax[];
+  readonly totalTax: Money;
+  readonly total: Money;
+  readonly snapshot: InvoiceLineSnapshot;
+}
+
+export interface NoteTotalsDto {
+  readonly net: Money;
+  readonly taxes: Money;
+  readonly total: Money;
+}
+
+export interface NoteDto {
+  readonly id: string;
+  readonly kind: NoteKind;
+  readonly status: NoteStatus;
+  readonly direction: InvoiceDirection;
+  readonly sourceInvoiceId: string;
+  readonly counterparty: PartySnapshotDto;
+  readonly currency: Currency;
+  readonly pricesIncludeTaxes: boolean;
+  readonly issuerSnapshot: IssuerSnapshotValue;
+  readonly supplierVoucher: SupplierVoucherDto | null;
+  readonly seriesId: string | null;
+  readonly number: number | null;
+  readonly issuedAt: Date;
+  readonly accountingDate: string;
+  readonly reason: string;
+  readonly actorId: string;
+  readonly returnId: string | null;
+  readonly lines: readonly NoteLineDto[];
+  readonly totals: NoteTotalsDto;
+}
+
+export interface ListNotesQuery {
+  readonly limit: number;
+  readonly after?: string | null | undefined;
+  readonly kind?: NoteKind | undefined;
+  readonly direction?: InvoiceDirection | undefined;
+  readonly sourceInvoiceId?: string | undefined;
 }
 
 export interface RegisterDocumentSeriesDto {

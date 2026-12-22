@@ -94,7 +94,7 @@ function toTotalsDto(totals: Invoice["totals"]): InvoiceTotalsDto {
   });
 }
 
-function toPartyDto(party: Invoice["counterparty"]): PartySnapshotDto {
+export function toPartyDto(party: Invoice["counterparty"]): PartySnapshotDto {
   return Object.freeze({
     partyId: party.partyId,
     name: party.name,

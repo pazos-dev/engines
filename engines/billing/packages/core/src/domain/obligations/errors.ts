@@ -17,6 +17,20 @@ export class ObligationError extends DomainError {
     );
   }
 
+  static invalidNoteId(): ObligationError {
+    return new ObligationError(
+      "obligation noteId must be a non-empty string",
+      "InvalidObligationNoteIdError",
+    );
+  }
+
+  static invalidDocumentReference(detail: string): ObligationError {
+    return new ObligationError(
+      `invalid obligation document reference: ${detail}`,
+      "InvalidObligationDocumentReferenceError",
+    );
+  }
+
   static invalidPartyId(): ObligationError {
     return new ObligationError(
       "obligation partyId must be a non-empty string",

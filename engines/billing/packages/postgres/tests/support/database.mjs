@@ -50,6 +50,13 @@ const APPLICATION_TABLES = [
   "billing.goods_receipts",
   "billing.goods_receipt_lines",
   "billing.purchase_line_receipt_totals",
+  "billing.returns",
+  "billing.return_lines",
+  "billing.sale_line_return_totals",
+  "billing.purchase_line_return_totals",
+  "billing.notes",
+  "billing.note_lines",
+  "billing.invoice_line_credit_totals",
 ];
 
 export function poolFor(url, options = {}) {

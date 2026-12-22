@@ -1,3 +1,4 @@
+import type { ReturnDirection } from "./return.js";
 import { DomainError } from "../shared/index.js";
 
 /** Errores del cumplimiento fisico de ventas y de sus lineas de entrega. */
@@ -234,6 +235,113 @@ export class FulfillmentError extends DomainError {
     return new FulfillmentError(
       "a stock port is required to reserve stock-affecting sale lines",
       "StockPortRequiredError",
+    );
+  }
+
+  static invalidReturnId(): FulfillmentError {
+    return new FulfillmentError("return id must be a non-empty string", "InvalidReturnIdError");
+  }
+
+  static invalidReturnDirection(value: unknown): FulfillmentError {
+    return new FulfillmentError(
+      `return direction must be customer or supplier, received ${String(value)}`,
+      "InvalidReturnDirectionError",
+    );
+  }
+
+  static invalidReturnSource(detail: string): FulfillmentError {
+    return new FulfillmentError(`invalid return source: ${detail}`, "InvalidReturnSourceError");
+  }
+
+  static invalidReturnLine(detail: string): FulfillmentError {
+    return new FulfillmentError(`invalid return line: ${detail}`, "InvalidReturnLineError");
+  }
+
+  static invalidReturnQuantity(detail: string): FulfillmentError {
+    return new FulfillmentError(
+      `return quantity must be a positive integer: ${detail}`,
+      "InvalidReturnQuantityError",
+    );
+  }
+
+  static invalidReturnLots(detail: string): FulfillmentError {
+    return new FulfillmentError(`invalid return lots: ${detail}`, "InvalidReturnLotsError");
+  }
+
+  static invalidReturnDestination(
+    detail = "destination must be a non-empty string",
+  ): FulfillmentError {
+    return new FulfillmentError(
+      `invalid return destination: ${detail}`,
+      "InvalidReturnDestinationError",
+    );
+  }
+
+  static invalidReturnReason(): FulfillmentError {
+    return new FulfillmentError(
+      "return reason must be a non-empty string",
+      "InvalidReturnReasonError",
+    );
+  }
+
+  static invalidReturnActor(): FulfillmentError {
+    return new FulfillmentError(
+      "return actorId must be a non-empty string",
+      "InvalidReturnActorError",
+    );
+  }
+
+  static invalidReturnFilter(detail: string): FulfillmentError {
+    return new FulfillmentError(`invalid return filter: ${detail}`, "InvalidReturnFilterError");
+  }
+
+  static invalidReturnLineForSource(detail: string): FulfillmentError {
+    return new FulfillmentError(
+      `return line is not valid for its source: ${detail}`,
+      "InvalidReturnLineForSourceError",
+    );
+  }
+
+  static returnSourceLineNotFound(
+    direction: ReturnDirection,
+    sourceId: string,
+    sourceLineId: string,
+  ): FulfillmentError {
+    return new FulfillmentError(
+      `${direction} return source ${sourceId} has no line ${sourceLineId}`,
+      "ReturnSourceLineNotFoundError",
+    );
+  }
+
+  static returnWarehouseMismatch(
+    sourceId: string,
+    sourceLineId: string,
+    expected: string,
+    actual: string,
+  ): FulfillmentError {
+    return new FulfillmentError(
+      `source line ${sourceId}/${sourceLineId} belongs to warehouse ${expected}, not ${actual}`,
+      "ReturnWarehouseMismatchError",
+    );
+  }
+
+  static overReturn(
+    direction: ReturnDirection,
+    sourceId: string,
+    sourceLineId: string,
+    remaining: string,
+    requested: string,
+  ): FulfillmentError {
+    return new FulfillmentError(
+      `${direction} return source ${sourceId}/${sourceLineId} has ${remaining} returnable units, cannot return ${requested}`,
+      "OverReturnError",
+    );
+  }
+
+  static returnConflict(returnId: string): FulfillmentError {
+    return new FulfillmentError(
+      `return ${returnId} already exists with different content`,
+      "ReturnConflictError",
     );
   }
 }
