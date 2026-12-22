@@ -43,6 +43,7 @@ const APPLICATION_TABLES = [
   "billing.invoice_lines",
   "billing.invoice_line_sources",
   "billing.source_line_usage",
+  "billing.payment_obligations",
 ];
 
 export function poolFor(url, options = {}) {

@@ -6,7 +6,7 @@ import type { DocumentSeriesDto, InvoiceDto, ListInvoicesQuery } from "./dto.js"
 import { toDocumentSeriesDto, toInvoiceDto } from "./mappers.js";
 import type { DocumentSeriesReader, InvoiceFilter, InvoiceReader } from "./ports.js";
 
-const INVOICE_STATUSES: readonly InvoiceStatus[] = ["draft"];
+const INVOICE_STATUSES: readonly InvoiceStatus[] = ["draft", "issued"];
 
 /** Consultas CQRS y keyset de facturas por la empresa del ambito activo. */
 export class InvoiceQueries {

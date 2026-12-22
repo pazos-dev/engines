@@ -11,9 +11,16 @@ import {
   type SupplierVoucherIdentity,
   type SupplierVoucherInput,
 } from "./value-objects/supplier-voucher.js";
+import { isIsoDate } from "../shared/rules/iso-date.js";
 
 export type InvoiceDirection = "sale" | "purchase";
-export type InvoiceStatus = "draft";
+export type InvoiceStatus = "draft" | "issued";
+
+export interface InvoiceIssuance {
+  readonly number: number | null;
+  readonly issuedAt: Date;
+  readonly accountingDate: string;
+}
 
 export interface InvoiceTotals {
   readonly lineDiscounts: Money;
@@ -34,6 +41,9 @@ export interface InvoiceProps {
   readonly issuerSnapshot: IssuerSnapshot | IssuerSnapshotValue;
   readonly seriesId?: string | null | undefined;
   readonly supplierVoucher?: SupplierVoucher | SupplierVoucherInput | null | undefined;
+  readonly number?: number | null | undefined;
+  readonly issuedAt?: Date | null | undefined;
+  readonly accountingDate?: string | null | undefined;
   readonly lines: readonly InvoiceLine[];
 }
 
@@ -59,6 +69,9 @@ export class Invoice {
   readonly issuerSnapshot: IssuerSnapshot;
   readonly seriesId: string | null;
   readonly supplierVoucher: SupplierVoucher | null;
+  readonly number: number | null;
+  readonly issuedAt: Date | null;
+  readonly accountingDate: string | null;
   readonly lines: readonly InvoiceLine[];
   readonly totals: InvoiceTotals;
 
@@ -75,7 +88,7 @@ export class Invoice {
     }
     this.direction = props.direction;
     const status = props.status ?? "draft";
-    if (status !== "draft") {
+    if (status !== "draft" && status !== "issued") {
       throw InvoiceError.invalidStatus();
     }
     this.status = status;
@@ -102,6 +115,24 @@ export class Invoice {
         : new IssuerSnapshot(props.issuerSnapshot);
     this.seriesId = normalizeSeriesId(props.seriesId);
     this.supplierVoucher = normalizeSupplierVoucher(props.supplierVoucher, this.direction);
+    this.number = normalizeNumber(props.number);
+    this.issuedAt = normalizeIssuedAt(props.issuedAt);
+    this.accountingDate = normalizeAccountingDate(props.accountingDate);
+    if (this.status === "draft") {
+      if (this.number !== null || this.issuedAt !== null || this.accountingDate !== null) {
+        throw InvoiceError.invalidStatus();
+      }
+    } else {
+      if (this.issuedAt === null) {
+        throw InvoiceError.invalidIssuedAt();
+      }
+      if (this.accountingDate === null) {
+        throw InvoiceError.invalidAccountingDate("accountingDate is required when issued");
+      }
+      if (this.number !== null && this.seriesId === null) {
+        throw InvoiceError.invalidNumber("an assigned number requires a series");
+      }
+    }
     if (!Array.isArray(props.lines) || props.lines.length === 0) {
       throw InvoiceError.invalidLines("an invoice needs at least one line");
     }
@@ -139,6 +170,9 @@ export class Invoice {
   }
 
   update(expectedRevision: number, terms: InvoiceTerms): Invoice {
+    if (this.status !== "draft") {
+      throw InvoiceError.alreadyIssued(this.id);
+    }
     if (
       typeof expectedRevision !== "number" ||
       !Number.isInteger(expectedRevision) ||
@@ -146,9 +180,6 @@ export class Invoice {
       expectedRevision !== this.revision
     ) {
       throw InvoiceError.revisionConflict(this.id, expectedRevision);
-    }
-    if (this.status !== "draft") {
-      throw InvoiceError.invalidStatus();
     }
     return new Invoice({
       id: this.id,
@@ -162,6 +193,31 @@ export class Invoice {
       seriesId: terms.seriesId,
       supplierVoucher: terms.supplierVoucher,
       lines: terms.lines,
+    });
+  }
+
+  issue(issuance: InvoiceIssuance): Invoice {
+    if (this.status !== "draft") {
+      throw InvoiceError.alreadyIssued(this.id);
+    }
+    if (typeof issuance !== "object" || issuance === null) {
+      throw InvoiceError.invalidIssuedAt();
+    }
+    return new Invoice({
+      id: this.id,
+      direction: this.direction,
+      status: "issued",
+      revision: this.revision,
+      counterparty: this.counterparty,
+      currency: this.currency,
+      pricesIncludeTaxes: this.pricesIncludeTaxes,
+      issuerSnapshot: this.issuerSnapshot,
+      seriesId: this.seriesId,
+      supplierVoucher: this.supplierVoucher,
+      number: issuance.number,
+      issuedAt: issuance.issuedAt,
+      accountingDate: issuance.accountingDate,
+      lines: this.lines,
     });
   }
 
@@ -182,6 +238,30 @@ function normalizeSeriesId(value: unknown): string | null {
     throw InvoiceError.invalidSeriesId();
   }
   return value.trim();
+}
+
+function normalizeNumber(value: unknown): number | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 999_999_999) {
+    throw InvoiceError.invalidNumber("invoice number must be an integer between 1 and 999999999");
+  }
+  return value;
+}
+
+function normalizeIssuedAt(value: unknown): Date | null {
+  if (value === undefined || value === null) return null;
+  if (!(value instanceof Date) || Number.isNaN(value.getTime())) {
+    throw InvoiceError.invalidIssuedAt();
+  }
+  return new Date(value.getTime());
+}
+
+function normalizeAccountingDate(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  if (!isIsoDate(value)) {
+    throw InvoiceError.invalidAccountingDate("accountingDate must be a valid YYYY-MM-DD date");
+  }
+  return value;
 }
 
 function normalizeSupplierVoucher(

@@ -3,7 +3,9 @@ import type {
   InvoiceDirection,
   InvoiceFilter,
   InvoiceInsertion,
+  InvoiceIssueOutcome,
   InvoiceReader,
+  InvoiceStatus,
   InvoiceUpdateOutcome,
   InvoiceWriter,
 } from "@pazos-dev/billing-core";
@@ -36,10 +38,14 @@ interface InvoiceRow {
   readonly issuer_snapshot: unknown;
   readonly series_id: string | null;
   readonly supplier_voucher: unknown;
+  readonly number: number | null;
+  readonly issued_at: Date | string | null;
+  readonly accounting_date: string | null;
 }
 
 const INVOICE_COLUMNS = `id, direction, status, revision, counterparty, currency_code,
-  currency_scale, prices_include_taxes, issuer_snapshot, series_id, supplier_voucher`;
+  currency_scale, prices_include_taxes, issuer_snapshot, series_id, supplier_voucher,
+  number, issued_at, accounting_date::text as accounting_date`;
 
 /** Repositorio Postgres de borradores de factura con revision optimista y fuentes N:M. */
 export class PgInvoiceStore implements InvoiceReader, InvoiceWriter {
@@ -106,7 +112,7 @@ export class PgInvoiceStore implements InvoiceReader, InvoiceWriter {
                 series_id = $12,
                 supplier_voucher = $13::jsonb,
                 updated_at = now()
-          where company_id = $1 and id = $2 and revision = $3`,
+          where company_id = $1 and id = $2 and revision = $3 and status = 'draft'`,
         [
           scope.companyId,
           invoice.id,
@@ -132,11 +138,13 @@ export class PgInvoiceStore implements InvoiceReader, InvoiceWriter {
       throw error;
     }
     if ((updated.rowCount ?? 0) !== 1) {
-      const exists = await this.#session.query(
-        "select 1 from billing.invoices where company_id = $1 and id = $2",
+      const existing = await this.#session.query<{ readonly status: string }>(
+        "select status from billing.invoices where company_id = $1 and id = $2",
         [scope.companyId, invoice.id],
       );
-      return (exists.rowCount ?? 0) === 0 ? "notFound" : "revisionConflict";
+      const current = existing.rows[0];
+      if (current === undefined) return "notFound";
+      return current.status === "draft" ? "revisionConflict" : "alreadyIssued";
     }
     await this.#session.query(
       "delete from billing.invoice_line_sources where company_id = $1 and invoice_id = $2",
@@ -148,6 +156,36 @@ export class PgInvoiceStore implements InvoiceReader, InvoiceWriter {
     );
     await writeInvoiceLines(this.#session, scope.companyId, invoice);
     return "updated";
+  }
+
+  async issue(invoice: Invoice): Promise<InvoiceIssueOutcome> {
+    const scope = this.#session.requireScope();
+    if (invoice.issuedAt === null || invoice.accountingDate === null) {
+      throw BillingPostgresError.invalidRow("issued invoice is missing issuance metadata");
+    }
+    const updated = await this.#session.query(
+      `update billing.invoices
+          set status = 'issued',
+              number = $3,
+              issued_at = $4,
+              accounting_date = $5::date,
+              updated_at = now()
+        where company_id = $1 and id = $2 and status = 'draft'`,
+      [scope.companyId, invoice.id, invoice.number, invoice.issuedAt, invoice.accountingDate],
+    );
+    if ((updated.rowCount ?? 0) === 1) {
+      return "issued";
+    }
+    const existing = await this.#session.query<{ readonly status: string }>(
+      "select status from billing.invoices where company_id = $1 and id = $2",
+      [scope.companyId, invoice.id],
+    );
+    const current = existing.rows[0];
+    if (current === undefined) return "notFound";
+    if (current.status === "issued") return "alreadyIssued";
+    throw BillingPostgresError.invalidRow(
+      `invoice ${invoice.id} could not transition from ${current.status} to issued`,
+    );
   }
 
   async findById(id: string): Promise<Invoice | null> {
@@ -205,14 +243,11 @@ export class PgInvoiceStore implements InvoiceReader, InvoiceWriter {
 }
 
 function mapInvoice(row: InvoiceRow, lines: Invoice["lines"]): Invoice {
-  if (row.status !== "draft") {
-    throw BillingPostgresError.invalidStoredValue("invoices.status", "unsupported status");
-  }
   const direction = decodeDirection(row.direction) as InvoiceDirection;
   return new Invoice({
     id: row.id,
     direction,
-    status: row.status,
+    status: decodeInvoiceStatus(row.status),
     revision: row.revision,
     counterparty: decodeParty(row.counterparty),
     currency: decodeCurrency(row.currency_code, row.currency_scale),
@@ -220,8 +255,34 @@ function mapInvoice(row: InvoiceRow, lines: Invoice["lines"]): Invoice {
     issuerSnapshot: decodeIssuerSnapshot(row.issuer_snapshot),
     seriesId: row.series_id,
     supplierVoucher: decodeSupplierVoucher(row.supplier_voucher),
+    number: row.number,
+    issuedAt: decodeIssuedAt(row.issued_at),
+    accountingDate: decodeAccountingDate(row.accounting_date),
     lines,
   });
+}
+
+function decodeInvoiceStatus(value: unknown): InvoiceStatus {
+  if (value === "draft" || value === "issued") return value;
+  throw BillingPostgresError.invalidStoredValue("invoices.status", "unsupported status");
+}
+
+function decodeIssuedAt(value: unknown): Date | null {
+  if (value === null || value === undefined) return null;
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    return new Date(value.getTime());
+  }
+  if (typeof value === "string") {
+    const parsed = new Date(value);
+    if (!Number.isNaN(parsed.getTime())) return parsed;
+  }
+  throw BillingPostgresError.invalidStoredValue("invoices.issued_at", "invalid timestamp");
+}
+
+function decodeAccountingDate(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === "string") return value;
+  throw BillingPostgresError.invalidStoredValue("invoices.accounting_date", "expected a date");
 }
 
 function isUniqueViolation(error: unknown, constraint: string): boolean {

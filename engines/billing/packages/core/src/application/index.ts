@@ -3,6 +3,7 @@ export {
   IdempotencyError,
   OutboxError,
   PaginationError,
+  type Clock,
   type IdempotencyClaimRequest,
   type IdempotencyClaimResult,
   type IdempotencyCompleteRequest,
@@ -27,5 +28,6 @@ export {
   type UnitOfWork,
 } from "./shared/index.js";
 export * from "./invoicing/index.js";
+export * from "./obligations/index.js";
 export * from "./purchases/index.js";
 export * from "./sales/index.js";

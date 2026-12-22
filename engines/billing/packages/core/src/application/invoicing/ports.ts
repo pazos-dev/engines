@@ -11,6 +11,12 @@ import type {
   SourceLineUsage,
   TaxDefinition,
 } from "../../domain/index.js";
+import type { ObligationWriter } from "../obligations/index.js";
+import type { PurchaseReader } from "../purchases/index.js";
+import type { SaleReader } from "../sales/index.js";
+import type { Clock } from "../shared/clock/index.js";
+import type { IdempotencyStore } from "../shared/idempotency/index.js";
+import type { OutboxStore } from "../shared/outbox/index.js";
 
 /** Definiciones tributarias de la empresa del ambito activo; solo se agregan versiones. */
 export interface TaxDefinitionStore {
@@ -39,7 +45,9 @@ export type InvoiceInsertion =
   | { readonly status: "duplicateSupplierVoucher" };
 
 export type InvoiceUpdateOutcome =
-  "updated" | "revisionConflict" | "notFound" | "duplicateSupplierVoucher";
+  "updated" | "revisionConflict" | "notFound" | "duplicateSupplierVoucher" | "alreadyIssued";
+
+export type InvoiceIssueOutcome = "issued" | "notFound" | "alreadyIssued";
 
 /** Lectura de facturas por empresa del ambito; la ausencia es null. */
 export interface InvoiceReader {
@@ -51,6 +59,22 @@ export interface InvoiceReader {
 export interface InvoiceWriter {
   insert(invoice: Invoice): Promise<InvoiceInsertion>;
   update(invoice: Invoice, expectedRevision: number): Promise<InvoiceUpdateOutcome>;
+  issue(invoice: Invoice): Promise<InvoiceIssueOutcome>;
+}
+
+/** Puertos necesarios para emitir una factura en una unica unidad de trabajo. */
+export interface InvoiceIssuanceContext {
+  readonly invoices: InvoiceReader;
+  readonly invoiceWriter: InvoiceWriter;
+  readonly sales: SaleReader;
+  readonly purchases: PurchaseReader;
+  readonly series: DocumentSeriesReader;
+  readonly numbering: DocumentSeriesNumberingStore;
+  readonly usage: SourceUsageStore;
+  readonly obligations: ObligationWriter;
+  readonly idempotency: IdempotencyStore;
+  readonly outbox: OutboxStore;
+  readonly clock: Clock;
 }
 
 export type DocumentSeriesInsertion =

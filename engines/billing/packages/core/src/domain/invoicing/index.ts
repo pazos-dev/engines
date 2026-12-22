@@ -14,6 +14,7 @@ export { InvoiceError } from "./invoice-errors.js";
 export {
   Invoice,
   type InvoiceDirection,
+  type InvoiceIssuance,
   type InvoiceProps,
   type InvoiceStatus,
   type InvoiceTerms,

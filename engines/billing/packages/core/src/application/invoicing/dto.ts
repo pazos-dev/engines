@@ -8,6 +8,7 @@ import type {
   InvoiceSourceType,
   InvoiceStatus,
   IssuerSnapshotValue,
+  PaymentPlanInput,
   PartySnapshotProps,
   PriceSnapshot,
   SourceUsageTax,
@@ -110,8 +111,17 @@ export interface InvoiceDto {
   readonly issuerSnapshot: IssuerSnapshotValue;
   readonly seriesId: string | null;
   readonly supplierVoucher: SupplierVoucherDto | null;
+  readonly number: number | null;
+  readonly issuedAt: Date | null;
+  readonly accountingDate: string | null;
   readonly lines: readonly InvoiceLineDto[];
   readonly totals: InvoiceTotalsDto;
+}
+
+export interface IssueInvoiceOptionsDto {
+  readonly idempotencyKey: string;
+  readonly accountingDate?: string | undefined;
+  readonly paymentPlan: PaymentPlanInput;
 }
 
 export interface ListInvoicesQuery {

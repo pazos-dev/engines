@@ -9,6 +9,7 @@ export type {
   InvoiceLineSourceDto,
   InvoiceLineSourceInputDto,
   InvoiceTotalsDto,
+  IssueInvoiceOptionsDto,
   ListInvoicesQuery,
   RegisterDocumentSeriesDto,
   SetDocumentSeriesActiveDto,
@@ -18,14 +19,16 @@ export type {
 export { InvoiceCommands } from "./invoice-commands.js";
 export { DocumentSeriesQueries, InvoiceQueries } from "./queries.js";
 export type {
-  DocumentType,
   DocumentSeriesInsertion,
   DocumentSeriesNumberingStore,
   DocumentSeriesReader,
   DocumentSeriesUpdateOutcome,
   DocumentSeriesWriter,
+  DocumentType,
   InvoiceFilter,
   InvoiceInsertion,
+  InvoiceIssueOutcome,
+  InvoiceIssuanceContext,
   InvoiceReader,
   InvoiceUpdateOutcome,
   InvoiceWriter,

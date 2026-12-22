@@ -28,6 +28,9 @@ export function toInvoiceDto(invoice: Invoice): InvoiceDto {
     issuerSnapshot: invoice.issuerSnapshot.value,
     seriesId: invoice.seriesId,
     supplierVoucher,
+    number: invoice.number,
+    issuedAt: invoice.issuedAt === null ? null : new Date(invoice.issuedAt.getTime()),
+    accountingDate: invoice.accountingDate,
     lines: Object.freeze(invoice.lines.map(toLineDto)),
     totals: toTotalsDto(invoice.totals),
   });

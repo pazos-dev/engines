@@ -19,7 +19,15 @@ export function createFakeInvoicing() {
   const series = new Map();
   const seriesNext = new Map();
   const usages = new Map();
-  const stats = { invoiceInserts: 0, usageSaves: 0 };
+  const obligations = new Map();
+  const outbox = [];
+  const stats = {
+    invoiceInserts: 0,
+    invoiceIssues: 0,
+    usageSaves: 0,
+    obligationInserts: 0,
+    outboxEnqueues: 0,
+  };
 
   const invoiceReader = {
     async findById(id) {
@@ -63,10 +71,19 @@ export function createFakeInvoicing() {
     async update(invoice, expectedRevision) {
       const current = invoices.get(invoice.id);
       if (current === undefined) return "notFound";
+      if (current.status === "issued") return "alreadyIssued";
       if (current.revision !== expectedRevision) return "revisionConflict";
       if (duplicateVoucher(invoice, invoice.id)) return "duplicateSupplierVoucher";
       invoices.set(invoice.id, invoice);
       return "updated";
+    },
+    async issue(invoice) {
+      stats.invoiceIssues += 1;
+      const current = invoices.get(invoice.id);
+      if (current === undefined) return "notFound";
+      if (current.status !== "draft") return "alreadyIssued";
+      invoices.set(invoice.id, invoice);
+      return "issued";
     },
   };
 
@@ -147,6 +164,43 @@ export function createFakeInvoicing() {
     },
   };
 
+  const obligationReader = {
+    async findByInvoiceId(invoiceId) {
+      return [...obligations.values()]
+        .filter((entry) => entry.invoiceId === invoiceId)
+        .toSorted((left, right) => left.sequence - right.sequence);
+    },
+    async list(filter, after, limit) {
+      return [...obligations.values()]
+        .filter((entry) => (after === null ? true : entry.id > after))
+        .filter((entry) =>
+          filter.invoiceId === undefined ? true : entry.invoiceId === filter.invoiceId,
+        )
+        .filter((entry) =>
+          filter.direction === undefined ? true : entry.direction === filter.direction,
+        )
+        .toSorted((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0))
+        .slice(0, limit);
+    },
+  };
+
+  const obligationWriter = {
+    async insertAll(entries) {
+      stats.obligationInserts += 1;
+      for (const entry of entries) {
+        if (obligations.has(entry.id)) throw new Error(`duplicate obligation ${entry.id}`);
+        obligations.set(entry.id, entry);
+      }
+    },
+  };
+
+  const outboxStore = {
+    async enqueue(request) {
+      stats.outboxEnqueues += 1;
+      outbox.push({ producer: "billing", ...request });
+    },
+  };
+
   return {
     invoiceReader,
     invoiceWriter,
@@ -154,8 +208,13 @@ export function createFakeInvoicing() {
     documentSeriesWriter,
     documentSeriesNumbering,
     usageStore,
+    obligationReader,
+    obligationWriter,
+    outbox: outboxStore,
     stats,
     invoices,
+    obligations,
+    outboxMessages: outbox,
     series,
     usages,
     sameRef,

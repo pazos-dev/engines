@@ -16,6 +16,7 @@ test("purchases migrations: 0004 creates constrained purchase tables with partia
       "0003",
       "0004",
       "0005",
+      "0006",
     ]);
     const quoteUnique = await admin.query(
       `select indexdef from pg_indexes
@@ -67,13 +68,14 @@ test("purchases migrations: 0004 creates constrained purchase tables with partia
       assert.equal(rls.rows[0].relforcerowsecurity, true, `${table} RLS forced`);
     }
 
+    assert.equal(await rollbackLastBillingMigration(admin), "0006");
     assert.equal(await rollbackLastBillingMigration(admin), "0005");
     assert.equal(await rollbackLastBillingMigration(admin), "0004");
     for (const table of PURCHASE_TABLES) {
       const relation = await admin.query(`select to_regclass('billing.${table}') as name`);
       assert.equal(relation.rows[0].name, null, `${table} was dropped`);
     }
-    assert.deepEqual((await runBillingMigrations(admin)).applied, ["0004", "0005"]);
+    assert.deepEqual((await runBillingMigrations(admin)).applied, ["0004", "0005", "0006"]);
     for (const table of PURCHASE_TABLES) {
       const relation = await admin.query(`select to_regclass('billing.${table}') as name`);
       assert.equal(relation.rows[0].name, `billing.${table}`);

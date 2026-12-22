@@ -1,3 +1,4 @@
+export type { Clock } from "./clock/index.js";
 export { ApplicationError, IdempotencyError, OutboxError } from "./errors/index.js";
 export type { IdempotencyErrorCode, OutboxErrorCode } from "./errors/index.js";
 export type {

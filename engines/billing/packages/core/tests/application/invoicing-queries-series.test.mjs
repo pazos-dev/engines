@@ -158,7 +158,7 @@ test("invoice queries and series commands: keyset pagination, filters and intern
     () =>
       InvoiceQueries.list(invoicing.invoiceReader, {
         limit: 10,
-        status: "issued",
+        status: "cancelled",
       }),
     (error) => assertDomainError(error, "InvalidInvoiceFilterError", InvoiceError),
   );

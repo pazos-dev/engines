@@ -19,7 +19,39 @@ export class InvoiceError extends DomainError {
   }
 
   static invalidStatus(): InvoiceError {
-    return new InvoiceError("invoice status must be draft", "InvalidInvoiceStatusError");
+    return new InvoiceError("invoice status must be draft or issued", "InvalidInvoiceStatusError");
+  }
+
+  static alreadyIssued(id: string): InvoiceError {
+    return new InvoiceError(
+      `invoice ${id} is already issued and immutable`,
+      "InvoiceAlreadyIssuedError",
+    );
+  }
+
+  static invalidIssuedAt(): InvoiceError {
+    return new InvoiceError(
+      "invoice issuedAt must be a valid Date when issued",
+      "InvalidInvoiceIssuedAtError",
+    );
+  }
+
+  static invalidAccountingDate(detail: string): InvoiceError {
+    return new InvoiceError(
+      `invalid invoice accountingDate: ${detail}`,
+      "InvalidInvoiceAccountingDateError",
+    );
+  }
+
+  static invalidNumber(detail: string): InvoiceError {
+    return new InvoiceError(`invalid invoice number: ${detail}`, "InvalidInvoiceNumberError");
+  }
+
+  static invalidIdempotencyKey(): InvoiceError {
+    return new InvoiceError(
+      "invoice issuance requires a non-empty idempotency key",
+      "InvalidInvoiceIdempotencyKeyError",
+    );
   }
 
   static invalidRevision(): InvoiceError {
