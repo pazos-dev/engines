@@ -61,6 +61,8 @@ const APPLICATION_TABLES = [
   "billing.accounting_mapping_accounts",
   "billing.posting_jobs",
   "billing.posting_job_lines",
+  "billing.fiscal_settings",
+  "billing.fiscal_operations",
 ];
 
 export function poolFor(url, options = {}) {

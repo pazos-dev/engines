@@ -25,6 +25,8 @@ export function noteContext(db, overrides = {}) {
     clock: overrides.clock ?? CLOCK,
     returns: db.returnReader,
     postingJobs: db.postingJobWriter,
+    fiscalSettings: db.fiscalSettingReader,
+    fiscalOperations: db.fiscalOperationWriter,
   };
 }
 

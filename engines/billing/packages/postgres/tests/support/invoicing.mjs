@@ -148,6 +148,8 @@ export function issuanceContext(db, overrides = {}) {
     idempotency: db.idempotency,
     outbox: db.outbox,
     postingJobs: db.postingJobWriter,
+    fiscalSettings: db.fiscalSettingReader,
+    fiscalOperations: db.fiscalOperationWriter,
     clock: overrides.clock ?? { now: () => new Date("2026-03-15T12:00:00.000Z") },
   };
 }

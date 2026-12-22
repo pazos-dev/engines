@@ -97,6 +97,8 @@ test("posting issuance: job and outbox are atomic and idempotent, rollback leave
           idempotency,
           outbox: invoicing.outbox,
           postingJobs: failingPosting,
+          fiscalSettings: invoicing.fiscalSettingReader,
+          fiscalOperations: invoicing.fiscalOperationWriter,
           clock: CLOCK,
         },
         draft.id,

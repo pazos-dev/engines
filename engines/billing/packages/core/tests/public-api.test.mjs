@@ -22,6 +22,14 @@ test("API: the package root exposes the tenant, durability, calculation, sales a
     "DocumentSeriesError",
     "DocumentSeriesQueries",
     "DomainError",
+    "FISCAL_AUTHORIZATION_REQUESTED_TOPIC",
+    "FISCAL_DOCUMENT_KINDS",
+    "FISCAL_OPERATION_STATUSES",
+    "FiscalCommands",
+    "FiscalError",
+    "FiscalOperation",
+    "FiscalQueries",
+    "FiscalSetting",
     "FulfillmentCommands",
     "FulfillmentError",
     "FulfillmentQueries",
@@ -89,6 +97,7 @@ test("API: the package root exposes the tenant, durability, calculation, sales a
     "ValidityWindow",
     "ValidityWindowError",
     "buildPostingRequestedMessage",
+    "registerFiscalOperation",
     "sourceKeyOf",
   ]);
 });

@@ -11,6 +11,7 @@ import {
 } from "../../domain/index.js";
 import { isIsoDate } from "../../domain/shared/rules/iso-date.js";
 import type { IssueNoteDto } from "./dto.js";
+import type { FiscalSeriesInfo } from "../fiscal/index.js";
 import type { CreditAccumulatorSeed, CreditLineState, NoteIssuanceContext } from "./ports.js";
 
 export interface ResolvedLine {
@@ -136,13 +137,18 @@ export async function allocateLines(
   return Object.freeze(allocations);
 }
 
-export async function resolveNoteNumber(
+export async function resolveNoteSeries(
   context: NoteIssuanceContext,
   invoice: Invoice,
   kind: NoteKind,
   seriesId: string | null,
-): Promise<number | null> {
-  if (seriesId === null) return null;
+): Promise<{ readonly number: number | null; readonly series: FiscalSeriesInfo }> {
+  if (seriesId === null) {
+    return {
+      number: null,
+      series: { seriesId: null, seriesCode: null, numbering: null },
+    };
+  }
   const series = await context.series.findById(seriesId);
   if (series === null) {
     throw DocumentSeriesError.notFound(seriesId);
@@ -158,8 +164,13 @@ export async function resolveNoteNumber(
   if (series.documentType !== expected) {
     throw DocumentSeriesError.typeMismatch(series.id, expected, series.documentType);
   }
-  if (series.numbering === "external") return null;
-  return context.numbering.assignNextNumber(series.id);
+  const info: FiscalSeriesInfo = {
+    seriesId: series.id,
+    seriesCode: series.seriesCode,
+    numbering: series.numbering,
+  };
+  if (series.numbering === "external") return { number: null, series: info };
+  return { number: await context.numbering.assignNextNumber(series.id), series: info };
 }
 
 export function requireIsoDate(value: unknown, field: "accountingDate" | "dueDate"): string {

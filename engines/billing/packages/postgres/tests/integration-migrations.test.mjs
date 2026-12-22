@@ -30,6 +30,7 @@ test("integration migrations: 0010 creates constrained tables, RLS and rolls bac
       "0008",
       "0009",
       "0010",
+      "0011",
     ]);
     const files = loadBillingMigrations();
     assert.equal(files[9].version, "0010");
@@ -108,12 +109,13 @@ test("integration migrations: 0010 creates constrained tables, RLS and rolls bac
     );
     assert.ok(triggers.rows.length >= 2);
 
+    assert.equal(await rollbackLastBillingMigration(admin), "0011");
     assert.equal(await rollbackLastBillingMigration(admin), "0010");
     for (const table of NEW_TABLES) {
       const relation = await admin.query(`select to_regclass('billing.${table}') as name`);
       assert.equal(relation.rows[0].name, null, `${table} dropped`);
     }
-    assert.deepEqual((await runBillingMigrations(admin)).applied, ["0010"]);
+    assert.deepEqual((await runBillingMigrations(admin)).applied, ["0010", "0011"]);
     for (const table of NEW_TABLES) {
       const relation = await admin.query(`select to_regclass('billing.${table}') as name`);
       assert.equal(relation.rows[0].name, `billing.${table}`);
@@ -158,6 +160,7 @@ test("integration migrations: 0010 backfills pending jobs from issued invoices a
     );
     assert.deepEqual(before.rows[0], { jobs: 2, posting_messages: 2, other_messages: 2 });
 
+    assert.equal(await rollbackLastBillingMigration(admin), "0011");
     assert.equal(await rollbackLastBillingMigration(admin), "0010");
     const dropped = await admin.query("select to_regclass('billing.posting_jobs') as name");
     assert.equal(dropped.rows[0].name, null);
@@ -177,7 +180,7 @@ test("integration migrations: 0010 backfills pending jobs from issued invoices a
       other_messages: 2,
     });
 
-    assert.deepEqual((await runBillingMigrations(admin)).applied, ["0010"]);
+    assert.deepEqual((await runBillingMigrations(admin)).applied, ["0010", "0011"]);
     const jobs = await admin.query(
       `select fact_id, document_id, document_kind, status, attempts, entry_id,
               accounting_date::text as accounting_date
