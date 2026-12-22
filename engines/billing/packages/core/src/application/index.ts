@@ -27,4 +27,5 @@ export {
   type UnitOfWork,
 } from "./shared/index.js";
 export type { RoundingPolicyStore, TaxDefinitionStore } from "./invoicing/index.js";
+export * from "./purchases/index.js";
 export * from "./sales/index.js";

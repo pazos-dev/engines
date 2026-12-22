@@ -2,6 +2,8 @@ import type {
   IdempotencyStore,
   InboxStore,
   OutboxStore,
+  PurchaseReader,
+  PurchaseWriter,
   QuoteReader,
   QuoteWriter,
   RoundingPolicyStore,
@@ -16,6 +18,7 @@ import { PgRoundingPolicyStore, PgTaxDefinitionStore } from "./configuration/ind
 import { PgIdempotencyStore } from "./idempotency/index.js";
 import { PgInboxStore } from "./inbox/index.js";
 import { PgOutboxStore } from "./outbox/index.js";
+import { PgPurchaseStore } from "./purchases/index.js";
 import { PgQuoteStore, PgSaleStore } from "./sales/index.js";
 import { PgSession } from "./pg/index.js";
 import { PgUnitOfWork } from "./pg/index.js";
@@ -39,6 +42,8 @@ export class BillingDb {
   readonly quoteWriter: QuoteWriter;
   readonly saleReader: SaleReader;
   readonly saleWriter: SaleWriter;
+  readonly purchaseReader: PurchaseReader;
+  readonly purchaseWriter: PurchaseWriter;
   #owned: Pool | null;
 
   private constructor(session: PgSession, owned: Pool | null) {
@@ -51,10 +56,13 @@ export class BillingDb {
     this.roundingPolicies = new PgRoundingPolicyStore(session);
     const quotes = new PgQuoteStore(session);
     const sales = new PgSaleStore(session);
+    const purchases = new PgPurchaseStore(session);
     this.quoteReader = quotes;
     this.quoteWriter = quotes;
     this.saleReader = sales;
     this.saleWriter = sales;
+    this.purchaseReader = purchases;
+    this.purchaseWriter = purchases;
     this.#owned = owned;
 
     Object.freeze(this);

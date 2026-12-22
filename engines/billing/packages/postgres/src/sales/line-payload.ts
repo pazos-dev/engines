@@ -2,6 +2,7 @@ import type {
   LineInput,
   PriceConversionInput,
   PriceOverrideInput,
+  PurchaseLine,
   QuoteLine,
   SaleLine,
   StockEffectInput,
@@ -27,7 +28,7 @@ import {
 
 type JsonRecord = Record<string, unknown>;
 
-export function encodeLine(line: QuoteLine | SaleLine): JsonRecord {
+export function encodeLine(line: QuoteLine | SaleLine | PurchaseLine): JsonRecord {
   const price = line.unitPrice;
   let unitPrice: JsonRecord;
   if (price.kind === "reference") {

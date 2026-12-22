@@ -14,7 +14,7 @@ test("configuration migrations: 0002 adds constrained RLS tables and rolls back 
   const admin = poolFor(adminUrl);
   try {
     await admin.query("drop schema if exists billing cascade");
-    assert.deepEqual((await runBillingMigrations(admin)).applied, ["0001", "0002", "0003"]);
+    assert.deepEqual((await runBillingMigrations(admin)).applied, ["0001", "0002", "0003", "0004"]);
 
     for (const table of CONFIG_TABLES) {
       const rls = await admin.query(
@@ -106,10 +106,12 @@ test("configuration migrations: 0002 adds constrained RLS tables and rolls back 
     const files = loadBillingMigrations();
     assert.deepEqual(
       files.map((file) => file.version),
-      ["0001", "0002", "0003"],
+      ["0001", "0002", "0003", "0004"],
     );
     assert.equal(files[1].down !== null, true);
+    assert.equal(files[3].down !== null, true);
 
+    assert.equal(await rollbackLastBillingMigration(admin), "0004");
     assert.equal(await rollbackLastBillingMigration(admin), "0003");
     assert.equal(await rollbackLastBillingMigration(admin), "0002");
     for (const table of CONFIG_TABLES) {
@@ -123,7 +125,7 @@ test("configuration migrations: 0002 adds constrained RLS tables and rolls back 
 
     assert.equal(await rollbackLastBillingMigration(admin), "0001");
     assert.equal(await rollbackLastBillingMigration(admin), null);
-    assert.deepEqual((await runBillingMigrations(admin)).applied, ["0001", "0002", "0003"]);
+    assert.deepEqual((await runBillingMigrations(admin)).applied, ["0001", "0002", "0003", "0004"]);
     for (const table of CONFIG_TABLES) {
       const relation = await admin.query(`select to_regclass('billing.${table}') as name`);
       assert.equal(relation.rows[0].name, `billing.${table}`);

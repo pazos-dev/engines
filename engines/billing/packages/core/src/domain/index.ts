@@ -1,5 +1,6 @@
 export * from "./calculation/index.js";
 export * from "./invoicing/index.js";
+export * from "./purchases/index.js";
 export * from "./sales/index.js";
 export {
   CompanyScope,
