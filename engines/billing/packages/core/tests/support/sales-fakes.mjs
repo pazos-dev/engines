@@ -97,6 +97,24 @@ export function createFakeSales() {
 
   const idempotency = createFakeIdempotency();
   const roundingPolicies = createFakePolicies();
+  const snapshot = () => ({
+    quotes: new Map(quotes),
+    revisions: new Map([...revisions].map(([key, value]) => [key, new Map(value)])),
+    sales: new Map(sales),
+    salesByQuote: new Map(salesByQuote),
+    stats: { ...stats },
+  });
+  const restore = (saved) => {
+    quotes.clear();
+    for (const [key, value] of saved.quotes) quotes.set(key, value);
+    revisions.clear();
+    for (const [key, value] of saved.revisions) revisions.set(key, new Map(value));
+    sales.clear();
+    for (const [key, value] of saved.sales) sales.set(key, value);
+    salesByQuote.clear();
+    for (const [key, value] of saved.salesByQuote) salesByQuote.set(key, value);
+    Object.assign(stats, saved.stats);
+  };
   return {
     quoteReader,
     quoteWriter,
@@ -108,6 +126,8 @@ export function createFakeSales() {
     quotes,
     sales,
     revisions,
+    snapshot,
+    restore,
   };
 }
 
@@ -115,7 +135,18 @@ export function createFakeIdempotency() {
   const records = new Map();
   let sequence = 0;
   const keyOf = (parts) => `${parts.scope}\u0000${parts.operation}\u0000${parts.key}`;
+  const snapshot = () => ({
+    records: new Map([...records].map(([key, value]) => [key, { ...value }])),
+    sequence,
+  });
+  const restore = (saved) => {
+    records.clear();
+    for (const [key, value] of saved.records) records.set(key, { ...value });
+    sequence = saved.sequence;
+  };
   return {
+    snapshot,
+    restore,
     async claim(request) {
       const key = keyOf(request);
       const known = records.get(key);

@@ -17,8 +17,16 @@ crea `billing.idempotency_keys`, `billing.outbox_message`, `billing.outbox_deliv
 tratamiento de compra `credit`/`cost`) y `billing.rounding_policies` (modo y momento de impuesto por
 tipo de documento), ambas con PK/unique compuestas por empresa y RLS forzada.
 
-Sobre `BillingDb` se exponen `taxDefinitions` y `roundingPolicies`, que implementan los puertos de
-configuración del core con contexto de empresa por transacción.
+Las migraciones `0003_quotes_sales`, `0004_purchases`, `0005_invoices_series` y
+`0006_invoice_issuance_obligations` agregan ventas, compras, facturación y obligaciones; la migración
+`0007_fulfillment` crea `billing.deliveries`, `billing.delivery_lines` y
+`billing.sale_line_delivery_totals` con PK/FK compuestas por empresa, checks de cantidades enteras
+positivas, RLS forzada y acumulados bloqueados junto con la fila de venta para impedir sobreentrega.
+
+Sobre `BillingDb` se exponen `taxDefinitions`, `roundingPolicies`, `deliveryReader` y
+`deliveryWriter`, que implementan los puertos del core con contexto de empresa por transacción. El
+registro de una entrega bloquea la venta, valida el remanente acumulado, persiste entrega y líneas y
+comparte la transacción con el consumo de existencias y el outbox.
 
 ## Tests
 

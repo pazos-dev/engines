@@ -23,6 +23,7 @@ test("invoicing migrations: 0005 creates series, invoices, sources, usage and RL
       "0004",
       "0005",
       "0006",
+      "0007",
     ]);
 
     const tables = await admin.query(
@@ -110,13 +111,14 @@ test("invoicing migrations: 0005 creates series, invoices, sources, usage and RL
     );
     assert.ok(checks.rows.some((row) => /supplier_voucher/.test(row.definition)));
 
+    assert.equal(await rollbackLastBillingMigration(admin), "0007");
     assert.equal(await rollbackLastBillingMigration(admin), "0006");
     assert.equal(await rollbackLastBillingMigration(admin), "0005");
     for (const table of INVOICING_TABLES) {
       const relation = await admin.query(`select to_regclass('billing.${table}') as name`);
       assert.equal(relation.rows[0].name, null, `${table} was dropped`);
     }
-    assert.deepEqual((await runBillingMigrations(admin)).applied, ["0005", "0006"]);
+    assert.deepEqual((await runBillingMigrations(admin)).applied, ["0005", "0006", "0007"]);
     for (const table of INVOICING_TABLES) {
       const relation = await admin.query(`select to_regclass('billing.${table}') as name`);
       assert.equal(relation.rows[0].name, `billing.${table}`);
