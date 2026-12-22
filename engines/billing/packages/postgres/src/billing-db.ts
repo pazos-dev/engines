@@ -2,7 +2,11 @@ import type {
   IdempotencyStore,
   InboxStore,
   OutboxStore,
+  QuoteReader,
+  QuoteWriter,
   RoundingPolicyStore,
+  SaleReader,
+  SaleWriter,
   TaxDefinitionStore,
 } from "@pazos-dev/billing-core";
 import { Pool } from "pg";
@@ -12,6 +16,7 @@ import { PgRoundingPolicyStore, PgTaxDefinitionStore } from "./configuration/ind
 import { PgIdempotencyStore } from "./idempotency/index.js";
 import { PgInboxStore } from "./inbox/index.js";
 import { PgOutboxStore } from "./outbox/index.js";
+import { PgQuoteStore, PgSaleStore } from "./sales/index.js";
 import { PgSession } from "./pg/index.js";
 import { PgUnitOfWork } from "./pg/index.js";
 
@@ -30,6 +35,10 @@ export class BillingDb {
   readonly inbox: InboxStore;
   readonly taxDefinitions: TaxDefinitionStore;
   readonly roundingPolicies: RoundingPolicyStore;
+  readonly quoteReader: QuoteReader;
+  readonly quoteWriter: QuoteWriter;
+  readonly saleReader: SaleReader;
+  readonly saleWriter: SaleWriter;
   #owned: Pool | null;
 
   private constructor(session: PgSession, owned: Pool | null) {
@@ -40,6 +49,12 @@ export class BillingDb {
     this.inbox = new PgInboxStore(session);
     this.taxDefinitions = new PgTaxDefinitionStore(session);
     this.roundingPolicies = new PgRoundingPolicyStore(session);
+    const quotes = new PgQuoteStore(session);
+    const sales = new PgSaleStore(session);
+    this.quoteReader = quotes;
+    this.quoteWriter = quotes;
+    this.saleReader = sales;
+    this.saleWriter = sales;
     this.#owned = owned;
 
     Object.freeze(this);
