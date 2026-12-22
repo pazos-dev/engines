@@ -1,6 +1,6 @@
 # Billing — motor comercial modular (T5)
 
-**Estado:** diseño consolidado; las 18 decisiones de arquitectura DB11–DB28 fueron aprobadas por el dueño. Plan revisado (PR #80). T5.1–T5.5 hechas (commits `5b5f5fd`, `e34b635`, `45a923d`, `6428451`, `488260e`); T5.6 en adelante pendientes, con los abiertos A4–A12 a cerrar antes de cada tarea afectada (A1–A3 cerrados; A11 se concreta por slice).
+**Estado:** diseño consolidado; las 18 decisiones de arquitectura DB11–DB28 fueron aprobadas por el dueño. Plan revisado (PR #80). T5.1–T5.5 hechas (commits `5b5f5fd`, `e34b635`, `45a923d`, `6428451`, `488260e`); T5.6 en curso; abiertos A5–A12 a cerrar antes de cada tarea afectada (A1–A4 cerrados; A11 se concreta por slice).
 
 Plan maestro: `odd/tasks/erp-modular.md`. Tablero: `odd/tasks/estado.md`. Issue espejo: #61. Fase 3; depende de T1, T2, T3, T4 y T6 (el tablero los registra cumplidos). Specs S1, S5, S6, S8, S9, S10. Superficie de código: `engines/billing/**`; cambios transversales imprescindibles de workspace/tablero se ajustan al AGENTS y se coordinan.
 
