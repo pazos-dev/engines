@@ -1,4 +1,10 @@
-import type { Delivery, DeliveryLine } from "../../domain/fulfillment/index.js";
+import type {
+  Delivery,
+  DeliveryLine,
+  GoodsReceipt,
+  GoodsReceiptLine,
+} from "../../domain/fulfillment/index.js";
+import type { GoodsReceiptDto } from "./dto.js";
 import type { DeliveryDto } from "./dto.js";
 
 export function toDeliveryDto(delivery: Delivery): DeliveryDto {
@@ -49,6 +55,83 @@ export function sameDeliveryContent(left: Delivery, right: Delivery): boolean {
 function sameLine(left: DeliveryLine, right: DeliveryLine): boolean {
   if (
     left.saleLineId !== right.saleLineId ||
+    left.warehouseId !== right.warehouseId ||
+    !left.quantity.equals(right.quantity)
+  ) {
+    return false;
+  }
+  if (left.lots === null || right.lots === null) {
+    return left.lots === right.lots;
+  }
+  if (left.lots.length !== right.lots.length) return false;
+  const leftLots = [...left.lots].toSorted((a, b) =>
+    a.lotId < b.lotId ? -1 : a.lotId > b.lotId ? 1 : 0,
+  );
+  const rightLots = [...right.lots].toSorted((a, b) =>
+    a.lotId < b.lotId ? -1 : a.lotId > b.lotId ? 1 : 0,
+  );
+  return leftLots.every((lot, index) => {
+    const other = rightLots[index];
+    return other !== undefined && lot.lotId === other.lotId && lot.quantity.equals(other.quantity);
+  });
+}
+
+export function toGoodsReceiptDto(receipt: GoodsReceipt): GoodsReceiptDto {
+  return Object.freeze({
+    id: receipt.id,
+    purchaseId: receipt.purchaseId,
+    invoiceId: receipt.invoiceId,
+    occurredAt: receipt.occurredAt === null ? null : new Date(receipt.occurredAt.getTime()),
+    lines: Object.freeze(
+      receipt.lines.map((line) =>
+        Object.freeze({
+          purchaseLineId: line.purchaseLineId,
+          quantity: line.quantity,
+          warehouseId: line.warehouseId,
+          lots:
+            line.lots === null
+              ? null
+              : Object.freeze(
+                  line.lots.map((lot) =>
+                    Object.freeze({ lotId: lot.lotId, quantity: lot.quantity }),
+                  ),
+                ),
+        }),
+      ),
+    ),
+  });
+}
+
+export function sameGoodsReceiptContent(left: GoodsReceipt, right: GoodsReceipt): boolean {
+  if (
+    left.id !== right.id ||
+    left.purchaseId !== right.purchaseId ||
+    left.invoiceId !== right.invoiceId ||
+    !sameOccurredAt(left.occurredAt, right.occurredAt) ||
+    left.lines.length !== right.lines.length
+  ) {
+    return false;
+  }
+  const leftLines = [...left.lines].toSorted((a, b) =>
+    a.purchaseLineId < b.purchaseLineId ? -1 : a.purchaseLineId > b.purchaseLineId ? 1 : 0,
+  );
+  const rightLines = [...right.lines].toSorted((a, b) =>
+    a.purchaseLineId < b.purchaseLineId ? -1 : a.purchaseLineId > b.purchaseLineId ? 1 : 0,
+  );
+  return leftLines.every((line, index) => {
+    const other = rightLines[index];
+    return other !== undefined && sameGoodsReceiptLine(line, other);
+  });
+}
+
+function sameOccurredAt(left: Date | null, right: Date | null): boolean {
+  if (left === null || right === null) return left === right;
+  return left.getTime() === right.getTime();
+}
+
+function sameGoodsReceiptLine(left: GoodsReceiptLine, right: GoodsReceiptLine): boolean {
+  if (
+    left.purchaseLineId !== right.purchaseLineId ||
     left.warehouseId !== right.warehouseId ||
     !left.quantity.equals(right.quantity)
   ) {

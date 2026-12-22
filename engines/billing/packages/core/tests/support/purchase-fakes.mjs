@@ -50,7 +50,18 @@ export function createFakePurchases() {
     },
   };
 
-  return { purchaseReader, purchaseWriter, stats, purchases };
+  const snapshot = () => ({
+    purchases: new Map(purchases),
+    purchasesByQuote: new Map(purchasesByQuote),
+  });
+  const restore = (saved) => {
+    purchases.clear();
+    for (const [key, value] of saved.purchases) purchases.set(key, value);
+    purchasesByQuote.clear();
+    for (const [key, value] of saved.purchasesByQuote) purchasesByQuote.set(key, value);
+  };
+
+  return { purchaseReader, purchaseWriter, stats, purchases, snapshot, restore };
 }
 
 export { PurchaseError, QuoteError };

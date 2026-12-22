@@ -3,4 +3,12 @@ export type { DeliveryProps } from "./delivery.js";
 export { DeliveryLine } from "./delivery-line.js";
 export type { DeliveryLineInput, DeliveryLot, DeliveryLotInput } from "./delivery-line.js";
 export { FulfillmentError } from "./errors.js";
+export { GoodsReceipt } from "./goods-receipt.js";
+export type { GoodsReceiptProps } from "./goods-receipt.js";
+export { GoodsReceiptLine } from "./goods-receipt-line.js";
+export type {
+  GoodsReceiptLineInput,
+  GoodsReceiptLot,
+  GoodsReceiptLotInput,
+} from "./goods-receipt-line.js";
 export type { StockPolicy } from "./rules.js";

@@ -1,6 +1,8 @@
 import { Decimal } from "@pazos-dev/money";
 
 import { FulfillmentError } from "../../domain/fulfillment/index.js";
+import { PurchaseError } from "../../domain/purchases/index.js";
+import type { PurchaseReader } from "../purchases/index.js";
 import type { SaleReader } from "../sales/index.js";
 import { PaginationRules } from "../shared/pagination/rules.js";
 import type { KeysetPage } from "../shared/pagination/page.js";
@@ -8,10 +10,19 @@ import type {
   DeliveryDto,
   FulfillmentLineProgressDto,
   FulfillmentProgressDto,
+  GoodsReceiptDto,
   ListDeliveriesQuery,
+  ListGoodsReceiptsQuery,
+  PurchaseFulfillmentLineProgressDto,
+  PurchaseFulfillmentProgressDto,
 } from "./dto.js";
-import { toDeliveryDto } from "./mappers.js";
-import type { DeliveryFilter, DeliveryReader } from "./ports.js";
+import { toDeliveryDto, toGoodsReceiptDto } from "./mappers.js";
+import type {
+  DeliveryFilter,
+  DeliveryReader,
+  GoodsReceiptFilter,
+  GoodsReceiptReader,
+} from "./ports.js";
 import { requireSaleId, stockLinesOf } from "./sale-stock.js";
 
 const ZERO = Decimal.fromDecimal("0");
@@ -34,6 +45,72 @@ export class FulfillmentQueries {
     return Object.freeze({
       items: Object.freeze(visible.map(toDeliveryDto)),
       nextCursor: hasMore && last !== undefined ? last.id : null,
+    });
+  }
+
+  static async listGoodsReceipts(
+    reader: GoodsReceiptReader,
+    query: ListGoodsReceiptsQuery,
+  ): Promise<KeysetPage<GoodsReceiptDto>> {
+    const limit = PaginationRules.limit(query.limit);
+    const after = PaginationRules.cursor(query.after);
+    const filter = goodsReceiptFilter(query);
+    const found = await reader.list(filter, after, limit + 1);
+    const hasMore = found.length > limit;
+    const visible = hasMore ? found.slice(0, limit) : found;
+    const last = visible[visible.length - 1];
+    return Object.freeze({
+      items: Object.freeze(visible.map(toGoodsReceiptDto)),
+      nextCursor: hasMore && last !== undefined ? last.id : null,
+    });
+  }
+
+  static async getPurchaseFulfillmentProgress(
+    purchases: PurchaseReader,
+    receipts: GoodsReceiptReader,
+    rawPurchaseId: string,
+  ): Promise<PurchaseFulfillmentProgressDto | null> {
+    if (typeof rawPurchaseId !== "string" || rawPurchaseId.trim() === "") {
+      throw PurchaseError.invalidId();
+    }
+    const purchaseId = rawPurchaseId.trim();
+    const purchase = await purchases.findById(purchaseId);
+    if (purchase === null) return null;
+    const totals = await receipts.receivedQuantities(purchaseId);
+    const receivedByLine = new Map(totals.map((entry) => [entry.purchaseLineId, entry.quantity]));
+    let orderedTotal = ZERO;
+    let receivedTotal = ZERO;
+    let pendingTotal = ZERO;
+    const lines: PurchaseFulfillmentLineProgressDto[] = [];
+    for (const line of purchase.lines) {
+      if (line.kind !== "product" || line.stockEffect === null) continue;
+      const received = receivedByLine.get(line.lineId) ?? ZERO;
+      const ordered = line.quantity;
+      const pending = ordered.subtract(received);
+      orderedTotal = orderedTotal.add(ordered);
+      receivedTotal = receivedTotal.add(received);
+      pendingTotal = pendingTotal.add(pending);
+      lines.push(
+        Object.freeze({
+          purchaseLineId: line.lineId,
+          articleId: line.stockEffect.articleId,
+          warehouseId: line.stockEffect.warehouseId,
+          orderedQuantity: ordered,
+          receivedQuantity: received,
+          pendingQuantity: pending,
+          status: progressStatus(ordered, received, pending),
+        }),
+      );
+    }
+    const status =
+      lines.length === 0 ? "complete" : progressStatus(orderedTotal, receivedTotal, pendingTotal);
+    return Object.freeze({
+      purchaseId: purchase.id,
+      status,
+      lines: Object.freeze(lines),
+      orderedQuantity: orderedTotal,
+      receivedQuantity: receivedTotal,
+      pendingQuantity: pendingTotal,
     });
   }
 
@@ -95,4 +172,14 @@ function deliveryFilter(query: ListDeliveriesQuery): DeliveryFilter {
     throw FulfillmentError.invalidFilter("saleId must be a non-empty string when present");
   }
   return { saleId: query.saleId.trim() };
+}
+
+function goodsReceiptFilter(query: ListGoodsReceiptsQuery): GoodsReceiptFilter {
+  if (query.purchaseId === undefined || query.purchaseId === null) return {};
+  if (typeof query.purchaseId !== "string" || query.purchaseId.trim() === "") {
+    throw FulfillmentError.invalidGoodsReceiptFilter(
+      "purchaseId must be a non-empty string when present",
+    );
+  }
+  return { purchaseId: query.purchaseId.trim() };
 }

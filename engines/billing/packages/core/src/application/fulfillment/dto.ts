@@ -49,6 +49,65 @@ export interface RegisterDeliveryInputDto {
   readonly lines: readonly DeliveryLineInputDto[];
 }
 
+export interface GoodsReceiptLotDto {
+  readonly lotId: string;
+  readonly quantity: Decimal;
+}
+
+export interface GoodsReceiptLineSnapshotDto {
+  readonly purchaseLineId: string;
+  readonly quantity: Decimal;
+  readonly warehouseId: string;
+  readonly lots: readonly GoodsReceiptLotDto[] | null;
+}
+
+export interface GoodsReceiptDto {
+  readonly id: string;
+  readonly purchaseId: string;
+  readonly invoiceId: string | null;
+  readonly occurredAt: Date | null;
+  readonly lines: readonly GoodsReceiptLineSnapshotDto[];
+}
+
+export interface GoodsReceiptLineInputDto {
+  readonly purchaseLineId: string;
+  readonly quantity: Decimal;
+  readonly warehouseId: string;
+  readonly lots?: readonly GoodsReceiptLotDto[] | undefined;
+}
+
+export interface RegisterGoodsReceiptInputDto {
+  readonly id: string;
+  readonly invoiceId?: string | null | undefined;
+  readonly occurredAt?: Date | undefined;
+  readonly lines: readonly GoodsReceiptLineInputDto[];
+}
+
+export interface ListGoodsReceiptsQuery {
+  readonly limit: number;
+  readonly after?: string | null | undefined;
+  readonly purchaseId?: string | undefined;
+}
+
+export interface PurchaseFulfillmentLineProgressDto {
+  readonly purchaseLineId: string;
+  readonly articleId: string;
+  readonly warehouseId: string;
+  readonly orderedQuantity: Decimal;
+  readonly receivedQuantity: Decimal;
+  readonly pendingQuantity: Decimal;
+  readonly status: "pending" | "partial" | "complete";
+}
+
+export interface PurchaseFulfillmentProgressDto {
+  readonly purchaseId: string;
+  readonly status: "pending" | "partial" | "complete";
+  readonly lines: readonly PurchaseFulfillmentLineProgressDto[];
+  readonly orderedQuantity: Decimal;
+  readonly receivedQuantity: Decimal;
+  readonly pendingQuantity: Decimal;
+}
+
 export interface ListDeliveriesQuery {
   readonly limit: number;
   readonly after?: string | null | undefined;

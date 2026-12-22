@@ -47,6 +47,9 @@ const APPLICATION_TABLES = [
   "billing.deliveries",
   "billing.delivery_lines",
   "billing.sale_line_delivery_totals",
+  "billing.goods_receipts",
+  "billing.goods_receipt_lines",
+  "billing.purchase_line_receipt_totals",
 ];
 
 export function poolFor(url, options = {}) {

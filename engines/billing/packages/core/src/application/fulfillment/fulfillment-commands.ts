@@ -2,14 +2,22 @@ import { toSaleDto } from "../sales/mappers.js";
 import type { SaleDto } from "../sales/index.js";
 import { confirmCounterSale } from "./counter-sale.js";
 import { registerDelivery } from "./delivery-registration.js";
+import { registerGoodsReceipt } from "./goods-receipt-registration.js";
 import type {
   ConfirmCounterSaleDto,
   ConfirmSaleDto,
   CounterSaleDto,
   DeliveryDto,
+  GoodsReceiptDto,
   RegisterDeliveryInputDto,
+  RegisterGoodsReceiptInputDto,
 } from "./dto.js";
-import type { FulfillmentContext, SaleConfirmationContext, StockPort } from "./ports.js";
+import type {
+  FulfillmentContext,
+  GoodsReceiptContext,
+  SaleConfirmationContext,
+  StockPort,
+} from "./ports.js";
 import { confirmSaleWithStock, requireSaleId } from "./sale-stock.js";
 
 /** Comandos CQRS de reservas, entregas parciales y venta de mostrador coordinada. */
@@ -35,6 +43,14 @@ export class FulfillmentCommands {
     input: RegisterDeliveryInputDto,
   ): Promise<DeliveryDto> {
     return registerDelivery(context, rawSaleId, input);
+  }
+
+  static registerGoodsReceipt(
+    context: GoodsReceiptContext,
+    rawPurchaseId: string,
+    input: RegisterGoodsReceiptInputDto,
+  ): Promise<GoodsReceiptDto> {
+    return registerGoodsReceipt(context, rawPurchaseId, input);
   }
 
   static confirmCounterSale(

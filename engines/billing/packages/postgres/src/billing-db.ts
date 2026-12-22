@@ -4,6 +4,8 @@ import type {
   DocumentSeriesNumberingStore,
   DocumentSeriesReader,
   DocumentSeriesWriter,
+  GoodsReceiptReader,
+  GoodsReceiptWriter,
   IdempotencyStore,
   InvoiceReader,
   InvoiceWriter,
@@ -25,7 +27,7 @@ import { Pool } from "pg";
 import type { PoolConfig } from "pg";
 
 import { PgRoundingPolicyStore, PgTaxDefinitionStore } from "./configuration/index.js";
-import { PgDeliveryStore } from "./fulfillment/index.js";
+import { PgDeliveryStore, PgGoodsReceiptStore } from "./fulfillment/index.js";
 import { PgIdempotencyStore } from "./idempotency/index.js";
 import { PgInboxStore } from "./inbox/index.js";
 import { PgObligationStore } from "./obligations/index.js";
@@ -67,6 +69,8 @@ export class BillingDb {
   readonly obligationWriter: ObligationWriter;
   readonly deliveryReader: DeliveryReader;
   readonly deliveryWriter: DeliveryWriter;
+  readonly goodsReceiptReader: GoodsReceiptReader;
+  readonly goodsReceiptWriter: GoodsReceiptWriter;
   #owned: Pool | null;
 
   private constructor(session: PgSession, owned: Pool | null) {
@@ -85,6 +89,7 @@ export class BillingDb {
     const sourceUsage = new PgSourceUsageStore(session);
     const obligations = new PgObligationStore(session);
     const deliveries = new PgDeliveryStore(session);
+    const goodsReceipts = new PgGoodsReceiptStore(session);
     this.quoteReader = quotes;
     this.quoteWriter = quotes;
     this.saleReader = sales;
@@ -101,6 +106,8 @@ export class BillingDb {
     this.obligationWriter = obligations;
     this.deliveryReader = deliveries;
     this.deliveryWriter = deliveries;
+    this.goodsReceiptReader = goodsReceipts;
+    this.goodsReceiptWriter = goodsReceipts;
     this.#owned = owned;
 
     Object.freeze(this);
