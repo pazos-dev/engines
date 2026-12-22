@@ -1,5 +1,11 @@
 import type {
+  DocumentSeriesNumberingStore,
+  DocumentSeriesReader,
+  DocumentSeriesWriter,
   IdempotencyStore,
+  InvoiceReader,
+  InvoiceWriter,
+  SourceUsageStore,
   InboxStore,
   OutboxStore,
   PurchaseReader,
@@ -20,6 +26,7 @@ import { PgInboxStore } from "./inbox/index.js";
 import { PgOutboxStore } from "./outbox/index.js";
 import { PgPurchaseStore } from "./purchases/index.js";
 import { PgQuoteStore, PgSaleStore } from "./sales/index.js";
+import { PgDocumentSeriesStore, PgInvoiceStore, PgSourceUsageStore } from "./invoicing/index.js";
 import { PgSession } from "./pg/index.js";
 import { PgUnitOfWork } from "./pg/index.js";
 
@@ -44,6 +51,12 @@ export class BillingDb {
   readonly saleWriter: SaleWriter;
   readonly purchaseReader: PurchaseReader;
   readonly purchaseWriter: PurchaseWriter;
+  readonly invoiceReader: InvoiceReader;
+  readonly invoiceWriter: InvoiceWriter;
+  readonly documentSeriesReader: DocumentSeriesReader;
+  readonly documentSeriesWriter: DocumentSeriesWriter;
+  readonly documentSeriesNumbering: DocumentSeriesNumberingStore;
+  readonly sourceUsageStore: SourceUsageStore;
   #owned: Pool | null;
 
   private constructor(session: PgSession, owned: Pool | null) {
@@ -57,12 +70,21 @@ export class BillingDb {
     const quotes = new PgQuoteStore(session);
     const sales = new PgSaleStore(session);
     const purchases = new PgPurchaseStore(session);
+    const invoices = new PgInvoiceStore(session);
+    const series = new PgDocumentSeriesStore(session);
+    const sourceUsage = new PgSourceUsageStore(session);
     this.quoteReader = quotes;
     this.quoteWriter = quotes;
     this.saleReader = sales;
     this.saleWriter = sales;
     this.purchaseReader = purchases;
     this.purchaseWriter = purchases;
+    this.invoiceReader = invoices;
+    this.invoiceWriter = invoices;
+    this.documentSeriesReader = series;
+    this.documentSeriesWriter = series;
+    this.documentSeriesNumbering = series;
+    this.sourceUsageStore = sourceUsage;
     this.#owned = owned;
 
     Object.freeze(this);
