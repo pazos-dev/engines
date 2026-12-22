@@ -9,8 +9,8 @@ import type {
   CommercialLineKind,
   PurchaseTaxTreatment,
 } from "../calculation/index.js";
-import { ValidityWindow } from "../shared/index.js";
-import type { DomainError } from "../shared/index.js";
+import { normalizeWarrantyPolicy, ValidityWindow } from "../shared/index.js";
+import type { DomainError, WarrantyPolicySnapshot } from "../shared/index.js";
 import type {
   LineErrorFactory,
   NormalizedUnitPrice,
@@ -271,6 +271,13 @@ export function requireText(
     throw create(`${field} must be a non-empty string`);
   }
   return value.trim();
+}
+
+export function normalizeWarrantyPolicyLine(
+  value: unknown,
+  create: LineErrorFactory,
+): WarrantyPolicySnapshot | null {
+  return normalizeWarrantyPolicy(value, create.invalidWarrantyPolicy);
 }
 
 export function optionalText(

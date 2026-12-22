@@ -31,6 +31,7 @@ export function toQuoteDto(quote: Quote): QuoteDto {
         sellableId: line.sellableId,
         description: line.description,
         quantity: line.quantity,
+        warrantyPolicy: line.warrantyPolicy,
         calculation: calc,
       };
       return Object.freeze(dto);
@@ -61,6 +62,7 @@ export function toSaleDto(sale: Sale): SaleDto {
         sellableId: line.sellableId,
         description: line.description,
         quantity: line.quantity,
+        warrantyPolicy: line.warrantyPolicy,
         calculation: calc,
       };
       return Object.freeze(dto);

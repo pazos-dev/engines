@@ -25,6 +25,7 @@ export function toPurchaseDto(purchase: Purchase): PurchaseDto {
         sellableId: line.sellableId,
         description: line.description,
         quantity: line.quantity,
+        warrantyPolicy: line.warrantyPolicy,
         chargeKind: line.chargeKind,
         calculation: calc,
       };

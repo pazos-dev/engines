@@ -2,12 +2,14 @@ import type { Decimal } from "@pazos-dev/money";
 
 import type {
   Delivery,
+  DeliveryLineKind,
   DeliveryLot,
   GoodsReceipt,
   GoodsReceiptLot,
   Return,
   ReturnDirection,
 } from "../../domain/fulfillment/index.js";
+import type { WarrantyPolicySnapshot } from "../../domain/shared/index.js";
 import type { PurchaseStatus } from "../../domain/purchases/index.js";
 import type { PurchaseReader } from "../purchases/index.js";
 import type { Sale, SaleStatus } from "../../domain/sales/index.js";
@@ -254,27 +256,40 @@ export interface SaleStockLine {
 
 export interface ResolvedGoodsReceiptLine {
   readonly purchaseLineId: string;
+  readonly sellableId: string | null;
+  readonly partyId: string;
   readonly articleId: string;
   readonly warehouseId: string;
   readonly quantity: Decimal;
   readonly lots: readonly GoodsReceiptLot[] | null;
+  readonly unitIds: readonly string[] | null;
+  readonly warrantyPolicy: WarrantyPolicySnapshot | null;
 }
 
 export interface ResolvedDeliveryLine {
   readonly saleLineId: string;
-  readonly articleId: string;
-  readonly warehouseId: string;
+  readonly kind: DeliveryLineKind;
+  readonly sellableId: string | null;
+  readonly partyId: string;
+  readonly articleId: string | null;
+  readonly warehouseId: string | null;
   readonly quantity: Decimal;
   readonly lots: readonly DeliveryLot[] | null;
+  readonly unitIds: readonly string[] | null;
+  readonly warrantyPolicy: WarrantyPolicySnapshot | null;
 }
 
 export interface ResolvedReturnLine {
   readonly sourceLineId: string;
+  readonly sellableId: string | null;
+  readonly partyId: string;
   readonly articleId: string;
   readonly warehouseId: string;
   readonly quantity: Decimal;
   readonly lots: readonly DeliveryLot[] | null;
   readonly destination: string;
+  readonly unitIds: readonly string[] | null;
+  readonly warrantyPolicy: WarrantyPolicySnapshot | null;
 }
 
 export type { Sale };

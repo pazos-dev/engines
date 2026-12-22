@@ -1,6 +1,11 @@
 import type { Decimal } from "@pazos-dev/money";
 
-import type { DeliveryLot, ReturnDirection, StockPolicy } from "../../domain/fulfillment/index.js";
+import type {
+  DeliveryLineKind,
+  DeliveryLot,
+  ReturnDirection,
+  StockPolicy,
+} from "../../domain/fulfillment/index.js";
 import type { SaleDto } from "../sales/index.js";
 import type { StockPort } from "./ports.js";
 
@@ -24,9 +29,11 @@ export interface DeliveryLotDto {
 
 export interface DeliveryLineSnapshotDto {
   readonly saleLineId: string;
+  readonly kind: DeliveryLineKind;
   readonly quantity: Decimal;
-  readonly warehouseId: string;
+  readonly warehouseId: string | null;
   readonly lots: readonly DeliveryLotDto[] | null;
+  readonly unitIds: readonly string[] | null;
 }
 
 export interface DeliveryDto {
@@ -39,8 +46,9 @@ export interface DeliveryDto {
 export interface DeliveryLineInputDto {
   readonly saleLineId: string;
   readonly quantity: Decimal;
-  readonly warehouseId: string;
+  readonly warehouseId?: string | null | undefined;
   readonly lots?: readonly DeliveryLotDto[] | undefined;
+  readonly unitIds?: readonly string[] | undefined;
 }
 
 export interface RegisterDeliveryInputDto {
@@ -59,6 +67,7 @@ export interface GoodsReceiptLineSnapshotDto {
   readonly quantity: Decimal;
   readonly warehouseId: string;
   readonly lots: readonly GoodsReceiptLotDto[] | null;
+  readonly unitIds: readonly string[] | null;
 }
 
 export interface GoodsReceiptDto {
@@ -74,6 +83,7 @@ export interface GoodsReceiptLineInputDto {
   readonly quantity: Decimal;
   readonly warehouseId: string;
   readonly lots?: readonly GoodsReceiptLotDto[] | undefined;
+  readonly unitIds?: readonly string[] | undefined;
 }
 
 export interface RegisterGoodsReceiptInputDto {
@@ -116,8 +126,8 @@ export interface ListDeliveriesQuery {
 
 export interface FulfillmentLineProgressDto {
   readonly saleLineId: string;
-  readonly articleId: string;
-  readonly warehouseId: string;
+  readonly articleId: string | null;
+  readonly warehouseId: string | null;
   readonly orderedQuantity: Decimal;
   readonly deliveredQuantity: Decimal;
   readonly pendingQuantity: Decimal;
@@ -159,6 +169,7 @@ export interface ReturnLineInputDto {
   readonly warehouseId: string;
   readonly lots?: readonly ReturnLotDto[] | undefined;
   readonly destination: string;
+  readonly unitIds?: readonly string[] | undefined;
 }
 
 export interface ReturnLineSnapshotDto {
@@ -167,6 +178,7 @@ export interface ReturnLineSnapshotDto {
   readonly warehouseId: string;
   readonly lots: readonly ReturnLotDto[] | null;
   readonly destination: string;
+  readonly unitIds: readonly string[] | null;
 }
 
 export interface ReturnDto {

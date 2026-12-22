@@ -13,7 +13,7 @@ import { decodeDecimal, encodeDecimal } from "../persistence/index.js";
 import type { PgSession } from "../pg/index.js";
 import { decodeSaleStatus } from "../sales/document-codec.js";
 import { decodePurchaseStatus } from "../purchases/purchase-codec.js";
-import { encodeLots } from "./delivery-codec.js";
+import { encodeLots, encodeUnitIds } from "./delivery-codec.js";
 import { mapReturn, mapReturnLines, type ReturnLineRow, type ReturnRow } from "./return-codec.js";
 
 interface TotalRow {
@@ -245,8 +245,8 @@ export class PgReturnStore implements ReturnReader, ReturnWriter {
       await this.#session.query(
         `insert into billing.return_lines
            (company_id, return_id, direction, sale_id, purchase_id, source_line_id, position,
-            quantity, warehouse_id, lots, destination)
-         values ($1, $2, $3, $4, $5, $6, $7, $8::numeric, $9, $10::jsonb, $11)`,
+            quantity, warehouse_id, lots, destination, unit_ids)
+         values ($1, $2, $3, $4, $5, $6, $7, $8::numeric, $9, $10::jsonb, $11, $12::jsonb)`,
         [
           companyId,
           entry.id,
@@ -259,6 +259,7 @@ export class PgReturnStore implements ReturnReader, ReturnWriter {
           line.warehouseId,
           encodeLots(line.lots),
           line.destination,
+          encodeUnitIds(line.unitIds),
         ],
       );
     }
@@ -294,7 +295,7 @@ export class PgReturnStore implements ReturnReader, ReturnWriter {
   ): Promise<Map<string, readonly Return["lines"][number][]>> {
     const { rows } = await this.#session.query<ReturnLineRow>(
       `select return_id, source_line_id, quantity::text as quantity, warehouse_id, lots,
-              destination
+              destination, unit_ids
          from billing.return_lines
         where return_id = any($1::text[])
         order by return_id asc, position asc`,

@@ -22,6 +22,7 @@ test("issuance migrations: 0006 alters invoices and creates constrained obligati
       "0009",
       "0010",
       "0011",
+      "0012",
     ]);
 
     const columns = await admin.query(
@@ -118,6 +119,7 @@ test("issuance migrations: 0006 alters invoices and creates constrained obligati
     );
     assert.ok(triggers.rows.length >= 2);
 
+    assert.equal(await rollbackLastBillingMigration(admin), "0012");
     assert.equal(await rollbackLastBillingMigration(admin), "0011");
     assert.equal(await rollbackLastBillingMigration(admin), "0010");
     assert.equal(await rollbackLastBillingMigration(admin), "0009");
@@ -147,6 +149,7 @@ test("issuance migrations: 0006 alters invoices and creates constrained obligati
       "0009",
       "0010",
       "0011",
+      "0012",
     ]);
     const kept = await admin.query(
       `select status, number, issued_at, accounting_date from billing.invoices

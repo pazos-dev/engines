@@ -105,6 +105,10 @@ export class QuoteError extends DomainError {
     );
   }
 
+  static invalidWarrantyPolicy(detail: string): QuoteError {
+    return new QuoteError(`invalid quote warranty policy: ${detail}`, "InvalidWarrantyPolicyError");
+  }
+
   static invalidRevision(): QuoteError {
     return new QuoteError("quote revision must be a positive integer", "InvalidQuoteRevisionError");
   }
@@ -246,6 +250,10 @@ export class SaleError extends DomainError {
       `sale line ${lineId} changes the reference price or has no reference and needs a priceOverride`,
       "PriceOverrideRequiredError",
     );
+  }
+
+  static invalidWarrantyPolicy(detail: string): SaleError {
+    return new SaleError(`invalid sale warranty policy: ${detail}`, "InvalidWarrantyPolicyError");
   }
 
   static invalidRevision(): SaleError {

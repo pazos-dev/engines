@@ -22,6 +22,7 @@ test("fiscal migrations: 0011 creates constrained fiscal tables, RLS and rolls b
       "0009",
       "0010",
       "0011",
+      "0012",
     ]);
     for (const table of FISCAL_TABLES) {
       const rls = await admin.query(
@@ -62,12 +63,13 @@ test("fiscal migrations: 0011 creates constrained fiscal tables, RLS and rolls b
     );
     assert.ok(triggers.rows.length >= 1);
 
+    assert.equal(await rollbackLastBillingMigration(admin), "0012");
     assert.equal(await rollbackLastBillingMigration(admin), "0011");
     for (const table of FISCAL_TABLES) {
       const relation = await admin.query(`select to_regclass('billing.${table}') as name`);
       assert.equal(relation.rows[0].name, null, `${table} dropped`);
     }
-    assert.deepEqual((await runBillingMigrations(admin)).applied, ["0011"]);
+    assert.deepEqual((await runBillingMigrations(admin)).applied, ["0011", "0012"]);
     for (const table of FISCAL_TABLES) {
       const relation = await admin.query(`select to_regclass('billing.${table}') as name`);
       assert.equal(relation.rows[0].name, `billing.${table}`);
@@ -115,12 +117,13 @@ test("fiscal migrations: 0011 backfills not-required operations for issued invoi
       },
       { operation_id: "inv-1", document_kind: "sale-invoice", status: "not-required", attempts: 0 },
     ]);
+    assert.equal(await rollbackLastBillingMigration(admin), "0012");
     assert.equal(await rollbackLastBillingMigration(admin), "0011");
     assert.equal(
       (await admin.query("select count(*)::int as count from billing.invoices")).rows[0].count,
       1,
     );
-    assert.deepEqual((await runBillingMigrations(admin)).applied, ["0011"]);
+    assert.deepEqual((await runBillingMigrations(admin)).applied, ["0011", "0012"]);
     const after = await admin.query(
       `select operation_id, document_kind, status, attempts
          from billing.fiscal_operations order by operation_id`,

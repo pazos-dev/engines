@@ -69,6 +69,7 @@ export function encodeLine(line: QuoteLine | SaleLine | PurchaseLine): JsonRecor
     ...(line.lineDiscount === null ? {} : { lineDiscount: encodeDiscount(line.lineDiscount) }),
     ...(line.taxes.length === 0 ? {} : { taxes: line.taxes.map(encodeTax) }),
     ...(line.stockEffect === null ? {} : { stockEffect: encodeStock(line.stockEffect) }),
+    ...(line.warrantyPolicy === null ? {} : { warrantyPolicy: line.warrantyPolicy }),
   };
 }
 
@@ -81,6 +82,7 @@ export function decodeLine(value: unknown): LineInput {
     record.taxes === undefined ? undefined : asArray(record.taxes, "line.taxes").map(decodeTax);
   const stockEffect =
     record.stockEffect === undefined ? undefined : decodeStock(record.stockEffect);
+  const warrantyPolicy = decodeWarrantyPolicy(record.warrantyPolicy);
   return {
     lineId: requireString(record.lineId, "line.lineId"),
     kind: requireString(record.kind, "line.kind") as LineInput["kind"],
@@ -91,7 +93,14 @@ export function decodeLine(value: unknown): LineInput {
     ...(lineDiscount === undefined ? {} : { lineDiscount }),
     ...(taxes === undefined ? {} : { taxes }),
     ...(stockEffect === undefined ? {} : { stockEffect }),
+    ...(warrantyPolicy === undefined ? {} : { warrantyPolicy }),
   };
+}
+
+function decodeWarrantyPolicy(value: unknown): LineInput["warrantyPolicy"] {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  return value as NonNullable<LineInput["warrantyPolicy"]>;
 }
 
 function decodeUnitPrice(value: unknown): UnitPriceInput {

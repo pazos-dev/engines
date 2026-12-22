@@ -17,6 +17,7 @@ export function toDeliveryDto(delivery: Delivery): DeliveryDto {
       delivery.lines.map((line) =>
         Object.freeze({
           saleLineId: line.saleLineId,
+          kind: requireDeliveryKind(line),
           quantity: line.quantity,
           warehouseId: line.warehouseId,
           lots:
@@ -27,6 +28,7 @@ export function toDeliveryDto(delivery: Delivery): DeliveryDto {
                     Object.freeze({ lotId: lot.lotId, quantity: lot.quantity }),
                   ),
                 ),
+          unitIds: line.unitIds === null ? null : Object.freeze([...line.unitIds]),
         }),
       ),
     ),
@@ -53,10 +55,19 @@ export function sameDeliveryContent(left: Delivery, right: Delivery): boolean {
   });
 }
 
+function requireDeliveryKind(line: DeliveryLine): NonNullable<DeliveryLine["kind"]> {
+  if (line.kind === null) {
+    throw new Error("invariant: delivery line kind is missing");
+  }
+  return line.kind;
+}
+
 function sameLine(left: DeliveryLine, right: DeliveryLine): boolean {
   if (
     left.saleLineId !== right.saleLineId ||
     left.warehouseId !== right.warehouseId ||
+    (left.kind !== null && right.kind !== null && left.kind !== right.kind) ||
+    !sameUnitIds(left.unitIds, right.unitIds) ||
     !left.quantity.equals(right.quantity)
   ) {
     return false;
@@ -97,6 +108,7 @@ export function toGoodsReceiptDto(receipt: GoodsReceipt): GoodsReceiptDto {
                     Object.freeze({ lotId: lot.lotId, quantity: lot.quantity }),
                   ),
                 ),
+          unitIds: line.unitIds === null ? null : Object.freeze([...line.unitIds]),
         }),
       ),
     ),
@@ -134,6 +146,7 @@ function sameGoodsReceiptLine(left: GoodsReceiptLine, right: GoodsReceiptLine): 
   if (
     left.purchaseLineId !== right.purchaseLineId ||
     left.warehouseId !== right.warehouseId ||
+    !sameUnitIds(left.unitIds, right.unitIds) ||
     !left.quantity.equals(right.quantity)
   ) {
     return false;
@@ -178,6 +191,7 @@ export function toReturnDto(entry: Return): ReturnDto {
                   ),
                 ),
           destination: line.destination,
+          unitIds: line.unitIds === null ? null : Object.freeze([...line.unitIds]),
         }),
       ),
     ),
@@ -214,6 +228,7 @@ function sameReturnLine(left: ReturnLine, right: ReturnLine): boolean {
     left.sourceLineId !== right.sourceLineId ||
     left.warehouseId !== right.warehouseId ||
     left.destination !== right.destination ||
+    !sameUnitIds(left.unitIds, right.unitIds) ||
     !left.quantity.equals(right.quantity)
   ) {
     return false;
@@ -232,4 +247,12 @@ function sameReturnLine(left: ReturnLine, right: ReturnLine): boolean {
     const other = rightLots[index];
     return other !== undefined && lot.lotId === other.lotId && lot.quantity.equals(other.quantity);
   });
+}
+
+function sameUnitIds(left: readonly string[] | null, right: readonly string[] | null): boolean {
+  if (left === null || right === null) return left === right;
+  if (left.length !== right.length) return false;
+  const leftSorted = [...left].toSorted();
+  const rightSorted = [...right].toSorted();
+  return leftSorted.every((unitId, index) => unitId === rightSorted[index]);
 }

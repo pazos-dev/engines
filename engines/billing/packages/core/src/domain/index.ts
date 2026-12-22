@@ -15,4 +15,6 @@ export {
   type CompanyScopeJSON,
   type CompanyScopeProps,
   type ValidityWindowProps,
+  type WarrantyPolicySnapshot,
+  type WarrantyTracking,
 } from "./shared/index.js";

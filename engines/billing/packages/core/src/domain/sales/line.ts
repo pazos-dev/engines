@@ -11,12 +11,13 @@ import type {
   StockEffectInput,
   TaxApplicationInput,
 } from "../calculation/index.js";
-import type { DomainError, ValidityWindow } from "../shared/index.js";
+import type { DomainError, ValidityWindow, WarrantyPolicySnapshot } from "../shared/index.js";
 import {
   normalizeDiscount,
   normalizeStockEffect,
   normalizeTaxes,
   normalizeUnitPrice,
+  normalizeWarrantyPolicyLine,
   optionalText,
   requireText,
 } from "./line-normalization.js";
@@ -55,6 +56,7 @@ export interface LineInput {
   readonly lineDiscount?: DiscountInput | undefined;
   readonly taxes?: readonly TaxApplicationInput[] | undefined;
   readonly stockEffect?: StockEffectInput | undefined;
+  readonly warrantyPolicy?: WarrantyPolicySnapshot | null | undefined;
 }
 
 export interface NormalizedUnitPrice {
@@ -78,6 +80,7 @@ export interface NormalizedLine {
   readonly lineDiscount: DiscountInput | null;
   readonly taxes: readonly TaxApplicationInput[];
   readonly stockEffect: StockEffectInput | null;
+  readonly warrantyPolicy: WarrantyPolicySnapshot | null;
 }
 
 export interface LineErrorFactory {
@@ -85,6 +88,7 @@ export interface LineErrorFactory {
   invalidLineId(detail: string): DomainError;
   invalidPriceOverride(detail: string): DomainError;
   priceOverrideRequired(lineId: string): DomainError;
+  invalidWarrantyPolicy(detail: string): DomainError;
 }
 
 const LINE_KINDS: readonly CommercialLineKind[] = [
@@ -120,6 +124,7 @@ export function normalizeLine(input: unknown, create: LineErrorFactory): Normali
   const lineDiscount = normalizeDiscount(candidate.lineDiscount, create);
   const taxes = normalizeTaxes(candidate.taxes, create);
   const stockEffect = normalizeStockEffect(candidate.stockEffect, kind, create);
+  const warrantyPolicy = normalizeWarrantyPolicyLine(candidate.warrantyPolicy, create);
 
   return Object.freeze({
     lineId,
@@ -131,6 +136,7 @@ export function normalizeLine(input: unknown, create: LineErrorFactory): Normali
     lineDiscount,
     taxes,
     stockEffect,
+    warrantyPolicy,
   });
 }
 
@@ -174,6 +180,7 @@ export function lineToInput(line: NormalizedLine): LineInput {
     ...(line.lineDiscount === null ? {} : { lineDiscount: line.lineDiscount }),
     ...(line.taxes.length === 0 ? {} : { taxes: line.taxes }),
     ...(line.stockEffect === null ? {} : { stockEffect: line.stockEffect }),
+    ...(line.warrantyPolicy === null ? {} : { warrantyPolicy: line.warrantyPolicy }),
   };
 }
 

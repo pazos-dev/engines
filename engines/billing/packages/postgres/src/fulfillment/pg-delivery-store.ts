@@ -2,6 +2,7 @@ import { Decimal } from "@pazos-dev/money";
 import {
   Delivery,
   DeliveryLine,
+  type DeliveryLineKind,
   type DeliveredLineQuantity,
   type DeliveryFilter,
   type DeliveryInsertion,
@@ -13,7 +14,13 @@ import { BillingPostgresError } from "../errors.js";
 import { decodeDecimal, encodeDecimal } from "../persistence/index.js";
 import type { PgSession } from "../pg/index.js";
 import { decodeSaleStatus } from "../sales/document-codec.js";
-import { decodeLots, decodeOccurredAt, encodeLots } from "./delivery-codec.js";
+import {
+  decodeLots,
+  decodeOccurredAt,
+  decodeUnitIds,
+  encodeLots,
+  encodeUnitIds,
+} from "./delivery-codec.js";
 
 const ZERO = Decimal.fromDecimal("0");
 
@@ -27,8 +34,10 @@ interface DeliveryLineRow {
   readonly delivery_id: string;
   readonly sale_line_id: string;
   readonly quantity: string;
-  readonly warehouse_id: string;
+  readonly kind: string;
+  readonly warehouse_id: string | null;
   readonly lots: unknown;
+  readonly unit_ids: unknown;
 }
 
 interface TotalRow {
@@ -177,10 +186,14 @@ export class PgDeliveryStore implements DeliveryReader, DeliveryWriter {
     for (let position = 0; position < delivery.lines.length; position += 1) {
       const line = delivery.lines[position];
       if (line === undefined) continue;
+      if (line.kind === null) {
+        throw new Error("invariant: delivery line kind is missing");
+      }
       await this.#session.query(
         `insert into billing.delivery_lines
-           (company_id, delivery_id, sale_id, sale_line_id, position, quantity, warehouse_id, lots)
-         values ($1, $2, $3, $4, $5, $6::numeric, $7, $8::jsonb)`,
+           (company_id, delivery_id, sale_id, sale_line_id, position, quantity,
+            warehouse_id, lots, line_kind, unit_ids)
+         values ($1, $2, $3, $4, $5, $6::numeric, $7, $8::jsonb, $9, $10::jsonb)`,
         [
           companyId,
           delivery.id,
@@ -190,6 +203,8 @@ export class PgDeliveryStore implements DeliveryReader, DeliveryWriter {
           encodeDecimal(line.quantity),
           line.warehouseId,
           encodeLots(line.lots),
+          line.kind,
+          encodeUnitIds(line.unitIds),
         ],
       );
     }
@@ -223,7 +238,8 @@ export class PgDeliveryStore implements DeliveryReader, DeliveryWriter {
 
   async #loadLines(ids: readonly string[]): Promise<Map<string, DeliveryLine[]>> {
     const { rows } = await this.#session.query<DeliveryLineRow>(
-      `select delivery_id, sale_line_id, quantity::text as quantity, warehouse_id, lots
+      `select delivery_id, sale_line_id, quantity::text as quantity, line_kind as kind,
+              warehouse_id, lots, unit_ids
          from billing.delivery_lines
         where delivery_id = any($1::text[])
         order by delivery_id asc, position asc`,
@@ -232,11 +248,14 @@ export class PgDeliveryStore implements DeliveryReader, DeliveryWriter {
     const grouped = new Map<string, DeliveryLine[]>();
     for (const row of rows) {
       const lots = decodeLots(row.lots);
+      const unitIds = decodeUnitIds(row.unit_ids);
       const line = new DeliveryLine({
         saleLineId: row.sale_line_id,
         quantity: decodeDecimal(row.quantity),
-        warehouseId: row.warehouse_id,
+        kind: decodeKind(row.kind),
+        ...(row.warehouse_id === null ? {} : { warehouseId: row.warehouse_id }),
         ...(lots === undefined ? {} : { lots }),
+        ...(unitIds === undefined ? {} : { unitIds }),
       });
       const list = grouped.get(row.delivery_id);
       if (list === undefined) grouped.set(row.delivery_id, [line]);
@@ -256,6 +275,13 @@ function mapDelivery(row: DeliveryRow, lines: readonly DeliveryLine[]): Delivery
     occurredAt: decodeOccurredAt(row.occurred_at),
     lines,
   });
+}
+
+function decodeKind(value: string): DeliveryLineKind {
+  if (value !== "product" && value !== "service" && value !== "manual-service") {
+    throw BillingPostgresError.invalidStoredValue("delivery_lines.line_kind", "unsupported kind");
+  }
+  return value;
 }
 
 function isUniqueViolation(error: unknown): boolean {

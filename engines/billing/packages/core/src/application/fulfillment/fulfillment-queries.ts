@@ -27,7 +27,7 @@ import type {
   ReturnFilter,
   ReturnReader,
 } from "./ports.js";
-import { requireSaleId, stockLinesOf } from "./sale-stock.js";
+import { requireSaleId } from "./sale-stock.js";
 
 const ZERO = Decimal.fromDecimal("0");
 
@@ -148,22 +148,34 @@ export class FulfillmentQueries {
     let orderedTotal = ZERO;
     let deliveredTotal = ZERO;
     let pendingTotal = ZERO;
-    const lines: FulfillmentLineProgressDto[] = stockLinesOf(sale).map((line) => {
+    const lines: FulfillmentLineProgressDto[] = [];
+    for (const line of sale.lines) {
+      let articleId: string | null = null;
+      let warehouseId: string | null = null;
+      if (line.kind === "product") {
+        if (line.stockEffect === null) continue;
+        articleId = line.stockEffect.articleId;
+        warehouseId = line.stockEffect.warehouseId;
+      } else if (line.kind !== "service" && line.kind !== "manual-service") {
+        continue;
+      }
       const delivered = deliveredByLine.get(line.lineId) ?? ZERO;
       const pending = line.quantity.subtract(delivered);
       orderedTotal = orderedTotal.add(line.quantity);
       deliveredTotal = deliveredTotal.add(delivered);
       pendingTotal = pendingTotal.add(pending);
-      return Object.freeze({
-        saleLineId: line.lineId,
-        articleId: line.articleId,
-        warehouseId: line.warehouseId,
-        orderedQuantity: line.quantity,
-        deliveredQuantity: delivered,
-        pendingQuantity: pending,
-        status: progressStatus(line.quantity, delivered, pending),
-      });
-    });
+      lines.push(
+        Object.freeze({
+          saleLineId: line.lineId,
+          articleId,
+          warehouseId,
+          orderedQuantity: line.quantity,
+          deliveredQuantity: delivered,
+          pendingQuantity: pending,
+          status: progressStatus(line.quantity, delivered, pending),
+        }),
+      );
+    }
     const status =
       lines.length === 0 ? "complete" : progressStatus(orderedTotal, deliveredTotal, pendingTotal);
     return Object.freeze({

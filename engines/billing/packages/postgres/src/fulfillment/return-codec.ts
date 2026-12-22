@@ -2,7 +2,7 @@ import { Return, ReturnLine } from "@pazos-dev/billing-core";
 
 import { BillingPostgresError } from "../errors.js";
 import { decodeDecimal } from "../persistence/index.js";
-import { decodeLots, decodeOccurredAt } from "./delivery-codec.js";
+import { decodeLots, decodeOccurredAt, decodeUnitIds } from "./delivery-codec.js";
 
 export interface ReturnRow {
   readonly id: string;
@@ -21,6 +21,7 @@ export interface ReturnLineRow {
   readonly warehouse_id: string;
   readonly lots: unknown;
   readonly destination: string;
+  readonly unit_ids: unknown;
 }
 
 export function mapReturnLines(
@@ -29,12 +30,14 @@ export function mapReturnLines(
   const grouped = new Map<string, Return["lines"][number][]>();
   for (const row of rows) {
     const lots = decodeLots(row.lots);
+    const unitIds = decodeUnitIds(row.unit_ids);
     const line = new ReturnLine({
       sourceLineId: row.source_line_id,
       quantity: decodeDecimal(row.quantity),
       warehouseId: row.warehouse_id,
       ...(lots === undefined ? {} : { lots }),
       destination: row.destination,
+      ...(unitIds === undefined ? {} : { unitIds }),
     });
     const list = grouped.get(row.return_id);
     if (list === undefined) grouped.set(row.return_id, [line]);
