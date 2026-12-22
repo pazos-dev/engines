@@ -5,6 +5,7 @@ test("API: the package root exposes the tenant, durability, calculation, sales a
   const root = await import("../dist/index.js");
 
   assert.deepEqual(Object.keys(root).toSorted(), [
+    "AccountingMapping",
     "ApplicationError",
     "CommercialCalculation",
     "CommercialCalculationError",
@@ -27,6 +28,9 @@ test("API: the package root exposes the tenant, durability, calculation, sales a
     "GoodsReceipt",
     "GoodsReceiptLine",
     "IdempotencyError",
+    "IntegrationCommands",
+    "IntegrationError",
+    "IntegrationQueries",
     "Invoice",
     "InvoiceCommands",
     "InvoiceError",
@@ -43,11 +47,16 @@ test("API: the package root exposes the tenant, durability, calculation, sales a
     "ObligationError",
     "ObligationQueries",
     "OutboxError",
+    "POSTING_DOCUMENT_KINDS",
+    "POSTING_ROLES",
     "PaginationError",
     "PartySnapshot",
     "PartySnapshotError",
     "PaymentObligation",
     "PaymentPlan",
+    "PostingJob",
+    "PostingJobBuilder",
+    "PostingJobLine",
     "PriceSnapshot",
     "Purchase",
     "PurchaseCommands",
@@ -79,6 +88,7 @@ test("API: the package root exposes the tenant, durability, calculation, sales a
     "TaxDefinitionError",
     "ValidityWindow",
     "ValidityWindowError",
+    "buildPostingRequestedMessage",
     "sourceKeyOf",
   ]);
 });

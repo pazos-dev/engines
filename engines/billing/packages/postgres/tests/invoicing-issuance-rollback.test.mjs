@@ -70,6 +70,10 @@ test("issuance postgres: mid-transaction failure rolls back number, usage, oblig
       0,
     );
     assert.equal(
+      (await admin.query("select count(*)::int as count from billing.posting_jobs")).rows[0].count,
+      0,
+    );
+    assert.equal(
       (
         await admin.query(
           "select count(*)::int as count from billing.idempotency_keys where operation = 'issue-invoice'",
@@ -134,6 +138,7 @@ test("issuance postgres: explicit rollback after issue leaves nothing and the sa
     for (const [table, expected] of [
       ["payment_obligations", 0],
       ["outbox_message", 0],
+      ["posting_jobs", 0],
       ["source_line_usage", 0],
       ["idempotency_keys", 0],
     ]) {

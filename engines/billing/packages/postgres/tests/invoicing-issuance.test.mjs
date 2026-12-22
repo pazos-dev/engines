@@ -88,18 +88,25 @@ test("issuance postgres: issue is atomic with obligations, outbox, usage and ide
 
     const outbox = await admin.query(
       `select producer, id, topic, aggregate_id, idempotency_key, status, payload
-         from billing.outbox_message`,
+         from billing.outbox_message order by id asc`,
     );
-    assert.equal(outbox.rows.length, 1);
-    assert.equal(outbox.rows[0].producer, "billing");
-    assert.equal(outbox.rows[0].id, "invoice-issued:inv-issue");
-    assert.equal(outbox.rows[0].topic, "billing.invoice-issued");
-    assert.equal(outbox.rows[0].aggregate_id, "inv-issue");
-    assert.equal(outbox.rows[0].idempotency_key, "invoice:inv-issue:issued");
-    assert.equal(outbox.rows[0].status, "pending");
-    assert.equal(outbox.rows[0].payload.payloadVersion, 1);
-    assert.equal(outbox.rows[0].payload.invoiceId, "inv-issue");
-    assert.equal(outbox.rows[0].payload.obligations.length, 3);
+    assert.equal(outbox.rows.length, 2);
+    const invoiceRow = outbox.rows.find((row) => row.topic === "billing.invoice-issued");
+    assert.ok(invoiceRow);
+    assert.equal(invoiceRow.producer, "billing");
+    assert.equal(invoiceRow.id, "invoice-issued:inv-issue");
+    assert.equal(invoiceRow.topic, "billing.invoice-issued");
+    assert.equal(invoiceRow.aggregate_id, "inv-issue");
+    assert.equal(invoiceRow.idempotency_key, "invoice:inv-issue:issued");
+    assert.equal(invoiceRow.status, "pending");
+    assert.equal(invoiceRow.payload.payloadVersion, 1);
+    assert.equal(invoiceRow.payload.invoiceId, "inv-issue");
+    assert.equal(invoiceRow.payload.obligations.length, 3);
+    const postingRow = outbox.rows.find((row) => row.topic === "billing.posting-requested");
+    assert.ok(postingRow);
+    assert.equal(postingRow.aggregate_id, "inv-issue");
+    assert.equal(postingRow.idempotency_key, "posting:inv-issue:attempt:1");
+    assert.equal(postingRow.payload.payloadVersion, 1);
 
     const usage = await admin.query(
       `select quantity::text as quantity, net_minor::text as net_minor
@@ -134,7 +141,7 @@ test("issuance postgres: issue is atomic with obligations, outbox, usage and ide
     assert.equal(
       (await admin.query("select count(*)::int as count from billing.outbox_message")).rows[0]
         .count,
-      1,
+      2,
     );
     assert.equal(
       (await admin.query("select count(*)::int as count from billing.source_line_usage")).rows[0]
@@ -256,12 +263,17 @@ test("issuance postgres: series numbering, external series, purchase voucher and
     assert.equal(obligations[0].direction, "payable");
     assert.equal(obligations[0].partyId, "supplier-1");
     const topics = await admin.query(
-      `select aggregate_id, topic from billing.outbox_message order by aggregate_id`,
+      `select aggregate_id, topic from billing.outbox_message
+       order by aggregate_id asc, topic asc`,
     );
     assert.deepEqual(topics.rows, [
       { aggregate_id: "inv-a", topic: "billing.invoice-issued" },
+      { aggregate_id: "inv-a", topic: "billing.posting-requested" },
       { aggregate_id: "inv-b", topic: "billing.invoice-issued" },
+      { aggregate_id: "inv-b", topic: "billing.posting-requested" },
       { aggregate_id: "inv-ext", topic: "billing.invoice-issued" },
+      { aggregate_id: "inv-ext", topic: "billing.posting-requested" },
+      { aggregate_id: "pinv-1", topic: "billing.posting-requested" },
       { aggregate_id: "pinv-1", topic: "billing.purchase-invoice-registered" },
     ]);
     const duplicateNumber = await admin.query(
@@ -285,7 +297,7 @@ test("issuance postgres: series numbering, external series, purchase voucher and
     assert.equal(
       (await admin.query("select count(*)::int as count from billing.outbox_message")).rows[0]
         .count,
-      4,
+      8,
     );
   });
 });

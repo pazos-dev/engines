@@ -66,6 +66,7 @@ export function createNoteEnvironment() {
     idempotency: invoiceIdempotency,
     clock,
     returns: returns.reader,
+    postingJobs: invoicing.postingJobWriter,
   };
   return {
     sales,

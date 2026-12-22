@@ -29,6 +29,7 @@ test("goods receipts migrations: 0008 creates constrained receipts and RLS, and 
       "0007",
       "0008",
       "0009",
+      "0010",
     ]);
     const files = loadBillingMigrations();
     assert.equal(files[7].version, "0008");
@@ -117,13 +118,14 @@ test("goods receipts migrations: 0008 creates constrained receipts and RLS, and 
       ),
     );
 
+    assert.equal(await rollbackLastBillingMigration(admin), "0010");
     assert.equal(await rollbackLastBillingMigration(admin), "0009");
     assert.equal(await rollbackLastBillingMigration(admin), "0008");
     for (const table of GOODS_RECEIPT_TABLES) {
       const relation = await admin.query(`select to_regclass('billing.${table}') as name`);
       assert.equal(relation.rows[0].name, null, `${table} dropped`);
     }
-    assert.deepEqual((await runBillingMigrations(admin)).applied, ["0008", "0009"]);
+    assert.deepEqual((await runBillingMigrations(admin)).applied, ["0008", "0009", "0010"]);
     for (const table of GOODS_RECEIPT_TABLES) {
       const relation = await admin.query(`select to_regclass('billing.${table}') as name`);
       assert.equal(relation.rows[0].name, `billing.${table}`);

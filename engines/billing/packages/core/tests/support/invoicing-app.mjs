@@ -114,6 +114,7 @@ export function issuanceContext(invoicing, sales, purchases, idempotency, clock)
     obligations: invoicing.obligationWriter,
     idempotency,
     outbox: invoicing.outbox,
+    postingJobs: invoicing.postingJobWriter,
     clock,
   };
 }

@@ -147,6 +147,7 @@ export function issuanceContext(db, overrides = {}) {
     obligations: db.obligationWriter,
     idempotency: db.idempotency,
     outbox: db.outbox,
+    postingJobs: db.postingJobWriter,
     clock: overrides.clock ?? { now: () => new Date("2026-03-15T12:00:00.000Z") },
   };
 }

@@ -74,7 +74,7 @@ test("issuance postgres: concurrent internal numbering has no duplicates or gaps
       );
       assert.equal(obligations.rows[0].count, 4);
       const outbox = await admin.query("select count(*)::int as count from billing.outbox_message");
-      assert.equal(outbox.rows[0].count, 4);
+      assert.equal(outbox.rows[0].count, 8);
       const usage = await admin.query(
         `select quantity::text as quantity from billing.source_line_usage
           where source_id = 'sale-1' and source_line_id = 'l1'`,
@@ -126,7 +126,7 @@ test("issuance postgres: concurrent issuance of one invoice succeeds once and ro
       assert.equal(
         (await admin.query("select count(*)::int as count from billing.outbox_message")).rows[0]
           .count,
-        1,
+        2,
       );
       const keys = await admin.query("select count(*)::int as count from billing.idempotency_keys");
       assert.equal(keys.rows[0].count, 1);
@@ -209,11 +209,14 @@ test("issuance postgres: concurrent issue rejects over-invoicing a source line a
       );
       assert.deepEqual(obligations.rows, [{ invoice_id: winner.id, count: 2 }]);
       const outbox = await admin.query(
-        "select aggregate_id from billing.outbox_message order by aggregate_id",
+        "select aggregate_id, topic from billing.outbox_message order by aggregate_id, topic",
       );
       assert.deepEqual(
-        outbox.rows.map((row) => row.aggregate_id),
-        [winner.id],
+        outbox.rows.map((row) => [row.aggregate_id, row.topic]),
+        [
+          [winner.id, "billing.invoice-issued"],
+          [winner.id, "billing.posting-requested"],
+        ],
       );
       const keys = await admin.query("select key from billing.idempotency_keys order by key");
       assert.equal(keys.rows.length, 1);

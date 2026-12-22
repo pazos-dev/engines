@@ -63,7 +63,7 @@ test("issue invoice: idempotent replay returns stored result, conflicts fail and
   assert.equal(replayed.issuedAt.toISOString(), issued.issuedAt.toISOString());
   assert.deepEqual(invoicing.stats, statsAfterFirst);
   assert.equal(invoicing.obligations.size, 1);
-  assert.equal(invoicing.outboxMessages.length, 1);
+  assert.equal(invoicing.outboxMessages.length, 2);
 
   await assert.rejects(
     () =>
@@ -86,7 +86,7 @@ test("issue invoice: idempotent replay returns stored result, conflicts fail and
     (error) => assertDomainError(error, "InvoiceAlreadyIssuedError", InvoiceError),
   );
   assert.equal(invoicing.obligations.size, 1);
-  assert.equal(invoicing.outboxMessages.length, 1);
+  assert.equal(invoicing.outboxMessages.length, 2);
 
   const updated = await InvoiceQueries.get(invoicing.invoiceReader, "inv-1");
   assert.equal(updated.status, "issued");

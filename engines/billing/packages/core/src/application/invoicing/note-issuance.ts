@@ -1,13 +1,16 @@
 import {
   CreditNote,
   DebitNote,
+  IntegrationError,
   NoteError,
   PaymentObligation,
+  PostingJobBuilder,
   type Note,
   type NoteKind,
 } from "../../domain/index.js";
 import { utcDateOf } from "../../domain/shared/rules/iso-date.js";
 import { canonicalJson, sha256Hex } from "../shared/idempotency/fingerprint.js";
+import { buildPostingRequestedMessage } from "../integration/index.js";
 import { IdempotencyError } from "../shared/index.js";
 import type { IssueNoteDto, NoteDto } from "./dto.js";
 import { toNoteDto } from "./note-mappers.js";
@@ -150,6 +153,12 @@ export async function issueNote(
       await context.outbox.enqueue(costMessage);
     }
   }
+  const postingJob = PostingJobBuilder.fromNote(note);
+  const postingInsertion = await context.postingJobs.insert(postingJob);
+  if (postingInsertion.status === "idTaken") {
+    throw IntegrationError.jobAlreadyExists(postingJob.factId);
+  }
+  await context.outbox.enqueue(buildPostingRequestedMessage(postingJob));
   const done = await context.idempotency.complete({
     ...parts,
     claimId: claim.claimId,

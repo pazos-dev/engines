@@ -1,4 +1,6 @@
 import type {
+  AccountingMappingReader,
+  AccountingMappingWriter,
   DeliveryReader,
   DeliveryWriter,
   DocumentSeriesNumberingStore,
@@ -14,6 +16,8 @@ import type {
   NoteWriter,
   ObligationReader,
   ObligationWriter,
+  PostingJobReader,
+  PostingJobWriter,
   SourceUsageStore,
   InboxStore,
   OutboxStore,
@@ -35,6 +39,7 @@ import { PgRoundingPolicyStore, PgTaxDefinitionStore } from "./configuration/ind
 import { PgDeliveryStore, PgGoodsReceiptStore, PgReturnStore } from "./fulfillment/index.js";
 import { PgIdempotencyStore } from "./idempotency/index.js";
 import { PgInboxStore } from "./inbox/index.js";
+import { PgAccountingMappingStore, PgPostingJobStore } from "./integration/index.js";
 import { PgObligationStore } from "./obligations/index.js";
 import { PgOutboxStore } from "./outbox/index.js";
 import { PgPurchaseStore } from "./purchases/index.js";
@@ -87,6 +92,10 @@ export class BillingDb {
   readonly noteReader: NoteReader;
   readonly noteWriter: NoteWriter;
   readonly creditAccumulatorStore: CreditAccumulatorStore;
+  readonly postingJobReader: PostingJobReader;
+  readonly postingJobWriter: PostingJobWriter;
+  readonly accountingMappingReader: AccountingMappingReader;
+  readonly accountingMappingWriter: AccountingMappingWriter;
   #owned: Pool | null;
 
   private constructor(session: PgSession, owned: Pool | null) {
@@ -109,6 +118,8 @@ export class BillingDb {
     const returns = new PgReturnStore(session);
     const notes = new PgNoteStore(session);
     const creditAccumulator = new PgCreditAccumulatorStore(session);
+    const postingJobs = new PgPostingJobStore(session);
+    const accountingMappings = new PgAccountingMappingStore(session);
     this.quoteReader = quotes;
     this.quoteWriter = quotes;
     this.saleReader = sales;
@@ -132,6 +143,10 @@ export class BillingDb {
     this.noteReader = notes;
     this.noteWriter = notes;
     this.creditAccumulatorStore = creditAccumulator;
+    this.postingJobReader = postingJobs;
+    this.postingJobWriter = postingJobs;
+    this.accountingMappingReader = accountingMappings;
+    this.accountingMappingWriter = accountingMappings;
     this.#owned = owned;
 
     Object.freeze(this);

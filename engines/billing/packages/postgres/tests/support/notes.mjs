@@ -24,6 +24,7 @@ export function noteContext(db, overrides = {}) {
     idempotency: db.idempotency,
     clock: overrides.clock ?? CLOCK,
     returns: db.returnReader,
+    postingJobs: db.postingJobWriter,
   };
 }
 
