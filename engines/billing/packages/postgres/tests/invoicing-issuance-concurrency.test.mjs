@@ -215,7 +215,7 @@ test("issuance postgres: concurrent issue rejects over-invoicing a source line a
         outbox.rows.map((row) => [row.aggregate_id, row.topic]),
         [
           [winner.id, "billing.invoice-issued"],
-          [winner.id, "billing.posting-requested"],
+          [`sale-invoice:${winner.id}`, "billing.posting-requested"],
         ],
       );
       const keys = await admin.query("select key from billing.idempotency_keys order by key");
