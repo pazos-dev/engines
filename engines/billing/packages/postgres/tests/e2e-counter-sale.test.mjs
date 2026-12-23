@@ -152,7 +152,7 @@ test("e2e counter sale: reservation, delivery, invoice, posting and fiscal compl
     );
 
     const job = await db.unitOfWork.run(a, () =>
-      IntegrationQueries.getPostingJob(db.postingJobReader, "inv-counter"),
+      IntegrationQueries.getPostingJob(db.postingJobReader, "sale-invoice:inv-counter"),
     );
     assert.equal(job.status, "pending");
     assert.deepEqual(
@@ -167,11 +167,11 @@ test("e2e counter sale: reservation, delivery, invoice, posting and fiscal compl
       IntegrationQueries.getPostingDispatch(
         db.postingJobReader,
         db.accountingMappingReader,
-        "inv-counter",
+        "sale-invoice:inv-counter",
       ),
     );
-    assert.equal(dispatch.entryId, "inv-counter");
-    assert.equal(dispatch.idempotencyKey, "posting:inv-counter");
+    assert.equal(dispatch.entryId, "sale-invoice:inv-counter");
+    assert.equal(dispatch.idempotencyKey, "posting:sale-invoice:inv-counter");
     assert.deepEqual(
       dispatch.lines.map((entry) => [entry.accountId, entry.side, entry.amount.minorUnits]),
       [
@@ -184,7 +184,7 @@ test("e2e counter sale: reservation, delivery, invoice, posting and fiscal compl
       IntegrationCommands.recordPostingSuccess(
         db.postingJobReader,
         db.postingJobWriter,
-        "inv-counter",
+        "sale-invoice:inv-counter",
         dispatch.entryId,
       ),
     );
@@ -230,13 +230,15 @@ test("e2e counter sale: reservation, delivery, invoice, posting and fiscal compl
     assert.deepEqual(outboxTopicsFor(messages, "inv-counter"), [
       "billing.fiscal-authorization-requested",
       "billing.invoice-issued",
+    ]);
+    assert.deepEqual(outboxTopicsFor(messages, "sale-invoice:inv-counter"), [
       "billing.posting-requested",
     ]);
     assert.equal(messages.length, 5);
     const persisted = await admin.query(
       `select
          (select count(*)::int from billing.payment_obligations where invoice_id = 'inv-counter') as obligations,
-         (select count(*)::int from billing.posting_jobs where fact_id = 'inv-counter') as jobs,
+         (select count(*)::int from billing.posting_jobs where fact_id = 'sale-invoice:inv-counter') as jobs,
          (select count(*)::int from billing.fiscal_operations where operation_id = 'inv-counter') as fiscal`,
     );
     assert.deepEqual(persisted.rows[0], { obligations: 2, jobs: 1, fiscal: 1 });

@@ -56,6 +56,9 @@ create table billing.posting_jobs (
   updated_at timestamptz not null default now(),
   primary key (company_id, fact_id),
   constraint posting_jobs_document_unique unique (company_id, document_kind, document_id),
+  constraint posting_jobs_fact_identity_check check (
+    fact_id = document_kind || ':' || document_id
+  ),
   constraint posting_jobs_document_kind_check check (
     document_kind in (
       'sale-invoice',
@@ -217,6 +220,7 @@ declare
   t record;
   rate_record record;
   v_kind text;
+  v_fact text;
   v_description text;
   v_net bigint;
   v_tax_total bigint;
@@ -235,6 +239,7 @@ begin
       when r.direction = 'sale' then 'Sale invoice ' || r.id
       else 'Purchase invoice ' || r.id
     end;
+    v_fact := v_kind || ':' || r.id;
     select coalesce(sum((s.allocation -> 'net' ->> 'minorUnits')::bigint), 0)
       into v_net
       from billing.invoice_line_sources s
@@ -260,20 +265,20 @@ begin
       (company_id, fact_id, document_id, document_kind, status, attempts, accounting_date,
        currency_code, currency_scale, rates, description)
     values
-      (r.company_id, r.id, r.id, v_kind, 'pending', 0, r.accounting_date,
+      (r.company_id, v_fact, r.id, v_kind, 'pending', 0, r.accounting_date,
        r.currency_code, r.currency_scale, v_rates, v_description);
     v_pos := 0;
     if r.direction = 'sale' then
       if v_total > 0 then
         insert into billing.posting_job_lines
           (company_id, fact_id, position, role, side, amount_minor, description)
-        values (r.company_id, r.id, v_pos, 'accounts-receivable', 'debit', v_total, 'Accounts receivable');
+        values (r.company_id, v_fact, v_pos, 'accounts-receivable', 'debit', v_total, 'Accounts receivable');
         v_pos := v_pos + 1;
       end if;
       if v_net > 0 then
         insert into billing.posting_job_lines
           (company_id, fact_id, position, role, side, amount_minor, description)
-        values (r.company_id, r.id, v_pos, 'sales-revenue', 'credit', v_net, 'Sales revenue');
+        values (r.company_id, v_fact, v_pos, 'sales-revenue', 'credit', v_net, 'Sales revenue');
         v_pos := v_pos + 1;
       end if;
       for t in
@@ -290,7 +295,7 @@ begin
         if t.amount > 0 then
           insert into billing.posting_job_lines
             (company_id, fact_id, position, role, side, amount_minor, description)
-          values (r.company_id, r.id, v_pos, 'output-tax', 'credit', t.amount, t.code || ' ' || t.name);
+          values (r.company_id, v_fact, v_pos, 'output-tax', 'credit', t.amount, t.code || ' ' || t.name);
           v_pos := v_pos + 1;
         end if;
       end loop;
@@ -305,7 +310,7 @@ begin
       if v_cost > 0 then
         insert into billing.posting_job_lines
           (company_id, fact_id, position, role, side, amount_minor, description)
-        values (r.company_id, r.id, v_pos, 'purchase-cost', 'debit', v_cost, 'Purchase cost');
+        values (r.company_id, v_fact, v_pos, 'purchase-cost', 'debit', v_cost, 'Purchase cost');
         v_pos := v_pos + 1;
       end if;
       for t in
@@ -323,14 +328,14 @@ begin
         if t.amount > 0 then
           insert into billing.posting_job_lines
             (company_id, fact_id, position, role, side, amount_minor, description)
-          values (r.company_id, r.id, v_pos, 'input-tax', 'debit', t.amount, t.code || ' ' || t.name);
+          values (r.company_id, v_fact, v_pos, 'input-tax', 'debit', t.amount, t.code || ' ' || t.name);
           v_pos := v_pos + 1;
         end if;
       end loop;
       if v_total > 0 then
         insert into billing.posting_job_lines
           (company_id, fact_id, position, role, side, amount_minor, description)
-        values (r.company_id, r.id, v_pos, 'accounts-payable', 'credit', v_total, 'Accounts payable');
+        values (r.company_id, v_fact, v_pos, 'accounts-payable', 'credit', v_total, 'Accounts payable');
         v_pos := v_pos + 1;
       end if;
     end if;
@@ -348,19 +353,19 @@ begin
       ), '[]'::jsonb)
       into v_lines
       from billing.posting_job_lines l
-     where l.company_id = r.company_id and l.fact_id = r.id;
+     where l.company_id = r.company_id and l.fact_id = v_fact;
     insert into billing.outbox_message
       (company_id, producer, id, topic, aggregate_id, payload, idempotency_key, status)
     values (
-      r.company_id, 'billing', 'posting-requested:' || r.id || ':attempt:1',
-      'billing.posting-requested', r.id,
+      r.company_id, 'billing', 'posting-requested:' || v_fact || ':attempt:1',
+      'billing.posting-requested', v_fact,
       jsonb_build_object(
         'payloadVersion', 1,
-        'factId', r.id,
+        'factId', v_fact,
         'documentId', r.id,
         'documentKind', v_kind,
-        'entryId', r.id,
-        'accountingIdempotencyKey', 'posting:' || r.id,
+        'entryId', v_fact,
+        'accountingIdempotencyKey', 'posting:' || v_fact,
         'attempt', 1,
         'status', 'pending',
         'accountingDate', r.accounting_date::text,
@@ -369,7 +374,7 @@ begin
         'rates', v_rates,
         'lines', v_lines
       ),
-      'posting:' || r.id || ':attempt:1',
+      'posting:' || v_fact || ':attempt:1',
       'pending'
     );
   end loop;
@@ -384,6 +389,7 @@ begin
       when r.direction = 'purchase' and r.kind = 'credit' then 'Purchase credit note ' || r.id
       else 'Purchase debit note ' || r.id
     end;
+    v_fact := v_kind || ':' || r.id;
     v_net := r.net_minor;
     v_tax_total := r.taxes_minor;
     v_total := r.total_minor;
@@ -402,14 +408,14 @@ begin
       (company_id, fact_id, document_id, document_kind, status, attempts, accounting_date,
        currency_code, currency_scale, rates, description)
     values
-      (r.company_id, r.id, r.id, v_kind, 'pending', 0, r.accounting_date,
+      (r.company_id, v_fact, r.id, v_kind, 'pending', 0, r.accounting_date,
        r.currency_code, r.currency_scale, v_rates, v_description);
     v_pos := 0;
     if r.direction = 'sale' and r.kind = 'credit' then
       if v_net > 0 then
         insert into billing.posting_job_lines
           (company_id, fact_id, position, role, side, amount_minor, description)
-        values (r.company_id, r.id, v_pos, 'sales-revenue', 'debit', v_net, 'Sales revenue');
+        values (r.company_id, v_fact, v_pos, 'sales-revenue', 'debit', v_net, 'Sales revenue');
         v_pos := v_pos + 1;
       end if;
       for t in
@@ -426,27 +432,27 @@ begin
         if t.amount > 0 then
           insert into billing.posting_job_lines
             (company_id, fact_id, position, role, side, amount_minor, description)
-          values (r.company_id, r.id, v_pos, 'output-tax', 'debit', t.amount, t.code || ' ' || t.name);
+          values (r.company_id, v_fact, v_pos, 'output-tax', 'debit', t.amount, t.code || ' ' || t.name);
           v_pos := v_pos + 1;
         end if;
       end loop;
       if v_total > 0 then
         insert into billing.posting_job_lines
           (company_id, fact_id, position, role, side, amount_minor, description)
-        values (r.company_id, r.id, v_pos, 'accounts-receivable', 'credit', v_total, 'Accounts receivable');
+        values (r.company_id, v_fact, v_pos, 'accounts-receivable', 'credit', v_total, 'Accounts receivable');
         v_pos := v_pos + 1;
       end if;
     elsif r.direction = 'sale' then
       if v_total > 0 then
         insert into billing.posting_job_lines
           (company_id, fact_id, position, role, side, amount_minor, description)
-        values (r.company_id, r.id, v_pos, 'accounts-receivable', 'debit', v_total, 'Accounts receivable');
+        values (r.company_id, v_fact, v_pos, 'accounts-receivable', 'debit', v_total, 'Accounts receivable');
         v_pos := v_pos + 1;
       end if;
       if v_net > 0 then
         insert into billing.posting_job_lines
           (company_id, fact_id, position, role, side, amount_minor, description)
-        values (r.company_id, r.id, v_pos, 'sales-revenue', 'credit', v_net, 'Sales revenue');
+        values (r.company_id, v_fact, v_pos, 'sales-revenue', 'credit', v_net, 'Sales revenue');
         v_pos := v_pos + 1;
       end if;
       for t in
@@ -463,7 +469,7 @@ begin
         if t.amount > 0 then
           insert into billing.posting_job_lines
             (company_id, fact_id, position, role, side, amount_minor, description)
-          values (r.company_id, r.id, v_pos, 'output-tax', 'credit', t.amount, t.code || ' ' || t.name);
+          values (r.company_id, v_fact, v_pos, 'output-tax', 'credit', t.amount, t.code || ' ' || t.name);
           v_pos := v_pos + 1;
         end if;
       end loop;
@@ -479,13 +485,13 @@ begin
         if v_total > 0 then
           insert into billing.posting_job_lines
             (company_id, fact_id, position, role, side, amount_minor, description)
-          values (r.company_id, r.id, v_pos, 'accounts-payable', 'debit', v_total, 'Accounts payable');
+          values (r.company_id, v_fact, v_pos, 'accounts-payable', 'debit', v_total, 'Accounts payable');
           v_pos := v_pos + 1;
         end if;
         if v_cost > 0 then
           insert into billing.posting_job_lines
             (company_id, fact_id, position, role, side, amount_minor, description)
-          values (r.company_id, r.id, v_pos, 'purchase-cost', 'credit', v_cost, 'Purchase cost');
+          values (r.company_id, v_fact, v_pos, 'purchase-cost', 'credit', v_cost, 'Purchase cost');
           v_pos := v_pos + 1;
         end if;
         for t in
@@ -503,7 +509,7 @@ begin
           if t.amount > 0 then
             insert into billing.posting_job_lines
               (company_id, fact_id, position, role, side, amount_minor, description)
-            values (r.company_id, r.id, v_pos, 'input-tax', 'credit', t.amount, t.code || ' ' || t.name);
+            values (r.company_id, v_fact, v_pos, 'input-tax', 'credit', t.amount, t.code || ' ' || t.name);
             v_pos := v_pos + 1;
           end if;
         end loop;
@@ -511,7 +517,7 @@ begin
         if v_cost > 0 then
           insert into billing.posting_job_lines
             (company_id, fact_id, position, role, side, amount_minor, description)
-          values (r.company_id, r.id, v_pos, 'purchase-cost', 'debit', v_cost, 'Purchase cost');
+          values (r.company_id, v_fact, v_pos, 'purchase-cost', 'debit', v_cost, 'Purchase cost');
           v_pos := v_pos + 1;
         end if;
         for t in
@@ -529,14 +535,14 @@ begin
           if t.amount > 0 then
             insert into billing.posting_job_lines
               (company_id, fact_id, position, role, side, amount_minor, description)
-            values (r.company_id, r.id, v_pos, 'input-tax', 'debit', t.amount, t.code || ' ' || t.name);
+            values (r.company_id, v_fact, v_pos, 'input-tax', 'debit', t.amount, t.code || ' ' || t.name);
             v_pos := v_pos + 1;
           end if;
         end loop;
         if v_total > 0 then
           insert into billing.posting_job_lines
             (company_id, fact_id, position, role, side, amount_minor, description)
-          values (r.company_id, r.id, v_pos, 'accounts-payable', 'credit', v_total, 'Accounts payable');
+          values (r.company_id, v_fact, v_pos, 'accounts-payable', 'credit', v_total, 'Accounts payable');
           v_pos := v_pos + 1;
         end if;
       end if;
@@ -555,19 +561,19 @@ begin
       ), '[]'::jsonb)
       into v_lines
       from billing.posting_job_lines l
-     where l.company_id = r.company_id and l.fact_id = r.id;
+     where l.company_id = r.company_id and l.fact_id = v_fact;
     insert into billing.outbox_message
       (company_id, producer, id, topic, aggregate_id, payload, idempotency_key, status)
     values (
-      r.company_id, 'billing', 'posting-requested:' || r.id || ':attempt:1',
-      'billing.posting-requested', r.id,
+      r.company_id, 'billing', 'posting-requested:' || v_fact || ':attempt:1',
+      'billing.posting-requested', v_fact,
       jsonb_build_object(
         'payloadVersion', 1,
-        'factId', r.id,
+        'factId', v_fact,
         'documentId', r.id,
         'documentKind', v_kind,
-        'entryId', r.id,
-        'accountingIdempotencyKey', 'posting:' || r.id,
+        'entryId', v_fact,
+        'accountingIdempotencyKey', 'posting:' || v_fact,
         'attempt', 1,
         'status', 'pending',
         'accountingDate', r.accounting_date::text,
@@ -576,7 +582,7 @@ begin
         'rates', v_rates,
         'lines', v_lines
       ),
-      'posting:' || r.id || ':attempt:1',
+      'posting:' || v_fact || ':attempt:1',
       'pending'
     );
   end loop;

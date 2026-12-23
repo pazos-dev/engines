@@ -44,7 +44,7 @@ test("e2e concurrency: concurrent posting retry adds one attempt and keeps accou
         IntegrationCommands.recordPostingFailure(
           firstDb.postingJobReader,
           firstDb.postingJobWriter,
-          "inv-retry",
+          "sale-invoice:inv-retry",
           "timeout",
         ),
       );
@@ -54,7 +54,7 @@ test("e2e concurrency: concurrent posting retry adds one attempt and keeps accou
             firstDb.postingJobReader,
             firstDb.postingJobWriter,
             firstDb.outbox,
-            "inv-retry",
+            "sale-invoice:inv-retry",
           ),
         ),
         secondDb.unitOfWork.run(a, () =>
@@ -62,7 +62,7 @@ test("e2e concurrency: concurrent posting retry adds one attempt and keeps accou
             secondDb.postingJobReader,
             secondDb.postingJobWriter,
             secondDb.outbox,
-            "inv-retry",
+            "sale-invoice:inv-retry",
           ),
         ),
       ]);
@@ -73,7 +73,7 @@ test("e2e concurrency: concurrent posting retry adds one attempt and keeps accou
         assert.equal(failure.reason.name, "InvalidPostingTransitionError");
       }
       const job = await firstDb.unitOfWork.run(a, () =>
-        IntegrationQueries.getPostingJob(firstDb.postingJobReader, "inv-retry"),
+        IntegrationQueries.getPostingJob(firstDb.postingJobReader, "sale-invoice:inv-retry"),
       );
       assert.equal(job.status, "pending");
       assert.equal(job.attempts, 1);
@@ -81,19 +81,22 @@ test("e2e concurrency: concurrent posting retry adds one attempt and keeps accou
         IntegrationQueries.getPostingDispatch(
           firstDb.postingJobReader,
           firstDb.accountingMappingReader,
-          "inv-retry",
+          "sale-invoice:inv-retry",
         ),
       );
-      assert.equal(dispatch.entryId, "inv-retry");
-      assert.equal(dispatch.idempotencyKey, "posting:inv-retry");
+      assert.equal(dispatch.entryId, "sale-invoice:inv-retry");
+      assert.equal(dispatch.idempotencyKey, "posting:sale-invoice:inv-retry");
       const messages = await admin.query(
         `select idempotency_key from billing.outbox_message
           where company_id = 'company-a' and topic = 'billing.posting-requested'
-            and aggregate_id = 'inv-retry' order by idempotency_key asc`,
+            and aggregate_id = 'sale-invoice:inv-retry' order by idempotency_key asc`,
       );
       assert.deepEqual(
         messages.rows.map((row) => row.idempotency_key),
-        ["posting:inv-retry:attempt:1", "posting:inv-retry:attempt:2"],
+        [
+          "posting:sale-invoice:inv-retry:attempt:1",
+          "posting:sale-invoice:inv-retry:attempt:2",
+        ],
       );
       const counts = await admin.query(
         `select

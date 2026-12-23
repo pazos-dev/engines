@@ -5,6 +5,7 @@ import { pgIssueSeries } from "./pg-issue-series.mjs";
 import { pgOutboxClaim } from "./pg-outbox-claim.mjs";
 import { pgQueries } from "./pg-queries.mjs";
 import { pgSourceConsumption } from "./pg-source-consumption.mjs";
+import { pgStressMixed } from "./pg-stress-mixed.mjs";
 
 export const SCENARIOS = Object.freeze([
   coreCalculation,
@@ -14,6 +15,7 @@ export const SCENARIOS = Object.freeze([
   pgOutboxClaim,
   pgQueries,
   pgIdempotencyReplay,
+  pgStressMixed,
 ]);
 
 export function scenarioByName(name) {

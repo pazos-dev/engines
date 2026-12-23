@@ -7,11 +7,14 @@ import {
   IntegrationQueries,
   PostingJob,
   PostingJobLine,
+  postingFactId,
 } from "../../dist/index.js";
 import { UYU, amount } from "../support/fixtures.mjs";
 import { createFakePosting } from "../support/integration-fakes.mjs";
 import { FULL_ACCOUNTS, postingMessages } from "../support/integration-app.mjs";
 import { createNoteEnvironment, issuedSaleInvoice } from "../support/notes-fixtures.mjs";
+
+const INV_FACT = postingFactId("sale-invoice", "inv-1");
 
 test("posting mapping: set, incomplete mapping error and public dispatch shape", async () => {
   const env = createNoteEnvironment();
@@ -19,7 +22,7 @@ test("posting mapping: set, incomplete mapping error and public dispatch shape",
   const reader = env.invoicing.postingJobReader;
   const mappingWriter = env.invoicing.accountingMappingWriter;
   const mappingReader = env.invoicing.accountingMappingReader;
-  const jobBefore = await IntegrationQueries.getPostingJob(reader, "inv-1");
+  const jobBefore = await IntegrationQueries.getPostingJob(reader, INV_FACT);
   assert.equal(jobBefore.status, "pending");
 
   await IntegrationCommands.setAccountingMapping(mappingWriter, {
@@ -31,11 +34,11 @@ test("posting mapping: set, incomplete mapping error and public dispatch shape",
     },
   });
   await assert.rejects(
-    () => IntegrationQueries.getPostingDispatch(reader, mappingReader, "inv-1"),
+    () => IntegrationQueries.getPostingDispatch(reader, mappingReader, INV_FACT),
     (error) =>
       error instanceof IntegrationError && error.name === "AccountingMappingIncompleteError",
   );
-  const unchanged = await IntegrationQueries.getPostingJob(reader, "inv-1");
+  const unchanged = await IntegrationQueries.getPostingJob(reader, INV_FACT);
   assert.equal(unchanged.status, "pending");
   assert.equal(unchanged.attempts, 0);
 
@@ -44,8 +47,8 @@ test("posting mapping: set, incomplete mapping error and public dispatch shape",
     journalId: "journal-1",
     accounts: FULL_ACCOUNTS,
   });
-  const dispatch = await IntegrationQueries.getPostingDispatch(reader, mappingReader, "inv-1");
-  assert.equal(dispatch.entryId, "inv-1");
+  const dispatch = await IntegrationQueries.getPostingDispatch(reader, mappingReader, INV_FACT);
+  assert.equal(dispatch.entryId, INV_FACT);
   assert.equal(typeof dispatch.idempotencyKey, "string");
   assert.ok(dispatch.idempotencyKey.length > 0);
   assert.equal(dispatch.ledgerId, "ledger-1");
@@ -65,7 +68,7 @@ test("posting mapping: set, incomplete mapping error and public dispatch shape",
   assert.equal(dispatch.lines[0].lineId.length > 0, true);
   assert.equal(dispatch.rates, undefined);
 
-  const again = await IntegrationQueries.getPostingDispatch(reader, mappingReader, "inv-1");
+  const again = await IntegrationQueries.getPostingDispatch(reader, mappingReader, INV_FACT);
   assert.equal(again.entryId, dispatch.entryId);
   assert.equal(again.idempotencyKey, dispatch.idempotencyKey);
 
@@ -76,7 +79,7 @@ test("posting mapping: set, incomplete mapping error and public dispatch shape",
     await IntegrationQueries.getPostingDispatch(
       bare.postingJobReader,
       bare.accountingMappingReader,
-      "inv-1",
+      INV_FACT,
     ),
     null,
   );
@@ -94,19 +97,19 @@ test("posting transitions: success replay, entry conflict, failure, retry outbox
   const writer = env.invoicing.postingJobWriter;
   const queryReader = env.invoicing.accountingMappingReader;
   const outbox = env.invoicing.outbox;
-  const initialDispatch = await IntegrationQueries.getPostingDispatch(reader, queryReader, "inv-1");
+  const initialDispatch = await IntegrationQueries.getPostingDispatch(reader, queryReader, INV_FACT);
 
   const initialMessages = postingMessages(env.invoicing);
   assert.equal(initialMessages.length, 1);
-  assert.equal(initialMessages[0].aggregateId, "inv-1");
+  assert.equal(initialMessages[0].aggregateId, INV_FACT);
   assert.equal(initialMessages[0].payload.payloadVersion, 1);
-  assert.equal(initialMessages[0].payload.factId, "inv-1");
+  assert.equal(initialMessages[0].payload.factId, INV_FACT);
   assert.match(initialMessages[0].idempotencyKey, /attempt:1$/);
 
   const failed = await IntegrationCommands.recordPostingFailure(
     reader,
     writer,
-    "inv-1",
+    INV_FACT,
     "accounting timeout",
   );
   assert.equal(failed.status, "failed");
@@ -117,12 +120,12 @@ test("posting transitions: success replay, entry conflict, failure, retry outbox
   const dispatchAfterFailure = await IntegrationQueries.getPostingDispatch(
     reader,
     queryReader,
-    "inv-1",
+    INV_FACT,
   );
   assert.equal(dispatchAfterFailure.entryId, initialDispatch.entryId);
   assert.equal(dispatchAfterFailure.idempotencyKey, initialDispatch.idempotencyKey);
 
-  const retried = await IntegrationCommands.retryPosting(reader, writer, outbox, "inv-1");
+  const retried = await IntegrationCommands.retryPosting(reader, writer, outbox, INV_FACT);
   assert.equal(retried.status, "pending");
   assert.equal(retried.attempts, 1);
   assert.equal(retried.lastError, "accounting timeout");
@@ -130,51 +133,54 @@ test("posting transitions: success replay, entry conflict, failure, retry outbox
   assert.equal(afterRetryMessages.length, 2);
   assert.notEqual(afterRetryMessages[1].idempotencyKey, afterRetryMessages[0].idempotencyKey);
   assert.match(afterRetryMessages[1].idempotencyKey, /attempt:2$/);
-  assert.equal(afterRetryMessages[1].aggregateId, "inv-1");
+  assert.equal(afterRetryMessages[1].aggregateId, INV_FACT);
   assert.equal(afterRetryMessages[1].payload.entryId, initialDispatch.entryId);
 
   await assert.rejects(
-    () => IntegrationCommands.retryPosting(reader, writer, outbox, "inv-1"),
+    () => IntegrationCommands.retryPosting(reader, writer, outbox, INV_FACT),
     (error) => error instanceof IntegrationError && error.name === "InvalidPostingTransitionError",
   );
   assert.equal(postingMessages(env.invoicing).length, 2);
 
   const transitionsBefore = env.invoicing.posting.stats.transitions;
-  const posted = await IntegrationCommands.recordPostingSuccess(reader, writer, "inv-1", "inv-1");
+  const posted = await IntegrationCommands.recordPostingSuccess(reader, writer, INV_FACT, INV_FACT);
   assert.equal(posted.status, "posted");
-  assert.equal(posted.entryId, "inv-1");
+  assert.equal(posted.entryId, INV_FACT);
   assert.equal(posted.attempts, 1);
   assert.equal(posted.lastError, null);
-  const replay = await IntegrationCommands.recordPostingSuccess(reader, writer, "inv-1", "inv-1");
+  const replay = await IntegrationCommands.recordPostingSuccess(reader, writer, INV_FACT, INV_FACT);
   assert.equal(replay.status, "posted");
-  assert.equal(replay.entryId, "inv-1");
+  assert.equal(replay.entryId, INV_FACT);
   assert.equal(env.invoicing.posting.stats.transitions, transitionsBefore + 1);
 
   await assert.rejects(
-    () => IntegrationCommands.recordPostingSuccess(reader, writer, "inv-1", "other-entry"),
+    () => IntegrationCommands.recordPostingSuccess(reader, writer, INV_FACT, "other-entry"),
     (error) => error instanceof IntegrationError && error.name === "PostingEntryConflictError",
   );
   await assert.rejects(
-    () => IntegrationCommands.recordPostingFailure(reader, writer, "inv-1", "late failure"),
+    () => IntegrationCommands.recordPostingFailure(reader, writer, INV_FACT, "late failure"),
     (error) => error instanceof IntegrationError && error.name === "InvalidPostingTransitionError",
   );
   await assert.rejects(
-    () => IntegrationCommands.retryPosting(reader, writer, outbox, "inv-1"),
+    () => IntegrationCommands.retryPosting(reader, writer, outbox, INV_FACT),
     (error) => error instanceof IntegrationError && error.name === "InvalidPostingTransitionError",
   );
 
-  const finalDispatch = await IntegrationQueries.getPostingDispatch(reader, queryReader, "inv-1");
+  const finalDispatch = await IntegrationQueries.getPostingDispatch(reader, queryReader, INV_FACT);
   assert.equal(finalDispatch.entryId, initialDispatch.entryId);
   assert.equal(finalDispatch.idempotencyKey, initialDispatch.idempotencyKey);
 });
 
 test("posting queries: keyset pagination and status/kind/document filters", async () => {
   const posting = createFakePosting();
-  const make = (factId, overrides = {}) =>
-    new PostingJob({
+  const make = (documentId, overrides = {}) => {
+    const actualDocumentId = overrides.documentId ?? documentId;
+    const documentKind = overrides.documentKind ?? "sale-invoice";
+    const factId = overrides.factId ?? postingFactId(documentKind, actualDocumentId);
+    return new PostingJob({
       factId,
-      documentId: overrides.documentId ?? factId,
-      documentKind: overrides.documentKind ?? "sale-invoice",
+      documentId: actualDocumentId,
+      documentKind,
       status: overrides.status ?? "pending",
       attempts: overrides.attempts ?? 0,
       lastError: overrides.lastError ?? null,
@@ -196,6 +202,7 @@ test("posting queries: keyset pagination and status/kind/document filters", asyn
         }),
       ],
     });
+  };
   await posting.postingJobWriter.insert(make("job-a"));
   await posting.postingJobWriter.insert(
     make("job-b", { documentKind: "purchase-invoice", documentId: "doc-2" }),
@@ -206,16 +213,16 @@ test("posting queries: keyset pagination and status/kind/document filters", asyn
   const first = await IntegrationQueries.listPostingJobs(posting.postingJobReader, { limit: 2 });
   assert.deepEqual(
     first.items.map((job) => job.factId),
-    ["job-a", "job-b"],
+    ["purchase-invoice:doc-2", "sale-invoice:job-a"],
   );
-  assert.equal(first.nextCursor, "job-b");
+  assert.equal(first.nextCursor, "sale-invoice:job-a");
   const second = await IntegrationQueries.listPostingJobs(posting.postingJobReader, {
     limit: 2,
     after: first.nextCursor,
   });
   assert.deepEqual(
     second.items.map((job) => job.factId),
-    ["job-c", "job-d"],
+    ["sale-invoice:job-c", "sale-invoice:job-d"],
   );
   assert.equal(second.nextCursor, null);
 
@@ -225,7 +232,7 @@ test("posting queries: keyset pagination and status/kind/document filters", asyn
   });
   assert.deepEqual(
     byKind.items.map((job) => job.factId),
-    ["job-b"],
+    ["purchase-invoice:doc-2"],
   );
   const byDocument = await IntegrationQueries.listPostingJobs(posting.postingJobReader, {
     limit: 10,
@@ -233,7 +240,7 @@ test("posting queries: keyset pagination and status/kind/document filters", asyn
   });
   assert.deepEqual(
     byDocument.items.map((job) => job.factId),
-    ["job-b"],
+    ["purchase-invoice:doc-2"],
   );
   const byStatus = await IntegrationQueries.listPostingJobs(posting.postingJobReader, {
     limit: 10,

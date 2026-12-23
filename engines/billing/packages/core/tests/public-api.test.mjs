@@ -97,6 +97,7 @@ test("API: the package root exposes the tenant, durability, calculation, sales a
     "ValidityWindow",
     "ValidityWindowError",
     "buildPostingRequestedMessage",
+    "postingFactId",
     "registerFiscalOperation",
     "sourceKeyOf",
   ]);
