@@ -1,39 +1,34 @@
 # @pazos-dev/billing-postgres
 
-Adaptador PostgreSQL del motor comercial Billing: schema `billing` con migraciones versionadas, RLS
-forzada, sesión/transacción compartida (`BillingDb`, `PgSession`, `PgUnitOfWork`), primitivos durables
-de idempotencia/outbox/inbox y helpers exactos de persistencia de Money/Decimal. Usa
-`@pazos-dev/billing-core` y `@pazos-dev/money`.
+Adaptador PostgreSQL del motor comercial Billing: schema `billing` con migraciones versionadas
+`0001_init`…`0012_warranty_facts`, RLS `ENABLE`+`FORCE` con `app.company_id` transaccional,
+sesión/transacción compartida (`BillingDb`, `PgSession`, `PgUnitOfWork`), stores por módulo y
+helpers exactos de persistencia de Money/Decimal. Usa `@pazos-dev/billing-core` y
+`@pazos-dev/money`.
 
-## Migraciones
+## Migraciones y esquema
 
 Las migraciones viven en `migrations/NNNN_nombre.{up,down}.sql`. `runBillingMigrations` aplica las
-pendientes con bloqueo consultivo y checksum SHA-256 en `billing.schema_migrations`;
-`rollbackLastBillingMigration` revierte la última en desarrollo/tests. La migración `0001_init`
-crea `billing.idempotency_keys`, `billing.outbox_message`, `billing.outbox_delivery`,
-`billing.inbox_message`, sus claves compuestas, RLS `ENABLE` + `FORCE` y la política del rol
-`erp_outbox_coordinator` (sin privilegios ni `BYPASSRLS`). La migración `0002_configuration` agrega
-`billing.tax_definitions` (versiones inmutables con vigencia `[valid_from, valid_until)` y
-tratamiento de compra `credit`/`cost`) y `billing.rounding_policies` (modo y momento de impuesto por
-tipo de documento), ambas con PK/unique compuestas por empresa y RLS forzada.
+pendientes con lock consultivo y checksum SHA-256 en `billing.schema_migrations`;
+`rollbackLastBillingMigration` revierte la última (desarrollo/tests). El detalle de tablas, RLS,
+triggers, rol `erp_outbox_coordinator` y notas de `0012.down` está en
+[`docs/schema.md`](../../docs/schema.md).
 
-Las migraciones `0003_quotes_sales`, `0004_purchases`, `0005_invoices_series` y
-`0006_invoice_issuance_obligations` agregan ventas, compras, facturación y obligaciones; la migración
-`0007_fulfillment` crea `billing.deliveries`, `billing.delivery_lines` y
-`billing.sale_line_delivery_totals` con PK/FK compuestas por empresa, checks de cantidades enteras
-positivas, RLS forzada y acumulados bloqueados junto con la fila de venta para impedir sobreentrega.
+## Superficie
 
-Sobre `BillingDb` se exponen `taxDefinitions`, `roundingPolicies`, `deliveryReader` y
-`deliveryWriter`, que implementan los puertos del core con contexto de empresa por transacción. El
-registro de una entrega bloquea la venta, valida el remanente acumulado, persiste entrega y líneas y
-comparte la transacción con el consumo de existencias y el outbox.
+`BillingDb.connect(config)` / `BillingDb.fromSession(session)` exponen el facade con stores de:
+configuración, ventas, compras, facturación/series/notas, obligaciones, cumplimiento
+(`delivery`, `goodsReceipt`, `return`), posteo contable, fiscal, idempotencia, outbox e inbox. Cada
+operación de negocio corre dentro de una UoW con `CompanyScope`; las transacciones anidadas con el
+mismo ámbito se unen y las de otro ámbito fallan con `CompanyScopeError.mismatch`.
 
 ## Tests
 
-Los tests corren contra PostgreSQL real (`pnpm --filter @pazos-dev/billing-postgres run test`). Con
-`BILLING_TEST_DATABASE_URL` usan ese servidor solo para crear una base temporal `billing_test_*`; sin
-la variable levantan un cluster descartable en `tmpdir` con un puerto libre (requiere `initdb` y
+Corren contra PostgreSQL real (`pnpm --filter @pazos-dev/billing-postgres run test`). Con
+`BILLING_TEST_DATABASE_URL` usan ese servidor sólo para crear una base temporal `billing_test_*`; sin
+la variable levantan un clúster descartable en `tmpdir` con un puerto libre (requiere `initdb` y
 `pg_ctl` en el `PATH`). La base temporal y el rol de aplicación único se eliminan al terminar.
 
-El contrato completo, el esquema previsto y las decisiones aprobadas están en la
-[README del motor](../../README.md).
+El contrato completo y los runbooks de outbox/posteo/fiscal están en
+[`docs/operaciones.md`](../../docs/operaciones.md); el hub del motor, en el
+[README de Billing](../../README.md).
