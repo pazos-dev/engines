@@ -41,7 +41,7 @@ function environmentMarkdown(env) {
       "(o una base temporal creada sobre `BILLING_BENCH_DATABASE_URL`).",
     "- Cada caso ejecuta el warmup por separado y luego llama a la API pública; las latencias son " +
       "muestras exactas de `process.hrtime.bigint()` ordenadas y los percentiles son rango más cercano.",
-    "- Se reportan 3 repeticiones con mediana y rango; no se fijan umbrales ni SLO. El bench solo falla " +
+    `- Se reportan ${String(env.options.runs)} repeticiones con mediana y rango; no se fijan umbrales ni SLO. El bench solo falla ` +
       "ante errores funcionales inesperados o fallas de sanity, nunca por latencia.",
     "- No hay reintentos automáticos en los escenarios: la contención se reporta con espera de locks, " +
       "conflictos esperados y errores funcionales; los lotes vacíos de outbox se cuentan como `empty`.",
