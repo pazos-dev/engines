@@ -39,9 +39,7 @@ test("posting jobs: one balanced job per economic fact with frozen role lines", 
   assertBalanced(saleJob);
   assert.ok(saleJob.lines.find((line) => line.role === "output-tax").description.includes("IVA21"));
 
-  const purchaseJob = env.invoicing.posting.jobs.get(
-    postingFactId("purchase-invoice", "pinv-1"),
-  );
+  const purchaseJob = env.invoicing.posting.jobs.get(postingFactId("purchase-invoice", "pinv-1"));
   assert.equal(purchaseJob.documentKind, "purchase-invoice");
   assert.equal(purchaseInvoice.totals.total.minorUnits, 1230n);
   assert.deepEqual(amountsByRoleSide(purchaseJob), {
@@ -65,38 +63,46 @@ test("posting jobs: one balanced job per economic fact with frozen role lines", 
     assert.equal(job.factId, factId);
     assertBalanced(job);
   }
-  assert.deepEqual(amountsByRoleSide(
-    env.invoicing.posting.jobs.get(postingFactId("sale-credit-note", "cn-s-1")),
-  ), {
-    "debit:sales-revenue": saleCredit.totals.net.minorUnits,
-    "debit:output-tax": saleCredit.totals.taxes.minorUnits,
-    "credit:accounts-receivable": 500n,
-  });
-  assert.deepEqual(amountsByRoleSide(
-    env.invoicing.posting.jobs.get(postingFactId("sale-debit-note", "dn-s-1")),
-  ), {
-    "debit:accounts-receivable": 200n,
-    "credit:sales-revenue": saleDebit.totals.net.minorUnits,
-    "credit:output-tax": saleDebit.totals.taxes.minorUnits,
-  });
+  assert.deepEqual(
+    amountsByRoleSide(env.invoicing.posting.jobs.get(postingFactId("sale-credit-note", "cn-s-1"))),
+    {
+      "debit:sales-revenue": saleCredit.totals.net.minorUnits,
+      "debit:output-tax": saleCredit.totals.taxes.minorUnits,
+      "credit:accounts-receivable": 500n,
+    },
+  );
+  assert.deepEqual(
+    amountsByRoleSide(env.invoicing.posting.jobs.get(postingFactId("sale-debit-note", "dn-s-1"))),
+    {
+      "debit:accounts-receivable": 200n,
+      "credit:sales-revenue": saleDebit.totals.net.minorUnits,
+      "credit:output-tax": saleDebit.totals.taxes.minorUnits,
+    },
+  );
   const recoverable = (note) =>
     note.lines[0].taxes
       .filter((tax) => tax.purchaseTreatment === "credit")
       .reduce((sum, tax) => sum + tax.amount.minorUnits, 0n);
-  assert.deepEqual(amountsByRoleSide(
-    env.invoicing.posting.jobs.get(postingFactId("purchase-credit-note", "cn-p-1")),
-  ), {
-    "debit:accounts-payable": 1230n,
-    "credit:purchase-cost": purchaseCredit.totals.total.minorUnits - recoverable(purchaseCredit),
-    "credit:input-tax": recoverable(purchaseCredit),
-  });
-  assert.deepEqual(amountsByRoleSide(
-    env.invoicing.posting.jobs.get(postingFactId("purchase-debit-note", "dn-p-1")),
-  ), {
-    "debit:purchase-cost": purchaseDebit.totals.total.minorUnits - recoverable(purchaseDebit),
-    "debit:input-tax": recoverable(purchaseDebit),
-    "credit:accounts-payable": 2000n,
-  });
+  assert.deepEqual(
+    amountsByRoleSide(
+      env.invoicing.posting.jobs.get(postingFactId("purchase-credit-note", "cn-p-1")),
+    ),
+    {
+      "debit:accounts-payable": 1230n,
+      "credit:purchase-cost": purchaseCredit.totals.total.minorUnits - recoverable(purchaseCredit),
+      "credit:input-tax": recoverable(purchaseCredit),
+    },
+  );
+  assert.deepEqual(
+    amountsByRoleSide(
+      env.invoicing.posting.jobs.get(postingFactId("purchase-debit-note", "dn-p-1")),
+    ),
+    {
+      "debit:purchase-cost": purchaseDebit.totals.total.minorUnits - recoverable(purchaseDebit),
+      "debit:input-tax": recoverable(purchaseDebit),
+      "credit:accounts-payable": 2000n,
+    },
+  );
 
   const rebuilt = PostingJobBuilder.fromInvoice(env.invoicing.invoices.get("inv-1"));
   assert.deepEqual(
