@@ -93,10 +93,7 @@ test("e2e concurrency: concurrent posting retry adds one attempt and keeps accou
       );
       assert.deepEqual(
         messages.rows.map((row) => row.idempotency_key),
-        [
-          "posting:sale-invoice:inv-retry:attempt:1",
-          "posting:sale-invoice:inv-retry:attempt:2",
-        ],
+        ["posting:sale-invoice:inv-retry:attempt:1", "posting:sale-invoice:inv-retry:attempt:2"],
       );
       const counts = await admin.query(
         `select
