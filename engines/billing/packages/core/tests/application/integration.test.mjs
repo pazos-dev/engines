@@ -7,6 +7,7 @@ import {
   IntegrationQueries,
   PostingJobBuilder,
   RoundingPolicy,
+  postingFactId,
   ValidityWindow,
 } from "../../dist/index.js";
 import { USD, UYU, amount, exchangeRate, serviceLine } from "../support/fixtures.mjs";
@@ -24,10 +25,10 @@ test("posting jobs: one balanced job per economic fact with frozen role lines", 
     await issueAllSix();
   assert.equal(env.invoicing.posting.jobs.size, 6);
 
-  const saleJob = env.invoicing.posting.jobs.get("inv-1");
+  const saleJob = env.invoicing.posting.jobs.get(postingFactId("sale-invoice", "inv-1"));
   assert.equal(saleJob.documentKind, "sale-invoice");
   assert.equal(saleJob.documentId, "inv-1");
-  assert.equal(saleJob.factId, "inv-1");
+  assert.equal(saleJob.factId, postingFactId("sale-invoice", "inv-1"));
   assert.equal(saleJob.accountingDate, "2026-03-15");
   assert.equal(saleJob.currency.code, "UYU");
   assert.deepEqual(amountsByRoleSide(saleJob), {
@@ -38,7 +39,9 @@ test("posting jobs: one balanced job per economic fact with frozen role lines", 
   assertBalanced(saleJob);
   assert.ok(saleJob.lines.find((line) => line.role === "output-tax").description.includes("IVA21"));
 
-  const purchaseJob = env.invoicing.posting.jobs.get("pinv-1");
+  const purchaseJob = env.invoicing.posting.jobs.get(
+    postingFactId("purchase-invoice", "pinv-1"),
+  );
   assert.equal(purchaseJob.documentKind, "purchase-invoice");
   assert.equal(purchaseInvoice.totals.total.minorUnits, 1230n);
   assert.deepEqual(amountsByRoleSide(purchaseJob), {
@@ -54,18 +57,24 @@ test("posting jobs: one balanced job per economic fact with frozen role lines", 
     ["cn-p-1", "purchase-credit-note"],
     ["dn-p-1", "purchase-debit-note"],
   ];
-  for (const [factId, kind] of jobs) {
+  for (const [documentId, kind] of jobs) {
+    const factId = postingFactId(kind, documentId);
     const job = env.invoicing.posting.jobs.get(factId);
     assert.equal(job.documentKind, kind);
-    assert.equal(job.documentId, factId);
+    assert.equal(job.documentId, documentId);
+    assert.equal(job.factId, factId);
     assertBalanced(job);
   }
-  assert.deepEqual(amountsByRoleSide(env.invoicing.posting.jobs.get("cn-s-1")), {
+  assert.deepEqual(amountsByRoleSide(
+    env.invoicing.posting.jobs.get(postingFactId("sale-credit-note", "cn-s-1")),
+  ), {
     "debit:sales-revenue": saleCredit.totals.net.minorUnits,
     "debit:output-tax": saleCredit.totals.taxes.minorUnits,
     "credit:accounts-receivable": 500n,
   });
-  assert.deepEqual(amountsByRoleSide(env.invoicing.posting.jobs.get("dn-s-1")), {
+  assert.deepEqual(amountsByRoleSide(
+    env.invoicing.posting.jobs.get(postingFactId("sale-debit-note", "dn-s-1")),
+  ), {
     "debit:accounts-receivable": 200n,
     "credit:sales-revenue": saleDebit.totals.net.minorUnits,
     "credit:output-tax": saleDebit.totals.taxes.minorUnits,
@@ -74,12 +83,16 @@ test("posting jobs: one balanced job per economic fact with frozen role lines", 
     note.lines[0].taxes
       .filter((tax) => tax.purchaseTreatment === "credit")
       .reduce((sum, tax) => sum + tax.amount.minorUnits, 0n);
-  assert.deepEqual(amountsByRoleSide(env.invoicing.posting.jobs.get("cn-p-1")), {
+  assert.deepEqual(amountsByRoleSide(
+    env.invoicing.posting.jobs.get(postingFactId("purchase-credit-note", "cn-p-1")),
+  ), {
     "debit:accounts-payable": 1230n,
     "credit:purchase-cost": purchaseCredit.totals.total.minorUnits - recoverable(purchaseCredit),
     "credit:input-tax": recoverable(purchaseCredit),
   });
-  assert.deepEqual(amountsByRoleSide(env.invoicing.posting.jobs.get("dn-p-1")), {
+  assert.deepEqual(amountsByRoleSide(
+    env.invoicing.posting.jobs.get(postingFactId("purchase-debit-note", "dn-p-1")),
+  ), {
     "debit:purchase-cost": purchaseDebit.totals.total.minorUnits - recoverable(purchaseDebit),
     "debit:input-tax": recoverable(purchaseDebit),
     "credit:accounts-payable": 2000n,
@@ -92,7 +105,7 @@ test("posting jobs: one balanced job per economic fact with frozen role lines", 
   );
   const rebuiltNote = PostingJobBuilder.fromNote(env.notes.notes.get("cn-s-1"));
   assert.equal(rebuiltNote.documentKind, "sale-credit-note");
-  assert.equal(rebuiltNote.factId, "cn-s-1");
+  assert.equal(rebuiltNote.factId, postingFactId("sale-credit-note", "cn-s-1"));
 });
 
 test("posting dispatch: frozen exchange rate travels as rates for the host worker", async () => {

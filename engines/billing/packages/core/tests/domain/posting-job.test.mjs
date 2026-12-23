@@ -1,14 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { IntegrationError, PostingJob, PostingJobLine } from "../../dist/index.js";
+import { IntegrationError, PostingJob, PostingJobLine, postingFactId } from "../../dist/index.js";
 import { UYU, amount } from "../support/fixtures.mjs";
 
 function job(overrides = {}) {
+  const documentKind = overrides.documentKind ?? "sale-invoice";
+  const documentId = overrides.documentId ?? "fact-1";
   return new PostingJob({
-    factId: overrides.factId ?? "fact-1",
-    documentId: overrides.documentId ?? overrides.factId ?? "fact-1",
-    documentKind: overrides.documentKind ?? "sale-invoice",
+    factId: overrides.factId ?? postingFactId(documentKind, documentId),
+    documentId,
+    documentKind,
     accountingDate: overrides.accountingDate ?? "2026-03-15",
     currency: overrides.currency ?? UYU,
     rates: overrides.rates ?? [],
@@ -47,8 +49,17 @@ test("posting job: validates balanced lines, immutability and state transitions"
   assert.ok(Object.isFrozen(initial));
   assert.ok(Object.isFrozen(initial.lines));
   assert.ok(Object.isFrozen(initial.lines[0]));
-  assert.equal(initial.factId, "fact-1");
+  assert.equal(initial.factId, "sale-invoice:fact-1");
   assert.equal(initial.documentId, "fact-1");
+  assert.equal(
+    job({ documentKind: "sale-credit-note", documentId: "fact-1" }).factId,
+    postingFactId("sale-credit-note", "fact-1"),
+  );
+  assert.throws(
+    () => job({ factId: "wrong-fact-id" }),
+    (error) =>
+      error instanceof IntegrationError && error.name === "InvalidPostingFactIdentityError",
+  );
 
   assert.throws(
     () =>

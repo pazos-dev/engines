@@ -187,10 +187,10 @@ test("e2e purchase: partial receipts, purchase invoice, posting and cost deltas 
       IntegrationQueries.getPostingDispatch(
         db.postingJobReader,
         db.accountingMappingReader,
-        "pinv-1",
+        "purchase-invoice:pinv-1",
       ),
     );
-    assert.equal(dispatch.entryId, "pinv-1");
+    assert.equal(dispatch.entryId, "purchase-invoice:pinv-1");
     assert.deepEqual(
       dispatch.lines.map((entry) => [entry.accountId, entry.side, entry.amount.minorUnits]),
       [
@@ -210,7 +210,7 @@ test("e2e purchase: partial receipts, purchase invoice, posting and cost deltas 
       IntegrationCommands.recordPostingSuccess(
         db.postingJobReader,
         db.postingJobWriter,
-        "pinv-1",
+        "purchase-invoice:pinv-1",
         dispatch.entryId,
       ),
     );
@@ -288,6 +288,8 @@ test("e2e purchase: partial receipts, purchase invoice, posting and cost deltas 
     assert.deepEqual(outboxTopicsFor(messages, "cn-purchase-1"), [
       "billing.cost-recorded",
       "billing.credit-note-issued",
+    ]);
+    assert.deepEqual(outboxTopicsFor(messages, "purchase-credit-note:cn-purchase-1"), [
       "billing.posting-requested",
     ]);
     assert.equal(messages.filter((row) => row.topic === "billing.goods-received").length, 2);

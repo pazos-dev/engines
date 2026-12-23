@@ -16,6 +16,15 @@ export const POSTING_DOCUMENT_KINDS = [
 export type PostingDocumentKind = (typeof POSTING_DOCUMENT_KINDS)[number];
 export type PostingJobStatus = "pending" | "posted" | "failed";
 
+/** Identidad estable del hecho contable: el tipo de documento evita colisiones entre facturas y notas. */
+export function postingFactId(documentKind: PostingDocumentKind, documentId: string): string {
+  if (typeof documentKind !== "string" || !POSTING_DOCUMENT_KINDS.includes(documentKind)) {
+    throw IntegrationError.invalidDocumentKind(documentKind);
+  }
+  const id = requireText(documentId, IntegrationError.invalidDocumentId);
+  return `${documentKind}:${id}`;
+}
+
 export interface PostingJobProps {
   readonly factId: string;
   readonly documentId: string;
@@ -50,8 +59,6 @@ export class PostingJob {
     if (typeof props !== "object" || props === null) {
       throw IntegrationError.invalidJob("expected an object");
     }
-    this.factId = requireText(props.factId, IntegrationError.invalidFactId);
-    this.documentId = requireText(props.documentId, IntegrationError.invalidDocumentId);
     if (
       typeof props.documentKind !== "string" ||
       !POSTING_DOCUMENT_KINDS.includes(props.documentKind)
@@ -59,6 +66,13 @@ export class PostingJob {
       throw IntegrationError.invalidDocumentKind(props.documentKind);
     }
     this.documentKind = props.documentKind;
+    this.documentId = requireText(props.documentId, IntegrationError.invalidDocumentId);
+    const expectedFactId = postingFactId(this.documentKind, this.documentId);
+    const factId = requireText(props.factId, IntegrationError.invalidFactId);
+    if (factId !== expectedFactId) {
+      throw IntegrationError.invalidFactIdentity(factId, expectedFactId);
+    }
+    this.factId = factId;
     const status = props.status ?? "pending";
     if (status !== "pending" && status !== "posted" && status !== "failed") {
       throw IntegrationError.invalidStatus(status);

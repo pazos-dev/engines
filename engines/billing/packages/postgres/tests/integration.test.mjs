@@ -25,7 +25,7 @@ test("posting postgres: issue, dispatch, failure, retry, success, replay and ter
     assert.equal(invoice.totals.total.minorUnits, 1089n);
 
     const job = await db.unitOfWork.run(a, () =>
-      IntegrationQueries.getPostingJob(db.postingJobReader, "inv-1"),
+      IntegrationQueries.getPostingJob(db.postingJobReader, "sale-invoice:inv-1"),
     );
     assert.equal(job.status, "pending");
     assert.equal(job.documentKind, "sale-invoice");
@@ -41,10 +41,10 @@ test("posting postgres: issue, dispatch, failure, retry, success, replay and ter
     );
     const outbox = await postingOutbox(admin, "company-a");
     assert.equal(outbox.length, 1);
-    assert.equal(outbox[0].aggregate_id, "inv-1");
-    assert.equal(outbox[0].idempotency_key, "posting:inv-1:attempt:1");
+    assert.equal(outbox[0].aggregate_id, "sale-invoice:inv-1");
+    assert.equal(outbox[0].idempotency_key, "posting:sale-invoice:inv-1:attempt:1");
     assert.equal(outbox[0].payload.payloadVersion, 1);
-    assert.equal(outbox[0].payload.factId, "inv-1");
+    assert.equal(outbox[0].payload.factId, "sale-invoice:inv-1");
 
     const replayed = await issueInvoice(db, a, "inv-1", {
       idempotencyKey: "issue-key-1",
@@ -62,11 +62,11 @@ test("posting postgres: issue, dispatch, failure, retry, success, replay and ter
       IntegrationQueries.getPostingDispatch(
         db.postingJobReader,
         db.accountingMappingReader,
-        "inv-1",
+        "sale-invoice:inv-1",
       ),
     );
-    assert.equal(dispatch.entryId, "inv-1");
-    assert.equal(dispatch.idempotencyKey, "posting:inv-1");
+    assert.equal(dispatch.entryId, "sale-invoice:inv-1");
+    assert.equal(dispatch.idempotencyKey, "posting:sale-invoice:inv-1");
     assert.equal(dispatch.ledgerId, "ledger-1");
     assert.equal(dispatch.journalId, "journal-1");
     assert.equal(dispatch.accountingDate, "2026-03-15");
@@ -85,7 +85,7 @@ test("posting postgres: issue, dispatch, failure, retry, success, replay and ter
       IntegrationCommands.recordPostingFailure(
         db.postingJobReader,
         db.postingJobWriter,
-        "inv-1",
+        "sale-invoice:inv-1",
         "accounting timeout",
       ),
     );
@@ -97,7 +97,7 @@ test("posting postgres: issue, dispatch, failure, retry, success, replay and ter
         db.postingJobReader,
         db.postingJobWriter,
         db.outbox,
-        "inv-1",
+        "sale-invoice:inv-1",
       ),
     );
     assert.equal(retried.status, "pending");
@@ -106,13 +106,16 @@ test("posting postgres: issue, dispatch, failure, retry, success, replay and ter
     const afterRetry = await postingOutbox(admin, "company-a");
     assert.deepEqual(
       afterRetry.map((message) => message.idempotency_key),
-      ["posting:inv-1:attempt:1", "posting:inv-1:attempt:2"],
+      [
+        "posting:sale-invoice:inv-1:attempt:1",
+        "posting:sale-invoice:inv-1:attempt:2",
+      ],
     );
     const dispatchAfterRetry = await db.unitOfWork.run(a, () =>
       IntegrationQueries.getPostingDispatch(
         db.postingJobReader,
         db.accountingMappingReader,
-        "inv-1",
+        "sale-invoice:inv-1",
       ),
     );
     assert.equal(dispatchAfterRetry.entryId, dispatch.entryId);
@@ -122,30 +125,30 @@ test("posting postgres: issue, dispatch, failure, retry, success, replay and ter
       IntegrationCommands.recordPostingSuccess(
         db.postingJobReader,
         db.postingJobWriter,
-        "inv-1",
-        "inv-1",
+        "sale-invoice:inv-1",
+        "sale-invoice:inv-1",
       ),
     );
     assert.equal(posted.status, "posted");
-    assert.equal(posted.entryId, "inv-1");
+    assert.equal(posted.entryId, "sale-invoice:inv-1");
     assert.equal(posted.attempts, 1);
     const replay = await db.unitOfWork.run(a, () =>
       IntegrationCommands.recordPostingSuccess(
         db.postingJobReader,
         db.postingJobWriter,
-        "inv-1",
-        "inv-1",
+        "sale-invoice:inv-1",
+        "sale-invoice:inv-1",
       ),
     );
     assert.equal(replay.status, "posted");
-    assert.equal(replay.entryId, "inv-1");
+    assert.equal(replay.entryId, "sale-invoice:inv-1");
     await assert.rejects(
       () =>
         db.unitOfWork.run(a, () =>
           IntegrationCommands.recordPostingSuccess(
             db.postingJobReader,
             db.postingJobWriter,
-            "inv-1",
+            "sale-invoice:inv-1",
             "other-entry",
           ),
         ),
@@ -157,7 +160,7 @@ test("posting postgres: issue, dispatch, failure, retry, success, replay and ter
           IntegrationCommands.recordPostingFailure(
             db.postingJobReader,
             db.postingJobWriter,
-            "inv-1",
+            "sale-invoice:inv-1",
             "late failure",
           ),
         ),
@@ -167,7 +170,7 @@ test("posting postgres: issue, dispatch, failure, retry, success, replay and ter
     await assert.rejects(
       () =>
         admin.query(
-          "update billing.posting_jobs set status = 'failed' where company_id = 'company-a' and fact_id = 'inv-1'",
+          "update billing.posting_jobs set status = 'failed' where company_id = 'company-a' and fact_id = 'sale-invoice:inv-1'",
         ),
       (error) => error.code === "23514",
     );
@@ -191,14 +194,14 @@ test("posting postgres: incomplete mapping leaves the job untouched and note iss
           IntegrationQueries.getPostingDispatch(
             db.postingJobReader,
             db.accountingMappingReader,
-            "inv-1",
+            "sale-invoice:inv-1",
           ),
         ),
       (error) =>
         error instanceof IntegrationError && error.name === "AccountingMappingIncompleteError",
     );
     const unchanged = await db.unitOfWork.run(a, () =>
-      IntegrationQueries.getPostingJob(db.postingJobReader, "inv-1"),
+      IntegrationQueries.getPostingJob(db.postingJobReader, "sale-invoice:inv-1"),
     );
     assert.equal(unchanged.status, "pending");
     assert.equal(unchanged.attempts, 0);
@@ -221,7 +224,7 @@ test("posting postgres: incomplete mapping leaves the job untouched and note iss
       IntegrationQueries.getPostingDispatch(
         db.postingJobReader,
         db.accountingMappingReader,
-        "inv-1",
+        "sale-invoice:inv-1",
       ),
     );
     assert.equal(dispatch.ledgerId, "ledger-2");
@@ -241,7 +244,7 @@ test("posting postgres: incomplete mapping leaves the job untouched and note iss
     );
     assert.equal(note.totals.total.minorUnits, 500n);
     const noteJob = await db.unitOfWork.run(a, () =>
-      IntegrationQueries.getPostingJob(db.postingJobReader, "cn-1"),
+      IntegrationQueries.getPostingJob(db.postingJobReader, "sale-credit-note:cn-1"),
     );
     assert.equal(noteJob.documentKind, "sale-credit-note");
     assert.equal(noteJob.status, "pending");
@@ -256,7 +259,7 @@ test("posting postgres: incomplete mapping leaves the job untouched and note iss
     const messages = await postingOutbox(admin, "company-a");
     assert.deepEqual(
       messages.map((message) => message.aggregate_id),
-      ["cn-1", "inv-1"],
+      ["sale-credit-note:cn-1", "sale-invoice:inv-1"],
     );
   });
 });

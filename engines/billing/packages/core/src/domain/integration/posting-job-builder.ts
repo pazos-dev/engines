@@ -4,7 +4,7 @@ import type { Currency, ExchangeRate } from "@pazos-dev/money";
 import type { PriceConversionSnapshot } from "../calculation/index.js";
 import type { Invoice, Note, SourceUsageTax } from "../invoicing/index.js";
 import { IntegrationError } from "./errors.js";
-import { PostingJob, type PostingDocumentKind } from "./posting-job.js";
+import { PostingJob, postingFactId, type PostingDocumentKind } from "./posting-job.js";
 import { PostingJobLine, type PostingRole, type PostingSide } from "./posting-job-line.js";
 
 interface TaxTotal {
@@ -63,7 +63,7 @@ export class PostingJobBuilder {
       );
     }
     return new PostingJob({
-      factId: invoice.id,
+      factId: postingFactId(kind, invoice.id),
       documentId: invoice.id,
       documentKind: kind,
       accountingDate: invoice.accountingDate,
@@ -103,7 +103,7 @@ export class PostingJobBuilder {
       push(lines, "accounts-payable", "credit", total, currency, "Accounts payable");
     }
     return new PostingJob({
-      factId: note.id,
+      factId: postingFactId(kind, note.id),
       documentId: note.id,
       documentKind: kind,
       accountingDate: note.accountingDate,
