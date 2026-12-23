@@ -274,6 +274,8 @@ Las siguientes integraciones se validan con dobles funcionales y contrato, no co
   `BILLING_TEST_DATABASE_URL` apunta a un servidor administrativo o se levanta un clúster
   descartable en `tmpdir` (requiere `initdb`/`pg_ctl`). El harness crea base y rol de aplicación
   temporales y los elimina al terminar.
-- Benchmarks: ver [`../bench/README.md`](../bench/README.md) y
-  [`../bench/results/2026-12-23-03a59c9.md`](../bench/results/2026-12-23-03a59c9.md); no fijan
-  umbrales ni SLO y no forman parte de `pnpm check`.
+- Benchmarks: ver [`../bench/README.md`](../bench/README.md),
+  [`../bench/results/2026-12-23-03a59c9.md`](../bench/results/2026-12-23-03a59c9.md) (perfil full) y
+  [`../bench/results/2026-12-23-86afbc1.md`](../bench/results/2026-12-23-86afbc1.md) (perfil
+  `stress`, escenario `pg-stress-mixed` de carga mixta concurrente por duración); no fijan umbrales
+  ni SLO y no forman parte de `pnpm check`.

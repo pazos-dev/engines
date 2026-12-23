@@ -82,6 +82,16 @@ Corridas desde la raíz del repositorio (`/home/zero/Projects/contability/engine
 - **T5.16 (documentación)**: `pnpm lint` exit 0; `pnpm format:check` exit 0; `pnpm check` exit 0
   (`billing-core` 138/138, `billing-postgres` 128/128); verificación de links internos de
   documentación: 32 links comprobados, 0 rotos.
+- **Revisión pos-cierre (2026-12-23)**: test inestable de recepciones corregido para aceptar los
+  dos órdenes válidos (`34ef762`); identidad de posteo compuesta
+  `<documentKind>:<documentId>` (`cdab706`, con formato/expectativas actualizados en la pila);
+  benchmark de carga/estrés `pg-stress-mixed` agregado a T5.15 con resultado real en
+  [`../bench/results/2026-12-23-86afbc1.md`](../bench/results/2026-12-23-86afbc1.md) (2
+  repeticiones, 0 errores y 0 conflictos; mediana global 63.3 req/s, p50 31.7 ms, p95 1.44 s, p99
+  3.42 s, con 4/8/16/32 workers y contención observada). Gates finales de la revisión: `pnpm lint`
+  exit 0, `pnpm format:check` exit 0, `pnpm check` exit 0 (`billing-core` 139/139,
+  `billing-postgres` 128/128). Nota de entorno: corridas previas del check abortaron por un clúster
+  PostgreSQL de pruebas huérfano en `/tmp/inventory-pg` (limpiado, sin defecto de código).
 
 ## Benchmarks
 
@@ -89,7 +99,11 @@ Ver [`../bench/README.md`](../bench/README.md) para metodología, parámetros, e
 El paquete es privado, no agrega dependencias externas y queda fuera de `pnpm check` (no tiene
 `test`/`build`/`typecheck`), dentro de `pnpm lint` y `pnpm format:check`. Los escenarios cubren
 cálculo core, obligaciones/posting, series, consumo de fuentes, outbox, consultas e idempotencia;
-no miden emisión de compras, eventos de garantía ni separación SaaS.
+no miden emisión de compras, eventos de garantía ni separación SaaS. El perfil `stress` agrega
+`pg-stress-mixed` (carga mixta concurrente sostenida por duración, con rampa de workers
+4/8/16/32 y chequeos de invariantes por etapa); su corrida real está en
+[`../bench/results/2026-12-23-86afbc1.md`](../bench/results/2026-12-23-86afbc1.md) (2 repeticiones,
+0 errores funcionales, contención de locks medida y límites no durables declarados).
 
 ## Integraciones verificadas solo por contrato
 

@@ -169,7 +169,11 @@ dobles funcionales** (fakes), no como integración real de extremo a extremo:
 adaptador PostgreSQL con series, consumo, outbox, consultas e idempotencia), parámetros, semilla fija
 `20261220`, resultados reales en `bench/results/<fecha>-<commit>.md` y límites declarados. Se corre a
 mano con `pnpm --filter @pazos-dev/billing-bench run bench` (requiere `pnpm build` previo); no forma
-parte de `pnpm check`. No fija umbrales ni SLO. Ver [`bench/README.md`](bench/README.md).
+parte de `pnpm check`. No fija umbrales ni SLO. El perfil `stress` agrega la prueba de carga y
+estrés `pg-stress-mixed` (rampa de workers 4/8/16/32 con carga mixta de pedidos venta→emisión,
+consultas, outbox e idempotencia sobre PostgreSQL real) y su resultado real está en
+[`bench/results/2026-12-23-86afbc1.md`](bench/results/2026-12-23-86afbc1.md). Ver
+[`bench/README.md`](bench/README.md).
 
 ## No negociables
 

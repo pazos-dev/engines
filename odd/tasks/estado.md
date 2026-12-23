@@ -32,7 +32,7 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` hecho · `[!]` bloqueado.
 ## Próximo paso
 
 - **T5** · Billing — `engines/billing/odd/tasks/billing.md` · Issue [#61](https://github.com/pazos-dev/engines/issues/61) (Fase 3).
-  T5 completa 2026-12-23: T5.1–T5.16 hechas (`5b5f5fd` · `e34b635` · `45a923d` · `6428451` · `488260e` · `3546761` · `f4a687c` · `fbcb099` · `83b41f9` · `b22e75c` · `acdd385` · `edb5c71` · `566338d` · `4bd8560` · `428ab53` · `7731195`); 18 decisiones DB11–DB28 aprobadas y A1–A12 resueltas (A11 por slice); evidencia en `engines/billing/docs/readiness.md`. PRs apiladas por task #82–#96 para revisión del dueño. Próxima T: a elegir de la Fase 4 del plan maestro (`odd/tasks/erp-modular.md`).
+  T5 completa 2026-12-23: T5.1–T5.16 hechas (`5b5f5fd` · `e34b635` · `45a923d` · `6428451` · `488260e` · `3546761` · `f4a687c` · `fbcb099` · `83b41f9` · `b22e75c` · `acdd385` · `edb5c71` · `566338d` · `4bd8560` · `428ab53` · `7731195`); 18 decisiones DB11–DB28 aprobadas y A1–A12 resueltas (A11 por slice); evidencia en `engines/billing/docs/readiness.md`. PRs apiladas por task #82–#97 para revisión del dueño. Revisión pos-cierre 2026-12-23: test inestable de recepciones corregido (T5.9/PR #90, `34ef762`), identidad de posteo compuesta (T5.11/PR #92, `cdab706`, propagada a la pila) y benchmark de carga/estrés `pg-stress-mixed` agregado a T5.15/PR #96 (resultado real en `engines/billing/bench/results/2026-12-23-86afbc1.md`); docs/readiness actualizados en PR #97; gates finales de la revisión `pnpm lint`/`format:check`/`check` exit 0 (core 139/139, postgres 128/128). Próxima T: a elegir de la Fase 4 del plan maestro (`odd/tasks/erp-modular.md`).
 
 ## Orden por fases
 
