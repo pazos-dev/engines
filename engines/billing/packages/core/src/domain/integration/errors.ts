@@ -20,6 +20,13 @@ export class IntegrationError extends DomainError {
     );
   }
 
+  static invalidFactIdentity(factId: string, expected: string): IntegrationError {
+    return new IntegrationError(
+      `posting factId ${JSON.stringify(factId)} must equal ${JSON.stringify(expected)}`,
+      "InvalidPostingFactIdentityError",
+    );
+  }
+
   static invalidDocumentKind(value?: unknown): IntegrationError {
     return new IntegrationError(
       value === undefined

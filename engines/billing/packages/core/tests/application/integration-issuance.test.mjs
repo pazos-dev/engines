@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { InvoiceCommands } from "../../dist/index.js";
+import { CreditNote, InvoiceCommands, PostingJobBuilder } from "../../dist/index.js";
 import { amount } from "../support/fixtures.mjs";
 import { createFakeInvoicing } from "../support/invoice-fakes.mjs";
 import { createFakePurchases } from "../support/purchase-fakes.mjs";
@@ -123,4 +123,45 @@ test("posting issuance: job and outbox are atomic and idempotent, rollback leave
   assert.equal(retried.status, "issued");
   assert.equal(invoicing.posting.jobs.size, 1);
   assert.equal(postingMessages(invoicing).length, 1);
+});
+
+test("posting builders: invoice and credit note sharing a document id get distinct fact identities", async () => {
+  const env = createNoteEnvironment();
+  await issuedSaleInvoice(env, { invoiceId: "shared-1", saleId: "sale-1" });
+  const invoice = env.invoicing.invoices.get("shared-1");
+  await registerSaleNoteSeries(env, { id: "credit-series", documentType: "sale-credit-note" });
+  await issueCreditNote(
+    env,
+    noteInput({
+      id: "note-source",
+      invoiceId: "shared-1",
+      seriesId: "credit-series",
+      amount: amount("5.00"),
+      idempotencyKey: "same-id-note",
+    }),
+  );
+  const issuedNote = env.notes.notes.get("note-source");
+  const sameIdNote = new CreditNote({
+    id: "shared-1",
+    direction: issuedNote.direction,
+    sourceInvoiceId: issuedNote.sourceInvoiceId,
+    counterparty: issuedNote.counterparty,
+    currency: issuedNote.currency,
+    pricesIncludeTaxes: issuedNote.pricesIncludeTaxes,
+    issuerSnapshot: issuedNote.issuerSnapshot,
+    seriesId: issuedNote.seriesId,
+    number: issuedNote.number,
+    issuedAt: issuedNote.issuedAt,
+    accountingDate: issuedNote.accountingDate,
+    reason: issuedNote.reason,
+    actorId: issuedNote.actorId,
+    lines: issuedNote.lines,
+  });
+  const invoiceJob = PostingJobBuilder.fromInvoice(invoice);
+  const noteJob = PostingJobBuilder.fromNote(sameIdNote);
+  assert.equal(invoiceJob.documentId, "shared-1");
+  assert.equal(noteJob.documentId, "shared-1");
+  assert.equal(invoiceJob.factId, "sale-invoice:shared-1");
+  assert.equal(noteJob.factId, "sale-credit-note:shared-1");
+  assert.notEqual(noteJob.factId, invoiceJob.factId);
 });

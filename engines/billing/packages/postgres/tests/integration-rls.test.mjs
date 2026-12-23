@@ -39,25 +39,25 @@ test("integration RLS: isolates tenants, denies empty scope, rejects cross-tenan
     });
 
     const jobA = await db.unitOfWork.run(a, () =>
-      IntegrationQueries.getPostingJob(db.postingJobReader, "inv-shared"),
+      IntegrationQueries.getPostingJob(db.postingJobReader, "sale-invoice:inv-shared"),
     );
     const jobB = await db.unitOfWork.run(b, () =>
-      IntegrationQueries.getPostingJob(db.postingJobReader, "inv-shared"),
+      IntegrationQueries.getPostingJob(db.postingJobReader, "sale-invoice:inv-shared"),
     );
-    assert.equal(jobA.factId, "inv-shared");
-    assert.equal(jobB.factId, "inv-shared");
+    assert.equal(jobA.factId, "sale-invoice:inv-shared");
+    assert.equal(jobB.factId, "sale-invoice:inv-shared");
     const dispatchA = await db.unitOfWork.run(a, () =>
       IntegrationQueries.getPostingDispatch(
         db.postingJobReader,
         db.accountingMappingReader,
-        "inv-shared",
+        "sale-invoice:inv-shared",
       ),
     );
     const dispatchB = await db.unitOfWork.run(b, () =>
       IntegrationQueries.getPostingDispatch(
         db.postingJobReader,
         db.accountingMappingReader,
-        "inv-shared",
+        "sale-invoice:inv-shared",
       ),
     );
     assert.equal(dispatchA.ledgerId, "ledger-a");
@@ -67,7 +67,7 @@ test("integration RLS: isolates tenants, denies empty scope, rejects cross-tenan
     assert.equal(dispatchB.lines[0].accountId, "acc-b-ar");
     assert.equal(
       await db.unitOfWork.run(a, () =>
-        IntegrationQueries.getPostingJob(db.postingJobReader, "b-only-job"),
+        IntegrationQueries.getPostingJob(db.postingJobReader, "sale-invoice:b-only-job"),
       ),
       null,
     );
@@ -76,7 +76,7 @@ test("integration RLS: isolates tenants, denies empty scope, rejects cross-tenan
     );
     assert.deepEqual(
       listA.items.map((job) => job.factId),
-      ["inv-shared"],
+      ["sale-invoice:inv-shared"],
     );
 
     const probe = await app.connect();
@@ -99,7 +99,7 @@ test("integration RLS: isolates tenants, denies empty scope, rejects cross-tenan
         probe.query(
           `insert into billing.posting_job_lines
              (company_id, fact_id, position, role, side, amount_minor)
-           values ('company-a', 'b-only-job', 0, 'accounts-receivable', 'debit', 100)`,
+           values ('company-a', 'sale-invoice:b-only-job', 0, 'accounts-receivable', 'debit', 100)`,
         ),
         (error) => error.code === "23503",
       );
