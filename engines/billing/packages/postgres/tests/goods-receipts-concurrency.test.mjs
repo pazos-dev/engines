@@ -147,7 +147,18 @@ test("goods receipts concurrency: full concurrent receipts conserve cost across 
       const cumulative = rows.rows
         .map((row) => row.payload.lines[0].cumulativeReceivedQuantity)
         .toSorted();
-      assert.deepEqual(cumulative, ["1", "3"]);
+      const validOrders = [
+        ["1", "3"],
+        ["2", "3"],
+      ];
+      assert.ok(
+        validOrders.some(
+          (valid) =>
+            cumulative.length === valid.length &&
+            cumulative.every((value, index) => value === valid[index]),
+        ),
+        `unexpected cumulative received quantities: ${JSON.stringify(cumulative)}`,
+      );
     },
     { appOptions: { max: 4 } },
   );
