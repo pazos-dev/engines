@@ -104,10 +104,10 @@ async function runOrderFlow(db, scope, prefix, seriesId, seq) {
       idempotencyKey: `${prefix}-issue-key-${String(seq)}`,
       paymentPlan: { dueDate: "2026-04-01" },
     });
-    // El host agrega entregas para los mensajes que generan emision y posting.
+    // El host agrega entregas para los mensajes que generan emision y posting (factId compuesto).
     const { rows: messages } = await db.session.query(
-      "select id from billing.outbox_message where aggregate_id = $1 order by id asc",
-      [invoiceId],
+      "select id from billing.outbox_message where aggregate_id in ($1, $2) order by id asc",
+      [invoiceId, `sale-invoice:${invoiceId}`],
     );
     for (const message of messages) {
       await db.outbox.addDelivery({
