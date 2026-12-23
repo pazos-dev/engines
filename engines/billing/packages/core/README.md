@@ -14,6 +14,8 @@ Superficie principal:
 - Contexto y errores base: `CompanyScope`, `DomainError`, `ApplicationError`, `ValidityWindow`.
 - Cálculo exacto: `CommercialCalculation`, `RoundingPolicy`, `PriceSnapshot`, `TaxDefinition`,
   `RoundingPolicySetting` y puertos de configuración.
+- Identidad contable: `postingFactId(documentKind, documentId)` = `<documentKind>:<documentId>`
+  usada por `PostingJob`/`PostingJobBuilder` para evitar colisiones entre tipos de documento.
 - Agregados, comandos y consultas: `Quote`/`Sale`/`Purchase`/`Invoice`/`Note`/`Delivery`/
   `GoodsReceipt`/`Return`/`PaymentObligation`/`PostingJob`/`FiscalOperation` con sus clases
   `*Commands`/`*Queries` y errores por concepto.

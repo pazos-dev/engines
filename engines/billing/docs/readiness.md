@@ -110,8 +110,10 @@ No se declara integración real de extremo a extremo con motores/adaptadores aú
 
 - `0001_init` crea `erp_outbox_coordinator` si no existe; el operador puede pre-provisionarlo o el
   rol que migra debe poder crear roles (`CREATEROLE`).
-- `factId = documentId` (posteo) y `operationId = documentId` (fiscal) asumen ids únicos por
-  empresa entre facturas y notas.
+- La identidad de posteo es `factId = <documentKind>:<documentId>` y no colisiona entre facturas y
+  notas con el mismo id. La operación fiscal todavía usa `operationId = documentId` y
+  `fiscal_operations` asume ids de documento únicos por empresa; si se relaja esa convención, debe
+  aplicar el mismo criterio de tipo de documento.
 - `0012.down` restaura `warehouse_id NOT NULL`; el rollback es válido en dev/test sin entregas de
   servicios.
 - `retryPosting` sobre un job ya `pending` lanza `InvalidPostingTransitionError` (contrato previo;

@@ -31,8 +31,10 @@ El core exporta:
   `ReturnLine`, `FulfillmentCommands`, `FulfillmentQueries`, `StockPort` y errores `StockError`.
 - **Obligaciones**: `PaymentObligation`, `PaymentPlan`, `ObligationQueries`.
 - **Integración contable**: `PostingJob`, `PostingJobBuilder`, `PostingJobLine`, `AccountingMapping`,
-  `IntegrationCommands`, `IntegrationQueries`, `POSTING_DOCUMENT_KINDS`, `POSTING_ROLES`,
-  `buildPostingRequestedMessage`, `registerFiscalOperation` (re-exportado), `sourceKeyOf`.
+  `postingFactId`, `IntegrationCommands`, `IntegrationQueries`, `POSTING_DOCUMENT_KINDS`,
+  `POSTING_ROLES`, `buildPostingRequestedMessage`, `registerFiscalOperation` (re-exportado),
+  `sourceKeyOf`. La identidad del hecho es `postingFactId(documentKind, documentId)` =
+  `<documentKind>:<documentId>`.
 - **Fiscal**: `FiscalPort`, `FiscalOperation`, `FiscalSetting`, `FiscalCommands`, `FiscalQueries`,
   `FISCAL_AUTHORIZATION_REQUESTED_TOPIC`, `FISCAL_DOCUMENT_KINDS`,
   `FISCAL_OPERATION_STATUSES`.
@@ -129,7 +131,7 @@ concepto. Las bases de datos traducen fallas propias a `BillingPostgresError` o
 | Facturación/notas | `InvoiceError`, `DocumentSeriesError`, `NoteError` | Series/numeración, fuentes agotadas, comprobantes duplicados, límites de crédito, inmutabilidad. |
 | Cumplimiento | `FulfillmentError`, `StockError` | Sobreentrega/sobrerrecepción/sobredevolución, cantidades, conflictos de reserva/consumo (`InsufficientAvailableStockError`, `InsufficientStockError`, `InvalidReservationTransitionError`, `ReservationSelectionAmbiguousError`, `ReservationConsumptionConflictError`). |
 | Obligaciones | `ObligationError` | Plan de cuotas inválido o importes inconsistentes. |
-| Integración contable | `IntegrationError` | Mapeo incompleto, transiciones de posteo inválidas (`InvalidPostingTransitionError`), asientos desbalanceados. |
+| Integración contable | `IntegrationError` | Mapeo incompleto, transiciones de posteo inválidas (`InvalidPostingTransitionError`), identidad de hecho inválida (`InvalidPostingFactIdentityError`), asientos desbalanceados. |
 | Fiscal | `FiscalError` | Estados/transiciones, numeración externa duplicada, evidencia inválida. |
 | Durabilidad | `IdempotencyError`, `OutboxError`, `PaginationError` | Claim/resultado idempotente inválido, payload de outbox sin `payloadVersion` positivo, cursores keyset inválidos. |
 | Adaptador | `BillingPostgresError`, `BillingMigrationError` | Violación de constraints/RLS, archivo de migración inválido o checksum divergente. |
@@ -202,8 +204,9 @@ resultado de una entrega sea desconocido. El payload incluye `payloadVersion: 1`
    mensaje puede volver a reclamarse; el consumidor lo absorberá por inbox.
 5. **Reconciliar resultados desconocidos**: consultar el estado actual del mensaje/entrega o del
    recurso (por ejemplo, operación fiscal o job de posteo) antes de reintentar. No recrear efectos
-   ni asientos con identidades nuevas. Las claves de idempotencia y los ids de hecho
-   (`factId`/`operationId` = id del documento) son la referencia estable.
+   ni asientos con identidades nuevas. Las claves de idempotencia y los ids de hecho son la
+   referencia estable: para posteo, `factId = <documentKind>:<documentId>`; para fiscal,
+   `operationId = documentId`.
 6. **No borrar** mensajes/entregas manualmente para "destrabar": usar `requeue`/`markFailed` o
    liberar el lease vencido según contrato, dejando evidencia del motivo.
 
@@ -213,8 +216,9 @@ resultado de una entrega sea desconocido. El payload incluye `payloadVersion: 1`
   exactas, `AccountingMapping` por empresa (`ledgerId`, `journalId`, cuentas por rol) y
   `periodId` provisto por el host/Contabilidad. Los roles son `accounts-receivable`,
   `sales-revenue`, `output-tax`, `accounts-payable`, `purchase-cost`, `input-tax`.
-- El worker obtiene el despacho con `IntegrationQueries.getPostingDispatch` (o el lector
-  equivalente) y el outbox `billing.posting-requested`. Al confirmar éxito se llama
+- El worker obtiene el despacho con `IntegrationQueries.getPostingDispatch` usando el `factId`
+  compuesto (`<documentKind>:<documentId>`, el que viaja en el payload del outbox) y el outbox
+  `billing.posting-requested`. Al confirmar éxito se llama
   `IntegrationCommands.recordPostingSuccess`; un fallo clasificado se registra con
   `recordPostingFailure` y se reintenta con `retryPosting` (transición `failed → pending`, nueva
   clave de outbox por intento). `recordPostingSuccess`/`Failure` y la clave contable estable
