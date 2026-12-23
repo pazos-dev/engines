@@ -21,6 +21,27 @@ por línea/globales, impuestos inclusivos/exclusivos, moneda y redondeo congelad
 versionada de definiciones tributarias y políticas de redondeo por empresa, con su adaptador
 PostgreSQL (`0002_configuration`). Los agregados comerciales y casos de uso llegan en T5.4+.
 
+## Integraciones verificadas solo por contrato
+
+T5.14 cubre los flujos completos y la concurrencia contra PostgreSQL real, pero las integraciones
+cuyos motores o adaptadores externos todavía no están disponibles se verifican **solo por contrato y
+dobles funcionales** (fakes), no como integración real de extremo a extremo:
+
+- **Inventory real**: `StockPort` se ejercita con el doble fiel de reservas/consumo/recepción/devolución;
+  el adaptador real sobre las tablas de Inventory queda para su tarea de integración.
+- **Contabilidad**: `PostingJob` y `getPostingDispatch` producen asientos balanceados y claves
+  estables; el asiento real, períodos y libros son del host/Contabilidad.
+- **Treasury**: las obligaciones y sus correcciones se persisten e inmutan; cobros, pagos,
+  imputaciones, saldos a favor y reembolsos quedan fuera de Billing.
+- **Valuation**: `billing.cost-recorded` transporta el desglose y los deltas de costo; la valoración
+  y el costo de venta pertenecen a Valuation.
+- **Warranty**: los hechos `billing.warranty-grant-requested` se persisten con cobertura, unidades y
+  política; las garantías otorgadas, reclamos y resoluciones viven en Warranty.
+- **DGI/CFE**: `FiscalPort` y el worker se prueban con un fake funcional (timeout = `pending`,
+  consulta previa y reconciliación); el adaptador fiscal y DGI/CFE reales quedan en T12/host.
+- **Host worker**: el coordinador durable de outbox/inbox, lease, enrutamiento y reintentos se prueba
+  por el contrato de los stores; su servicio de proceso queda en el host.
+
 ## Cálculo y configuración (T5.3)
 
 - `CommercialCalculation.calculate` valida y congela el resultado con `RoundingPolicy` (defaults
