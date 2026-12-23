@@ -23,7 +23,7 @@ ni al tablero [`../../../odd/tasks/estado.md`](../../../odd/tasks/estado.md).
 | T5.13 warrantyPolicy/unitIds, eventos de garantía (`0012_warranty_facts`) | `566338d` | Hecha |
 | T5.14 suite e2e, RLS, migraciones, concurrencia | `4bd8560` | Hecha |
 | T5.15 benchmarks reproducibles | `428ab53` | Hecha |
-| T5.16 documentación pública, runbook y readiness | `PENDIENTE_SHA_T516` | Hecha |
+| T5.16 documentación pública, runbook y readiness | `7731195` | Hecha |
 
 A11 se resolvió por slice en cada task; A12 quedó cerrado con el dueño (Log L48). No quedan
 abiertos bloqueantes para T5.
