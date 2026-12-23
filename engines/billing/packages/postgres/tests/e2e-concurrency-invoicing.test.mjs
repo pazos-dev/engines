@@ -78,7 +78,7 @@ test("e2e concurrency: concurrent issuance on one series keeps sequential number
         );
         assert.equal(obligations.length, 1);
         const job = await db.unitOfWork.run(a, () =>
-          IntegrationQueries.getPostingJob(db.postingJobReader, id),
+          IntegrationQueries.getPostingJob(db.postingJobReader, `sale-invoice:${id}`),
         );
         assert.equal(job.status, "pending");
         const fiscal = await db.unitOfWork.run(a, () =>
@@ -88,6 +88,8 @@ test("e2e concurrency: concurrent issuance on one series keeps sequential number
         assert.deepEqual(outboxTopicsFor(messages, id), [
           "billing.fiscal-authorization-requested",
           "billing.invoice-issued",
+        ]);
+        assert.deepEqual(outboxTopicsFor(messages, `sale-invoice:${id}`), [
           "billing.posting-requested",
         ]);
       }
@@ -192,7 +194,7 @@ test("e2e concurrency: concurrent source consumption rejects over-invoicing and 
       const messages = await outboxMessages(admin, "company-a");
       assert.deepEqual(
         messages.map((row) => row.aggregate_id),
-        [winner.id, winner.id, winner.id].toSorted(),
+        [winner.id, winner.id, `sale-invoice:${winner.id}`].toSorted(),
       );
     },
     { appOptions: { max: 6 } },

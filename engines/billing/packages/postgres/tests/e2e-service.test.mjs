@@ -123,14 +123,14 @@ test("e2e services: delivery records provision and warranty without touching sto
           IntegrationQueries.getPostingDispatch(
             db.postingJobReader,
             db.accountingMappingReader,
-            "inv-svc",
+            "sale-invoice:inv-svc",
           ),
         ),
       (error) =>
         error instanceof IntegrationError && error.name === "AccountingMappingIncompleteError",
     );
     const job = await db.unitOfWork.run(a, () =>
-      IntegrationQueries.getPostingJob(db.postingJobReader, "inv-svc"),
+      IntegrationQueries.getPostingJob(db.postingJobReader, "sale-invoice:inv-svc"),
     );
     assert.equal(job.status, "pending");
     assert.equal(job.attempts, 0);
@@ -157,8 +157,8 @@ test("e2e services: delivery records provision and warranty without touching sto
     assert.equal(warranty.payload.eventKind, "service-delivery");
     assert.equal(warranty.payload.sourceDocumentId, "sale-svc");
     assert.equal(warranty.payload.quantity, "1");
-    assert.deepEqual(outboxTopicsFor(messages, "inv-svc"), [
-      "billing.invoice-issued",
+    assert.deepEqual(outboxTopicsFor(messages, "inv-svc"), ["billing.invoice-issued"]);
+    assert.deepEqual(outboxTopicsFor(messages, "sale-invoice:inv-svc"), [
       "billing.posting-requested",
     ]);
     assert.equal(

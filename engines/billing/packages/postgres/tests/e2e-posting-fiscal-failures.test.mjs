@@ -32,14 +32,14 @@ test("e2e posting failure: retry reuses entryId and accounting key without dupli
       IntegrationQueries.getPostingDispatch(
         db.postingJobReader,
         db.accountingMappingReader,
-        "inv-post",
+        "sale-invoice:inv-post",
       ),
     );
     const failed = await db.unitOfWork.run(a, () =>
       IntegrationCommands.recordPostingFailure(
         db.postingJobReader,
         db.postingJobWriter,
-        "inv-post",
+        "sale-invoice:inv-post",
         "accounting timeout",
       ),
     );
@@ -50,7 +50,7 @@ test("e2e posting failure: retry reuses entryId and accounting key without dupli
         db.postingJobReader,
         db.postingJobWriter,
         db.outbox,
-        "inv-post",
+        "sale-invoice:inv-post",
       ),
     );
     assert.equal(retried.status, "pending");
@@ -60,7 +60,7 @@ test("e2e posting failure: retry reuses entryId and accounting key without dupli
       IntegrationQueries.getPostingDispatch(
         db.postingJobReader,
         db.accountingMappingReader,
-        "inv-post",
+        "sale-invoice:inv-post",
       ),
     );
     assert.equal(after.entryId, before.entryId);
@@ -69,7 +69,7 @@ test("e2e posting failure: retry reuses entryId and accounting key without dupli
       IntegrationCommands.recordPostingSuccess(
         db.postingJobReader,
         db.postingJobWriter,
-        "inv-post",
+        "sale-invoice:inv-post",
         after.entryId,
       ),
     );
@@ -81,7 +81,7 @@ test("e2e posting failure: retry reuses entryId and accounting key without dupli
           IntegrationCommands.recordPostingSuccess(
             db.postingJobReader,
             db.postingJobWriter,
-            "inv-post",
+            "sale-invoice:inv-post",
             "other-entry",
           ),
         ),
@@ -102,7 +102,10 @@ test("e2e posting failure: retry reuses entryId and accounting key without dupli
     );
     assert.deepEqual(
       keys.rows.map((row) => row.idempotency_key),
-      ["posting:inv-post:attempt:1", "posting:inv-post:attempt:2"],
+      [
+        "posting:sale-invoice:inv-post:attempt:1",
+        "posting:sale-invoice:inv-post:attempt:2",
+      ],
     );
   });
 });
@@ -121,19 +124,19 @@ test("e2e posting mapping: incomplete mapping fails dispatch without touching th
           IntegrationQueries.getPostingDispatch(
             db.postingJobReader,
             db.accountingMappingReader,
-            "inv-nomap",
+            "sale-invoice:inv-nomap",
           ),
         ),
       (error) =>
         error instanceof IntegrationError && error.name === "AccountingMappingIncompleteError",
     );
     const job = await db.unitOfWork.run(a, () =>
-      IntegrationQueries.getPostingJob(db.postingJobReader, "inv-nomap"),
+      IntegrationQueries.getPostingJob(db.postingJobReader, "sale-invoice:inv-nomap"),
     );
     assert.equal(job.status, "pending");
     assert.equal(job.attempts, 0);
     const current = await db.unitOfWork.run(a, () =>
-      IntegrationQueries.getPostingJob(db.postingJobReader, "inv-nomap"),
+      IntegrationQueries.getPostingJob(db.postingJobReader, "sale-invoice:inv-nomap"),
     );
     assert.equal(current.status, "pending");
     const stored = await db.unitOfWork.run(a, () => db.invoiceReader.findById("inv-nomap"));
@@ -149,10 +152,10 @@ test("e2e posting mapping: incomplete mapping fails dispatch without touching th
       IntegrationQueries.getPostingDispatch(
         db.postingJobReader,
         db.accountingMappingReader,
-        "inv-nomap",
+        "sale-invoice:inv-nomap",
       ),
     );
-    assert.equal(dispatch.entryId, "inv-nomap");
+    assert.equal(dispatch.entryId, "sale-invoice:inv-nomap");
     const counts = await admin.query(
       `select
          (select count(*)::int from billing.posting_jobs where company_id = 'company-a') as jobs,
@@ -245,7 +248,7 @@ test("e2e fiscal worker: timeout stays requesting, query reconciles authorizatio
     assert.equal(rejectedInvoice.status, "issued");
     assert.equal(rejectedInvoice.number, 2);
     const rejectedJob = await db.unitOfWork.run(a, () =>
-      IntegrationQueries.getPostingJob(db.postingJobReader, "inv-reject"),
+      IntegrationQueries.getPostingJob(db.postingJobReader, "sale-invoice:inv-reject"),
     );
     assert.equal(rejectedJob.status, "pending");
     assert.equal(rejectedJob.attempts, 0);

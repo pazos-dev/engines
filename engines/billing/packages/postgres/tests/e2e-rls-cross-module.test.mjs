@@ -319,7 +319,7 @@ test("e2e RLS: every module isolates tenants, denies empty scope, rejects cross 
                  'actor', 100, 0, 100)`,
         `insert into billing.posting_job_lines
            (company_id, fact_id, position, role, side, amount_minor)
-         values ('company-a', 'inv-b-only', 99, 'accounts-receivable', 'debit', 100)`,
+         values ('company-a', 'sale-invoice:inv-b-only', 99, 'accounts-receivable', 'debit', 100)`,
         `insert into billing.outbox_delivery (company_id, producer, message_id, consumer)
          values ('company-a', 'billing', 'msg-b-only', 'host')`,
       ];
