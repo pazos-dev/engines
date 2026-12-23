@@ -43,9 +43,7 @@ test("posting postgres: keyset filters, balance trigger and mapping replacement"
     };
     await db.unitOfWork.run(a, async () => {
       await db.postingJobWriter.insert(makeJob("job-a", { status: "posted", entryId: "job-a" }));
-      await db.postingJobWriter.insert(
-        makeJob("doc-2", { documentKind: "purchase-invoice" }),
-      );
+      await db.postingJobWriter.insert(makeJob("doc-2", { documentKind: "purchase-invoice" }));
       await db.postingJobWriter.insert(makeJob("job-c"));
       await db.postingJobWriter.insert(makeJob("job-d"));
     });

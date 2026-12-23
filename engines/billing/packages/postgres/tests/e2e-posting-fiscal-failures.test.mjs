@@ -102,10 +102,7 @@ test("e2e posting failure: retry reuses entryId and accounting key without dupli
     );
     assert.deepEqual(
       keys.rows.map((row) => row.idempotency_key),
-      [
-        "posting:sale-invoice:inv-post:attempt:1",
-        "posting:sale-invoice:inv-post:attempt:2",
-      ],
+      ["posting:sale-invoice:inv-post:attempt:1", "posting:sale-invoice:inv-post:attempt:2"],
     );
   });
 });

@@ -106,10 +106,7 @@ test("posting postgres: issue, dispatch, failure, retry, success, replay and ter
     const afterRetry = await postingOutbox(admin, "company-a");
     assert.deepEqual(
       afterRetry.map((message) => message.idempotency_key),
-      [
-        "posting:sale-invoice:inv-1:attempt:1",
-        "posting:sale-invoice:inv-1:attempt:2",
-      ],
+      ["posting:sale-invoice:inv-1:attempt:1", "posting:sale-invoice:inv-1:attempt:2"],
     );
     const dispatchAfterRetry = await db.unitOfWork.run(a, () =>
       IntegrationQueries.getPostingDispatch(
