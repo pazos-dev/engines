@@ -4,6 +4,7 @@ export { IntegrationError } from "./errors.js";
 export {
   POSTING_DOCUMENT_KINDS,
   PostingJob,
+  postingFactId,
   type PostingDocumentKind,
   type PostingJobProps,
   type PostingJobStatus,

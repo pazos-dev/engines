@@ -184,6 +184,12 @@ test("integration migrations: 0010 backfills pending jobs from issued invoices a
     });
 
     assert.deepEqual((await runBillingMigrations(admin)).applied, ["0010", "0011", "0012"]);
+    assert.ok(
+      (await admin.query(
+        `select count(*)::int as count from pg_constraint
+          where conrelid = 'billing.posting_jobs'::regclass and conname = 'posting_jobs_fact_identity_check'`,
+      )).rows[0].count === 1,
+    );
     const jobs = await admin.query(
       `select fact_id, document_id, document_kind, status, attempts, entry_id,
               accounting_date::text as accounting_date
@@ -191,7 +197,7 @@ test("integration migrations: 0010 backfills pending jobs from issued invoices a
     );
     assert.deepEqual(jobs.rows, [
       {
-        fact_id: "cn-1",
+        fact_id: "sale-credit-note:cn-1",
         document_id: "cn-1",
         document_kind: "sale-credit-note",
         status: "pending",
@@ -200,7 +206,7 @@ test("integration migrations: 0010 backfills pending jobs from issued invoices a
         accounting_date: "2026-03-15",
       },
       {
-        fact_id: "inv-1",
+        fact_id: "sale-invoice:inv-1",
         document_id: "inv-1",
         document_kind: "sale-invoice",
         status: "pending",
@@ -214,24 +220,24 @@ test("integration migrations: 0010 backfills pending jobs from issued invoices a
          from billing.posting_job_lines order by fact_id, position`,
     );
     assert.deepEqual(lines.rows, [
-      { fact_id: "cn-1", position: 0, role: "sales-revenue", side: "debit", amount_minor: "413" },
-      { fact_id: "cn-1", position: 1, role: "output-tax", side: "debit", amount_minor: "87" },
+      { fact_id: "sale-credit-note:cn-1", position: 0, role: "sales-revenue", side: "debit", amount_minor: "413" },
+      { fact_id: "sale-credit-note:cn-1", position: 1, role: "output-tax", side: "debit", amount_minor: "87" },
       {
-        fact_id: "cn-1",
+        fact_id: "sale-credit-note:cn-1",
         position: 2,
         role: "accounts-receivable",
         side: "credit",
         amount_minor: "500",
       },
       {
-        fact_id: "inv-1",
+        fact_id: "sale-invoice:inv-1",
         position: 0,
         role: "accounts-receivable",
         side: "debit",
         amount_minor: "1089",
       },
-      { fact_id: "inv-1", position: 1, role: "sales-revenue", side: "credit", amount_minor: "900" },
-      { fact_id: "inv-1", position: 2, role: "output-tax", side: "credit", amount_minor: "189" },
+      { fact_id: "sale-invoice:inv-1", position: 1, role: "sales-revenue", side: "credit", amount_minor: "900" },
+      { fact_id: "sale-invoice:inv-1", position: 2, role: "output-tax", side: "credit", amount_minor: "189" },
     ]);
     const balanced = await admin.query(
       `select fact_id,
@@ -248,10 +254,10 @@ test("integration migrations: 0010 backfills pending jobs from issued invoices a
         where topic = 'billing.posting-requested' order by aggregate_id`,
     );
     assert.equal(messages.rows.length, 2);
-    assert.equal(messages.rows[0].idempotency_key, "posting:cn-1:attempt:1");
+    assert.equal(messages.rows[0].idempotency_key, "posting:sale-credit-note:cn-1:attempt:1");
     assert.equal(messages.rows[0].payload.payloadVersion, 1);
-    assert.equal(messages.rows[0].payload.factId, "cn-1");
-    assert.equal(messages.rows[1].idempotency_key, "posting:inv-1:attempt:1");
-    assert.equal(messages.rows[1].payload.factId, "inv-1");
+    assert.equal(messages.rows[0].payload.factId, "sale-credit-note:cn-1");
+    assert.equal(messages.rows[1].idempotency_key, "posting:sale-invoice:inv-1:attempt:1");
+    assert.equal(messages.rows[1].payload.factId, "sale-invoice:inv-1");
   });
 });
