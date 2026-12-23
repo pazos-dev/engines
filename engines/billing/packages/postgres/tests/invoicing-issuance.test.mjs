@@ -104,8 +104,8 @@ test("issuance postgres: issue is atomic with obligations, outbox, usage and ide
     assert.equal(invoiceRow.payload.obligations.length, 3);
     const postingRow = outbox.rows.find((row) => row.topic === "billing.posting-requested");
     assert.ok(postingRow);
-    assert.equal(postingRow.aggregate_id, "inv-issue");
-    assert.equal(postingRow.idempotency_key, "posting:inv-issue:attempt:1");
+    assert.equal(postingRow.aggregate_id, "sale-invoice:inv-issue");
+    assert.equal(postingRow.idempotency_key, "posting:sale-invoice:inv-issue:attempt:1");
     assert.equal(postingRow.payload.payloadVersion, 1);
 
     const usage = await admin.query(
@@ -268,13 +268,13 @@ test("issuance postgres: series numbering, external series, purchase voucher and
     );
     assert.deepEqual(topics.rows, [
       { aggregate_id: "inv-a", topic: "billing.invoice-issued" },
-      { aggregate_id: "inv-a", topic: "billing.posting-requested" },
       { aggregate_id: "inv-b", topic: "billing.invoice-issued" },
-      { aggregate_id: "inv-b", topic: "billing.posting-requested" },
       { aggregate_id: "inv-ext", topic: "billing.invoice-issued" },
-      { aggregate_id: "inv-ext", topic: "billing.posting-requested" },
-      { aggregate_id: "pinv-1", topic: "billing.posting-requested" },
       { aggregate_id: "pinv-1", topic: "billing.purchase-invoice-registered" },
+      { aggregate_id: "purchase-invoice:pinv-1", topic: "billing.posting-requested" },
+      { aggregate_id: "sale-invoice:inv-a", topic: "billing.posting-requested" },
+      { aggregate_id: "sale-invoice:inv-b", topic: "billing.posting-requested" },
+      { aggregate_id: "sale-invoice:inv-ext", topic: "billing.posting-requested" },
     ]);
     const duplicateNumber = await admin.query(
       `select count(*)::int as count from billing.invoices
