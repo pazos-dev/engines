@@ -153,10 +153,7 @@ test("posting postgres: concurrent recordSuccess and retry are idempotent", asyn
       );
       assert.deepEqual(
         messages.rows.map((row) => row.idempotency_key),
-        [
-          "posting:sale-invoice:inv-retry:attempt:1",
-          "posting:sale-invoice:inv-retry:attempt:2",
-        ],
+        ["posting:sale-invoice:inv-retry:attempt:1", "posting:sale-invoice:inv-retry:attempt:2"],
       );
       await assert.rejects(
         () =>

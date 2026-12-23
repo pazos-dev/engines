@@ -179,10 +179,12 @@ test("integration migrations: 0010 backfills pending jobs from issued invoices a
 
     assert.deepEqual((await runBillingMigrations(admin)).applied, ["0010"]);
     assert.ok(
-      (await admin.query(
-        `select count(*)::int as count from pg_constraint
+      (
+        await admin.query(
+          `select count(*)::int as count from pg_constraint
           where conrelid = 'billing.posting_jobs'::regclass and conname = 'posting_jobs_fact_identity_check'`,
-      )).rows[0].count === 1,
+        )
+      ).rows[0].count === 1,
     );
     const jobs = await admin.query(
       `select fact_id, document_id, document_kind, status, attempts, entry_id,
@@ -214,8 +216,20 @@ test("integration migrations: 0010 backfills pending jobs from issued invoices a
          from billing.posting_job_lines order by fact_id, position`,
     );
     assert.deepEqual(lines.rows, [
-      { fact_id: "sale-credit-note:cn-1", position: 0, role: "sales-revenue", side: "debit", amount_minor: "413" },
-      { fact_id: "sale-credit-note:cn-1", position: 1, role: "output-tax", side: "debit", amount_minor: "87" },
+      {
+        fact_id: "sale-credit-note:cn-1",
+        position: 0,
+        role: "sales-revenue",
+        side: "debit",
+        amount_minor: "413",
+      },
+      {
+        fact_id: "sale-credit-note:cn-1",
+        position: 1,
+        role: "output-tax",
+        side: "debit",
+        amount_minor: "87",
+      },
       {
         fact_id: "sale-credit-note:cn-1",
         position: 2,
@@ -230,8 +244,20 @@ test("integration migrations: 0010 backfills pending jobs from issued invoices a
         side: "debit",
         amount_minor: "1089",
       },
-      { fact_id: "sale-invoice:inv-1", position: 1, role: "sales-revenue", side: "credit", amount_minor: "900" },
-      { fact_id: "sale-invoice:inv-1", position: 2, role: "output-tax", side: "credit", amount_minor: "189" },
+      {
+        fact_id: "sale-invoice:inv-1",
+        position: 1,
+        role: "sales-revenue",
+        side: "credit",
+        amount_minor: "900",
+      },
+      {
+        fact_id: "sale-invoice:inv-1",
+        position: 2,
+        role: "output-tax",
+        side: "credit",
+        amount_minor: "189",
+      },
     ]);
     const balanced = await admin.query(
       `select fact_id,

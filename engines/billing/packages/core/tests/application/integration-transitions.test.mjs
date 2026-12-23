@@ -97,7 +97,11 @@ test("posting transitions: success replay, entry conflict, failure, retry outbox
   const writer = env.invoicing.postingJobWriter;
   const queryReader = env.invoicing.accountingMappingReader;
   const outbox = env.invoicing.outbox;
-  const initialDispatch = await IntegrationQueries.getPostingDispatch(reader, queryReader, INV_FACT);
+  const initialDispatch = await IntegrationQueries.getPostingDispatch(
+    reader,
+    queryReader,
+    INV_FACT,
+  );
 
   const initialMessages = postingMessages(env.invoicing);
   assert.equal(initialMessages.length, 1);
