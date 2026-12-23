@@ -182,6 +182,21 @@ importers:
         specifier: 3.10.2
         version: 3.10.2
 
+  engines/billing/bench:
+    dependencies:
+      '@pazos-dev/billing-core':
+        specifier: workspace:*
+        version: link:../packages/core
+      '@pazos-dev/billing-postgres':
+        specifier: workspace:*
+        version: link:../packages/postgres
+      '@pazos-dev/money':
+        specifier: workspace:*
+        version: link:../../../packages/money
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
+
   engines/billing/packages/core:
     dependencies:
       '@pazos-dev/money':
