@@ -1,7 +1,8 @@
 # Benchmarks de Billing
 
 Carpeta `bench/`: paquete privado `@pazos-dev/billing-bench`, fuera de `packages/`, para medir de forma
-reproducible el cálculo y los casos críticos del motor comercial Billing. No corre como parte de
+reproducible el cálculo, los casos críticos del motor comercial Billing y una carga mixta
+concurrente de estrés. No corre como parte de
 `pnpm check`: no tiene `test`, `build` ni `typecheck`, y se ejecuta a mano con `pnpm --filter
 @pazos-dev/billing-bench run bench`. Sí entra en `pnpm lint` y `pnpm format:check` porque vive en el
 workspace.
@@ -30,6 +31,19 @@ Sanity rápida (mismos escenarios con menos llamadas, sin escribir `results/`):
 
 ```bash
 pnpm --filter @pazos-dev/billing-bench run bench -- --profile=quick --no-write
+```
+
+Perfil de estrés (solo `pg-stress-mixed`, rampa `4/8/16/32`, 5 s por etapa y 2 repeticiones):
+
+```bash
+pnpm --filter @pazos-dev/billing-bench run bench -- --profile=stress
+```
+
+Sanity corta de estrés por flags (sin escribir reporte):
+
+```bash
+pnpm --filter @pazos-dev/billing-bench run bench -- \
+  --scenarios=pg-stress-mixed --workers=2,4 --stress-seconds=1 --runs=1 --no-write
 ```
 
 Un subconjunto de escenarios y parámetros se puede acotar por flags:
@@ -62,10 +76,10 @@ La salida y el reporte incluyen la versión de PostgreSQL y los valores efectivo
 cifras del clúster descartable no son durables y no sirven para presupuestar producción.
 
 Cada repetición abre su propio `BillingDb.connect({ connectionString, max })` con
-`max = max(workers configurados) + 2` (18 por defecto con workers `1/4/16`) y el resto de defaults de
-`pg`; se cierra al terminar. Cada transacción fija `app.company_id` con `set_config(..., true)` y
-corre con RLS forzada usando el rol de aplicación. Cada caso usa una empresa/scope propio para
-aislarse entre repeticiones y casos.
+`max = max(workers configurados, query concurrency) + 2` (18 por defecto con workers `1/4/16`,
+34 con la rampa de estrés `4/8/16/32`) y el resto de defaults de `pg`; se cierra al terminar. Cada
+transacción fija `app.company_id` con `set_config(..., true)` y corre con RLS forzada usando el rol de
+aplicación. Cada caso usa una empresa/scope propio para aislarse entre repeticiones y casos.
 
 ## Datos sintéticos y semilla
 
@@ -91,11 +105,17 @@ y miden `InvoiceQueries.list` con filtros y keyset.
 | `pg-outbox-claim` | Claim de outbox con `FOR UPDATE SKIP LOCKED` más acknowledge en el mismo lote por trabajadores concurrentes | `workers=1,4,16`; 200 mensajes; lote 20; warmup=`max(20, workers)` |
 | `pg-queries` | `InvoiceQueries.list` keyset con filtros (`status=issued`, `partyId=party-3`, `direction=purchase + status=issued`, `status=issued` con cursor tras la mitad) sobre dataset sembrado | datasets `1000,10000`; 15 llamadas por filtro; límite 50; concurrencia 1; warmup=2 |
 | `pg-idempotency-replay` | Replay/reclamo concurrente de la misma clave idempotente con huella fija: una adquisición y el resto replay del resultado persistido | `workers=1,4,16`; 48 llamadas por caso; warmup=`max(4, workers)` |
+| `pg-stress-mixed` | Carga mixta concurrente por duración: flujo de orden (venta confirmada, borrador y emisión atómica sobre serie interna compartida), consultas CQRS keyset, claim+ack de outbox generado por la orden y replay idempotente de clave compartida | `workers=4,8,16,32` y `stress-seconds=5` en perfil `stress`; warmup de 1 s por etapa |
 
-Perfil `quick`: mismas matrices de líneas/workers/datasets, con repeticiones 1 y menos llamadas por
-caso (core 3, obligaciones 2, emisión/consumo 8, outbox 40 con lote 10, consultas 3, idempotencia 8;
-warmups 1/2/4 según escenario). `--iterations` pisa el conteo de llamadas/unidades por caso de todos
-los escenarios y `--warmup` pisa el warmup de todos.
+Perfil `quick`: mismas matrices de líneas/workers/datasets, con 3 repeticiones por defecto (usar
+`--runs=1` para acortar) y menos llamadas por caso (core 3, obligaciones 2, emisión/consumo 8, outbox
+40 con lote 10, consultas 3, idempotencia 8; warmups 1/2/4 según escenario). `--iterations` pisa el
+conteo de llamadas/unidades por caso de todos los escenarios y `--warmup` pisa el warmup de todos.
+
+Perfiles: `full` y `quick` conservan por defecto los 7 escenarios base (sin `pg-stress-mixed` para no
+explotar la corrida histórica); `stress` corre solo `pg-stress-mixed` con `workers=4/8/16/32`,
+`stress-seconds=5` y `runs=2`. `pg-stress-mixed` siempre se puede seleccionar con
+`--scenarios=pg-stress-mixed` en cualquier perfil.
 
 ## Flags
 
@@ -103,9 +123,9 @@ los escenarios y `--warmup` pisa el warmup de todos.
 
 | Flag | Qué hace | Defecto |
 | --- | --- | --- |
-| `--scenarios=a,b` | escenarios a correr | todos |
-| `--profile=full\|quick` | perfil de parámetros | `full` |
-| `--runs=N` | repeticiones medidas por escenario | `3` |
+| `--scenarios=a,b` | escenarios a correr (los 7 base en `full`/`quick`, solo `pg-stress-mixed` en `stress`) | según perfil |
+| `--profile=full\|quick\|stress` | perfil de parámetros | `full` |
+| `--runs=N` | repeticiones medidas por escenario | `3` (`stress` `2`) |
 | `--seed=N` | semilla PRNG | `20261220` |
 | `--iterations=N` | pisa llamadas/unidades por caso de todos los escenarios | según perfil |
 | `--warmup=N` | pisa el warmup de todos los escenarios | según perfil |
@@ -116,10 +136,46 @@ los escenarios y `--warmup` pisa el warmup de todos.
 | `--outbox-batch=N` | tamaño de lote de `pg-outbox-claim` | `20` (full) |
 | `--query-limit=N` | límite keyset de `pg-queries` (1..100) | `50` |
 | `--query-concurrency=N` | trabajadores concurrentes de `pg-queries` | `1` |
+| `--stress-seconds=N` | segundos por etapa de `pg-stress-mixed` (entero positivo; warmup corto de 1 s antes) | `5` (`quick` `2`) |
 | `--no-write` | no escribe `results/<fecha>-<commit>.md` | `false` |
 
-Los escenarios están acotados por iteraciones/unidades y warmup, no por duración: la duración total,
-medida y de warmup se reporta como resultado, no como cota de corte.
+Los escenarios base están acotados por iteraciones/unidades y warmup, no por duración. `pg-stress-mixed`
+es un bucle de trabajadores por duración fija `--stress-seconds` (con warmup corto separado) y la
+duración total medida se reporta como resultado, no como cota de corte.
+
+## Stress mixto (`pg-stress-mixed`)
+
+Metodología de la carga de estrés:
+
+- Cada etapa fija una concurrencia `--workers=N` y corre un warmup corto de 1 s sobre una empresa/scope
+  aislado, seguido de una ventana medida de `--stress-seconds` segundos sobre otra empresa/scope. Los
+  workers son un bucle cerrado que encadena solicitudes hasta agotar la ventana; las operaciones ya
+  iniciadas terminan y la duración real medida se informa.
+- La mezcla rota de forma determinista por worker e iteración entre las cuatro operaciones; cada una
+  se mide como una solicitud, así que `ops/s` es solicitudes totales por segundo:
+  1. **Orden de negocio**: crea y confirma una venta de servicio con ids únicos, crea el borrador de
+     factura desde esa venta y emite la factura atómicamente con clave idempotente única. La serie
+     documental interna es compartida por la empresa de la etapa para producir contención real de
+     locks; la emisión genera obligaciones, posting job y mensajes de outbox (`invoice-issued` y
+     `posting-requested`) y el mismo flujo agrega las entregas del consumidor de la etapa.
+  2. **Consultas CQRS**: `InvoiceQueries.list` con filtros `status=issued`, `direction=sale`,
+     `partyId=party-1` y keyset con cursor `after` sobre las facturas emitidas de la etapa, con
+     `--query-limit`.
+  3. **Outbox**: `claim` con `FOR UPDATE SKIP LOCKED` y `markDone` de todo el lote reclamado en la misma
+     unidad de trabajo. Consume las entregas generadas por las órdenes/emisiones de la etapa. Un lote
+     vacío se cuenta como `outboxEmpty` y aplica una pausa corta de 5 ms para no quedar en busy-loop.
+  4. **Idempotencia**: `claim` + `complete` concurrente sobre una misma clave idempotente por etapa
+     (misma huella fija), como `pg-idempotency-replay`; una adquisición y el resto replay.
+- Contadores medidos por etapa: `orders`/`issued`, `queries`, `outboxBatches`/`outboxClaimed`/
+  `outboxEmpty`, `idempotencyAcquired`/`idempotencyReplayed`. Errores inesperados y conflictos se
+  clasifican con la infraestructura común de métricas (en esta mezcla no hay conflictos esperados).
+- Sanity funcional después de cada etapa, sin umbrales de latencia ni SLO: falla ante errores
+  inesperados, ante cualquier orden que no haya llegado a factura emitida, si `sales` confirmadas,
+  `invoices` emitidas, `next_number` de la serie, obligaciones, posting jobs, mensajes de outbox por
+  tema, entregas/done o el uso de líneas no coinciden con las órdenes contabilizadas, si la clave
+  idempotente repetida no produjo exactamente una adquisición y un registro completado, o si la
+  página CQRS de facturas emitidas no coincide con lo esperado. El bench solo termina con código
+  distinto de 0 por errores funcionales o fallas de sanity.
 
 ## Métricas y reporte
 
@@ -144,10 +200,30 @@ medida y de warmup se reporta como resultado, no como cota de corte.
   sección cronometrada.
 - **Entorno**: CPU/modelo y cantidad, RAM total, versión de Node, versión de PostgreSQL y settings
   efectivos, fecha UTC, commit corto y rama de git con fallback `unknown`, perfil, semilla y flags.
-- **Repeticiones**: 3 por defecto; se reporta cada repetición y la mediana con rango `[mín–máx]` por
-  escenario y por caso. **No hay umbrales, presupuestos ni SLO inventados**; el bench solo termina con
-  código distinto de 0 ante errores funcionales inesperados o fallas de sanity (efectos duplicados,
-  cupos mal consumidos, conteos inconsistentes), nunca por latencia.
+- **Pool por repetición**: `max = max(workers configurados, query concurrency) + 2`; con la rampa de
+  estrés por defecto (`4/8/16/32`) el pool es 34 y cubre a todos los workers concurrentes de la etapa.
+- **Memoria y contención**: el estrés usa el mismo reporte de RSS/heap y muestreo de locks de
+  PostgreSQL que el resto de escenarios; no se agregan métricas ni dependencias externas.
+- **Repeticiones**: 3 por defecto (`stress` 2); se reporta cada repetición y la mediana con rango
+  `[mín–máx]` por escenario y por caso. **No hay umbrales, presupuestos ni SLO inventados**; el bench
+  solo termina con código distinto de 0 ante errores funcionales inesperados o fallas de sanity
+  (efectos duplicados, cupos mal consumidos, conteos inconsistentes), nunca por latencia.
+
+## Cómo correr un resultado real
+
+Construir el workspace y correr el perfil deseado sin `--no-write`; el reporte Markdown real queda en
+`results/<fecha-utc>-<commit>.md` con entorno, flags, métricas y fallas de esa corrida:
+
+```bash
+pnpm install
+pnpm build
+pnpm --filter @pazos-dev/billing-bench run bench -- --profile=full
+pnpm --filter @pazos-dev/billing-bench run bench -- --profile=stress
+```
+
+Para verificar rápido el estrés o comparar una rampa puntual se pueden acotar `--workers`,
+`--stress-seconds` y `--runs`; usar `--no-write` si no se quiere escribir reporte. No editar fechas,
+commits ni resultados a mano: el entorno observado se informa en el archivo generado.
 
 ## Límites
 
@@ -168,7 +244,10 @@ medida y de warmup se reporta como resultado, no como cota de corte.
   reemplaza esos tests.
 - **Sin presupuesto de CI**: no hay gates de performance ni corrida dentro de `pnpm check`.
 - **Cobertura no medida**: base durable real, integraciones multi-motor, adaptadores fiscales reales y
-  presupuestos de producción quedan fuera de T5.15.
+  presupuestos de producción quedan fuera de T5.15. El estrés es de un proceso, bucle cerrado por
+  duración sobre PostgreSQL real efímero o `BILLING_BENCH_DATABASE_URL`, sin umbrales de SLO ni
+  validación de integraciones externas; si el clúster descartable usa settings no durables, sus
+  cifras no presupuestan producción.
 
 ## Última corrida real
 

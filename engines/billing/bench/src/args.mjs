@@ -1,4 +1,4 @@
-export const ALL_SCENARIOS = [
+const CORE_SCENARIOS = Object.freeze([
   "core-calculation",
   "core-obligations-posting",
   "pg-issue-series",
@@ -6,27 +6,39 @@ export const ALL_SCENARIOS = [
   "pg-outbox-claim",
   "pg-queries",
   "pg-idempotency-replay",
-];
+]);
+
+export const ALL_SCENARIOS = [...CORE_SCENARIOS, "pg-stress-mixed"];
+
+const FULL_PROFILE = {
+  scenarios: CORE_SCENARIOS,
+  runs: 3,
+  workers: [1, 4, 16],
+  stressSeconds: 5,
+  coreIterations: 20,
+  obligationsIterations: 10,
+  pgIssueIterations: 48,
+  pgSourceIterations: 48,
+  outboxMessages: 200,
+  queryIterations: 15,
+  idempotencyIterations: 48,
+  coreWarmup: 2,
+  obligationsWarmup: 1,
+  pgWarmup: 4,
+  outboxWarmup: 20,
+  queryWarmup: 2,
+  idempotencyWarmup: 4,
+  outboxBatch: 20,
+  queryLimit: 50,
+};
 
 const PROFILES = {
-  full: {
-    coreIterations: 20,
-    obligationsIterations: 10,
-    pgIssueIterations: 48,
-    pgSourceIterations: 48,
-    outboxMessages: 200,
-    queryIterations: 15,
-    idempotencyIterations: 48,
-    coreWarmup: 2,
-    obligationsWarmup: 1,
-    pgWarmup: 4,
-    outboxWarmup: 20,
-    queryWarmup: 2,
-    idempotencyWarmup: 4,
-    outboxBatch: 20,
-    queryLimit: 50,
-  },
+  full: FULL_PROFILE,
   quick: {
+    scenarios: CORE_SCENARIOS,
+    runs: 3,
+    workers: [1, 4, 16],
+    stressSeconds: 2,
     coreIterations: 3,
     obligationsIterations: 2,
     pgIssueIterations: 8,
@@ -43,6 +55,13 @@ const PROFILES = {
     outboxBatch: 10,
     queryLimit: 50,
   },
+  stress: {
+    ...FULL_PROFILE,
+    scenarios: Object.freeze(["pg-stress-mixed"]),
+    runs: 2,
+    workers: [4, 8, 16, 32],
+    stressSeconds: 5,
+  },
 };
 
 const INTEGER = /^\d+$/;
@@ -53,7 +72,7 @@ export function parseArgs(argv) {
   const raw = {
     profile: "full",
     scenarios: null,
-    runs: 3,
+    runs: null,
     seed: 20261220,
     iterations: null,
     warmup: null,
@@ -64,6 +83,7 @@ export function parseArgs(argv) {
     outboxBatch: null,
     queryLimit: null,
     queryConcurrency: 1,
+    stressSeconds: null,
     noWrite: false,
     help: false,
   };
@@ -124,6 +144,9 @@ export function parseArgs(argv) {
       case "query-concurrency":
         raw.queryConcurrency = positiveInteger(text(name, value));
         break;
+      case "stress-seconds":
+        raw.stressSeconds = positiveInteger(text(name, value));
+        break;
       default:
         throw new UsageError(`flag desconocido: --${name}`);
     }
@@ -134,14 +157,15 @@ export function parseArgs(argv) {
 
 export function resolveOptions(raw) {
   if (!Object.hasOwn(PROFILES, raw.profile)) {
-    throw new UsageError(`--profile tiene que ser full o quick, no ${raw.profile}`);
+    throw new UsageError(`--profile tiene que ser full, quick o stress, no ${raw.profile}`);
   }
+  const base = PROFILES[raw.profile];
   if (raw.queryLimit !== null && (raw.queryLimit < 1 || raw.queryLimit > 100)) {
     throw new UsageError("--query-limit tiene que estar entre 1 y 100");
   }
   const scenarios =
     raw.scenarios === null
-      ? ALL_SCENARIOS
+      ? [...base.scenarios]
       : raw.scenarios.map((name) => (name === "" ? "" : name.trim()));
   if (scenarios.length === 0) {
     throw new UsageError(`--scenarios no puede quedar vacio: ${ALL_SCENARIOS.join(",")}`);
@@ -151,7 +175,6 @@ export function resolveOptions(raw) {
       throw new UsageError(`--scenarios=${name} no existe: ${ALL_SCENARIOS.join(",")}`);
     }
   }
-  const base = PROFILES[raw.profile];
   const workloads = {
     core: raw.iterations ?? base.coreIterations,
     obligations: raw.iterations ?? base.obligationsIterations,
@@ -170,15 +193,16 @@ export function resolveOptions(raw) {
   return {
     profile: raw.profile,
     scenarios,
-    runs: raw.runs,
+    runs: raw.runs ?? base.runs,
     seed: raw.seed,
     lines: raw.lines ?? [10, 100, 500],
     obligationLines: raw.obligationLines ?? [100, 1000],
-    workers: raw.workers ?? [1, 4, 16],
+    workers: raw.workers ?? [...base.workers],
     datasets: raw.datasets ?? [1000, 10000],
     outboxBatch: raw.outboxBatch ?? base.outboxBatch,
     queryLimit: raw.queryLimit ?? base.queryLimit,
     queryConcurrency: raw.queryConcurrency,
+    stressSeconds: raw.stressSeconds ?? base.stressSeconds,
     noWrite: raw.noWrite,
     workloads,
   };
@@ -187,20 +211,26 @@ export function resolveOptions(raw) {
 export function helpText() {
   return `Benchmark de Billing (${ALL_SCENARIOS.join(", ")})
 
+Perfiles:
+  full   los 7 escenarios base, 3 repeticiones
+  quick  los 7 escenarios base con menos iteraciones, 3 repeticiones
+  stress solo pg-stress-mixed: workers 4/8/16/32, 5 s por etapa, 2 repeticiones
+
 Flags:
-  --scenarios=a,b          escenarios a correr (todos)
-  --profile=full|quick     perfil de parametros (full)
-  --runs=N                 repeticiones medidas por escenario (3)
+  --scenarios=a,b          escenarios a correr (segun perfil; pg-stress-mixed siempre seleccionable)
+  --profile=full|quick|stress perfil de parametros (full)
+  --runs=N                 repeticiones medidas por escenario (full/quick 3, stress 2)
   --seed=N                 semilla PRNG entera sin signo (20261220)
   --iterations=N           pisa las llamadas/unidades por caso de todos los escenarios
   --warmup=N               pisa el warmup de todos los escenarios
   --lines=a,b,c            lineas de core-calculation (10,100,500)
   --obligation-lines=a,b   lineas de core-obligations-posting (100,1000)
-  --workers=a,b,c          trabajadores de escenarios PostgreSQL (1,4,16)
+  --workers=a,b,c          trabajadores de escenarios PostgreSQL (1,4,16; stress 4,8,16,32)
   --datasets=a,b           facturas sembradas para pg-queries (1000,10000)
-  --outbox-batch=N         lote de claim de pg-outbox-claim (20 en full)
-  --query-limit=N          limite keyset de pg-queries, 1..100 (50)
+  --outbox-batch=N         lote de claim de outbox (20 en full; 10 en quick)
+  --query-limit=N          limite keyset de consultas, 1..100 (50)
   --query-concurrency=N    trabajadores concurrentes de pg-queries (1)
+  --stress-seconds=N       segundos por etapa de pg-stress-mixed (full/stress 5; quick 2)
   --no-write               no escribe results/<fecha>-<commit>.md
   --help                   imprime esta ayuda
 

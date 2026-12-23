@@ -23,7 +23,8 @@ function environmentMarkdown(env) {
     `- Líneas core: ${options.lines.join("/")}; líneas obligaciones: ${options.obligationLines.join("/")}; ` +
       `workers PostgreSQL: ${options.workers.join("/")}; datasets consultas: ${options.datasets.join("/")}`,
     `- Lote outbox: ${String(options.outboxBatch)}; límite consultas: ${String(options.queryLimit)}; ` +
-      `concurrencia consultas: ${String(options.queryConcurrency)}`,
+      `concurrencia consultas: ${String(options.queryConcurrency)}; etapa stress: ` +
+      `${String(options.stressSeconds)} s (warmup ${String(Math.min(1, options.stressSeconds))} s)`,
     `- Iteraciones/unidades por caso: core=${String(options.workloads.core)}, ` +
       `obligaciones=${String(options.workloads.obligations)}, issue=${String(options.workloads.issue)}, ` +
       `source=${String(options.workloads.source)}, outbox=${String(options.workloads.outbox)}, ` +
