@@ -138,11 +138,65 @@ No se declara integración real de extremo a extremo con motores/adaptadores aú
 - Los benchmarks no son durables (`fsync=off` en clúster descartable) y no fijan metas de
   producción.
 
-## Próximos pasos fuera de T5
+## Handoff para la próxima etapa de Billing
 
-1. Integración real con Inventory (`StockPort` sobre su schema/sesión) y con el host worker de
-   outbox.
-2. Adaptadores/consumidores reales de Contabilidad, Treasury, Valuation y Warranty en sus tareas
-   propias.
-3. Adaptador fiscal DGI/CFE real en T12/host.
-4. Revisión humana de las PRs apiladas por task; merge y publicación quedan fuera de Billing.
+Estado dejado listo: T5.1–T5.16 implementadas y documentadas, 18 decisiones DB11–DB28 aprobadas,
+A1–A12 resueltas (A11 por slice), PRs apiladas #82–#97 pusheadas (base del plan: #80), issue #61
+cerrado con `estado:hecho`, tablero y este documento al día. **Ninguna T siguiente del ERP ni task
+post-T5 fue iniciada.** Sin cambios pendientes sin commitear.
+
+### 1. Revisión y merge de la pila (decisión humana)
+1. Revisar y mergear en orden las PRs #82–#97 (cada una tiene base en la anterior); primera base
+   `docs/billing-plan` (#80). No mergear por conveniencia saltando el orden sin re-apuntar bases.
+2. Revisión nativa RDD: el candidato acumulado T5.1–T5.16 fue rechazado en preflight con
+   `lens_context_budget_exceeded` (sin autoridad de review creada; no hay nada que abandonar). Si
+   se pide review nativa, hacerla por PR/rango chico (`--base-ref <rama anterior> --committed-only`)
+   o con el alcance de un commit, dentro del presupuesto del proveedor.
+3. Tras cada merge, las ramas hijas restantes deben re-apuntarse/mergearse en orden; CI raíz
+   (`pnpm check`, `pnpm lint`, `pnpm format:check`) debe quedar verde. Si el check raíz falla por un
+   clúster PostgreSQL temporal huérfano/corrupto de otro motor, diagnosticar y limpiar el residuo
+   de pruebas antes de tocar código de Billing.
+
+### 2. B1 candidato — identidad fiscal compuesta (si el dueño lo aprueba)
+Pendiente de diseño/implementación (no iniciado): replicar en `fiscal_operations` el criterio ya
+aplicado a posteo. Hoy `operation_id = document_id` y el unique es `(company_id, document_id)`; una
+factura y una nota con el mismo id pueden colisionar. Propuesta concreta a acordar antes de escribir
+código:
+- `operationId = postingFactId(documentKind, documentId)` (formato `<documentKind>:<documentId>`,
+  o helper equivalente para fiscal) y validación de identidad en `FiscalOperation`.
+- Migración: nueva `0013_*` si T5.12 ya fue mergeada; si sigue en la pila, corregir `0011` antes del
+  merge. Constraint `operation_id = document_kind || ':' || document_id`, unique
+  `(company_id, document_kind, document_id)`, backfill de operaciones emitidas y claves de outbox
+  `fiscal:<operationId>:requested` / payload `operationId` sin romper idempotencia.
+- Adaptar `FiscalCommands`, `FiscalQueries`, worker (`processFiscalOperation`), `FiscalPort` y
+  `FiscalOperation`/DTOs, más tests de emisión, concurrencia, replay, timeout→query, rechazo, RLS,
+  migraciones y e2e. Actualizar `docs/schema.md`, `docs/operaciones.md` y `readiness.md`.
+- Vectores de aceptación: factura y nota con mismo `documentId` generan operaciones fiscales
+  distintas; replay/timeout/rechazo no duplican ni cambian ejes comercial/contable; constraint y
+  backfill verificados; gates verdes y RED observado.
+
+### 3. B2 candidato — endurecer carga/estrés (opcional, si se pide)
+- Separar latencias y errores por operación (`order`/`query`/`outbox`/`idempotency`) en el reporte
+  de `pg-stress-mixed` para aislar el p99 de ~4 s observado con 16–32 workers.
+- Perfil `soak` más largo (minutos, no 5 s) para memoria/pool/fugas; inyección controlada de fallos
+  y reconexión; mantener la regla de no inventar umbrales/SLO.
+- Corrida contra PostgreSQL durable con `BILLING_BENCH_DATABASE_URL` (el clúster efímero usa
+  `fsync=off`/`synchronous_commit=off`) y, si se quiere carga de servicio, host HTTP/proceso
+  separado; Billing es librería embebible y hoy el bench mide el adaptador en un solo proceso.
+
+### 4. Integraciones reales pendientes (en sus motores/tareas dueñas)
+1. Inventory real: `StockPort` sobre su schema/sesión compartida (`fromSession`) y lotes/FIFO.
+2. Host worker: servicio de despacho físico de outbox/inbox (claim/lease/ack/requeue) sobre
+   `erp_outbox_coordinator`; Billing ya expone stores y contrato.
+3. Contabilidad real: consumo de `billing.posting-requested`, períodos/mapeo y confirmación;
+   `PostingJob`/`retryPosting`/reconciliación ya probados por contrato.
+4. Treasury (cobros/pagos/saldos), Valuation (`billing.cost-recorded`), Warranty
+   (`billing.warranty-grant-requested`) y DGI/CFE real (T12/host; `FiscalPort` fake funcional).
+5. No declarar integración real de extremo a extremo hasta tener el adaptador/consumidor real de
+   cada motor y sus pruebas de contrato.
+
+### 5. Siguiente T del ERP (decisión humana)
+El plan maestro (`odd/tasks/erp-modular.md`) deja para Fase 4/5: T7 Valuation, T8 Treasury,
+T9 WorkOrder, T10 Warranty (T10.1–T10.4 dependen de T5) y T12 servicios del host, entre otras.
+Antes de arrancar: elegir la T con el dueño, leer su plan/brief, cerrar abiertos con el dueño y
+actualizar tablero/issue. No hay ninguna task marcada `en curso` al dejar este handoff.

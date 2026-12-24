@@ -348,6 +348,20 @@ Las 18 decisiones de arquitectura están cerradas. Este listado mantiene explíc
 
 DB1 y DB2 → DB25 (país y series, sin rangos fiscales hardcodeados); DB3 → DB17/DB18; DB4 → DB22; DB5 → DB24; DB6 → DB15/DB16/DB17/DB25 (snapshot neutral); DB7 → DB17/DB24 (costos); DB8 → DB19/DB25; DB9 → DB20 (movimiento por cumplimiento independiente); DB10 → DB20/DB23/DB24/DB25/DB26/DB27 (mensajes por hecho). D5 del maestro aplica reserva/confirmación coordinada cuando corresponde, no liga absolutamente facturación y consumo ni exige una transacción distribuida. El modelo activo de este documento prevalece frente a los ejemplos y alternativas anteriores. El historial Git conserva todo el borrador original.
 
+## Próxima etapa (post-T5)
+
+T5 está completa y las PRs #82–#97 están apiladas para revisión/merge. El handoff operativo y los
+candidatos post-T5 están en [`docs/readiness.md`](../../docs/readiness.md#handoff-para-la-próxima-etapa-de-billing):
+1. Revisión humana/merge de la pila #82–#97 y, si se pide, review nativa RDD por PR/commit chico (el
+   candidato acumulado excede el presupuesto de contexto).
+2. **B1 (requiere aprobación del dueño)**: identidad fiscal compuesta en `fiscal_operations`
+   (`operationId = <documentKind>:<documentId>`) para el mismo riesgo de colisión ya corregido en
+   posteo; incluye migración, backfill, outbox, worker, tests y docs (vectores en readiness).
+3. **B2 (opcional)**: desglose por operación y soak/DB durable en `bench` (perfil `stress` actual ya
+   entrega resultado real `bench/results/2026-12-23-86afbc1.md`).
+4. Integraciones reales pendientes (Inventory/StockPort, host worker de outbox, Contabilidad,
+   Treasury, Valuation, Warranty, DGI/CFE) y elección de la próxima T de Fase 4 del plan maestro.
+
 ## Log
 
 - **L1** — Sesión habilitada por el dueño: crear la carpeta de cada motor con los `.md` de cada plan
