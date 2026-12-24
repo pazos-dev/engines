@@ -10,16 +10,23 @@ físicas. Las condiciones configuradas no sustituyen obligaciones legales.
 El diseño consolidado, las doce decisiones aprobadas (DW1–DW12), las specs y las tasks
 T10.1–T10.16 viven en [`odd/tasks/warranty.md`](odd/tasks/warranty.md).
 
-## Estado del scaffold (T10.1)
+## Estado actual (T10.2)
 
-T10.1 crea únicamente la estructura publicable del motor: los paquetes `core` y `postgres`, sus
-barriles vacíos, la skill local de ingeniería pragmática, este README y la documentación mínima del
-motor. **No hay todavía** dominio, puertos, errores, schema, migraciones, SQL, stores ni adaptadores
-en memoria; esos contratos se implementan y documentan en las tasks siguientes (por ejemplo T10.2+
-para fundamentos, T10.4+ para persistencia y T10.15 para la API pública completa y documentación de
-integrador).
+T10.1 crea la estructura publicable del motor: los paquetes `core` y `postgres`, sus barriles, la
+skill local de ingeniería pragmática, este README y la documentación mínima del motor.
 
-Los tests actuales sólo fijan que la superficie de runtime de ambos paquetes arranca vacía. No
+T10.2 agrega los fundamentos del core: errores base `DomainError` / `ApplicationError` y errores por
+concepto, identificadores opacos sin normalización, `Quantity` exacta y positiva con `Decimal`,
+`Term` con calendario UTC (clamp de fin de mes y años bisiestos), `InstantRules` para instantes
+explícitos, `PhysicalReference`, `Direction`, `CompanyScope` y los puertos `Clock`, `IdGenerator` y
+`UnitOfWork`.
+
+**No hay todavía** políticas, asignaciones, garantías, reclamos, resoluciones, ejecuciones, schema,
+migraciones, SQL, stores ni adaptadores en memoria; esos contratos se implementan y documentan en
+las tasks siguientes (por ejemplo T10.3+ para dominio de pólizas y garantías, T10.4+ para
+persistencia y T10.15 para la API pública completa y documentación de integrador).
+
+Los tests del core fijan la superficie de runtime y el comportamiento de los fundamentos. No
 requieren PostgreSQL.
 
 ## Paquetes
@@ -90,4 +97,5 @@ pnpm --filter @pazos-dev/warranty-postgres run test
 ```
 
 Los tests importan el JavaScript compilado en `dist/`, así que hay que construir antes de probar. En
-T10.1 no hay pruebas de base de datos.
+T10.2 el core no tiene pruebas de base de datos y el adaptador PostgreSQL sigue siendo el scaffold de
+T10.1.
