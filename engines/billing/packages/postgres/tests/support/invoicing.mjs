@@ -135,4 +135,31 @@ export async function consume(db, scope, requests) {
   );
 }
 
+export function issuanceContext(db, overrides = {}) {
+  return {
+    invoices: db.invoiceReader,
+    invoiceWriter: db.invoiceWriter,
+    sales: db.saleReader,
+    purchases: db.purchaseReader,
+    series: db.documentSeriesReader,
+    numbering: db.documentSeriesNumbering,
+    usage: db.sourceUsageStore,
+    obligations: db.obligationWriter,
+    idempotency: db.idempotency,
+    outbox: db.outbox,
+    clock: overrides.clock ?? { now: () => new Date("2026-03-15T12:00:00.000Z") },
+  };
+}
+
+export async function issueInvoice(db, scope, invoiceId, options = {}) {
+  const { clock, ...rest } = options;
+  return db.unitOfWork.run(scope, () =>
+    InvoiceCommands.issueInvoice(issuanceContext(db, { clock }), invoiceId, {
+      idempotencyKey: rest.idempotencyKey ?? "issue-key-1",
+      paymentPlan: rest.paymentPlan ?? { dueDate: "2026-04-01" },
+      ...(rest.accountingDate === undefined ? {} : { accountingDate: rest.accountingDate }),
+    }),
+  );
+}
+
 export { money };

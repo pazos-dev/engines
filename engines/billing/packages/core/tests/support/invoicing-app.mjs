@@ -101,3 +101,35 @@ export async function createDraft(invoicing, sales, purchases, dto) {
 function invoicingWriterRun(invoicing, work) {
   return work(invoicing.invoiceWriter);
 }
+
+export function issuanceContext(invoicing, sales, purchases, idempotency, clock) {
+  return {
+    invoices: invoicing.invoiceReader,
+    invoiceWriter: invoicing.invoiceWriter,
+    sales: sales.saleReader,
+    purchases: purchases.purchaseReader,
+    series: invoicing.documentSeriesReader,
+    numbering: invoicing.documentSeriesNumbering,
+    usage: invoicing.usageStore,
+    obligations: invoicing.obligationWriter,
+    idempotency,
+    outbox: invoicing.outbox,
+    clock,
+  };
+}
+
+export async function issueDraft(
+  invoicing,
+  sales,
+  purchases,
+  idempotency,
+  clock,
+  invoiceId,
+  options,
+) {
+  return InvoiceCommands.issueInvoice(
+    issuanceContext(invoicing, sales, purchases, idempotency, clock),
+    invoiceId,
+    options,
+  );
+}

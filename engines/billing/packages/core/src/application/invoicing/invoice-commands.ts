@@ -4,12 +4,15 @@ import type {
   CreateInvoiceDraftDto,
   InvoiceDto,
   InvoiceLineSourceDto,
+  IssueInvoiceOptionsDto,
   UpdateInvoiceDraftDto,
 } from "./dto.js";
 import { buildInvoiceTerms, consumeSourceCapacity } from "./invoice-draft-builder.js";
+import { issueInvoice } from "./invoice-issuance.js";
 import { toInvoiceDto, toLineSourceDto } from "./mappers.js";
 import type {
   DocumentSeriesReader,
+  InvoiceIssuanceContext,
   InvoiceReader,
   InvoiceWriter,
   SourceUsageStore,
@@ -96,7 +99,18 @@ export class InvoiceCommands {
     if (outcome === "duplicateSupplierVoucher") {
       throw duplicateVoucherError(next);
     }
+    if (outcome === "alreadyIssued") {
+      throw InvoiceError.alreadyIssued(next.id);
+    }
     return toInvoiceDto(next);
+  }
+
+  static async issueInvoice(
+    context: InvoiceIssuanceContext,
+    invoiceId: string,
+    options: IssueInvoiceOptionsDto,
+  ): Promise<InvoiceDto> {
+    return issueInvoice(context, invoiceId, options);
   }
 
   static async consumeSourceCapacity(

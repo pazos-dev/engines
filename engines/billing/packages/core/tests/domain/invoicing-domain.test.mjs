@@ -127,13 +127,6 @@ test("invoice: invalid status, lines and duplicate line ids are rejected", () =>
     () => invoiceOf({ status: "cancelled" }),
     (error) => assertDomainError(error, "InvalidInvoiceStatusError", InvoiceError),
   );
-  assert.throws(
-    () =>
-      invoiceOf({
-        status: "issued",
-      }),
-    (error) => assertDomainError(error, "InvalidInvoiceStatusError", InvoiceError),
-  );
   const line = allocatedLine("il-1", [{ source: sourceLineSnapshot() }]);
   assert.throws(
     () => invoiceOf({ lines: [line, line] }),
