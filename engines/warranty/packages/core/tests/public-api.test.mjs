@@ -1,13 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-test("API: the package root exposes the T10.2 warranty foundations", async () => {
+test("API: the package root exposes the T10.3 warranty policy surface", async () => {
   const root = await import("../dist/index.js");
 
   assert.deepEqual(Object.keys(root).toSorted(), [
     "ApplicationError",
+    "AssignmentApplicationError",
+    "AssignmentCommands",
+    "AssignmentError",
     "AssignmentId",
     "AssignmentIdError",
+    "AssignmentRules",
     "ClaimId",
     "ClaimIdError",
     "CompanyScope",
@@ -20,18 +24,32 @@ test("API: the package root exposes the T10.2 warranty foundations", async () =>
     "DomainError",
     "GrantId",
     "GrantIdError",
+    "InMemoryWarrantyPolicyStore",
     "InstantRules",
+    "POLICY_SNAPSHOT_SCHEMA_VERSION",
+    "POLICY_STARTS_ON",
     "PhysicalReference",
     "PhysicalReferenceError",
+    "PolicyApplicationError",
+    "PolicyCommands",
+    "PolicyCoverage",
+    "PolicyError",
     "PolicyId",
     "PolicyIdError",
+    "PolicyQueries",
+    "PolicyRules",
     "Quantity",
     "QuantityError",
+    "REPLACEMENT_POLICIES",
     "SellableId",
     "SellableIdError",
+    "TRACKING_MODES",
     "Term",
     "TermError",
     "UnitId",
     "UnitIdError",
+    "WarrantyPolicy",
+    "WarrantyPolicyAssignment",
+    "WarrantyPolicySnapshot",
   ]);
 });

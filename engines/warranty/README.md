@@ -10,7 +10,7 @@ físicas. Las condiciones configuradas no sustituyen obligaciones legales.
 El diseño consolidado, las doce decisiones aprobadas (DW1–DW12), las specs y las tasks
 T10.1–T10.16 viven en [`odd/tasks/warranty.md`](odd/tasks/warranty.md).
 
-## Estado actual (T10.2)
+## Estado actual (T10.3)
 
 T10.1 crea la estructura publicable del motor: los paquetes `core` y `postgres`, sus barriles, la
 skill local de ingeniería pragmática, este README y la documentación mínima del motor.
@@ -21,13 +21,34 @@ concepto, identificadores opacos sin normalización, `Quantity` exacta y positiv
 explícitos, `PhysicalReference`, `Direction`, `CompanyScope` y los puertos `Clock`, `IdGenerator` y
 `UnitOfWork`.
 
-**No hay todavía** políticas, asignaciones, garantías, reclamos, resoluciones, ejecuciones, schema,
-migraciones, SQL, stores ni adaptadores en memoria; esos contratos se implementan y documentan en
-las tasks siguientes (por ejemplo T10.3+ para dominio de pólizas y garantías, T10.4+ para
-persistencia y T10.15 para la API pública completa y documentación de integrador).
+T10.3 agrega las políticas reutilizables y sus asignaciones:
 
-Los tests del core fijan la superficie de runtime y el comportamiento de los fundamentos. No
-requieren PostgreSQL.
+- Dominio: `WarrantyPolicy` inmutable y versionada (nombre, descripción opcional, dirección,
+  `startsOn`, `Term`, cobertura con inclusiones/exclusiones, continuidad, estado activo y versión
+  monotónica), `WarrantyPolicySnapshot` congelado con `policyId`, `policyVersion`, `schemaVersion`
+  propio del snapshot, condiciones completas y `tracking` (`quantity` | `unit`), y
+  `WarrantyPolicyAssignment` general o por tercero. Las revisiones incrementan la versión; la baja
+  y reactivación son lógicas y no pierden versiones ni alteran snapshots existentes. El `tracking`
+  se elige al crear el snapshot (no viaja en la política), porque una misma política puede usarse
+  para sujetos por cantidad o por unidad según DW1.
+- Aplicación CQRS: `PolicyCommands` (`createPolicy`, `revisePolicy`, `activatePolicy`,
+  `deactivatePolicy`, `createPolicySnapshot`), `AssignmentCommands` (`assignPolicy`,
+  `assignPoliciesBulk`, `activateAssignment`, `deactivateAssignment`) y `PolicyQueries`
+  (`getPolicy`, `listPolicies`, `getApplicablePolicies`, `getPolicySnapshot`) con DTOs planos, sin
+  `companyId` de negocio. La asignación masiva es idempotente por clave lógica
+  política+sellable+tercero; `getApplicablePolicies` devuelve todas las políticas activas
+  compatibles con dirección, con especificidad general o de tercero explícita y sin elegir una
+  política por prioridad. Los puertos de repositorio más `UnitOfWork` e `IdGenerator` viven en
+  aplicación.
+- Adaptador funcional en memoria: `InMemoryWarrantyPolicyStore`, fijado al `CompanyScope` del host,
+  serializa unidades de trabajo, revierte ante error y aísla empresas. No reemplaza a PostgreSQL.
+
+**No hay todavía** garantías, reclamos, resoluciones, ejecuciones, evidencia, schema, migraciones,
+SQL ni adaptador PostgreSQL; esos contratos se implementan y documentan en las tasks siguientes
+(T10.4+ para persistencia y T10.15 para la API pública completa y documentación de integrador).
+
+Los tests del core fijan la superficie de runtime y el comportamiento de los fundamentos, las
+políticas, asignaciones y snapshots. No requieren PostgreSQL.
 
 ## Paquetes
 
@@ -97,5 +118,5 @@ pnpm --filter @pazos-dev/warranty-postgres run test
 ```
 
 Los tests importan el JavaScript compilado en `dist/`, así que hay que construir antes de probar. En
-T10.2 el core no tiene pruebas de base de datos y el adaptador PostgreSQL sigue siendo el scaffold de
-T10.1.
+T10.3 el core suma pruebas de dominio y aplicación contra el adaptador en memoria; el adaptador
+PostgreSQL sigue siendo el scaffold de T10.1.
