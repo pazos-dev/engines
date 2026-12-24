@@ -8,7 +8,8 @@ export interface GrantFingerprintOptions {
 
 /**
  * Fingerprint canonico de los datos semanticos de una garantia.
- * Excluye el reloj, los ids generados y la evidencia mutable (que se adjunta con comandos propios).
+ * Excluye los datos de auditoria/reloj (recordedAt e id generado) y conserva la evidencia inicial
+ * declarada, para que un reintento con otra evidencia no se descarte en silencio.
  */
 export function grantFingerprint(
   grant: WarrantyGrant,
@@ -53,6 +54,13 @@ export function grantFingerprint(
       ...(grant.reason !== undefined ? { reason: grant.reason } : {}),
       ...(grant.historicalState !== undefined ? { historicalState: grant.historicalState } : {}),
       historicalFactVerified: grant.historicalFactVerified,
+      evidence: grant.evidence
+        .map((evidence) => ({
+          documentId: evidence.documentId,
+          kind: evidence.kind,
+          description: evidence.description ?? null,
+        }))
+        .toSorted((left, right) => compareText(left.documentId, right.documentId)),
     }),
   );
 }
@@ -92,4 +100,10 @@ function normalizeDecimal(text: string): string {
   const integer = text.slice(0, dot);
   const fraction = text.slice(dot + 1).replace(/0+$/, "");
   return fraction.length === 0 ? integer : `${integer}.${fraction}`;
+}
+
+function compareText(left: string, right: string): number {
+  if (left < right) return -1;
+  if (left > right) return 1;
+  return 0;
 }

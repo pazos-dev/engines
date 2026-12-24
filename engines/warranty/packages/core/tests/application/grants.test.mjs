@@ -835,11 +835,13 @@ test("grant idempotency fingerprints explicit ids and actors instead of silently
   );
 });
 
-test("billing source-fact replay ignores mutable evidence and rejects a different explicit id", async () => {
+test("billing source-fact replay rejects a different id or initial evidence but ignores audit time", async () => {
   const ctx = setup();
   const { policyId } = await createSnapshotCommands(ctx);
   const input = billingInput(policySnapshotInput(policyId), {
     id: "billing-explicit-id",
+    recordedAt: "2026-05-01T08:00:00.000Z",
+    evidence: [evidenceInput()],
     sourceFact: {
       producer: "billing",
       factKind: "product-delivery",
@@ -849,14 +851,18 @@ test("billing source-fact replay ignores mutable evidence and rejects a differen
     },
   });
   const grant = await ctx.grantCommands.registerGrant(input);
+  assert.deepEqual(await ctx.grantCommands.registerGrant(input), grant);
+  assert.deepEqual(
+    await ctx.grantCommands.registerGrant({ ...input, recordedAt: "2026-05-02T08:00:00.000Z" }),
+    grant,
+  );
+  const conflict = (error) =>
+    error instanceof IdempotencyError && error.code === "IDEMPOTENCY_KEY_CONFLICT";
   await assert.rejects(
     () => ctx.grantCommands.registerGrant({ ...input, id: "billing-other-id" }),
-    (error) => error instanceof IdempotencyError && error.code === "IDEMPOTENCY_KEY_CONFLICT",
+    conflict,
   );
-  await ctx.grantCommands.addEvidence({ grantId: grant.id, ...evidenceInput() });
-  const replay = await ctx.grantCommands.registerGrant(input);
-  assert.equal(replay.id, grant.id);
-  assert.equal(replay.evidence.length, 1);
+  await assert.rejects(() => ctx.grantCommands.registerGrant({ ...input, evidence: [] }), conflict);
 });
 
 test("manual grant fails and rolls back when the idempotency claim cannot be completed", async () => {
