@@ -141,16 +141,17 @@ No se declara integración real de extremo a extremo con motores/adaptadores aú
 ## Handoff para la próxima etapa de Billing
 
 Estado dejado listo: T5.1–T5.16 implementadas y documentadas, 18 decisiones DB11–DB28 aprobadas,
-A1–A12 resueltas (A11 por slice), PRs apiladas #82–#97 pusheadas (base del plan: #80) más #98 con
-la clase de invocación `Billing` (`new Billing(db, options)` / `db.billing(options)`, commit
+A1–A12 resueltas (A11 por slice), **PRs #80 y #82–#98 mergeadas en `main`** (`e9f3399`), incluida la
+clase de invocación `Billing` (`new Billing(db, options)` / `db.billing(options)`, commit
 `231b9b0`), issue #61 cerrado con `estado:hecho`, tablero y este documento al día. **Ninguna T
 siguiente del ERP ni task post-T5 pendiente fuera de B1/B2/integraciones.** Sin cambios pendientes
 sin commitear.
 
 ### 1. Revisión y merge de la pila (decisión humana)
-1. Revisar y mergear en orden las PRs #82–#97 y luego #98 (cada una tiene base en la anterior);
-   primera base `docs/billing-plan` (#80). No mergear por conveniencia saltando el orden sin
-   re-apuntar bases.
+1. Pila #82–#97 y #98 **ya mergeada** en `main` (`e9f3399`) junto con el plan #80; no quedan PRs
+   abiertas de Billing. Para cambios nuevos, abrir rama/PR por task desde `main`. La revisión nativa
+   RDD del candidato acumulado quedó bloqueada por `lens_context_budget_exceeded`; si se requiere,
+   hacerla por PR/commit chico.
 2. Revisión nativa RDD: el candidato acumulado T5.1–T5.16 fue rechazado en preflight con
    `lens_context_budget_exceeded` (sin autoridad de review creada; no hay nada que abandonar). Si
    se pide review nativa, hacerla por PR/rango chico (`--base-ref <rama anterior> --committed-only`)
