@@ -27,6 +27,7 @@ export {
   type OutboxStore,
   type UnitOfWork,
 } from "./shared/index.js";
+export { Billing, type BillingDeps, type BillingOptions } from "./engine/index.js";
 export * from "./fulfillment/index.js";
 export * from "./fiscal/index.js";
 export * from "./invoicing/index.js";

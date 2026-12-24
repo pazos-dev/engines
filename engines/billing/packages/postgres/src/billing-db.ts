@@ -1,4 +1,6 @@
+import { Billing } from "@pazos-dev/billing-core";
 import type {
+  BillingOptions,
   AccountingMappingReader,
   AccountingMappingWriter,
   DeliveryReader,
@@ -180,6 +182,11 @@ export class BillingDb {
 
   static fromSession(session: PgSession): BillingDb {
     return new BillingDb(session, null);
+  }
+
+  /** Arma la clase de invocacion del motor sobre esta sesion y sus stores. */
+  billing(options: BillingOptions): Billing {
+    return new Billing(this, options);
   }
 
   async close(): Promise<void> {
