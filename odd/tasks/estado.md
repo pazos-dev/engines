@@ -168,7 +168,7 @@ T6 · Abiertos: 6.
 Plan: `engines/warranty/odd/tasks/warranty.md` · Issue: [#66](https://github.com/pazos-dev/engines/issues/66) · Fase 3 (T10.1–T10.9), Fase 5 (T10.10–T10.16) · Spec S8 · depende de: T2, T3 y T5; T9 para reclamos/integración.
 **DW1–DW12 aprobadas (2026-12-24)**. Seis abiertos originales cerrados; uso obligatorio de pragmatic-engineering. Plan consolidado, sin implementación ni gates de código observados. Próxima task T10.1 después de revisar el plan.
 
-- [ ] **T10.1** · `feat(warranty): scaffold warranty packages` · depende de: T2, T3, T5 · Scaffold core/postgres, AGENTS, README, workspace, skill local, export surface, tests según estándar del repo; sin dominio adelantado.
+- [~] **T10.1** · `feat(warranty): scaffold warranty packages` · depende de: T2, T3, T5 · Scaffold core/postgres, AGENTS, README, workspace, skill local, export surface, tests según estándar del repo; sin dominio adelantado. — en curso 2026-12-24
 - [ ] **T10.2** · `feat(warranty): add warranty foundations` · depende de: T10.1 · IDs/errores, Quantity exacta, term, calendario UTC, referencias físicas, direction, CompanyScope y puertos.
 - [ ] **T10.3** · `feat(warranty): add reusable policies and assignments` · depende de: T10.2 · Políticas versionadas, asignaciones por sellable y tercero, snapshot; comandos/query y fake funcional.
 - [ ] **T10.4** · `feat(warranty): persist policies with tenant isolation` · depende de: T10.3 · Migraciones up/down, schema, RLS, UoW, stores y consultas de políticas; paridad.
