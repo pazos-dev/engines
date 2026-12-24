@@ -116,31 +116,42 @@ export function createFakeStock() {
         throw StockError.invalidRequest("receive request must be an object");
       }
       const reference = requireText(request.reference, "reference");
-      const items = requirePositiveItems(request.items);
-      const keys = items.map((item, index) => {
-        const raw = request.items[index];
+      if (!Array.isArray(request.items) || request.items.length === 0) {
+        throw StockError.invalidRequest("items must be a non-empty array");
+      }
+      const items = request.items.map((raw, index) => {
+        if (typeof raw !== "object" || raw === null) {
+          throw StockError.invalidRequest(`items[${index}] must be an object`);
+        }
+        const articleId = requireText(raw.articleId, `items[${index}].articleId`);
+        const warehouseId = requireText(raw.warehouseId, `items[${index}].warehouseId`);
+        const quantity = requireQuantity(raw.quantity, `items[${index}].quantity`);
         const lineId =
-          typeof raw.lineId === "string" && raw.lineId.trim() !== ""
-            ? raw.lineId.trim()
-            : pairKey(item.articleId, item.warehouseId);
-        return `${reference}${PAIR_SEP}in${PAIR_SEP}${lineId}`;
+          typeof raw.lineId === "string" && raw.lineId.trim() !== "" ? raw.lineId.trim() : null;
+        const lotId =
+          typeof raw.lotId === "string" && raw.lotId.trim() !== "" ? raw.lotId.trim() : null;
+        return { articleId, warehouseId, quantity, lineId, lotId };
       });
+      const keys = items.map(
+        (item) =>
+          `${reference}${PAIR_SEP}in${PAIR_SEP}${item.lineId ?? pairKey(item.articleId, item.warehouseId)}${PAIR_SEP}${item.lotId ?? ""}`,
+      );
+      if (new Set(keys).size !== keys.length) {
+        throw StockError.invalidRequest("receive items must have unique movement identity");
+      }
       const recorded = keys.filter((key) => state.movements.has(key)).length;
       if (recorded === keys.length) return;
       if (recorded > 0) {
         throw StockError.consumptionConflict(`receive ${reference} was partially recorded`);
       }
       items.forEach((item, index) => {
-        const raw = request.items[index];
-        const lotId =
-          typeof raw.lotId === "string" && raw.lotId.trim() !== "" ? raw.lotId.trim() : null;
         const pair = core.pairOf(item.articleId, item.warehouseId, true);
-        const lotKey = lotId ?? "";
+        const lotKey = item.lotId ?? "";
         const existing = pair.lots.get(lotKey);
         if (existing === undefined) {
           state.arrivalSeq += 1;
           pair.lots.set(lotKey, {
-            lotId,
+            lotId: item.lotId,
             quantity: item.quantity,
             arrival: state.arrivalSeq,
           });

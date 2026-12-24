@@ -17,6 +17,62 @@ export class FulfillmentError extends DomainError {
     return new FulfillmentError("delivery id must be a non-empty string", "InvalidDeliveryIdError");
   }
 
+  static invalidPurchaseId(): FulfillmentError {
+    return new FulfillmentError(
+      "fulfillment purchaseId must be a non-empty string",
+      "InvalidFulfillmentPurchaseIdError",
+    );
+  }
+
+  static invalidGoodsReceiptId(): FulfillmentError {
+    return new FulfillmentError(
+      "goods receipt id must be a non-empty string",
+      "InvalidGoodsReceiptIdError",
+    );
+  }
+
+  static invalidGoodsReceiptLine(detail: string): FulfillmentError {
+    return new FulfillmentError(
+      `invalid goods receipt line: ${detail}`,
+      "InvalidGoodsReceiptLineError",
+    );
+  }
+
+  static invalidGoodsReceiptQuantity(detail: string): FulfillmentError {
+    return new FulfillmentError(
+      `goods receipt quantity must be a positive integer: ${detail}`,
+      "InvalidGoodsReceiptQuantityError",
+    );
+  }
+
+  static invalidGoodsReceiptLots(detail: string): FulfillmentError {
+    return new FulfillmentError(
+      `invalid goods receipt lots: ${detail}`,
+      "InvalidGoodsReceiptLotsError",
+    );
+  }
+
+  static invalidGoodsReceiptOccurredAt(): FulfillmentError {
+    return new FulfillmentError(
+      "goods receipt occurredAt must be a valid Date when present",
+      "InvalidGoodsReceiptOccurredAtError",
+    );
+  }
+
+  static invalidGoodsReceiptInvoiceId(): FulfillmentError {
+    return new FulfillmentError(
+      "goods receipt invoiceId must be a non-empty string when present",
+      "InvalidGoodsReceiptInvoiceIdError",
+    );
+  }
+
+  static invalidGoodsReceiptFilter(detail: string): FulfillmentError {
+    return new FulfillmentError(
+      `invalid goods receipt filter: ${detail}`,
+      "InvalidGoodsReceiptFilterError",
+    );
+  }
+
   static invalidLine(detail: string): FulfillmentError {
     return new FulfillmentError(`invalid delivery line: ${detail}`, "InvalidDeliveryLineError");
   }
@@ -68,6 +124,64 @@ export class FulfillmentError extends DomainError {
     return new FulfillmentError(
       `sale ${saleId} must be confirmed to fulfill it, not ${status}`,
       "SaleNotConfirmedError",
+    );
+  }
+
+  static purchaseNotConfirmed(purchaseId: string, status: string): FulfillmentError {
+    return new FulfillmentError(
+      `purchase ${purchaseId} must be confirmed to receive goods, not ${status}`,
+      "PurchaseNotConfirmedError",
+    );
+  }
+
+  static goodsReceiptPurchaseLineNotFound(
+    purchaseId: string,
+    purchaseLineId: string,
+  ): FulfillmentError {
+    return new FulfillmentError(
+      `purchase ${purchaseId} has no line ${purchaseLineId} to receive`,
+      "GoodsReceiptPurchaseLineNotFoundError",
+    );
+  }
+
+  static goodsReceiptLineNotStockAffecting(
+    purchaseId: string,
+    purchaseLineId: string,
+  ): FulfillmentError {
+    return new FulfillmentError(
+      `purchase line ${purchaseId}/${purchaseLineId} does not affect stock and cannot be received`,
+      "GoodsReceiptLineNotStockAffectingError",
+    );
+  }
+
+  static goodsReceiptWarehouseMismatch(
+    purchaseId: string,
+    purchaseLineId: string,
+    expected: string,
+    actual: string,
+  ): FulfillmentError {
+    return new FulfillmentError(
+      `purchase line ${purchaseId}/${purchaseLineId} belongs to warehouse ${expected}, not ${actual}`,
+      "GoodsReceiptWarehouseMismatchError",
+    );
+  }
+
+  static overReceipt(
+    purchaseId: string,
+    purchaseLineId: string,
+    remaining: string,
+    requested: string,
+  ): FulfillmentError {
+    return new FulfillmentError(
+      `purchase line ${purchaseId}/${purchaseLineId} has ${remaining} pending units, cannot receive ${requested}`,
+      "OverReceiptError",
+    );
+  }
+
+  static goodsReceiptConflict(receiptId: string): FulfillmentError {
+    return new FulfillmentError(
+      `goods receipt ${receiptId} already exists with different content`,
+      "GoodsReceiptConflictError",
     );
   }
 

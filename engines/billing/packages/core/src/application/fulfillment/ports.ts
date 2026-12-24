@@ -1,6 +1,13 @@
 import type { Decimal } from "@pazos-dev/money";
 
-import type { Delivery, DeliveryLot } from "../../domain/fulfillment/index.js";
+import type {
+  Delivery,
+  DeliveryLot,
+  GoodsReceipt,
+  GoodsReceiptLot,
+} from "../../domain/fulfillment/index.js";
+import type { PurchaseStatus } from "../../domain/purchases/index.js";
+import type { PurchaseReader } from "../purchases/index.js";
 import type { Sale, SaleStatus } from "../../domain/sales/index.js";
 import type { RoundingPolicyStore } from "../invoicing/index.js";
 import type { SaleReader, SaleWriter } from "../sales/index.js";
@@ -71,6 +78,15 @@ export interface DeliveryFilter {
   readonly saleId?: string | undefined;
 }
 
+export interface GoodsReceiptFilter {
+  readonly purchaseId?: string | undefined;
+}
+
+export interface ReceivedLineQuantity {
+  readonly purchaseLineId: string;
+  readonly quantity: Decimal;
+}
+
 export interface DeliveredLineQuantity {
   readonly saleLineId: string;
   readonly quantity: Decimal;
@@ -101,6 +117,47 @@ export interface DeliveryWriter {
   insert(delivery: Delivery): Promise<DeliveryInsertion>;
 }
 
+export type GoodsReceiptInsertion =
+  | {
+      readonly status: "inserted";
+      readonly previousReceived: readonly ReceivedLineQuantity[];
+    }
+  | { readonly status: "idTaken"; readonly receipt: GoodsReceipt }
+  | {
+      readonly status: "overReceipt";
+      readonly purchaseLineId: string;
+      readonly remaining: Decimal;
+      readonly requested: Decimal;
+    }
+  | { readonly status: "purchaseNotConfirmed"; readonly purchaseStatus: PurchaseStatus }
+  | { readonly status: "purchaseNotFound" }
+  | { readonly status: "purchaseLineNotFound"; readonly purchaseLineId: string };
+
+/** Lectura de recepciones y de lo efectivamente recibido por linea de compra. */
+export interface GoodsReceiptReader {
+  findById(id: string): Promise<GoodsReceipt | null>;
+  list(
+    filter: GoodsReceiptFilter,
+    after: string | null,
+    limit: number,
+  ): Promise<readonly GoodsReceipt[]>;
+  receivedQuantities(purchaseId: string): Promise<readonly ReceivedLineQuantity[]>;
+}
+
+/** Persistencia atomica de una recepcion con control acumulado por linea de compra. */
+export interface GoodsReceiptWriter {
+  insert(receipt: GoodsReceipt): Promise<GoodsReceiptInsertion>;
+}
+
+/** Puertos de cumplimiento para recepciones de compra y su progreso. */
+export interface GoodsReceiptContext {
+  readonly purchases: PurchaseReader;
+  readonly goodsReceipts: GoodsReceiptReader;
+  readonly goodsReceiptWriter: GoodsReceiptWriter;
+  readonly stock: StockPort;
+  readonly outbox: OutboxStore;
+}
+
 /** Puertos necesarios para confirmar una venta con su politica de stock. */
 export interface SaleConfirmationContext {
   readonly sales: SaleReader;
@@ -127,6 +184,14 @@ export interface SaleStockLine {
   readonly warehouseId: string;
   readonly quantity: Decimal;
   readonly lotIds: readonly string[] | null;
+}
+
+export interface ResolvedGoodsReceiptLine {
+  readonly purchaseLineId: string;
+  readonly articleId: string;
+  readonly warehouseId: string;
+  readonly quantity: Decimal;
+  readonly lots: readonly GoodsReceiptLot[] | null;
 }
 
 export interface ResolvedDeliveryLine {

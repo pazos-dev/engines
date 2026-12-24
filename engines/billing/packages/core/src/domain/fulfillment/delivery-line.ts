@@ -1,5 +1,6 @@
 import type { Decimal } from "@pazos-dev/money";
 
+import type { DomainError } from "../shared/index.js";
 import { FulfillmentError } from "./errors.js";
 import { FulfillmentRules } from "./rules.js";
 
@@ -43,35 +44,36 @@ export class DeliveryLine {
   }
 }
 
-function normalizeLots(
-  value: readonly DeliveryLotInput[] | undefined,
+export function normalizeLots(
+  value: readonly DeliveryLotInput[] | null | undefined,
   lineQuantity: Decimal,
+  invalidLots: (detail: string) => DomainError = FulfillmentError.invalidLots,
 ): readonly DeliveryLot[] | null {
   if (value === undefined || value === null) return null;
   if (!Array.isArray(value) || value.length === 0) {
-    throw FulfillmentError.invalidLots("lots must be a non-empty array when present");
+    throw invalidLots("lots must be a non-empty array when present");
   }
   const seen = new Set<string>();
   let total = lineQuantity.subtract(lineQuantity);
   const lots = value.map((entry, index) => {
     if (typeof entry !== "object" || entry === null) {
-      throw FulfillmentError.invalidLots(`lots[${String(index)}] must be an object`);
+      throw invalidLots(`lots[${String(index)}] must be an object`);
     }
     const lotId = FulfillmentRules.text(entry.lotId, () =>
-      FulfillmentError.invalidLots(`lots[${String(index)}].lotId must be a non-empty string`),
+      invalidLots(`lots[${String(index)}].lotId must be a non-empty string`),
     );
     if (seen.has(lotId)) {
-      throw FulfillmentError.invalidLots(`duplicate lot ${lotId}`);
+      throw invalidLots(`duplicate lot ${lotId}`);
     }
     seen.add(lotId);
     const quantity = FulfillmentRules.positiveInteger(entry.quantity, (detail) =>
-      FulfillmentError.invalidLots(`lots[${String(index)}] ${detail}`),
+      invalidLots(`lots[${String(index)}] ${detail}`),
     );
     total = total.add(quantity);
     return Object.freeze({ lotId, quantity });
   });
   if (!total.equals(lineQuantity)) {
-    throw FulfillmentError.invalidLots("explicit lots must sum the delivery line quantity");
+    throw invalidLots("explicit lots must sum the delivery line quantity");
   }
   return Object.freeze(lots);
 }

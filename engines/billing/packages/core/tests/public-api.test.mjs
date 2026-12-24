@@ -22,6 +22,8 @@ test("API: the package root exposes the tenant, durability, calculation, sales a
     "FulfillmentCommands",
     "FulfillmentError",
     "FulfillmentQueries",
+    "GoodsReceipt",
+    "GoodsReceiptLine",
     "IdempotencyError",
     "Invoice",
     "InvoiceCommands",
