@@ -4,6 +4,8 @@ import type { DomainError } from "../shared/index.js";
 import { FulfillmentError } from "./errors.js";
 import { FulfillmentRules } from "./rules.js";
 
+export type DeliveryLineKind = "product" | "service" | "manual-service";
+
 export interface DeliveryLotInput {
   readonly lotId: string;
   readonly quantity: Decimal;
@@ -17,16 +19,20 @@ export interface DeliveryLot {
 export interface DeliveryLineInput {
   readonly saleLineId: string;
   readonly quantity: Decimal;
-  readonly warehouseId: string;
+  readonly kind?: DeliveryLineKind | null | undefined;
+  readonly warehouseId?: string | null | undefined;
   readonly lots?: readonly DeliveryLotInput[] | undefined;
+  readonly unitIds?: readonly string[] | undefined;
 }
 
-/** Linea de una entrega: referencia la linea de venta, su almacen y lotes explicitos opcionales. */
+/** Linea de una entrega: referencia la linea de venta, su clase, almacen, lotes y unidades. */
 export class DeliveryLine {
   readonly saleLineId: string;
   readonly quantity: Decimal;
-  readonly warehouseId: string;
+  readonly kind: DeliveryLineKind | null;
+  readonly warehouseId: string | null;
   readonly lots: readonly DeliveryLot[] | null;
+  readonly unitIds: readonly string[] | null;
 
   constructor(input: DeliveryLineInput) {
     if (typeof input !== "object" || input === null) {
@@ -36,12 +42,38 @@ export class DeliveryLine {
       FulfillmentError.invalidLine("saleLineId must be a non-empty string"),
     );
     this.quantity = FulfillmentRules.positiveInteger(input.quantity);
-    this.warehouseId = FulfillmentRules.text(input.warehouseId, () =>
-      FulfillmentError.invalidLine("warehouseId must be a non-empty string"),
-    );
+    this.kind = normalizeKind(input.kind);
+    this.warehouseId = optionalText(input.warehouseId);
     this.lots = normalizeLots(input.lots, this.quantity);
+    if (this.kind === "product" && this.warehouseId === null) {
+      throw FulfillmentError.invalidLine("product delivery line requires warehouseId");
+    }
+    if (this.kind !== null && this.kind !== "product") {
+      if (this.warehouseId !== null) {
+        throw FulfillmentError.invalidLine("service delivery lines cannot carry warehouseId");
+      }
+      if (this.lots !== null) {
+        throw FulfillmentError.invalidLine("service delivery lines cannot carry lots");
+      }
+    }
+    this.unitIds = FulfillmentRules.unitIds(input.unitIds);
     Object.freeze(this);
   }
+}
+
+function normalizeKind(value: unknown): DeliveryLineKind | null {
+  if (value === undefined || value === null) return null;
+  if (value !== "product" && value !== "service" && value !== "manual-service") {
+    throw FulfillmentError.invalidLine(`unsupported delivery line kind ${String(value)}`);
+  }
+  return value;
+}
+
+function optionalText(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  return FulfillmentRules.text(value, () =>
+    FulfillmentError.invalidLine("warehouseId must be a non-empty string when present"),
+  );
 }
 
 export function normalizeLots(

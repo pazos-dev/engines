@@ -12,14 +12,16 @@ export interface GoodsReceiptLineInput {
   readonly quantity: Decimal;
   readonly warehouseId: string;
   readonly lots?: readonly GoodsReceiptLotInput[] | undefined;
+  readonly unitIds?: readonly string[] | undefined;
 }
 
-/** Linea de una recepcion: referencia la linea de compra, su almacen y lotes explicitos opcionales. */
+/** Linea de una recepcion: referencia la linea de compra, su almacen, lotes y unidades opcionales. */
 export class GoodsReceiptLine {
   readonly purchaseLineId: string;
   readonly quantity: Decimal;
   readonly warehouseId: string;
   readonly lots: readonly GoodsReceiptLot[] | null;
+  readonly unitIds: readonly string[] | null;
 
   constructor(input: GoodsReceiptLineInput) {
     if (typeof input !== "object" || input === null) {
@@ -35,6 +37,7 @@ export class GoodsReceiptLine {
       FulfillmentError.invalidGoodsReceiptLine("warehouseId must be a non-empty string"),
     );
     this.lots = normalizeLots(input.lots, this.quantity, FulfillmentError.invalidGoodsReceiptLots);
+    this.unitIds = FulfillmentRules.unitIds(input.unitIds);
     Object.freeze(this);
   }
 }

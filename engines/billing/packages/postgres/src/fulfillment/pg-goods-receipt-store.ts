@@ -13,7 +13,13 @@ import { BillingPostgresError } from "../errors.js";
 import { decodeDecimal, encodeDecimal } from "../persistence/index.js";
 import type { PgSession } from "../pg/index.js";
 import { decodePurchaseStatus } from "../purchases/purchase-codec.js";
-import { decodeLots, decodeOccurredAt, encodeLots } from "./delivery-codec.js";
+import {
+  decodeLots,
+  decodeOccurredAt,
+  decodeUnitIds,
+  encodeLots,
+  encodeUnitIds,
+} from "./delivery-codec.js";
 
 const ZERO = Decimal.fromDecimal("0");
 
@@ -30,6 +36,7 @@ interface GoodsReceiptLineRow {
   readonly quantity: string;
   readonly warehouse_id: string;
   readonly lots: unknown;
+  readonly unit_ids: unknown;
 }
 
 interface TotalRow {
@@ -194,8 +201,8 @@ export class PgGoodsReceiptStore implements GoodsReceiptReader, GoodsReceiptWrit
       await this.#session.query(
         `insert into billing.goods_receipt_lines
            (company_id, receipt_id, purchase_id, purchase_line_id, position, quantity,
-            warehouse_id, lots)
-         values ($1, $2, $3, $4, $5, $6::numeric, $7, $8::jsonb)`,
+            warehouse_id, lots, unit_ids)
+         values ($1, $2, $3, $4, $5, $6::numeric, $7, $8::jsonb, $9::jsonb)`,
         [
           companyId,
           receipt.id,
@@ -205,6 +212,7 @@ export class PgGoodsReceiptStore implements GoodsReceiptReader, GoodsReceiptWrit
           encodeDecimal(line.quantity),
           line.warehouseId,
           encodeLots(line.lots),
+          encodeUnitIds(line.unitIds),
         ],
       );
     }
@@ -238,7 +246,8 @@ export class PgGoodsReceiptStore implements GoodsReceiptReader, GoodsReceiptWrit
 
   async #loadLines(ids: readonly string[]): Promise<Map<string, GoodsReceiptLine[]>> {
     const { rows } = await this.#session.query<GoodsReceiptLineRow>(
-      `select receipt_id, purchase_line_id, quantity::text as quantity, warehouse_id, lots
+      `select receipt_id, purchase_line_id, quantity::text as quantity, warehouse_id, lots,
+              unit_ids
          from billing.goods_receipt_lines
         where receipt_id = any($1::text[])
         order by receipt_id asc, position asc`,
@@ -247,11 +256,13 @@ export class PgGoodsReceiptStore implements GoodsReceiptReader, GoodsReceiptWrit
     const grouped = new Map<string, GoodsReceiptLine[]>();
     for (const row of rows) {
       const lots = decodeLots(row.lots);
+      const unitIds = decodeUnitIds(row.unit_ids);
       const line = new GoodsReceiptLine({
         purchaseLineId: row.purchase_line_id,
         quantity: decodeDecimal(row.quantity),
         warehouseId: row.warehouse_id,
         ...(lots === undefined ? {} : { lots }),
+        ...(unitIds === undefined ? {} : { unitIds }),
       });
       const list = grouped.get(row.receipt_id);
       if (list === undefined) grouped.set(row.receipt_id, [line]);

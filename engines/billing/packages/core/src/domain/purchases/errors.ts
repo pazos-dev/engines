@@ -78,6 +78,13 @@ export class PurchaseError extends DomainError {
     );
   }
 
+  static invalidWarrantyPolicy(detail: string): PurchaseError {
+    return new PurchaseError(
+      `invalid purchase warranty policy: ${detail}`,
+      "InvalidWarrantyPolicyError",
+    );
+  }
+
   static invalidCostComponent(detail: string): PurchaseError {
     return new PurchaseError(
       `invalid purchase cost component: ${detail}`,

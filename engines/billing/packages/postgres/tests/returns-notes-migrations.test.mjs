@@ -35,6 +35,7 @@ test("returns and notes migrations: 0009 creates constrained tables, RLS and rol
       "0009",
       "0010",
       "0011",
+      "0012",
     ]);
     const files = loadBillingMigrations();
     assert.equal(files[8].version, "0009");
@@ -114,6 +115,7 @@ test("returns and notes migrations: 0009 creates constrained tables, RLS and rol
     assert.ok(obligationChecks.rows.some((row) => /debit-note/.test(row.definition)));
     assert.ok(obligationChecks.rows.some((row) => /note_id/.test(row.definition)));
 
+    assert.equal(await rollbackLastBillingMigration(admin), "0012");
     assert.equal(await rollbackLastBillingMigration(admin), "0011");
     assert.equal(await rollbackLastBillingMigration(admin), "0010");
     assert.equal(await rollbackLastBillingMigration(admin), "0009");
@@ -128,7 +130,7 @@ test("returns and notes migrations: 0009 creates constrained tables, RLS and rol
           and conname = 'document_series_type_check'`,
     );
     assert.doesNotMatch(restoredSeries.rows[0].definition, /purchase-credit-note/);
-    assert.deepEqual((await runBillingMigrations(admin)).applied, ["0009", "0010", "0011"]);
+    assert.deepEqual((await runBillingMigrations(admin)).applied, ["0009", "0010", "0011", "0012"]);
     for (const table of NEW_TABLES) {
       const relation = await admin.query(`select to_regclass('billing.${table}') as name`);
       assert.equal(relation.rows[0].name, `billing.${table}`);

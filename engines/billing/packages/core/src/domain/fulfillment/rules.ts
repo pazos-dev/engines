@@ -63,4 +63,29 @@ export class FulfillmentRules {
     }
     return new Date(value.getTime());
   }
+
+  static unitIds(
+    value: unknown,
+    create: (detail: string) => DomainError = FulfillmentError.invalidUnitIds,
+  ): readonly string[] | null {
+    if (value === undefined || value === null) return null;
+    if (!Array.isArray(value) || value.length === 0) {
+      throw create("unitIds must be a non-empty array when present");
+    }
+    const seen = new Set<string>();
+    const ids: string[] = [];
+    for (let index = 0; index < value.length; index += 1) {
+      const entry: unknown = value[index];
+      if (typeof entry !== "string" || entry.trim() === "") {
+        throw create(`unitIds[${String(index)}] must be a non-empty string`);
+      }
+      const id = entry.trim();
+      if (seen.has(id)) {
+        throw create(`duplicate unitId ${id}`);
+      }
+      seen.add(id);
+      ids.push(id);
+    }
+    return Object.freeze(ids);
+  }
 }

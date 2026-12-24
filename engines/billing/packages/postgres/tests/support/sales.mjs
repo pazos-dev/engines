@@ -24,8 +24,10 @@ export function line(price = "10.00", overrides = {}) {
     quantity: overrides.quantity ?? dec("1"),
     unitPrice,
     ...(overrides.lineDiscount === undefined ? {} : { lineDiscount: overrides.lineDiscount }),
+    ...(overrides.description === undefined ? {} : { description: overrides.description }),
     ...(overrides.taxes === undefined ? {} : { taxes: overrides.taxes }),
     ...(overrides.stockEffect === undefined ? {} : { stockEffect: overrides.stockEffect }),
+    ...(overrides.warrantyPolicy === undefined ? {} : { warrantyPolicy: overrides.warrantyPolicy }),
   };
 }
 

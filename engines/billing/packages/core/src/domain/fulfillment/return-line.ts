@@ -10,6 +10,7 @@ export interface ReturnLineInput {
   readonly warehouseId: string;
   readonly lots?: readonly DeliveryLotInput[] | undefined;
   readonly destination: string;
+  readonly unitIds?: readonly string[] | undefined;
 }
 
 /** Linea de devolucion fisica: linea de origen, cantidad entera, almacen, lotes y destino. */
@@ -19,6 +20,7 @@ export class ReturnLine {
   readonly warehouseId: string;
   readonly lots: readonly DeliveryLot[] | null;
   readonly destination: string;
+  readonly unitIds: readonly string[] | null;
 
   constructor(input: ReturnLineInput) {
     if (typeof input !== "object" || input === null) {
@@ -39,6 +41,7 @@ export class ReturnLine {
       input.destination,
       FulfillmentError.invalidReturnDestination,
     );
+    this.unitIds = FulfillmentRules.unitIds(input.unitIds);
     Object.freeze(this);
   }
 }

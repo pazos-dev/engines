@@ -16,6 +16,7 @@ import type {
   QuoteStatus,
   SaleStatus,
 } from "../../domain/sales/index.js";
+import type { WarrantyPolicySnapshot } from "../../domain/shared/index.js";
 
 export interface PartySnapshotDto {
   readonly partyId: string;
@@ -40,6 +41,7 @@ export interface QuoteLineDto {
   readonly sellableId: string | null;
   readonly description: string | null;
   readonly quantity: Decimal;
+  readonly warrantyPolicy: WarrantyPolicySnapshot | null;
   readonly calculation: CalculatedLine;
 }
 
@@ -49,6 +51,7 @@ export interface SaleLineDto {
   readonly sellableId: string | null;
   readonly description: string | null;
   readonly quantity: Decimal;
+  readonly warrantyPolicy: WarrantyPolicySnapshot | null;
   readonly calculation: CalculatedLine;
 }
 

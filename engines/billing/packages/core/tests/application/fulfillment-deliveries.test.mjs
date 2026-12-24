@@ -216,7 +216,7 @@ test("deliveries: draft or cancelled sale and invalid delivery lines are rejecte
         serviceSale.id,
         deliveryInput({ id: "d3", saleLineId: "s1" }),
       ),
-    (error) => assertDomainError(error, "DeliveryLineNotStockAffectingError", FulfillmentError),
+    (error) => assertDomainError(error, "InvalidDeliveryLineError", FulfillmentError),
   );
   const stockSale = await confirmedStockSale(env, { id: "sale-3", quantity: dec("1") });
   await assert.rejects(

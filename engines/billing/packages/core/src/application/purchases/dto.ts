@@ -7,6 +7,7 @@ import type {
   RoundingPolicy,
 } from "../../domain/calculation/index.js";
 import type { PartySnapshotProps } from "../../domain/sales/index.js";
+import type { WarrantyPolicySnapshot } from "../../domain/shared/index.js";
 import type { PartySnapshotDto, CalculationDto } from "../sales/index.js";
 import type {
   PurchaseCostComponent,
@@ -24,6 +25,7 @@ export interface PurchaseLineDto {
   readonly sellableId: string | null;
   readonly description: string | null;
   readonly quantity: Decimal;
+  readonly warrantyPolicy: WarrantyPolicySnapshot | null;
   readonly chargeKind: PurchaseCostComponentKind | null;
   readonly calculation: CalculatedLine;
 }

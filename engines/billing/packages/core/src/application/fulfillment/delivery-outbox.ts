@@ -20,9 +20,12 @@ export function buildDeliveryOutboxMessage(
       occurredAt: delivery.occurredAt === null ? null : delivery.occurredAt.toISOString(),
       lines: lines.map((line) => ({
         saleLineId: line.saleLineId,
+        kind: line.kind,
+        sellableId: line.sellableId,
         articleId: line.articleId,
         warehouseId: line.warehouseId,
         quantity: line.quantity.toDecimal(),
+        unitIds: line.unitIds === null ? null : [...line.unitIds],
         lots:
           line.lots === null
             ? null

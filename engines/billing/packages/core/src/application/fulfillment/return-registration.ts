@@ -19,6 +19,7 @@ import type {
   StockReturnRequest,
 } from "./ports.js";
 import { buildReturnOutboxMessage, buildSupplierReturnCostOutboxMessage } from "./return-outbox.js";
+import { buildWarrantyGrantMessages, resolveLineUnits } from "./warranty-grant.js";
 
 const ZERO = Decimal.fromDecimal("0");
 
@@ -76,6 +77,24 @@ export async function registerReturn(
     );
   }
   await context.outbox.enqueue(buildReturnOutboxMessage(entry, resolved));
+  for (const line of resolved) {
+    if (line.warrantyPolicy === null) continue;
+    for (const message of buildWarrantyGrantMessages({
+      eventKind: entry.direction === "customer" ? "customer-return" : "supplier-return",
+      factId: entry.id,
+      factKey: "returnId",
+      sourceDocumentId: sourceId,
+      sourceLineId: line.sourceLineId,
+      partyId: line.partyId,
+      sellableId: line.sellableId,
+      quantity: line.quantity,
+      unitIds: line.unitIds,
+      warrantyPolicy: line.warrantyPolicy,
+      occurredAt: entry.occurredAt,
+    })) {
+      await context.outbox.enqueue(message);
+    }
+  }
   if (entry.direction === "supplier" && source instanceof Purchase) {
     await context.outbox.enqueue(
       buildSupplierReturnCostOutboxMessage(entry, source, resolved, returnedBefore),
@@ -107,6 +126,7 @@ function buildReturn(input: RegisterReturnInputDto): Return {
           warehouseId: line.warehouseId,
           ...(line.lots === undefined ? {} : { lots: line.lots }),
           destination: line.destination,
+          ...(line.unitIds === undefined ? {} : { unitIds: line.unitIds }),
         }),
     ),
   });
@@ -171,13 +191,24 @@ function resolveLines(entry: Return, source: Sale | Purchase): readonly Resolved
           }
         }
       }
+      const unitIds = resolveLineUnits({
+        sourceId: source.id,
+        sourceLineId: line.sourceLineId,
+        quantity: line.quantity,
+        unitIds: line.unitIds,
+        warrantyPolicy: sourceLine.warrantyPolicy,
+      });
       return Object.freeze({
         sourceLineId: line.sourceLineId,
+        sellableId: sourceLine.sellableId,
+        partyId: source.counterparty.partyId,
         articleId: sourceLine.stockEffect.articleId,
         warehouseId: line.warehouseId,
         quantity: line.quantity,
         lots,
         destination: line.destination,
+        unitIds,
+        warrantyPolicy: sourceLine.warrantyPolicy,
       });
     }),
   );

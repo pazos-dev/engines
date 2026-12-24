@@ -344,4 +344,34 @@ export class FulfillmentError extends DomainError {
       "ReturnConflictError",
     );
   }
+
+  static invalidUnitIds(detail: string): FulfillmentError {
+    return new FulfillmentError(`invalid unit ids: ${detail}`, "InvalidUnitIdsError");
+  }
+
+  static unitIdsRequired(sourceId: string, sourceLineId: string): FulfillmentError {
+    return new FulfillmentError(
+      `line ${sourceId}/${sourceLineId} tracks units and requires unitIds`,
+      "UnitIdsRequiredError",
+    );
+  }
+
+  static unitIdsQuantityMismatch(
+    sourceId: string,
+    sourceLineId: string,
+    expected: string,
+    actual: number,
+  ): FulfillmentError {
+    return new FulfillmentError(
+      `line ${sourceId}/${sourceLineId} needs ${expected} unit ids, received ${String(actual)}`,
+      "UnitIdsQuantityMismatchError",
+    );
+  }
+
+  static unitIdsNotAllowed(sourceId: string, sourceLineId: string): FulfillmentError {
+    return new FulfillmentError(
+      `line ${sourceId}/${sourceLineId} does not track units and cannot carry unitIds`,
+      "UnitIdsNotAllowedError",
+    );
+  }
 }

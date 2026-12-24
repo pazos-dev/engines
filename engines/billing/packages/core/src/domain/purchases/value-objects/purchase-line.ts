@@ -7,7 +7,7 @@ import type {
   StockEffectInput,
   TaxApplicationInput,
 } from "../../calculation/index.js";
-import type { ValidityWindow } from "../../shared/index.js";
+import type { ValidityWindow, WarrantyPolicySnapshot } from "../../shared/index.js";
 import { lineToInput, normalizeLine } from "../../sales/line.js";
 import type { LineInput, NormalizedUnitPrice, PriceOverrideInput } from "../../sales/line.js";
 import { PurchaseError } from "../errors.js";
@@ -42,6 +42,7 @@ export class PurchaseLine {
   readonly lineDiscount: DiscountInput | null;
   readonly taxes: readonly TaxApplicationInput[];
   readonly stockEffect: StockEffectInput | null;
+  readonly warrantyPolicy: WarrantyPolicySnapshot | null;
   readonly chargeKind: PurchaseCostComponentKind | null;
 
   constructor(input: PurchaseLineInput) {
@@ -62,6 +63,7 @@ export class PurchaseLine {
     this.lineDiscount = line.lineDiscount;
     this.taxes = line.taxes;
     this.stockEffect = line.stockEffect;
+    this.warrantyPolicy = line.warrantyPolicy;
     this.chargeKind = parseChargeKind(input.chargeKind, line.kind);
     Object.freeze(this);
   }

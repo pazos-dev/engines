@@ -12,6 +12,19 @@ export function encodeLots(lots: readonly DeliveryLot[] | null): string | null {
   );
 }
 
+export function encodeUnitIds(unitIds: readonly string[] | null): string | null {
+  if (unitIds === null) return null;
+  return JSON.stringify([...unitIds]);
+}
+
+export function decodeUnitIds(value: unknown): readonly string[] | undefined {
+  if (value === null || value === undefined) return undefined;
+  if (!Array.isArray(value)) {
+    throw BillingPostgresError.invalidStoredValue("unit_ids", "expected an array");
+  }
+  return value.map((entry) => requireString(entry, "unit_ids[]"));
+}
+
 export function decodeLots(value: unknown): readonly DeliveryLotInput[] | undefined {
   if (value === null || value === undefined) return undefined;
   if (!Array.isArray(value)) {

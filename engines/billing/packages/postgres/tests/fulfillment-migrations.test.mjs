@@ -27,6 +27,7 @@ test("fulfillment migrations: 0007 creates constrained deliveries and RLS, and r
       "0009",
       "0010",
       "0011",
+      "0012",
     ]);
     const files = loadBillingMigrations();
     assert.equal(files[6].version, "0007");
@@ -96,6 +97,7 @@ test("fulfillment migrations: 0007 creates constrained deliveries and RLS, and r
     assert.ok(lineChecks.rows.some((row) => /trunc\(quantity\)/.test(row.definition)));
     assert.ok(lineChecks.rows.some((row) => /warehouse_id/.test(row.definition)));
 
+    assert.equal(await rollbackLastBillingMigration(admin), "0012");
     assert.equal(await rollbackLastBillingMigration(admin), "0011");
     assert.equal(await rollbackLastBillingMigration(admin), "0010");
     assert.equal(await rollbackLastBillingMigration(admin), "0009");
@@ -111,6 +113,7 @@ test("fulfillment migrations: 0007 creates constrained deliveries and RLS, and r
       "0009",
       "0010",
       "0011",
+      "0012",
     ]);
     for (const table of FULFILLMENT_TABLES) {
       const relation = await admin.query(`select to_regclass('billing.${table}') as name`);

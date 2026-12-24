@@ -7,7 +7,7 @@ import type {
   StockEffectInput,
   TaxApplicationInput,
 } from "../../calculation/index.js";
-import type { ValidityWindow } from "../../shared/index.js";
+import type { ValidityWindow, WarrantyPolicySnapshot } from "../../shared/index.js";
 import { QuoteError } from "../errors.js";
 import { lineToInput, normalizeLine } from "../line.js";
 import type { LineInput, NormalizedUnitPrice, PriceOverrideInput } from "../line.js";
@@ -30,6 +30,7 @@ export class QuoteLine {
   readonly lineDiscount: DiscountInput | null;
   readonly taxes: readonly TaxApplicationInput[];
   readonly stockEffect: StockEffectInput | null;
+  readonly warrantyPolicy: WarrantyPolicySnapshot | null;
 
   constructor(input: LineInput) {
     const line = normalizeLine(input, QuoteError);
@@ -49,6 +50,7 @@ export class QuoteLine {
     this.lineDiscount = line.lineDiscount;
     this.taxes = line.taxes;
     this.stockEffect = line.stockEffect;
+    this.warrantyPolicy = line.warrantyPolicy;
     Object.freeze(this);
   }
 
