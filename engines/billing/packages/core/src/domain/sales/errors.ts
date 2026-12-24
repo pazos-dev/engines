@@ -163,6 +163,20 @@ export class QuoteError extends DomainError {
       "QuoteDirectionNotConvertibleError",
     );
   }
+
+  static directionNotConvertibleToPurchase(id: string, direction: string): QuoteError {
+    return new QuoteError(
+      `quote ${id} has direction ${direction} and cannot be converted into a Purchase`,
+      "QuoteDirectionNotConvertibleError",
+    );
+  }
+
+  static alreadyConvertedToPurchase(id: string, purchaseId: string): QuoteError {
+    return new QuoteError(
+      `quote ${id} was already converted into purchase ${purchaseId}`,
+      "QuoteAlreadyConvertedError",
+    );
+  }
 }
 
 /** Errores de la venta comercial y de su ciclo de vida. */

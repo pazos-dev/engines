@@ -36,6 +36,8 @@ const APPLICATION_TABLES = [
   "billing.quote_revisions",
   "billing.sales",
   "billing.sale_lines",
+  "billing.purchases",
+  "billing.purchase_lines",
 ];
 
 export function poolFor(url, options = {}) {
