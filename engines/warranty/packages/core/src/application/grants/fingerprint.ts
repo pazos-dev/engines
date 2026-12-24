@@ -93,4 +93,3 @@ function normalizeDecimal(text: string): string {
   const fraction = text.slice(dot + 1).replace(/0+$/, "");
   return fraction.length === 0 ? integer : `${integer}.${fraction}`;
 }
-

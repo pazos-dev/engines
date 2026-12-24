@@ -780,3 +780,116 @@ test("in-memory grant store isolates companies and rolls back failed units of wo
   );
   assert.notEqual(manualRetried.id, failedManualId);
 });
+
+test("grant idempotency fingerprints explicit ids and actors instead of silently ignoring them", async () => {
+  const ctx = setup();
+  const { policyId } = await createSnapshotCommands(ctx);
+  const snapshot = policySnapshotInput(policyId);
+
+  const manualBase = {
+    direction: "issued",
+    subject: quantitySubject(),
+    counterpartyId: "counterparty-1",
+    snapshot,
+    actorId: "actor-manual",
+    reason: "Alta manual autorizada",
+    idempotencyKey: "manual-explicit-id",
+  };
+  const manual = await ctx.grantCommands.registerManualGrant({
+    ...manualBase,
+    id: "grant-fixed-a",
+  });
+  assert.equal(manual.id, "grant-fixed-a");
+  await assert.rejects(
+    () => ctx.grantCommands.registerManualGrant({ ...manualBase, id: "grant-fixed-b" }),
+    (error) => error instanceof IdempotencyError && error.code === "IDEMPOTENCY_KEY_CONFLICT",
+  );
+  assert.deepEqual(
+    await ctx.grantCommands.registerManualGrant({ ...manualBase, id: "grant-fixed-a" }),
+    manual,
+  );
+  await assert.rejects(
+    () =>
+      ctx.grantCommands.registerManualGrant({
+        ...manualBase,
+        id: "grant-fixed-a",
+        actorId: "actor-other",
+      }),
+    (error) => error instanceof IdempotencyError && error.code === "IDEMPOTENCY_KEY_CONFLICT",
+  );
+
+  const customBase = {
+    direction: "issued",
+    subject: unitSubject("unit-custom"),
+    counterpartyId: "counterparty-1",
+    snapshot: customSnapshotInput({ tracking: "unit" }),
+    actorId: "actor-custom",
+    reason: "Condiciones negociadas",
+    idempotencyKey: "custom-explicit-id",
+  };
+  const custom = await ctx.grantCommands.registerCustomGrant({ ...customBase, id: "custom-a" });
+  assert.equal(custom.id, "custom-a");
+  await assert.rejects(
+    () => ctx.grantCommands.registerCustomGrant({ ...customBase, id: "custom-b" }),
+    (error) => error instanceof IdempotencyError && error.code === "IDEMPOTENCY_KEY_CONFLICT",
+  );
+});
+
+test("billing source-fact replay ignores mutable evidence and rejects a different explicit id", async () => {
+  const ctx = setup();
+  const { policyId } = await createSnapshotCommands(ctx);
+  const input = billingInput(policySnapshotInput(policyId), {
+    id: "billing-explicit-id",
+    sourceFact: {
+      producer: "billing",
+      factKind: "product-delivery",
+      factId: "fact-evidence",
+      sourceDocumentId: "doc-evidence",
+      sourceLineId: "line-evidence",
+    },
+  });
+  const grant = await ctx.grantCommands.registerGrant(input);
+  await assert.rejects(
+    () => ctx.grantCommands.registerGrant({ ...input, id: "billing-other-id" }),
+    (error) => error instanceof IdempotencyError && error.code === "IDEMPOTENCY_KEY_CONFLICT",
+  );
+  await ctx.grantCommands.addEvidence({ grantId: grant.id, ...evidenceInput() });
+  const replay = await ctx.grantCommands.registerGrant(input);
+  assert.equal(replay.id, grant.id);
+  assert.equal(replay.evidence.length, 1);
+});
+
+test("manual grant fails and rolls back when the idempotency claim cannot be completed", async () => {
+  const base = setup();
+  const { policyId } = await createSnapshotCommands(base);
+  const failingStore = {
+    scope: base.store.scope,
+    policies: base.store.policies,
+    assignments: base.store.assignments,
+    snapshots: base.store.snapshots,
+    grants: base.store.grants,
+    run: (scope, work) => base.store.run(scope, work),
+    idempotency: {
+      claim: (request) => base.store.idempotency.claim(request),
+      complete: async () => false,
+    },
+  };
+  const commands = new GrantCommands(failingStore, {
+    idGenerator: createIds("complete"),
+    clock: fixedClock(),
+  });
+  await assert.rejects(
+    () =>
+      commands.registerManualGrant({
+        direction: "issued",
+        subject: quantitySubject(),
+        counterpartyId: "counterparty-1",
+        snapshot: policySnapshotInput(policyId),
+        actorId: "actor-manual",
+        reason: "Alta manual autorizada",
+        idempotencyKey: "complete-lost",
+      }),
+    (error) => error instanceof IdempotencyError && error.code === "IDEMPOTENCY_IN_PROGRESS",
+  );
+  assert.equal((await base.grantQueries.listGrants()).length, 0);
+});
