@@ -6,7 +6,6 @@ import {
   type CalculatedLine,
   type CommercialCalculation,
   type CalculationTotals,
-  type PriceSnapshot,
   type QuoteDirection,
   type QuoteStatus,
   type SaleStatus,
@@ -17,6 +16,7 @@ import {
 import { BillingPostgresError } from "../errors.js";
 import { encodeDecimal } from "../persistence/index.js";
 import { decodeLine, encodeLine } from "./line-payload.js";
+import { encodePrice } from "./price-codec.js";
 import {
   asArray,
   asRecord,
@@ -146,57 +146,6 @@ function encodeCalculatedLine(line: CalculatedLine): JsonRecord {
     taxes: line.taxes.map(encodeTaxSnapshot),
     totalTax: encodeMoney(line.totalTax),
     total: encodeMoney(line.total),
-  };
-}
-
-function encodePrice(price: PriceSnapshot): JsonRecord {
-  return {
-    applied: encodeMoney(price.applied),
-    sourceAmount: encodeMoney(price.sourceAmount),
-    kind: price.kind,
-    reference:
-      price.reference === null
-        ? null
-        : {
-            source: price.reference.source,
-            referenceId: price.reference.referenceId,
-            validity:
-              price.reference.validity === null
-                ? null
-                : {
-                    validFrom: price.reference.validity.validFrom.toISOString(),
-                    validUntil:
-                      price.reference.validity.validUntil === null
-                        ? null
-                        : price.reference.validity.validUntil.toISOString(),
-                  },
-          },
-    override:
-      price.override === null
-        ? null
-        : {
-            source: price.override.source,
-            referencePrice:
-              price.override.referencePrice === null
-                ? null
-                : encodeMoney(price.override.referencePrice),
-            actorId: price.override.actorId,
-            reason: price.override.reason,
-          },
-    conversion:
-      price.conversion === null
-        ? null
-        : {
-            exchangeRate: price.conversion.exchangeRate.toJSON(),
-            source: price.conversion.source,
-            validity: {
-              validFrom: price.conversion.validity.validFrom.toISOString(),
-              validUntil:
-                price.conversion.validity.validUntil === null
-                  ? null
-                  : price.conversion.validity.validUntil.toISOString(),
-            },
-          },
   };
 }
 

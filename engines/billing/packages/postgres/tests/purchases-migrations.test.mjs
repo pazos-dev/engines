@@ -10,7 +10,13 @@ test("purchases migrations: 0004 creates constrained purchase tables with partia
   const admin = poolFor(adminUrl);
   try {
     await admin.query("drop schema if exists billing cascade");
-    assert.deepEqual((await runBillingMigrations(admin)).applied, ["0001", "0002", "0003", "0004"]);
+    assert.deepEqual((await runBillingMigrations(admin)).applied, [
+      "0001",
+      "0002",
+      "0003",
+      "0004",
+      "0005",
+    ]);
     const quoteUnique = await admin.query(
       `select indexdef from pg_indexes
         where schemaname = 'billing' and indexname = 'purchases_quote_unique'`,
@@ -61,12 +67,13 @@ test("purchases migrations: 0004 creates constrained purchase tables with partia
       assert.equal(rls.rows[0].relforcerowsecurity, true, `${table} RLS forced`);
     }
 
+    assert.equal(await rollbackLastBillingMigration(admin), "0005");
     assert.equal(await rollbackLastBillingMigration(admin), "0004");
     for (const table of PURCHASE_TABLES) {
       const relation = await admin.query(`select to_regclass('billing.${table}') as name`);
       assert.equal(relation.rows[0].name, null, `${table} was dropped`);
     }
-    assert.deepEqual((await runBillingMigrations(admin)).applied, ["0004"]);
+    assert.deepEqual((await runBillingMigrations(admin)).applied, ["0004", "0005"]);
     for (const table of PURCHASE_TABLES) {
       const relation = await admin.query(`select to_regclass('billing.${table}') as name`);
       assert.equal(relation.rows[0].name, `billing.${table}`);

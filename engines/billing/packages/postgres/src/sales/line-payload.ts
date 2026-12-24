@@ -157,7 +157,7 @@ function decodeConversion(value: unknown): PriceConversionInput {
   };
 }
 
-function encodeTax(value: TaxApplicationInput): JsonRecord {
+export function encodeTax(value: TaxApplicationInput): JsonRecord {
   return {
     status: value.status,
     definition: {
@@ -170,7 +170,7 @@ function encodeTax(value: TaxApplicationInput): JsonRecord {
   };
 }
 
-function decodeTax(value: unknown): TaxApplicationInput {
+export function decodeTax(value: unknown): TaxApplicationInput {
   const record = asRecord(value, "tax");
   const definition = asRecord(record.definition, "tax.definition");
   if (record.status !== "taxed" && record.status !== "exempt" && record.status !== "notSubject") {
@@ -194,7 +194,7 @@ function decodeTax(value: unknown): TaxApplicationInput {
   };
 }
 
-function encodeStock(value: StockEffectInput): JsonRecord {
+export function encodeStock(value: StockEffectInput): JsonRecord {
   return {
     articleId: value.articleId,
     warehouseId: value.warehouseId,
@@ -202,7 +202,7 @@ function encodeStock(value: StockEffectInput): JsonRecord {
   };
 }
 
-function decodeStock(value: unknown): StockEffectInput {
+export function decodeStock(value: unknown): StockEffectInput {
   const record = asRecord(value, "stockEffect");
   return {
     articleId: requireString(record.articleId, "stockEffect.articleId"),

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-test("API: the package root exposes the tenant, durability, calculation and sales contracts", async () => {
+test("API: the package root exposes the tenant, durability, calculation, sales and invoicing contracts", async () => {
   const root = await import("../dist/index.js");
 
   assert.deepEqual(Object.keys(root).toSorted(), [
@@ -10,8 +10,22 @@ test("API: the package root exposes the tenant, durability, calculation and sale
     "CommercialCalculationError",
     "CompanyScope",
     "CompanyScopeError",
+    "DEFAULT_SERIES_RANGE_FROM",
+    "DEFAULT_SERIES_RANGE_TO",
+    "DocumentSeries",
+    "DocumentSeriesCommands",
+    "DocumentSeriesError",
+    "DocumentSeriesQueries",
     "DomainError",
     "IdempotencyError",
+    "Invoice",
+    "InvoiceCommands",
+    "InvoiceError",
+    "InvoiceLine",
+    "InvoiceLineSnapshot",
+    "InvoiceLineSource",
+    "InvoiceQueries",
+    "IssuerSnapshot",
     "OutboxError",
     "PaginationError",
     "PartySnapshot",
@@ -37,9 +51,13 @@ test("API: the package root exposes the tenant, durability, calculation and sale
     "SaleError",
     "SaleLine",
     "SaleQueries",
+    "SourceLineUsage",
+    "SourceUsageAllocator",
+    "SupplierVoucher",
     "TaxDefinition",
     "TaxDefinitionError",
     "ValidityWindow",
     "ValidityWindowError",
+    "sourceKeyOf",
   ]);
 });
