@@ -21,4 +21,6 @@ export type {
   OutboxRequeueRequest,
   OutboxStore,
 } from "./outbox/index.js";
+export { PaginationError } from "./pagination/index.js";
+export type { KeysetPage } from "./pagination/index.js";
 export type { UnitOfWork } from "./unit-of-work/index.js";

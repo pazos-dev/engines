@@ -31,6 +31,11 @@ const APPLICATION_TABLES = [
   "billing.inbox_message",
   "billing.tax_definitions",
   "billing.rounding_policies",
+  "billing.quotes",
+  "billing.quote_lines",
+  "billing.quote_revisions",
+  "billing.sales",
+  "billing.sale_lines",
 ];
 
 export function poolFor(url, options = {}) {

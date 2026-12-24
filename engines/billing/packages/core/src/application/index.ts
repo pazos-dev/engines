@@ -2,6 +2,7 @@ export {
   ApplicationError,
   IdempotencyError,
   OutboxError,
+  PaginationError,
   type IdempotencyClaimRequest,
   type IdempotencyClaimResult,
   type IdempotencyCompleteRequest,
@@ -10,6 +11,7 @@ export {
   type IdempotencyStore,
   type InboxMessageRequest,
   type InboxStore,
+  type KeysetPage,
   type ClaimedOutboxDelivery,
   type OutboxClaimRequest,
   type OutboxDeliveryRef,
@@ -25,3 +27,4 @@ export {
   type UnitOfWork,
 } from "./shared/index.js";
 export type { RoundingPolicyStore, TaxDefinitionStore } from "./invoicing/index.js";
+export * from "./sales/index.js";
