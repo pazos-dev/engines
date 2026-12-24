@@ -6,9 +6,12 @@ import type {
   DocumentSeriesWriter,
   GoodsReceiptReader,
   GoodsReceiptWriter,
+  CreditAccumulatorStore,
   IdempotencyStore,
   InvoiceReader,
   InvoiceWriter,
+  NoteReader,
+  NoteWriter,
   ObligationReader,
   ObligationWriter,
   SourceUsageStore,
@@ -19,6 +22,8 @@ import type {
   QuoteReader,
   QuoteWriter,
   RoundingPolicyStore,
+  ReturnReader,
+  ReturnWriter,
   SaleReader,
   SaleWriter,
   TaxDefinitionStore,
@@ -27,14 +32,20 @@ import { Pool } from "pg";
 import type { PoolConfig } from "pg";
 
 import { PgRoundingPolicyStore, PgTaxDefinitionStore } from "./configuration/index.js";
-import { PgDeliveryStore, PgGoodsReceiptStore } from "./fulfillment/index.js";
+import { PgDeliveryStore, PgGoodsReceiptStore, PgReturnStore } from "./fulfillment/index.js";
 import { PgIdempotencyStore } from "./idempotency/index.js";
 import { PgInboxStore } from "./inbox/index.js";
 import { PgObligationStore } from "./obligations/index.js";
 import { PgOutboxStore } from "./outbox/index.js";
 import { PgPurchaseStore } from "./purchases/index.js";
 import { PgQuoteStore, PgSaleStore } from "./sales/index.js";
-import { PgDocumentSeriesStore, PgInvoiceStore, PgSourceUsageStore } from "./invoicing/index.js";
+import {
+  PgCreditAccumulatorStore,
+  PgDocumentSeriesStore,
+  PgInvoiceStore,
+  PgNoteStore,
+  PgSourceUsageStore,
+} from "./invoicing/index.js";
 import { PgSession } from "./pg/index.js";
 import { PgUnitOfWork } from "./pg/index.js";
 
@@ -71,6 +82,11 @@ export class BillingDb {
   readonly deliveryWriter: DeliveryWriter;
   readonly goodsReceiptReader: GoodsReceiptReader;
   readonly goodsReceiptWriter: GoodsReceiptWriter;
+  readonly returnReader: ReturnReader;
+  readonly returnWriter: ReturnWriter;
+  readonly noteReader: NoteReader;
+  readonly noteWriter: NoteWriter;
+  readonly creditAccumulatorStore: CreditAccumulatorStore;
   #owned: Pool | null;
 
   private constructor(session: PgSession, owned: Pool | null) {
@@ -90,6 +106,9 @@ export class BillingDb {
     const obligations = new PgObligationStore(session);
     const deliveries = new PgDeliveryStore(session);
     const goodsReceipts = new PgGoodsReceiptStore(session);
+    const returns = new PgReturnStore(session);
+    const notes = new PgNoteStore(session);
+    const creditAccumulator = new PgCreditAccumulatorStore(session);
     this.quoteReader = quotes;
     this.quoteWriter = quotes;
     this.saleReader = sales;
@@ -108,6 +127,11 @@ export class BillingDb {
     this.deliveryWriter = deliveries;
     this.goodsReceiptReader = goodsReceipts;
     this.goodsReceiptWriter = goodsReceipts;
+    this.returnReader = returns;
+    this.returnWriter = returns;
+    this.noteReader = notes;
+    this.noteWriter = notes;
+    this.creditAccumulatorStore = creditAccumulator;
     this.#owned = owned;
 
     Object.freeze(this);

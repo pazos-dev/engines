@@ -1,16 +1,22 @@
-import type { Currency } from "@pazos-dev/money";
+import type { Currency, Money } from "@pazos-dev/money";
 
 import type {
+  CreditNote,
+  DebitNote,
   DocumentSeries,
   DocumentType,
   Invoice,
   InvoiceDirection,
   InvoiceStatus,
+  Note,
+  NoteCreditState,
+  NoteKind,
   RoundingPolicySetting,
   SourceLineRef,
   SourceLineUsage,
   TaxDefinition,
 } from "../../domain/index.js";
+import type { ReturnReader } from "../fulfillment/index.js";
 import type { ObligationWriter } from "../obligations/index.js";
 import type { PurchaseReader } from "../purchases/index.js";
 import type { SaleReader } from "../sales/index.js";
@@ -75,6 +81,59 @@ export interface InvoiceIssuanceContext {
   readonly idempotency: IdempotencyStore;
   readonly outbox: OutboxStore;
   readonly clock: Clock;
+}
+
+export interface NoteFilter {
+  readonly kind?: NoteKind | undefined;
+  readonly direction?: InvoiceDirection | undefined;
+  readonly sourceInvoiceId?: string | undefined;
+}
+
+export type NoteInsertion =
+  | { readonly status: "inserted" }
+  | { readonly status: "idTaken" }
+  | { readonly status: "duplicateNumber"; readonly detail: string };
+
+export interface NoteReader {
+  findById(id: string): Promise<Note | null>;
+  list(filter: NoteFilter, after: string | null, limit: number): Promise<readonly Note[]>;
+}
+
+export interface NoteWriter {
+  insert(note: CreditNote | DebitNote): Promise<NoteInsertion>;
+}
+
+export interface CreditAccumulatorSeed {
+  readonly invoiceId: string;
+  readonly invoiceLineId: string;
+  readonly currency: CreditNote["currency"];
+  readonly eligible: Money;
+}
+
+export interface CreditLineState extends NoteCreditState {
+  readonly invoiceId: string;
+  readonly invoiceLineId: string;
+  readonly currency: CreditNote["currency"];
+  readonly eligible: Money;
+}
+
+export interface CreditAccumulatorStore {
+  lock(seeds: readonly CreditAccumulatorSeed[]): Promise<readonly CreditLineState[]>;
+  save(states: readonly CreditLineState[]): Promise<void>;
+}
+
+export interface NoteIssuanceContext {
+  readonly invoices: InvoiceReader;
+  readonly notes: NoteReader;
+  readonly noteWriter: NoteWriter;
+  readonly series: DocumentSeriesReader;
+  readonly numbering: DocumentSeriesNumberingStore;
+  readonly creditAccumulator: CreditAccumulatorStore;
+  readonly obligations: ObligationWriter;
+  readonly outbox: OutboxStore;
+  readonly idempotency: IdempotencyStore;
+  readonly clock: Clock;
+  readonly returns: ReturnReader;
 }
 
 export type DocumentSeriesInsertion =

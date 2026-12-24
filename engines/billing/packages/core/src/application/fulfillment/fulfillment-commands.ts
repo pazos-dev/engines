@@ -3,6 +3,7 @@ import type { SaleDto } from "../sales/index.js";
 import { confirmCounterSale } from "./counter-sale.js";
 import { registerDelivery } from "./delivery-registration.js";
 import { registerGoodsReceipt } from "./goods-receipt-registration.js";
+import { registerReturn } from "./return-registration.js";
 import type {
   ConfirmCounterSaleDto,
   ConfirmSaleDto,
@@ -11,10 +12,13 @@ import type {
   GoodsReceiptDto,
   RegisterDeliveryInputDto,
   RegisterGoodsReceiptInputDto,
+  RegisterReturnInputDto,
+  ReturnDto,
 } from "./dto.js";
 import type {
   FulfillmentContext,
   GoodsReceiptContext,
+  ReturnContext,
   SaleConfirmationContext,
   StockPort,
 } from "./ports.js";
@@ -58,5 +62,9 @@ export class FulfillmentCommands {
     dto: ConfirmCounterSaleDto,
   ): Promise<CounterSaleDto> {
     return confirmCounterSale(context, dto);
+  }
+
+  static registerReturn(context: ReturnContext, input: RegisterReturnInputDto): Promise<ReturnDto> {
+    return registerReturn(context, input);
   }
 }

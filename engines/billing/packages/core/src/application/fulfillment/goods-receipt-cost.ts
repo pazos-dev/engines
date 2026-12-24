@@ -76,7 +76,12 @@ function findPurchaseLine(purchase: Purchase, lineId: string): PurchaseLine {
   return line;
 }
 
-function shareDelta(total: Money, totalQuantity: bigint, before: bigint, after: bigint): Money {
+export function shareDelta(
+  total: Money,
+  totalQuantity: bigint,
+  before: bigint,
+  after: bigint,
+): Money {
   return cumulativeShare(total, totalQuantity, after).subtract(
     cumulativeShare(total, totalQuantity, before),
   );
@@ -97,7 +102,7 @@ function cumulativeShare(total: Money, totalQuantity: bigint, units: bigint): Mo
   return first;
 }
 
-function wholeQuantity(value: Decimal): bigint {
+export function wholeQuantity(value: Decimal): bigint {
   if (!(value instanceof Decimal)) {
     throw new Error("invariant: stock quantity must be a Decimal");
   }

@@ -19,6 +19,7 @@ test("issuance migrations: 0006 alters invoices and creates constrained obligati
       "0006",
       "0007",
       "0008",
+      "0009",
     ]);
 
     const columns = await admin.query(
@@ -115,6 +116,7 @@ test("issuance migrations: 0006 alters invoices and creates constrained obligati
     );
     assert.ok(triggers.rows.length >= 2);
 
+    assert.equal(await rollbackLastBillingMigration(admin), "0009");
     assert.equal(await rollbackLastBillingMigration(admin), "0008");
     assert.equal(await rollbackLastBillingMigration(admin), "0007");
     assert.equal(await rollbackLastBillingMigration(admin), "0006");
@@ -134,7 +136,7 @@ test("issuance migrations: 0006 alters invoices and creates constrained obligati
        values ('company-a', 'draft-kept', 'sale', 'draft', 1, 'party-1', '{}'::jsonb, 'UYU',
                2, false, '{}'::jsonb)`,
     );
-    assert.deepEqual((await runBillingMigrations(admin)).applied, ["0006", "0007", "0008"]);
+    assert.deepEqual((await runBillingMigrations(admin)).applied, ["0006", "0007", "0008", "0009"]);
     const kept = await admin.query(
       `select status, number, issued_at, accounting_date from billing.invoices
         where id = 'draft-kept'`,

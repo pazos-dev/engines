@@ -10,13 +10,21 @@ export type {
   InvoiceLineSourceInputDto,
   InvoiceTotalsDto,
   IssueInvoiceOptionsDto,
+  IssueNoteDto,
   ListInvoicesQuery,
+  ListNotesQuery,
+  NoteDto,
+  NoteLineDto,
+  NoteLineInputDto,
+  NoteTotalsDto,
   RegisterDocumentSeriesDto,
   SetDocumentSeriesActiveDto,
   SupplierVoucherDto,
   UpdateInvoiceDraftDto,
 } from "./dto.js";
 export { InvoiceCommands } from "./invoice-commands.js";
+export { NoteCommands } from "./note-commands.js";
+export { NoteQueries } from "./note-queries.js";
 export { DocumentSeriesQueries, InvoiceQueries } from "./queries.js";
 export type {
   DocumentSeriesInsertion,
@@ -32,6 +40,14 @@ export type {
   InvoiceReader,
   InvoiceUpdateOutcome,
   InvoiceWriter,
+  CreditAccumulatorSeed,
+  CreditAccumulatorStore,
+  CreditLineState,
+  NoteFilter,
+  NoteInsertion,
+  NoteIssuanceContext,
+  NoteReader,
+  NoteWriter,
   RoundingPolicyStore,
   SourceUsageSeed,
   SourceUsageStore,

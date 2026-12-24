@@ -11,4 +11,8 @@ export type {
   GoodsReceiptLot,
   GoodsReceiptLotInput,
 } from "./goods-receipt-line.js";
+export { Return } from "./return.js";
+export type { ReturnDirection, ReturnProps } from "./return.js";
+export { ReturnLine } from "./return-line.js";
+export type { ReturnLineInput } from "./return-line.js";
 export type { StockPolicy } from "./rules.js";

@@ -1,6 +1,7 @@
 import { StockError } from "../../dist/index.js";
 
 import { consumeFromState } from "./stock-fake-consume.mjs";
+import { returnIntoStock, returnOutOfStock } from "./stock-fake-return.mjs";
 import {
   PAIR_SEP,
   ZERO,
@@ -109,6 +110,14 @@ export function createFakeStock() {
 
     async consume(request) {
       await consumeFromState(state, core, request);
+    },
+
+    async returnCustomer(request) {
+      await returnIntoStock(state, core, request);
+    },
+
+    async returnSupplier(request) {
+      await returnOutOfStock(state, core, request);
     },
 
     async receive(request) {

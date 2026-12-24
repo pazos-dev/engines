@@ -19,6 +19,7 @@ test("sales migrations: 0003 creates constrained sales tables with partial uniqu
       "0006",
       "0007",
       "0008",
+      "0009",
     ]);
     const quoteUnique = await admin.query(
       `select indexdef from pg_indexes

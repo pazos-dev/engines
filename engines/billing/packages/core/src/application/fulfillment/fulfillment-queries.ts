@@ -13,15 +13,19 @@ import type {
   GoodsReceiptDto,
   ListDeliveriesQuery,
   ListGoodsReceiptsQuery,
+  ListReturnsQuery,
   PurchaseFulfillmentLineProgressDto,
   PurchaseFulfillmentProgressDto,
+  ReturnDto,
 } from "./dto.js";
-import { toDeliveryDto, toGoodsReceiptDto } from "./mappers.js";
+import { toDeliveryDto, toGoodsReceiptDto, toReturnDto } from "./mappers.js";
 import type {
   DeliveryFilter,
   DeliveryReader,
   GoodsReceiptFilter,
   GoodsReceiptReader,
+  ReturnFilter,
+  ReturnReader,
 } from "./ports.js";
 import { requireSaleId, stockLinesOf } from "./sale-stock.js";
 
@@ -61,6 +65,23 @@ export class FulfillmentQueries {
     const last = visible[visible.length - 1];
     return Object.freeze({
       items: Object.freeze(visible.map(toGoodsReceiptDto)),
+      nextCursor: hasMore && last !== undefined ? last.id : null,
+    });
+  }
+
+  static async listReturns(
+    reader: ReturnReader,
+    query: ListReturnsQuery,
+  ): Promise<KeysetPage<ReturnDto>> {
+    const limit = PaginationRules.limit(query.limit);
+    const after = PaginationRules.cursor(query.after);
+    const filter = returnFilter(query);
+    const found = await reader.list(filter, after, limit + 1);
+    const hasMore = found.length > limit;
+    const visible = hasMore ? found.slice(0, limit) : found;
+    const last = visible[visible.length - 1];
+    return Object.freeze({
+      items: Object.freeze(visible.map(toReturnDto)),
       nextCursor: hasMore && last !== undefined ? last.id : null,
     });
   }
@@ -164,6 +185,31 @@ function progressStatus(
   if (delivered.compare(ZERO) === 0 && ordered.compare(ZERO) > 0) return "pending";
   if (pending.compare(ZERO) <= 0) return "complete";
   return "partial";
+}
+
+function returnFilter(query: ListReturnsQuery): ReturnFilter {
+  if (
+    query.direction !== undefined &&
+    query.direction !== "customer" &&
+    query.direction !== "supplier"
+  ) {
+    throw FulfillmentError.invalidReturnFilter("direction must be customer or supplier");
+  }
+  const saleId = optionalFilterText(query.saleId, "saleId");
+  const purchaseId = optionalFilterText(query.purchaseId, "purchaseId");
+  return {
+    ...(query.direction === undefined ? {} : { direction: query.direction }),
+    ...(saleId === null ? {} : { saleId }),
+    ...(purchaseId === null ? {} : { purchaseId }),
+  };
+}
+
+function optionalFilterText(value: unknown, field: string): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string" || value.trim() === "") {
+    throw FulfillmentError.invalidReturnFilter(`${field} must be a non-empty string when present`);
+  }
+  return value.trim();
 }
 
 function deliveryFilter(query: ListDeliveriesQuery): DeliveryFilter {

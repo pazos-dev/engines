@@ -5,6 +5,8 @@ import type {
   DeliveryLot,
   GoodsReceipt,
   GoodsReceiptLot,
+  Return,
+  ReturnDirection,
 } from "../../domain/fulfillment/index.js";
 import type { PurchaseStatus } from "../../domain/purchases/index.js";
 import type { PurchaseReader } from "../purchases/index.js";
@@ -59,6 +61,18 @@ export interface StockReceiveRequest {
   readonly items: readonly StockReceiveItem[];
 }
 
+export interface StockReturnItem extends StockItem {
+  readonly lineId?: string | undefined;
+  readonly destination: string;
+}
+
+export interface StockReturnRequest {
+  readonly reference: string;
+  readonly reason: string;
+  readonly items: readonly StockReturnItem[];
+  readonly lots?: readonly StockLotSelection[] | undefined;
+}
+
 /**
  * Puerto de existencias que implementa el host sobre Inventory en la misma sesion/UoW.
  *
@@ -72,6 +86,8 @@ export interface StockPort {
   release(request: StockReferenceRequest): Promise<void>;
   consume(request: StockConsumeRequest): Promise<void>;
   receive(request: StockReceiveRequest): Promise<void>;
+  returnCustomer(request: StockReturnRequest): Promise<void>;
+  returnSupplier(request: StockReturnRequest): Promise<void>;
 }
 
 export interface DeliveryFilter {
@@ -158,6 +174,56 @@ export interface GoodsReceiptContext {
   readonly outbox: OutboxStore;
 }
 
+export interface ReturnedLineQuantity {
+  readonly sourceLineId: string;
+  readonly quantity: Decimal;
+}
+
+export interface ReturnFilter {
+  readonly direction?: ReturnDirection | undefined;
+  readonly saleId?: string | undefined;
+  readonly purchaseId?: string | undefined;
+}
+
+export type ReturnInsertion =
+  | { readonly status: "inserted" }
+  | { readonly status: "idTaken"; readonly return: Return }
+  | {
+      readonly status: "overReturn";
+      readonly sourceLineId: string;
+      readonly remaining: Decimal;
+      readonly requested: Decimal;
+    }
+  | { readonly status: "saleNotFound" }
+  | { readonly status: "saleNotConfirmed"; readonly saleStatus: SaleStatus }
+  | { readonly status: "purchaseNotFound" }
+  | { readonly status: "purchaseNotConfirmed"; readonly purchaseStatus: PurchaseStatus }
+  | { readonly status: "sourceLineNotFound"; readonly sourceLineId: string };
+
+export interface ReturnReader {
+  findById(id: string): Promise<Return | null>;
+  list(filter: ReturnFilter, after: string | null, limit: number): Promise<readonly Return[]>;
+  returnedQuantities(
+    direction: ReturnDirection,
+    sourceId: string,
+  ): Promise<readonly ReturnedLineQuantity[]>;
+}
+
+export interface ReturnWriter {
+  insert(entry: Return): Promise<ReturnInsertion>;
+}
+
+export interface ReturnContext {
+  readonly sales: SaleReader;
+  readonly purchases: PurchaseReader;
+  readonly deliveries: DeliveryReader;
+  readonly goodsReceipts: GoodsReceiptReader;
+  readonly returns: ReturnReader;
+  readonly returnWriter: ReturnWriter;
+  readonly stock: StockPort;
+  readonly outbox: OutboxStore;
+}
+
 /** Puertos necesarios para confirmar una venta con su politica de stock. */
 export interface SaleConfirmationContext {
   readonly sales: SaleReader;
@@ -200,6 +266,15 @@ export interface ResolvedDeliveryLine {
   readonly warehouseId: string;
   readonly quantity: Decimal;
   readonly lots: readonly DeliveryLot[] | null;
+}
+
+export interface ResolvedReturnLine {
+  readonly sourceLineId: string;
+  readonly articleId: string;
+  readonly warehouseId: string;
+  readonly quantity: Decimal;
+  readonly lots: readonly DeliveryLot[] | null;
+  readonly destination: string;
 }
 
 export type { Sale };
