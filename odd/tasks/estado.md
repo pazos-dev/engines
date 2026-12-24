@@ -33,7 +33,7 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` hecho · `[!]` bloqueado.
 
 - **T5** · Billing — `engines/billing/odd/tasks/billing.md` · Issue [#61](https://github.com/pazos-dev/engines/issues/61) (Fase 3).
   **T5 completa y mergeada en `main`** (`e9f3399`, 2026-12-23): T5.1–T5.16 + revisión pos-cierre (`34ef762`, `cdab706`, `bc4a83b`, stress `pg-stress-mixed` en `engines/billing/bench/results/2026-12-23-86afbc1.md`) + clase de invocación única `Billing` (`231b9b0`); PRs #80 y #82–#98 mergeadas (sin PRs abiertas de Billing). Evidencia: `engines/billing/docs/readiness.md`; handoff de pendientes B1 fiscal/B2 stress/integraciones reales en el mismo documento. Gates de la cabeza mergeada: `pnpm lint`/`format:check`/`check` exit 0 (`billing-core` 139/139, `billing-postgres` 129/129, CI PR #98 verde).
-  **T10 · Warranty en curso** (Fase 3, T10.1–T10.9, rama `docs/warranty-t10-plan`, PR #99 en draft): T10.1 scaffold hecho (commit 7759683, gates verdes); siguiente T10.2 `feat(warranty): add warranty foundations`. T7 Valuation y T8 Treasury siguen desbloqueadas por sus dependencias.
+  **T10 · Warranty en curso** (Fase 3, T10.1–T10.9, rama `docs/warranty-t10-plan`, PR #99 en draft): T10.1 scaffold (7759683) y T10.2 fundamentos (7a6017f) hechos con gates verdes; siguiente T10.3 `feat(warranty): add reusable policies and assignments`. T7 Valuation y T8 Treasury siguen desbloqueadas por sus dependencias.
 
 ## Orden por fases
 
@@ -169,7 +169,7 @@ Plan: `engines/warranty/odd/tasks/warranty.md` · Issue: [#66](https://github.co
 **DW1–DW12 aprobadas (2026-12-24)**. Seis abiertos originales cerrados; uso obligatorio de pragmatic-engineering. Plan consolidado, sin implementación ni gates de código observados. Próxima task T10.1 después de revisar el plan.
 
 - [x] **T10.1** · `feat(warranty): scaffold warranty packages` · depende de: T2, T3, T5 · Scaffold core/postgres, AGENTS, README, workspace, skill local, export surface, tests según estándar del repo; sin dominio adelantado. — hecho 2026-12-24 · commit 7759683 · gates: pnpm check/lint/format:check exit 0 (core 1/1, postgres 1/1)
-- [ ] **T10.2** · `feat(warranty): add warranty foundations` · depende de: T10.1 · IDs/errores, Quantity exacta, term, calendario UTC, referencias físicas, direction, CompanyScope y puertos.
+- [x] **T10.2** · `feat(warranty): add warranty foundations` · depende de: T10.1 · IDs/errores, Quantity exacta, term, calendario UTC, referencias físicas, direction, CompanyScope y puertos. — hecho 2026-12-24 · commit 7a6017f · gates: pnpm check/lint/format:check exit 0 (core 19/19, postgres 1/1)
 - [ ] **T10.3** · `feat(warranty): add reusable policies and assignments` · depende de: T10.2 · Políticas versionadas, asignaciones por sellable y tercero, snapshot; comandos/query y fake funcional.
 - [ ] **T10.4** · `feat(warranty): persist policies with tenant isolation` · depende de: T10.3 · Migraciones up/down, schema, RLS, UoW, stores y consultas de políticas; paridad.
 - [ ] **T10.5** · `feat(warranty): register issued and received grants` · depende de: T10.4 · Grant por cantidad/unidad, alta manual/custom/import, snapshot, source fact, evidencia; persistencia.
