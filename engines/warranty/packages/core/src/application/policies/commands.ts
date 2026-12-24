@@ -110,16 +110,20 @@ export class PolicyCommands {
       if (policy === null) {
         throw PolicyApplicationError.policyNotFound(policyId.value);
       }
-      const existing = await this.#store.snapshots.findByVersion(policyId, policy.version);
+      const existing = await this.#store.snapshots.findByVersion(
+        policyId,
+        policy.version,
+        tracking,
+      );
       if (existing !== null) {
-        if (existing.tracking !== tracking) {
-          throw PolicyApplicationError.policySnapshotConflict(policyId.value, policy.version);
-        }
         return policySnapshotToDto(existing);
       }
+      if (!policy.active) {
+        throw PolicyApplicationError.policyInactive(policyId.value);
+      }
       const snapshot = WarrantyPolicySnapshot.capture(policy, tracking);
-      await this.#store.snapshots.insert(snapshot);
-      return policySnapshotToDto(snapshot);
+      const stored = await this.#store.snapshots.insertOrGet(snapshot);
+      return policySnapshotToDto(stored);
     });
   }
 

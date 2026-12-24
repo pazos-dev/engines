@@ -220,6 +220,8 @@ test("Policy snapshots freeze complete conditions and never follow revisions or 
   assert.deepEqual(snapshot.coverage.exclusions, ["Danio por golpe"]);
   assert.equal(snapshot.replacementPolicy, "remaining");
   assert.equal(snapshot.tracking, "unit");
+  assert.equal(WarrantyPolicySnapshot.capture(policy, "unit").equals(snapshot), true);
+  assert.equal(WarrantyPolicySnapshot.capture(policy, "quantity").equals(snapshot), false);
 
   const revised = policy.revise({
     name: "Changed later",

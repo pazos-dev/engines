@@ -90,13 +90,23 @@ test("RLS: isolates companies on a reused pool connection across reads and write
       assert.equal(await companyA.queries.getPolicy("only-b"), null);
       assert.equal(await companyB.queries.getPolicy("only-a"), null);
       assert.equal(
-        (await companyA.queries.getPolicySnapshot({ policyId: "shared-id", policyVersion: 1 }))
-          ?.tracking,
+        (
+          await companyA.queries.getPolicySnapshot({
+            policyId: "shared-id",
+            policyVersion: 1,
+            tracking: "quantity",
+          })
+        )?.tracking,
         "quantity",
       );
       assert.equal(
-        (await companyB.queries.getPolicySnapshot({ policyId: "shared-id", policyVersion: 1 }))
-          ?.tracking,
+        (
+          await companyB.queries.getPolicySnapshot({
+            policyId: "shared-id",
+            policyVersion: 1,
+            tracking: "unit",
+          })
+        )?.tracking,
         "unit",
       );
 

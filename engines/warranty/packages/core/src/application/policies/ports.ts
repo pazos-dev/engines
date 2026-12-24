@@ -2,6 +2,7 @@ import type {
   CompanyScope,
   Direction,
   PolicyId,
+  TrackingMode,
   WarrantyPolicy,
   WarrantyPolicySnapshot,
 } from "../../domain/index.js";
@@ -26,10 +27,18 @@ export interface WarrantyPolicyRepository {
   list(criteria?: PolicyListCriteria): Promise<readonly WarrantyPolicy[]>;
 }
 
-/** Puerto de snapshots congelados, unicos por politica y version. */
+/** Puerto de snapshots congelados: identidad por politica, version y tracking. */
 export interface WarrantyPolicySnapshotRepository {
-  insert(snapshot: WarrantyPolicySnapshot): Promise<void>;
-  findByVersion(policyId: PolicyId, policyVersion: number): Promise<WarrantyPolicySnapshot | null>;
+  /**
+   * Inserta el snapshot o devuelve el existente equivalente para la misma politica, version y
+   * tracking; contenido distinto para la misma identidad es conflicto.
+   */
+  insertOrGet(snapshot: WarrantyPolicySnapshot): Promise<WarrantyPolicySnapshot>;
+  findByVersion(
+    policyId: PolicyId,
+    policyVersion: number,
+    tracking: TrackingMode,
+  ): Promise<WarrantyPolicySnapshot | null>;
 }
 
 export interface WarrantyPolicyRepositories {

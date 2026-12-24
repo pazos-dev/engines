@@ -37,9 +37,18 @@ export class PolicyApplicationError extends ApplicationError {
     );
   }
 
-  static policySnapshotConflict(policyId: string, policyVersion: number): PolicyApplicationError {
+  static policyInactive(policyId: string): PolicyApplicationError {
+    return new PolicyApplicationError(`policy ${policyId} is inactive`, "PolicyInactiveError");
+  }
+
+  static policySnapshotConflict(
+    policyId: string,
+    policyVersion: number,
+    tracking?: "quantity" | "unit",
+  ): PolicyApplicationError {
+    const detail = tracking === undefined ? "" : ` and tracking ${tracking}`;
     return new PolicyApplicationError(
-      `policy ${policyId} version ${policyVersion} already has a snapshot with another tracking`,
+      `policy ${policyId} version ${policyVersion}${detail} already has a different snapshot`,
       "PolicySnapshotConflictError",
     );
   }

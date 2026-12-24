@@ -73,9 +73,10 @@ async function parityScenario(store) {
     policyId: "policy-1",
     tracking: "quantity",
   });
-  const snapshotConflict = await rejectionName(
-    policies.createPolicySnapshot({ policyId: "policy-1", tracking: "unit" }),
-  );
+  const unitSnapshot = await policies.createPolicySnapshot({
+    policyId: "policy-1",
+    tracking: "unit",
+  });
 
   const revised = await policies.revisePolicy({
     policyId: "policy-1",
@@ -195,7 +196,7 @@ async function parityScenario(store) {
     received,
     firstSnapshot,
     repeatedSnapshot,
-    snapshotConflict,
+    unitSnapshot,
     revised,
     staleRevision,
     missingRevision,
@@ -223,9 +224,26 @@ async function parityScenario(store) {
     applicableSpecificOff,
     applicablePolicyOff,
     snapshots: {
-      first: await queries.getPolicySnapshot({ policyId: "policy-1", policyVersion: 1 }),
-      second: await queries.getPolicySnapshot({ policyId: "policy-1", policyVersion: 2 }),
-      missing: await queries.getPolicySnapshot({ policyId: "policy-1", policyVersion: 99 }),
+      first: await queries.getPolicySnapshot({
+        policyId: "policy-1",
+        policyVersion: 1,
+        tracking: "quantity",
+      }),
+      unit: await queries.getPolicySnapshot({
+        policyId: "policy-1",
+        policyVersion: 1,
+        tracking: "unit",
+      }),
+      second: await queries.getPolicySnapshot({
+        policyId: "policy-1",
+        policyVersion: 2,
+        tracking: "unit",
+      }),
+      missing: await queries.getPolicySnapshot({
+        policyId: "policy-1",
+        policyVersion: 99,
+        tracking: "quantity",
+      }),
     },
     policyAfterRevisions: await queries.getPolicy("policy-1"),
     lists: {
@@ -262,7 +280,10 @@ test("repository: Postgres matches memory for policies, snapshots, assignments a
       ["general", "counterparty"],
     );
     assert.equal(postgres.snapshots.first.name, "Standard 12 months");
+    assert.equal(postgres.snapshots.unit.name, "Standard 12 months");
+    assert.equal(postgres.snapshots.unit.tracking, "unit");
     assert.equal(postgres.snapshots.second.name, "Gold 24 months");
+    assert.equal(postgres.snapshots.second.tracking, "unit");
     assert.equal(postgres.snapshots.first.policyVersion, 1);
     assert.equal(postgres.bulkFirst.created.length, 2);
     assert.equal(postgres.bulkFirst.existing.length, 1);
@@ -304,7 +325,11 @@ test("repository: rejected unit of work rolls back policies, assignments and sna
       [],
     );
     assert.equal(
-      await queries.getPolicySnapshot({ policyId: "policy-kept", policyVersion: 1 }),
+      await queries.getPolicySnapshot({
+        policyId: "policy-kept",
+        policyVersion: 1,
+        tracking: "quantity",
+      }),
       null,
     );
   });
@@ -467,6 +492,100 @@ test("unit of work: a detached branch cannot use the released client after rollb
     const surviving = await new PolicyQueries(store).getPolicy("policy-detached");
     assert.equal(surviving.id, "policy-detached");
   });
+});
+
+test("repository: concurrent identical snapshot captures return the stored snapshot", async () => {
+  await withDatabase(async (_admin, app) => {
+    const scope = new CompanyScope("company-a", "actor-1");
+    const store = new PostgresWarrantyPolicyStore(app, scope);
+    const policies = new PolicyCommands(store, { idGenerator: createIds() });
+    const queries = new PolicyQueries(store);
+    await policies.createPolicy(createPolicyInput({ id: "policy-snapshot-race" }));
+
+    const results = await Promise.all([
+      policies.createPolicySnapshot({ policyId: "policy-snapshot-race", tracking: "quantity" }),
+      policies.createPolicySnapshot({ policyId: "policy-snapshot-race", tracking: "quantity" }),
+    ]);
+
+    assert.deepEqual(results[0], results[1]);
+    assert.deepEqual(
+      await queries.getPolicySnapshot({
+        policyId: "policy-snapshot-race",
+        policyVersion: 1,
+        tracking: "quantity",
+      }),
+      results[0],
+    );
+  });
+});
+
+test("repository: creating a snapshot of an inactive policy is rejected", async () => {
+  await withDatabase(async (_admin, app) => {
+    const scope = new CompanyScope("company-a", "actor-1");
+    const store = new PostgresWarrantyPolicyStore(app, scope);
+    const policies = new PolicyCommands(store, { idGenerator: createIds() });
+    const queries = new PolicyQueries(store);
+    await policies.createPolicy(createPolicyInput({ id: "policy-inactive-snapshot" }));
+    await policies.createPolicySnapshot({
+      policyId: "policy-inactive-snapshot",
+      tracking: "quantity",
+    });
+    await policies.deactivatePolicy("policy-inactive-snapshot");
+
+    await assert.rejects(
+      () =>
+        policies.createPolicySnapshot({ policyId: "policy-inactive-snapshot", tracking: "unit" }),
+      (error) => error.name === "PolicyInactiveError",
+    );
+    assert.equal(
+      (
+        await queries.getPolicySnapshot({
+          policyId: "policy-inactive-snapshot",
+          policyVersion: 1,
+          tracking: "quantity",
+        })
+      )?.tracking,
+      "quantity",
+    );
+  });
+});
+
+test("unit of work: a failed rollback discards the pooled client", async () => {
+  const scope = new CompanyScope("company-a", "actor-1");
+  const queries = [];
+  const releases = [];
+  const fakeClient = {
+    async query(sql) {
+      queries.push(sql);
+      if (sql === "rollback") {
+        throw new Error("rollback failed");
+      }
+      return { rows: [], rowCount: 0 };
+    },
+    release(arg) {
+      releases.push(arg);
+    },
+  };
+  const fakePool = {
+    async connect() {
+      return fakeClient;
+    },
+  };
+  const store = new PostgresWarrantyPolicyStore(fakePool, scope);
+
+  await assert.rejects(
+    store.run(scope, async () => {
+      throw new Error("work failed");
+    }),
+    /work failed/,
+  );
+
+  assert.ok(queries.includes("begin") && queries.includes("rollback"));
+  assert.equal(releases.length, 1);
+  assert.ok(releases[0] === true || releases[0] instanceof Error);
+  if (releases[0] instanceof Error) {
+    assert.equal(releases[0].message, "rollback failed");
+  }
 });
 
 test("repository: concurrent assignments with the same logical key create one row", async () => {

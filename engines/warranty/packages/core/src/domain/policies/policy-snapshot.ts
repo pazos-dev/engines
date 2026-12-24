@@ -91,6 +91,23 @@ export class WarrantyPolicySnapshot {
     );
   }
 
+  equals(other: WarrantyPolicySnapshot): boolean {
+    return (
+      other instanceof WarrantyPolicySnapshot &&
+      this.policyId.equals(other.policyId) &&
+      this.policyVersion === other.policyVersion &&
+      this.schemaVersion === other.schemaVersion &&
+      this.name === other.name &&
+      this.description === other.description &&
+      this.direction === other.direction &&
+      this.startsOn === other.startsOn &&
+      this.term.equals(other.term) &&
+      this.coverage.equals(other.coverage) &&
+      this.replacementPolicy === other.replacementPolicy &&
+      this.tracking === other.tracking
+    );
+  }
+
   /** Reconstruye un snapshot persistido sin recalcularlo desde la politica actual. */
   static rehydrate(props: WarrantyPolicySnapshotRehydrateProps): WarrantyPolicySnapshot {
     if (typeof props !== "object" || props === null || Array.isArray(props)) {

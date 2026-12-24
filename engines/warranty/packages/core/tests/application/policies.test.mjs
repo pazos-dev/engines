@@ -168,7 +168,7 @@ test("deactivating and reactivating a policy is logical and keeps revisions", as
   );
 });
 
-test("policy snapshots stay frozen before and after revisions and baja", async () => {
+test("policy snapshots freeze complete conditions per policy, version and tracking", async () => {
   const { policies, queries } = setup();
   const created = await policies.createPolicy(createPolicyInput());
 
@@ -189,15 +189,11 @@ test("policy snapshots stay frozen before and after revisions and baja", async (
   });
   assert.deepEqual(repeated, first);
 
-  await assert.rejects(
-    () =>
-      policies.createPolicySnapshot({
-        policyId: created.id,
-        tracking: "unit",
-      }),
-    (error) =>
-      error instanceof PolicyApplicationError && error.name === "PolicySnapshotConflictError",
-  );
+  const unit = await policies.createPolicySnapshot({ policyId: created.id, tracking: "unit" });
+  assert.equal(unit.policyId, created.id);
+  assert.equal(unit.policyVersion, 1);
+  assert.equal(unit.tracking, "unit");
+  assert.equal(unit.name, "Standard 12 months");
 
   await policies.revisePolicy({
     policyId: created.id,
@@ -205,25 +201,64 @@ test("policy snapshots stay frozen before and after revisions and baja", async (
     direction: "received",
     coverage: { description: "Otra cobertura", inclusions: [], exclusions: [] },
   });
+  const revisedQuantity = await policies.createPolicySnapshot({
+    policyId: created.id,
+    tracking: "quantity",
+  });
+  assert.equal(revisedQuantity.policyVersion, 2);
+  assert.equal(revisedQuantity.schemaVersion, 1);
+  assert.equal(revisedQuantity.name, "Changed later");
+  assert.equal(revisedQuantity.direction, "received");
+  assert.equal(revisedQuantity.tracking, "quantity");
+
   await policies.deactivatePolicy(created.id);
+  await assert.rejects(
+    () => policies.createPolicySnapshot({ policyId: created.id, tracking: "unit" }),
+    (error) => error instanceof PolicyApplicationError && error.name === "PolicyInactiveError",
+  );
 
-  const stored = await queries.getPolicySnapshot({ policyId: created.id, policyVersion: 1 });
-  assert.deepEqual(stored, first);
-  assert.equal(stored.name, "Standard 12 months");
-  assert.equal(stored.direction, "issued");
-  assert.equal(stored.policyVersion, 1);
-
-  const second = await policies.createPolicySnapshot({ policyId: created.id, tracking: "unit" });
-  assert.equal(second.policyVersion, 3);
-  assert.equal(second.schemaVersion, 1);
-  assert.equal(second.name, "Changed later");
-  assert.equal(second.direction, "received");
-  assert.equal(second.tracking, "unit");
   assert.deepEqual(
-    await queries.getPolicySnapshot({ policyId: created.id, policyVersion: 1 }),
+    await queries.getPolicySnapshot({
+      policyId: created.id,
+      policyVersion: 1,
+      tracking: "quantity",
+    }),
     first,
   );
-  assert.equal(await queries.getPolicySnapshot({ policyId: created.id, policyVersion: 99 }), null);
+  assert.deepEqual(
+    await queries.getPolicySnapshot({ policyId: created.id, policyVersion: 1, tracking: "unit" }),
+    unit,
+  );
+  assert.deepEqual(
+    await queries.getPolicySnapshot({
+      policyId: created.id,
+      policyVersion: 2,
+      tracking: "quantity",
+    }),
+    revisedQuantity,
+  );
+  assert.equal(
+    await queries.getPolicySnapshot({ policyId: created.id, policyVersion: 2, tracking: "unit" }),
+    null,
+  );
+  assert.equal(
+    await queries.getPolicySnapshot({
+      policyId: created.id,
+      policyVersion: 99,
+      tracking: "quantity",
+    }),
+    null,
+  );
+});
+
+test("createPolicySnapshot rejects a new snapshot for an inactive policy", async () => {
+  const { policies } = setup();
+  const inactive = await policies.createPolicy(createPolicyInput({ active: false }));
+
+  await assert.rejects(
+    () => policies.createPolicySnapshot({ policyId: inactive.id, tracking: "quantity" }),
+    (error) => error instanceof PolicyApplicationError && error.name === "PolicyInactiveError",
+  );
 });
 
 test("assignPolicy rejects duplicate logical keys and supports specific counterparties", async () => {

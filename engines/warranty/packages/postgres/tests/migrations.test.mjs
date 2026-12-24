@@ -83,7 +83,7 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
     assert.match(byName.get("policy_assignments_pkey")?.definition ?? "", /\(company_id, id\)/);
     assert.match(
       byName.get("policy_snapshots_pkey")?.definition ?? "",
-      /\(company_id, policy_id, policy_version\)/,
+      /\(company_id, policy_id, policy_version, tracking\)/,
     );
     assert.match(
       byName.get("policy_assignments_logical_key")?.definition ?? "",

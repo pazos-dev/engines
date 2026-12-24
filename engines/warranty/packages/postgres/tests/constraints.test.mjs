@@ -16,7 +16,7 @@ const SNAPSHOT_INSERT = `insert into warranty.policy_snapshots
   (company_id, policy_id, policy_version, schema_version, name, description, direction,
    starts_on, term_length, term_unit, coverage, replacement_policy, tracking)
   values ($1, $2, $3, 1, 'Base', 'Cobertura', 'issued', 'invoice', 12, 'month',
-          '{"description":"Base","inclusions":[],"exclusions":[]}'::jsonb, 'remaining', 'quantity')`;
+          '{"description":"Base","inclusions":[],"exclusions":[]}'::jsonb, 'remaining', $4)`;
 
 async function withSchema(run) {
   const admin = poolFor(adminUrl);
@@ -121,12 +121,24 @@ test("constraints: composite keys, logical assignment uniqueness and cross-compa
           return true;
         },
       );
-      await client.query(SNAPSHOT_INSERT, ["company-a", "policy-1", 1]);
-      await expectSqlError(client, SNAPSHOT_INSERT, ["company-a", "policy-1", 1], (error) => {
-        assert.equal(error.code, "23505");
-        assert.equal(error.constraint, "policy_snapshots_pkey");
-        return true;
-      });
+      await client.query(SNAPSHOT_INSERT, ["company-a", "policy-1", 1, "quantity"]);
+      await client.query(SNAPSHOT_INSERT, ["company-a", "policy-1", 1, "unit"]);
+      await expectSqlError(
+        client,
+        SNAPSHOT_INSERT,
+        ["company-a", "policy-1", 1, "unit"],
+        (error) => {
+          assert.equal(error.code, "23505");
+          assert.equal(error.constraint, "policy_snapshots_pkey");
+          return true;
+        },
+      );
+      const snapshotRows = await client.query(
+        `select tracking from warranty.policy_snapshots
+          where company_id = 'company-a' and policy_id = 'policy-1' and policy_version = 1
+          order by tracking`,
+      );
+      assert.deepEqual(snapshotRows.rows, [{ tracking: "quantity" }, { tracking: "unit" }]);
     });
 
     await withCompany(app, "company-b", async (client) => {
@@ -146,11 +158,16 @@ test("constraints: composite keys, logical assignment uniqueness and cross-compa
           return true;
         },
       );
-      await expectSqlError(client, SNAPSHOT_INSERT, ["company-a", "policy-b", 1], (error) => {
-        assert.equal(error.code, "23503");
-        assert.equal(error.constraint, "policy_snapshots_policy_fk");
-        return true;
-      });
+      await expectSqlError(
+        client,
+        SNAPSHOT_INSERT,
+        ["company-a", "policy-b", 1, "quantity"],
+        (error) => {
+          assert.equal(error.code, "23503");
+          assert.equal(error.constraint, "policy_snapshots_policy_fk");
+          return true;
+        },
+      );
       // Escribir una fila con company_id ajeno en el contexto de A lo rechaza RLS WITH CHECK.
       await expectSqlError(
         client,
@@ -222,7 +239,7 @@ test("constraints: policy versions stay monotonic and snapshots stay immutable",
       );
       assert.deepEqual(current.rows, [{ version: 4, active: true }]);
 
-      await client.query(SNAPSHOT_INSERT, ["company-a", "policy-1", 3]);
+      await client.query(SNAPSHOT_INSERT, ["company-a", "policy-1", 3, "quantity"]);
       await expectSqlError(
         client,
         "update warranty.policy_snapshots set name = 'Mutated' where policy_id = 'policy-1'",

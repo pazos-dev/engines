@@ -20,7 +20,7 @@ import type {
 interface MemoryState {
   readonly policies: Map<string, WarrantyPolicy>;
   readonly assignments: Map<string, WarrantyPolicyAssignment>;
-  readonly snapshots: Map<string, Map<number, WarrantyPolicySnapshot>>;
+  readonly snapshots: Map<string, Map<string, WarrantyPolicySnapshot>>;
 }
 
 /**
@@ -88,9 +88,9 @@ function emptyState(): MemoryState {
 }
 
 function cloneState(state: MemoryState): MemoryState {
-  const snapshots = new Map<string, Map<number, WarrantyPolicySnapshot>>();
-  for (const [policyId, versions] of state.snapshots) {
-    snapshots.set(policyId, new Map(versions));
+  const snapshots = new Map<string, Map<string, WarrantyPolicySnapshot>>();
+  for (const [policyId, entries] of state.snapshots) {
+    snapshots.set(policyId, new Map(entries));
   }
   return {
     policies: new Map(state.policies),
@@ -144,25 +144,38 @@ function createPolicyRepository(current: () => MemoryState): WarrantyPolicyRepos
 
 function createSnapshotRepository(current: () => MemoryState): WarrantyPolicySnapshotRepository {
   return {
-    async insert(snapshot) {
+    async insertOrGet(snapshot) {
       const state = current();
-      let versions = state.snapshots.get(snapshot.policyId.value);
-      if (versions === undefined) {
-        versions = new Map();
-        state.snapshots.set(snapshot.policyId.value, versions);
+      let entries = state.snapshots.get(snapshot.policyId.value);
+      if (entries === undefined) {
+        entries = new Map();
+        state.snapshots.set(snapshot.policyId.value, entries);
       }
-      if (versions.has(snapshot.policyVersion)) {
-        throw PolicyApplicationError.policySnapshotConflict(
-          snapshot.policyId.value,
-          snapshot.policyVersion,
-        );
+      const key = snapshotKey(snapshot.policyVersion, snapshot.tracking);
+      const existing = entries.get(key);
+      if (existing !== undefined) {
+        if (!existing.equals(snapshot)) {
+          throw PolicyApplicationError.policySnapshotConflict(
+            snapshot.policyId.value,
+            snapshot.policyVersion,
+            snapshot.tracking,
+          );
+        }
+        return existing;
       }
-      versions.set(snapshot.policyVersion, snapshot);
+      entries.set(key, snapshot);
+      return snapshot;
     },
-    async findByVersion(policyId, policyVersion) {
-      return current().snapshots.get(policyId.value)?.get(policyVersion) ?? null;
+    async findByVersion(policyId, policyVersion, tracking) {
+      return (
+        current().snapshots.get(policyId.value)?.get(snapshotKey(policyVersion, tracking)) ?? null
+      );
     },
   };
+}
+
+function snapshotKey(policyVersion: number, tracking: string): string {
+  return `${policyVersion}:${tracking}`;
 }
 
 function createAssignmentRepository(current: () => MemoryState): AssignmentRepository {

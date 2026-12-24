@@ -126,8 +126,9 @@ export class PolicyQueries {
     requireQueryObject(input, "getPolicySnapshot");
     const policyId = PolicyId.from(input.policyId);
     const policyVersion = PolicyRules.requireVersion(input.policyVersion);
+    const tracking = PolicyRules.parseTrackingMode(input.tracking);
     return this.#store.run(this.#store.scope, async () => {
-      const snapshot = await this.#store.snapshots.findByVersion(policyId, policyVersion);
+      const snapshot = await this.#store.snapshots.findByVersion(policyId, policyVersion, tracking);
       return snapshot === null ? null : policySnapshotToDto(snapshot);
     });
   }

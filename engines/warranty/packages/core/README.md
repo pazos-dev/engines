@@ -21,8 +21,11 @@ todavía no hay garantías, reclamos, resoluciones, ejecuciones ni persistencia 
   texto no vacío, sin decisiones automáticas), `WarrantyPolicySnapshot` (copia congelada con
   `policyId`, `policyVersion`, `schemaVersion` propio, condiciones completas y `tracking`
   `quantity` | `unit`) y `WarrantyPolicyAssignment` (general o por tercero, sin importar Catalog). El
-  `tracking` se elige al crear el snapshot y no forma parte de la política, para que una misma
-  política sirva a sujetos por cantidad o por unidad (DW1).
+  `tracking` se elige al crear el snapshot y no forma parte de la política; la identidad del snapshot
+  es política+versión+tracking, así una misma versión sirve a sujetos por cantidad o por unidad
+  (DW1). `createPolicySnapshot` devuelve el snapshot existente equivalente y rechaza con
+  `PolicyInactiveError` crear uno nuevo sobre una política inactiva; `getPolicySnapshot` consulta por
+  política, versión y tracking.
 - Aplicación CQRS: `PolicyCommands`, `AssignmentCommands`, `PolicyQueries`, DTOs planos sin
   `companyId` y puertos de repositorio más `Clock`, `IdGenerator` y `UnitOfWork`. La asignación
   masiva es idempotente por clave lógica política+sellable+tercero; las consultas de aplicabilidad
@@ -32,8 +35,8 @@ todavía no hay garantías, reclamos, resoluciones, ejecuciones ni persistencia 
   por copia, rollback ante error y aislamiento por empresa.
 
 La superficie pública completa se agrega por task según
-[`odd/tasks/warranty.md`](../../odd/tasks/warranty.md); las garantías, reclamos, resoluciones,
-ejecuciones y el adaptador PostgreSQL llegan en tasks posteriores.
+[`odd/tasks/warranty.md`](../../odd/tasks/warranty.md); las garantías, reclamos, resoluciones y
+ejecuciones llegan en tasks posteriores.
 
 ## Tests
 

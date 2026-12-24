@@ -42,6 +42,7 @@ export class PgSession {
 
     const client = await this.#pool.connect();
     const transaction: OpenTransaction = { client, scope, closed: false };
+    let discarded = false;
     try {
       await client.query("begin");
       await client.query("select set_config('app.company_id', $1, true)", [scope.companyId]);
@@ -51,11 +52,20 @@ export class PgSession {
       return result;
     } catch (error) {
       transaction.closed = true;
-      await client.query("rollback").catch(() => undefined);
+      try {
+        await client.query("rollback");
+      } catch (rollbackError) {
+        // Si el rollback no se puede confirmar, la conexion se descarta en vez de volver al pool
+        // compartido con una transaccion en estado desconocido.
+        discarded = true;
+        client.release(rollbackError instanceof Error ? rollbackError : true);
+      }
       throw error;
     } finally {
       transaction.closed = true;
-      client.release();
+      if (!discarded) {
+        client.release();
+      }
     }
   }
 

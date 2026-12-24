@@ -59,7 +59,7 @@ create table warranty.policy_snapshots (
   coverage jsonb not null check (jsonb_typeof(coverage) = 'object'),
   replacement_policy text not null check (replacement_policy in ('remaining', 'restart', 'manual')),
   tracking text not null check (tracking in ('quantity', 'unit')),
-  primary key (company_id, policy_id, policy_version),
+  primary key (company_id, policy_id, policy_version, tracking),
   constraint policy_snapshots_policy_fk foreign key (company_id, policy_id)
     references warranty.policies (company_id, id)
 );

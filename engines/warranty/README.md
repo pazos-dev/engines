@@ -30,8 +30,11 @@ T10.3 agrega las políticas reutilizables y sus asignaciones:
   `WarrantyPolicyAssignment` general o por tercero. Las revisiones y la baja/reactivación avanzan la
   versión de forma monotónica para que la concurrencia optimista no pierda cambios; la baja y la
   reactivación son lógicas y no alteran snapshots existentes. El `tracking`
-  se elige al crear el snapshot (no viaja en la política), porque una misma política puede usarse
-  para sujetos por cantidad o por unidad según DW1.
+  se elige al crear el snapshot (no viaja en la política) y forma parte de la identidad del
+  snapshot junto con política y versión, así la misma versión sirve a sujetos por cantidad y por
+  unidad (DW1). Crear un snapshot nuevo de una política inactiva se rechaza con
+  `PolicyInactiveError`; los snapshots ya congelados siguen consultables por política, versión y
+  tracking.
 - Aplicación CQRS: `PolicyCommands` (`createPolicy`, `revisePolicy`, `activatePolicy`,
   `deactivatePolicy`, `createPolicySnapshot`), `AssignmentCommands` (`assignPolicy`,
   `assignPoliciesBulk`, `activateAssignment`, `deactivateAssignment`) y `PolicyQueries`
@@ -51,7 +54,8 @@ T10.4 agrega la persistencia PostgreSQL de políticas, asignaciones y snapshots:
   migración y rollback de la última): tablas `warranty.policies`, `warranty.policy_assignments` y
   `warranty.policy_snapshots`, todas con `company_id text not null`, claves primarias/únicas/FK
   compuestas por empresa, unicidad lógica de asignaciones general/por tercero (`NULLS NOT DISTINCT`),
-  versión monotónica de política (trigger), snapshots inmutables, índices de consulta y RLS
+  versión monotónica de política (trigger), snapshots inmutables con PK `(company_id, policy_id,
+  policy_version, tracking)`, índices de consulta y RLS
   `ENABLE` + `FORCE` con `tenant_isolation` contra `current_setting('app.company_id', true)`.
 - Adaptador `@pazos-dev/warranty-postgres`: `PostgresWarrantyPolicyStore` implementa
   `WarrantyPolicyStore` (repositorios de políticas, asignaciones y snapshots + `UnitOfWork`); cada
@@ -59,8 +63,16 @@ T10.4 agrega la persistencia PostgreSQL de políticas, asignaciones y snapshots:
   transacciones anidadas con la misma empresa se unen a la exterior y un ámbito distinto se rechaza
   con `WarrantyCompanyScopeMismatchError`. Los errores propios son `WarrantyPostgresError` con
   `InvalidCompanyScopeError`, `WarrantyMigrationError` e `InvalidWarrantyRowError`.
+- Los snapshots se insertan con `ON CONFLICT DO NOTHING` sobre su identidad y, si ya existe, se
+  devuelve el equivalente (contenido distinto es `PolicySnapshotConflictError`), de modo que
+  capturas concurrentes idénticas no fallan. Si el `rollback` de una transacción falla, la conexión
+  se descarta con `release(error)` en vez de volver al pool compartido.
 - El core agrega `WarrantyPolicy.rehydrate` y `WarrantyPolicySnapshot.rehydrate` para reconstruir
   versiones y snapshots persistidos conservando versión, `schemaVersion` y condiciones congeladas.
+
+Deuda técnica registrada para T10.15: `getApplicablePolicies` aún resuelve políticas por N+1 y
+`listPolicies` no pagina por cursor; se reemplazarán por consultas SQL con JOIN/proyección DTO y
+paginación keyset.
 
 **No hay todavía** garantías, reclamos, resoluciones, ejecuciones, evidencia, idempotencia, inbox ni
 outbox; esos contratos se implementan y documentan en las tasks siguientes (T10.5+ y T10.15 para la

@@ -82,6 +82,7 @@ export interface CreatePolicySnapshotInput {
 export interface GetPolicySnapshotInput {
   readonly policyId: string;
   readonly policyVersion: number;
+  readonly tracking: TrackingMode;
 }
 
 export interface ListPoliciesFilter {

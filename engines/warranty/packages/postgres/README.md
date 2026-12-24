@@ -14,15 +14,18 @@ Exporta desde la raíz:
   `WarrantyCompanyScopeMismatchError`. Sus repositorios `policies`, `assignments` y `snapshots`
   implementan los puertos del core (inserción, revisión optimista por versión, baja/reactivación
   lógica, asignaciones idempotentes por clave lógica general o por tercero, búsquedas por sellable,
-  filtros por dirección/estado y snapshots congelados por versión) y las consultas se resuelven con
-  `PolicyQueries`/`PolicyCommands` del core.
+  filtros por dirección/estado, y snapshots congelados por política/versión/tracking con inserción
+  atómica idempotente) y las consultas se resuelven con `PolicyQueries`/`PolicyCommands` del core.
+  Si el `rollback` falla, la sesión descarta la conexión del pool con el error; una rama asíncrona
+  que sobrevive a la transacción no puede usar el cliente liberado.
 - **Migraciones**: `loadWarrantyMigrations(directory?)` lee `NNNN_<nombre>.{up,down}.sql` y calcula
   el checksum SHA-256 del `up`; `runWarrantyMigrations(pool, { appliedBy? })` aplica pendientes con
   bloqueo consultivo, verificación de checksums y una transacción por migración, y devuelve
   `{ applied }`; `rollbackLastWarrantyMigration(pool)` revierte la última (desarrollo/tests) y
   devuelve su versión o `null` sin usar `DROP SCHEMA`. La migración `0001_init` crea el schema
   `warranty` con las tablas `policies`, `policy_assignments` y `policy_snapshots`, claves primarias
-  compuestas `(company_id, ...)`, unicidad lógica de asignaciones `NULLS NOT DISTINCT`, FK
+  compuestas `(company_id, ...)` (snapshots por `company_id, policy_id, policy_version, tracking`),
+  unicidad lógica de asignaciones `NULLS NOT DISTINCT`, FK
   compuestas por empresa, trigger de versión monotónica, snapshots inmutables, índices de consulta
   y RLS `ENABLE` + `FORCE` con la política `tenant_isolation` contra `app.company_id` en las tres
   tablas de negocio.
@@ -37,6 +40,9 @@ base temporal `warranty_test_<hex>`. El soporte de tests prepara por base un rol
 `warranty_app_<hex>` sin `BYPASSRLS` ni owner con grants DML y lo borra al terminar; cada archivo
 parte el schema `warranty` desde cero con las migraciones del paquete. Se rechaza `NODE_ENV=production`
 y cualquier base que no sea `warranty_test_<hex>`; el adaptador nunca lee `DATABASE_URL`.
+
+Deuda técnica para T10.15: las consultas de aplicabilidad resuelven políticas por N+1 y los listados
+no paginan por cursor; pasarán a SQL con JOIN y paginación keyset.
 
 El modelo completo, el esquema, los errores y la relación con el plan están en la
 [README del motor](../../README.md) y en el [plan](../../odd/tasks/warranty.md).

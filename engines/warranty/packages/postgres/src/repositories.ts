@@ -239,15 +239,17 @@ function createSnapshotRepository(
   companyId: string,
 ): WarrantyPolicySnapshotRepository {
   return {
-    async insert(snapshot) {
-      await session.withCompany(async (client) => {
+    async insertOrGet(snapshot) {
+      return session.withCompany(async (client) => {
         try {
-          await client.query(
+          const inserted = await client.query<SnapshotRow>(
             `insert into warranty.policy_snapshots
                (company_id, policy_id, policy_version, schema_version, name, description,
                 direction, starts_on, term_length, term_unit, coverage, replacement_policy,
                 tracking)
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13)`,
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13)
+             on conflict (company_id, policy_id, policy_version, tracking) do nothing
+             returning ${SNAPSHOT_COLUMNS}`,
             [
               companyId,
               snapshot.policyId.value,
@@ -264,17 +266,43 @@ function createSnapshotRepository(
               snapshot.tracking,
             ],
           );
+          const insertedRow = inserted.rows[0];
+          if (insertedRow !== undefined) {
+            return snapshotFromRow(insertedRow);
+          }
+          const existing = await client.query<SnapshotRow>(
+            `select ${SNAPSHOT_COLUMNS} from warranty.policy_snapshots
+              where policy_id = $1 and policy_version = $2 and tracking = $3`,
+            [snapshot.policyId.value, snapshot.policyVersion, snapshot.tracking],
+          );
+          const row = existing.rows[0];
+          if (row === undefined) {
+            throw PolicyApplicationError.policySnapshotConflict(
+              snapshot.policyId.value,
+              snapshot.policyVersion,
+              snapshot.tracking,
+            );
+          }
+          const stored = snapshotFromRow(row);
+          if (!stored.equals(snapshot)) {
+            throw PolicyApplicationError.policySnapshotConflict(
+              snapshot.policyId.value,
+              snapshot.policyVersion,
+              snapshot.tracking,
+            );
+          }
+          return stored;
         } catch (error) {
           throw translateSnapshotInsert(error, snapshot.policyId.value, snapshot.policyVersion);
         }
       });
     },
-    async findByVersion(policyId: PolicyId, policyVersion) {
+    async findByVersion(policyId: PolicyId, policyVersion, tracking) {
       return session.withCompany(async (client) => {
         const { rows } = await client.query<SnapshotRow>(
           `select ${SNAPSHOT_COLUMNS} from warranty.policy_snapshots
-            where policy_id = $1 and policy_version = $2`,
-          [policyId.value, policyVersion],
+            where policy_id = $1 and policy_version = $2 and tracking = $3`,
+          [policyId.value, policyVersion, tracking],
         );
         const row = rows[0];
         return row === undefined ? null : snapshotFromRow(row);
