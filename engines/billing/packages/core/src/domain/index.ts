@@ -1,4 +1,5 @@
 export * from "./calculation/index.js";
+export * from "./fulfillment/index.js";
 export * from "./invoicing/index.js";
 export * from "./obligations/index.js";
 export * from "./purchases/index.js";

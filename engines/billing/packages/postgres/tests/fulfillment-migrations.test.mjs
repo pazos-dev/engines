@@ -1,0 +1,100 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import {
+  loadBillingMigrations,
+  rollbackLastBillingMigration,
+  runBillingMigrations,
+} from "../dist/index.js";
+import { adminUrl, poolFor } from "./support/database.mjs";
+
+const FULFILLMENT_TABLES = ["deliveries", "delivery_lines", "sale_line_delivery_totals"];
+
+test("fulfillment migrations: 0007 creates constrained deliveries and RLS, and rolls back", async () => {
+  const admin = poolFor(adminUrl);
+  try {
+    await admin.query("drop schema if exists billing cascade");
+    const applied = await runBillingMigrations(admin);
+    assert.deepEqual(applied.applied, ["0001", "0002", "0003", "0004", "0005", "0006", "0007"]);
+    const files = loadBillingMigrations();
+    assert.equal(files[6].version, "0007");
+    assert.equal(files[6].down !== null, true);
+
+    for (const table of FULFILLMENT_TABLES) {
+      const pk = await admin.query(
+        `select a.attname from pg_index i
+           join pg_attribute a on a.attrelid = i.indrelid and a.attnum = any(i.indkey)
+          where i.indrelid = $1::regclass and i.indisprimary
+          order by array_position(i.indkey, a.attnum)`,
+        [`billing.${table}`],
+      );
+      assert.equal(pk.rows[0].attname, "company_id", `${table} PK starts with company_id`);
+      const rls = await admin.query(
+        `select c.relrowsecurity, c.relforcerowsecurity
+           from pg_class c join pg_namespace n on n.oid = c.relnamespace
+          where n.nspname = 'billing' and c.relname = $1`,
+        [table],
+      );
+      assert.equal(rls.rows[0].relrowsecurity, true, `${table} RLS enabled`);
+      assert.equal(rls.rows[0].relforcerowsecurity, true, `${table} RLS forced`);
+      const policy = await admin.query(
+        `select qual, with_check from pg_policies
+          where schemaname = 'billing' and tablename = $1 and policyname = 'tenant_isolation'`,
+        [table],
+      );
+      assert.equal(policy.rows.length, 1);
+      assert.match(policy.rows[0].qual, /current_setting/);
+      assert.match(policy.rows[0].with_check, /current_setting/);
+    }
+
+    const deliveryFks = await admin.query(
+      `select pg_get_constraintdef(oid) as definition
+         from pg_constraint where conrelid = 'billing.deliveries'::regclass and contype = 'f'`,
+    );
+    assert.ok(
+      deliveryFks.rows.some((row) =>
+        row.definition.includes(
+          "FOREIGN KEY (company_id, sale_id) REFERENCES billing.sales(company_id, id)",
+        ),
+      ),
+    );
+    const lineFks = await admin.query(
+      `select pg_get_constraintdef(oid) as definition
+         from pg_constraint where conrelid = 'billing.delivery_lines'::regclass and contype = 'f'`,
+    );
+    assert.ok(
+      lineFks.rows.some((row) =>
+        row.definition.includes(
+          "FOREIGN KEY (company_id, delivery_id, sale_id) REFERENCES billing.deliveries(company_id, id, sale_id)",
+        ),
+      ),
+    );
+    assert.ok(
+      lineFks.rows.some((row) =>
+        row.definition.includes(
+          "FOREIGN KEY (company_id, sale_id, sale_line_id) REFERENCES billing.sale_lines(company_id, sale_id, line_id)",
+        ),
+      ),
+    );
+    const lineChecks = await admin.query(
+      `select pg_get_constraintdef(oid) as definition
+         from pg_constraint where conrelid = 'billing.delivery_lines'::regclass and contype = 'c'`,
+    );
+    assert.ok(lineChecks.rows.some((row) => /quantity >/.test(row.definition)));
+    assert.ok(lineChecks.rows.some((row) => /trunc\(quantity\)/.test(row.definition)));
+    assert.ok(lineChecks.rows.some((row) => /warehouse_id/.test(row.definition)));
+
+    assert.equal(await rollbackLastBillingMigration(admin), "0007");
+    for (const table of FULFILLMENT_TABLES) {
+      const relation = await admin.query(`select to_regclass('billing.${table}') as name`);
+      assert.equal(relation.rows[0].name, null, `${table} dropped`);
+    }
+    assert.deepEqual((await runBillingMigrations(admin)).applied, ["0007"]);
+    for (const table of FULFILLMENT_TABLES) {
+      const relation = await admin.query(`select to_regclass('billing.${table}') as name`);
+      assert.equal(relation.rows[0].name, `billing.${table}`);
+    }
+  } finally {
+    await admin.end();
+  }
+});

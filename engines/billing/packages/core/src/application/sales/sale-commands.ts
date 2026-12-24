@@ -1,6 +1,8 @@
 import { RoundingPolicy } from "../../domain/calculation/index.js";
 import { PartySnapshot, Sale, SaleError, SaleLine } from "../../domain/sales/index.js";
 import type { SaleTerms } from "../../domain/sales/index.js";
+import type { SaleConfirmationOptions } from "../fulfillment/index.js";
+import { confirmSaleWithStock } from "../fulfillment/sale-stock.js";
 import type { RoundingPolicyStore } from "../invoicing/index.js";
 import type {
   CreateSaleDto,
@@ -49,18 +51,23 @@ export class SaleCommands {
     writer: SaleWriter,
     roundingPolicies: RoundingPolicyStore | null,
     dto: SaleRevisionCommandDto,
+    options: SaleConfirmationOptions = {},
   ): Promise<SaleDto> {
-    const saleId = requireSaleId(dto.saleId);
-    const current = await requireSale(reader, saleId);
-    // Una venta convertida conserva la politica congelada del presupuesto aceptado.
-    const policy =
-      current.quoteId !== null
-        ? current.roundingPolicy
-        : ((roundingPolicies === null ? null : await roundingPolicies.find("sale"))?.policy ??
-          RoundingPolicy.default());
-    const next = current.confirm(dto.expectedRevision, policy);
-    await persistSaleUpdate(writer, next, dto.expectedRevision);
-    return toSaleDto(next);
+    const confirmed = await confirmSaleWithStock(
+      {
+        sales: reader,
+        saleWriter: writer,
+        roundingPolicies,
+        stock: options.stock ?? null,
+      },
+      {
+        saleId: dto.saleId,
+        expectedRevision: dto.expectedRevision,
+        ...(options.stockPolicy === undefined ? {} : { stockPolicy: options.stockPolicy }),
+        ...(options.expiresAt === undefined ? {} : { expiresAt: options.expiresAt }),
+      },
+    );
+    return toSaleDto(confirmed);
   }
 
   static async close(

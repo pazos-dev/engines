@@ -1,0 +1,92 @@
+import type { Decimal } from "@pazos-dev/money";
+
+import type { DeliveryLot, StockPolicy } from "../../domain/fulfillment/index.js";
+import type { SaleDto } from "../sales/index.js";
+import type { StockPort } from "./ports.js";
+
+export interface ConfirmSaleDto {
+  readonly saleId: string;
+  readonly expectedRevision: number;
+  readonly stockPolicy?: StockPolicy | undefined;
+  readonly expiresAt?: Date | undefined;
+}
+
+export interface SaleConfirmationOptions {
+  readonly stock?: StockPort | null | undefined;
+  readonly stockPolicy?: StockPolicy | undefined;
+  readonly expiresAt?: Date | undefined;
+}
+
+export interface DeliveryLotDto {
+  readonly lotId: string;
+  readonly quantity: Decimal;
+}
+
+export interface DeliveryLineSnapshotDto {
+  readonly saleLineId: string;
+  readonly quantity: Decimal;
+  readonly warehouseId: string;
+  readonly lots: readonly DeliveryLotDto[] | null;
+}
+
+export interface DeliveryDto {
+  readonly id: string;
+  readonly saleId: string;
+  readonly occurredAt: Date | null;
+  readonly lines: readonly DeliveryLineSnapshotDto[];
+}
+
+export interface DeliveryLineInputDto {
+  readonly saleLineId: string;
+  readonly quantity: Decimal;
+  readonly warehouseId: string;
+  readonly lots?: readonly DeliveryLotDto[] | undefined;
+}
+
+export interface RegisterDeliveryInputDto {
+  readonly id: string;
+  readonly occurredAt?: Date | undefined;
+  readonly lines: readonly DeliveryLineInputDto[];
+}
+
+export interface ListDeliveriesQuery {
+  readonly limit: number;
+  readonly after?: string | null | undefined;
+  readonly saleId?: string | undefined;
+}
+
+export interface FulfillmentLineProgressDto {
+  readonly saleLineId: string;
+  readonly articleId: string;
+  readonly warehouseId: string;
+  readonly orderedQuantity: Decimal;
+  readonly deliveredQuantity: Decimal;
+  readonly pendingQuantity: Decimal;
+  readonly status: "pending" | "partial" | "complete";
+}
+
+export interface FulfillmentProgressDto {
+  readonly saleId: string;
+  readonly status: "pending" | "partial" | "complete";
+  readonly lines: readonly FulfillmentLineProgressDto[];
+  readonly orderedQuantity: Decimal;
+  readonly deliveredQuantity: Decimal;
+  readonly pendingQuantity: Decimal;
+}
+
+export interface ConfirmCounterSaleDto {
+  readonly saleId: string;
+  readonly expectedRevision: number;
+  readonly idempotencyKey: string;
+  readonly deliveryId?: string | undefined;
+  readonly stockPolicy?: StockPolicy | undefined;
+  readonly expiresAt?: Date | undefined;
+  readonly occurredAt?: Date | undefined;
+}
+
+export interface CounterSaleDto {
+  readonly sale: SaleDto;
+  readonly delivery: DeliveryDto | null;
+}
+
+export type { DeliveryLot, SaleDto };
