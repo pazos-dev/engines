@@ -12,7 +12,13 @@ pendientes con bloqueo consultivo y checksum SHA-256 en `billing.schema_migratio
 `rollbackLastBillingMigration` revierte la última en desarrollo/tests. La migración `0001_init`
 crea `billing.idempotency_keys`, `billing.outbox_message`, `billing.outbox_delivery`,
 `billing.inbox_message`, sus claves compuestas, RLS `ENABLE` + `FORCE` y la política del rol
-`erp_outbox_coordinator` (sin privilegios ni `BYPASSRLS`).
+`erp_outbox_coordinator` (sin privilegios ni `BYPASSRLS`). La migración `0002_configuration` agrega
+`billing.tax_definitions` (versiones inmutables con vigencia `[valid_from, valid_until)` y
+tratamiento de compra `credit`/`cost`) y `billing.rounding_policies` (modo y momento de impuesto por
+tipo de documento), ambas con PK/unique compuestas por empresa y RLS forzada.
+
+Sobre `BillingDb` se exponen `taxDefinitions` y `roundingPolicies`, que implementan los puertos de
+configuración del core con contexto de empresa por transacción.
 
 ## Tests
 
