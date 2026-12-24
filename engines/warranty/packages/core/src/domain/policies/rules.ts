@@ -96,6 +96,13 @@ export class PolicyRules {
     return value;
   }
 
+  static requireSchemaVersion(value: unknown): number {
+    if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) {
+      throw PolicyError.invalidSnapshot("policy snapshot schemaVersion must be a positive integer");
+    }
+    return value;
+  }
+
   static requireTerm(value: unknown): Term {
     if (!(value instanceof Term)) {
       throw PolicyError.invalidTerm();

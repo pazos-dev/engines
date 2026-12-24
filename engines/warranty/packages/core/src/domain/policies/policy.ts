@@ -17,6 +17,10 @@ export interface WarrantyPolicyProps {
   readonly active?: unknown;
 }
 
+export interface WarrantyPolicyRehydrateProps extends WarrantyPolicyProps {
+  readonly version: unknown;
+}
+
 export interface WarrantyPolicyRevision {
   readonly name?: unknown;
   readonly description?: unknown;
@@ -71,6 +75,18 @@ export class WarrantyPolicy {
   }
 
   static create(props: WarrantyPolicyProps): WarrantyPolicy {
+    return WarrantyPolicy.construct(props, 1);
+  }
+
+  /** Reconstruye una politica ya persistida conservando su version monotona. */
+  static rehydrate(props: WarrantyPolicyRehydrateProps): WarrantyPolicy {
+    if (typeof props !== "object" || props === null || Array.isArray(props)) {
+      throw PolicyError.invalidPolicy("policy props must be an object");
+    }
+    return WarrantyPolicy.construct(props, PolicyRules.requireVersion(props.version));
+  }
+
+  private static construct(props: WarrantyPolicyProps, version: number): WarrantyPolicy {
     if (typeof props !== "object" || props === null || Array.isArray(props)) {
       throw PolicyError.invalidPolicy("policy props must be an object");
     }
@@ -93,7 +109,7 @@ export class WarrantyPolicy {
       coverage,
       replacementPolicy,
       active,
-      1,
+      version,
     );
   }
 

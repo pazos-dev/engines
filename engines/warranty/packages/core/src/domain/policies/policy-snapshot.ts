@@ -1,11 +1,25 @@
-import { Term } from "../shared/index.js";
-import type { PolicyId } from "../shared/index.js";
+import { DirectionRules, PolicyId, Term } from "../shared/index.js";
 import type { Direction } from "../shared/index.js";
 import { PolicyError } from "./errors.js";
 import { WarrantyPolicy } from "./policy.js";
 import { POLICY_SNAPSHOT_SCHEMA_VERSION, PolicyRules } from "./rules.js";
 import type { PolicyStartsOn, ReplacementPolicy, TrackingMode } from "./rules.js";
 import { PolicyCoverage } from "./value-objects/policy-coverage.js";
+
+/** Props persistidas de un snapshot congelado, incluido su propio schemaVersion. */
+export interface WarrantyPolicySnapshotRehydrateProps {
+  readonly policyId: unknown;
+  readonly policyVersion: unknown;
+  readonly schemaVersion: unknown;
+  readonly name: unknown;
+  readonly description?: unknown;
+  readonly direction: unknown;
+  readonly startsOn: unknown;
+  readonly term: unknown;
+  readonly coverage: unknown;
+  readonly replacementPolicy: unknown;
+  readonly tracking: unknown;
+}
 
 /**
  * Copia congelada de las condiciones de una politica en una version y forma de seguimiento.
@@ -74,6 +88,29 @@ export class WarrantyPolicySnapshot {
       }),
       policy.replacementPolicy,
       mode,
+    );
+  }
+
+  /** Reconstruye un snapshot persistido sin recalcularlo desde la politica actual. */
+  static rehydrate(props: WarrantyPolicySnapshotRehydrateProps): WarrantyPolicySnapshot {
+    if (typeof props !== "object" || props === null || Array.isArray(props)) {
+      throw PolicyError.invalidSnapshot("policy snapshot props must be an object");
+    }
+    if (!(props.policyId instanceof PolicyId)) {
+      throw PolicyError.invalidSnapshot("policy snapshot policyId must be a PolicyId");
+    }
+    return new WarrantyPolicySnapshot(
+      props.policyId,
+      PolicyRules.requireVersion(props.policyVersion),
+      PolicyRules.requireSchemaVersion(props.schemaVersion),
+      PolicyRules.requireName(props.name),
+      PolicyRules.optionalDescription(props.description),
+      DirectionRules.parse(props.direction),
+      PolicyRules.parseStartsOn(props.startsOn),
+      PolicyRules.requireTerm(props.term),
+      PolicyRules.requireCoverage(props.coverage),
+      PolicyRules.parseReplacementPolicy(props.replacementPolicy),
+      PolicyRules.parseTrackingMode(props.tracking),
     );
   }
 }

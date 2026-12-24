@@ -255,3 +255,100 @@ test("Policy snapshots freeze complete conditions and never follow revisions or 
     },
   );
 });
+
+test("Policy rehydration keeps the stored version and validates every field", () => {
+  const restored = WarrantyPolicy.rehydrate({
+    ...policyProps({ name: "Stored revision", description: undefined }),
+    active: false,
+    version: 7,
+  });
+
+  assert.equal(restored.id.value, "policy-1");
+  assert.equal(restored.name, "Stored revision");
+  assert.equal(restored.description, undefined);
+  assert.equal(restored.active, false);
+  assert.equal(restored.version, 7);
+  assert.equal(Object.isFrozen(restored), true);
+
+  for (const version of [0, -1, 1.5, "2", undefined]) {
+    assert.throws(
+      () => WarrantyPolicy.rehydrate({ ...policyProps(), version }),
+      (error) => {
+        assert.ok(error instanceof PolicyError);
+        assert.equal(error.name, "InvalidPolicyVersionError");
+        return true;
+      },
+      String(version),
+    );
+  }
+  assert.throws(
+    () => WarrantyPolicy.rehydrate(null),
+    (error) => {
+      assert.ok(error instanceof PolicyError);
+      assert.equal(error.name, "InvalidPolicyError");
+      return true;
+    },
+  );
+});
+
+test("Policy snapshot rehydration keeps its stored versions and complete conditions", () => {
+  const snapshot = WarrantyPolicySnapshot.rehydrate({
+    policyId: PolicyId.from("policy-1"),
+    policyVersion: 4,
+    schemaVersion: 2,
+    name: "Frozen conditions",
+    description: "Cobertura historica",
+    direction: "received",
+    startsOn: "delivery",
+    term: new Term(6, "month"),
+    coverage: coverage({ inclusions: ["Motor"], exclusions: ["Uso comercial"] }),
+    replacementPolicy: "manual",
+    tracking: "unit",
+  });
+
+  assert.equal(snapshot.policyId.value, "policy-1");
+  assert.equal(snapshot.policyVersion, 4);
+  assert.equal(snapshot.schemaVersion, 2);
+  assert.equal(snapshot.name, "Frozen conditions");
+  assert.equal(snapshot.description, "Cobertura historica");
+  assert.equal(snapshot.direction, "received");
+  assert.equal(snapshot.startsOn, "delivery");
+  assert.equal(snapshot.term.length, 6);
+  assert.equal(snapshot.term.unit, "month");
+  assert.deepEqual(snapshot.coverage.inclusions, ["Motor"]);
+  assert.deepEqual(snapshot.coverage.exclusions, ["Uso comercial"]);
+  assert.equal(snapshot.replacementPolicy, "manual");
+  assert.equal(snapshot.tracking, "unit");
+  assert.equal(Object.isFrozen(snapshot), true);
+
+  for (const [overrides, name] of [
+    [{ policyId: "policy-1" }, "InvalidPolicySnapshotError"],
+    [{ policyVersion: 0 }, "InvalidPolicyVersionError"],
+    [{ schemaVersion: 0 }, "InvalidPolicySnapshotError"],
+    [{ tracking: "serial" }, "InvalidPolicyTrackingError"],
+    [{ term: { length: 1, unit: "day" } }, "InvalidPolicyTermError"],
+  ]) {
+    assert.throws(
+      () =>
+        WarrantyPolicySnapshot.rehydrate({
+          policyId: PolicyId.from("policy-1"),
+          policyVersion: 1,
+          schemaVersion: 1,
+          name: "Frozen",
+          direction: "issued",
+          startsOn: "invoice",
+          term: new Term(1, "month"),
+          coverage: coverage(),
+          replacementPolicy: "remaining",
+          tracking: "quantity",
+          ...overrides,
+        }),
+      (error) => {
+        assert.ok(error instanceof PolicyError);
+        assert.equal(error.name, name);
+        return true;
+      },
+      name,
+    );
+  }
+});

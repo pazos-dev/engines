@@ -1,7 +1,12 @@
 export { PolicyError } from "./errors.js";
 export { WarrantyPolicy } from "./policy.js";
-export type { WarrantyPolicyProps, WarrantyPolicyRevision } from "./policy.js";
+export type {
+  WarrantyPolicyProps,
+  WarrantyPolicyRehydrateProps,
+  WarrantyPolicyRevision,
+} from "./policy.js";
 export { WarrantyPolicySnapshot } from "./policy-snapshot.js";
+export type { WarrantyPolicySnapshotRehydrateProps } from "./policy-snapshot.js";
 export {
   POLICY_SNAPSHOT_SCHEMA_VERSION,
   POLICY_STARTS_ON,

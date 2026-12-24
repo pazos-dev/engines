@@ -10,7 +10,7 @@ físicas. Las condiciones configuradas no sustituyen obligaciones legales.
 El diseño consolidado, las doce decisiones aprobadas (DW1–DW12), las specs y las tasks
 T10.1–T10.16 viven en [`odd/tasks/warranty.md`](odd/tasks/warranty.md).
 
-## Estado actual (T10.3)
+## Estado actual (T10.4)
 
 T10.1 crea la estructura publicable del motor: los paquetes `core` y `postgres`, sus barriles, la
 skill local de ingeniería pragmática, este README y la documentación mínima del motor.
@@ -43,19 +43,40 @@ T10.3 agrega las políticas reutilizables y sus asignaciones:
 - Adaptador funcional en memoria: `InMemoryWarrantyPolicyStore`, fijado al `CompanyScope` del host,
   serializa unidades de trabajo, revierte ante error y aísla empresas. No reemplaza a PostgreSQL.
 
-**No hay todavía** garantías, reclamos, resoluciones, ejecuciones, evidencia, schema, migraciones,
-SQL ni adaptador PostgreSQL; esos contratos se implementan y documentan en las tasks siguientes
-(T10.4+ para persistencia y T10.15 para la API pública completa y documentación de integrador).
+T10.4 agrega la persistencia PostgreSQL de políticas, asignaciones y snapshots:
+
+- Schema `warranty` con migraciones versionadas `0001_init.{up,down}.sql` (runner con bloqueo
+  consultivo, libro `warranty.schema_migrations`, verificación de checksum SHA-256, transacción por
+  migración y rollback de la última): tablas `warranty.policies`, `warranty.policy_assignments` y
+  `warranty.policy_snapshots`, todas con `company_id text not null`, claves primarias/únicas/FK
+  compuestas por empresa, unicidad lógica de asignaciones general/por tercero (`NULLS NOT DISTINCT`),
+  versión monotónica de política (trigger), snapshots inmutables, índices de consulta y RLS
+  `ENABLE` + `FORCE` con `tenant_isolation` contra `current_setting('app.company_id', true)`.
+- Adaptador `@pazos-dev/warranty-postgres`: `PostgresWarrantyPolicyStore` implementa
+  `WarrantyPolicyStore` (repositorios de políticas, asignaciones y snapshots + `UnitOfWork`); cada
+  unidad de trabajo abre una transacción y fija `app.company_id` de forma transacción-local, las
+  transacciones anidadas con la misma empresa se unen a la exterior y un ámbito distinto se rechaza
+  con `WarrantyCompanyScopeMismatchError`. Los errores propios son `WarrantyPostgresError` con
+  `InvalidCompanyScopeError`, `WarrantyMigrationError` e `InvalidWarrantyRowError`.
+- El core agrega `WarrantyPolicy.rehydrate` y `WarrantyPolicySnapshot.rehydrate` para reconstruir
+  versiones y snapshots persistidos conservando versión, `schemaVersion` y condiciones congeladas.
+
+**No hay todavía** garantías, reclamos, resoluciones, ejecuciones, evidencia, idempotencia, inbox ni
+outbox; esos contratos se implementan y documentan en las tasks siguientes (T10.5+ y T10.15 para la
+API pública completa y documentación de integrador).
 
 Los tests del core fijan la superficie de runtime y el comportamiento de los fundamentos, las
-políticas, asignaciones y snapshots. No requieren PostgreSQL.
+políticas, asignaciones, snapshots y su rehidratación. Los tests de `@pazos-dev/warranty-postgres`
+corren contra PostgreSQL real (cluster descartable local o `WARRANTY_TEST_DATABASE_URL`) con rol de
+aplicación sin `BYPASSRLS` y cubren migraciones up/down, constraints compuestas y cross-company, RLS
+sobre conexión reutilizada, rollback transaccional, concurrencia optimista y paridad con memoria.
 
 ## Paquetes
 
 | Paquete | Ruta | Rol |
 | --- | --- | --- |
 | `@pazos-dev/warranty-core` | `packages/core` | Núcleo embebible: dominio puro y aplicación CQRS, sin framework, I/O ni base de datos |
-| `@pazos-dev/warranty-postgres` | `packages/postgres` | Adaptador PostgreSQL con schema `warranty`, migraciones versionadas, RLS y repositorios (task futura) |
+| `@pazos-dev/warranty-postgres` | `packages/postgres` | Adaptador PostgreSQL con schema `warranty`, migraciones versionadas, RLS y store de políticas/asignaciones/snapshots |
 
 `@pazos-dev/warranty-core` depende de `@pazos-dev/money` para cantidades exactas; `@pazos-dev/warranty-postgres`
 depende del core y de `pg`.
@@ -118,5 +139,6 @@ pnpm --filter @pazos-dev/warranty-postgres run test
 ```
 
 Los tests importan el JavaScript compilado en `dist/`, así que hay que construir antes de probar. En
-T10.3 el core suma pruebas de dominio y aplicación contra el adaptador en memoria; el adaptador
-PostgreSQL sigue siendo el scaffold de T10.1.
+T10.4 el core suma `rehydrate` para políticas y snapshots; el adaptador PostgreSQL prueba migraciones,
+RLS, constraints y paridad contra el adaptador en memoria sobre PostgreSQL real (levanta un cluster
+descartable o usa `WARRANTY_TEST_DATABASE_URL` como servidor administrativo).

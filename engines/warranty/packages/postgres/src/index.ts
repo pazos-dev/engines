@@ -1,3 +1,7 @@
-// Barril minimo de @pazos-dev/warranty-postgres en T10.1: sin migraciones, SQL ni stores todavia.
-// El adaptador y su superficie publica se construyen en las tasks de persistencia de Warranty.
-export type WarrantyPostgresSurface = never;
+export { WarrantyPostgresError } from "./errors.js";
+export {
+  loadWarrantyMigrations,
+  rollbackLastWarrantyMigration,
+  runWarrantyMigrations,
+} from "./migrations.js";
+export { PostgresWarrantyPolicyStore } from "./postgres-warranty-policy-store.js";

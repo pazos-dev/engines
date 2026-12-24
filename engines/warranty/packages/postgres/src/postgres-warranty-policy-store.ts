@@ -1,0 +1,62 @@
+import {
+  CompanyScope,
+  PolicyApplicationError,
+  type AssignmentRepository,
+  type WarrantyPolicyRepository,
+  type WarrantyPolicySnapshotRepository,
+  type WarrantyPolicyStore,
+} from "@pazos-dev/warranty-core";
+import type { Pool } from "pg";
+
+import { WarrantyPostgresError } from "./errors.js";
+import { PgSession } from "./pg-session.js";
+import { PgUnitOfWork } from "./pg-unit-of-work.js";
+import { createWarrantyPolicyRepositories } from "./repositories.js";
+
+/**
+ * Almacen Postgres de politicas, asignaciones y snapshots para el ambito de una empresa.
+ *
+ * El pool se comparte, pero el adaptador se construye con el `CompanyScope` de la operacion: cada
+ * unidad de trabajo abre una transaccion y fija `app.company_id` de forma transaccion-local, asi
+ * RLS acota lectura y escritura y la conexion vuelve al pool sin contexto (docs/multiempresa.md).
+ */
+export class PostgresWarrantyPolicyStore implements WarrantyPolicyStore {
+  readonly scope: CompanyScope;
+  readonly policies: WarrantyPolicyRepository;
+  readonly assignments: AssignmentRepository;
+  readonly snapshots: WarrantyPolicySnapshotRepository;
+  readonly #session: PgSession;
+  readonly #unitOfWork: PgUnitOfWork;
+
+  constructor(pool: Pool, scope: CompanyScope) {
+    this.scope = requireScope(scope);
+    this.#session = new PgSession(pool, this.scope);
+    this.#unitOfWork = new PgUnitOfWork(this.#session);
+    const repositories = createWarrantyPolicyRepositories(this.#session, this.scope.companyId);
+    this.policies = repositories.policies;
+    this.assignments = repositories.assignments;
+    this.snapshots = repositories.snapshots;
+  }
+
+  async run<T>(scope: CompanyScope, work: () => Promise<T>): Promise<T> {
+    const requested = CompanyScope.from(scope);
+    if (!requested.equals(this.scope)) {
+      throw PolicyApplicationError.scopeMismatch();
+    }
+    if (typeof work !== "function") {
+      throw PolicyApplicationError.invalidCommand("unit of work requires a function");
+    }
+    return this.#unitOfWork.run(this.scope, work);
+  }
+}
+
+function requireScope(scope: unknown): CompanyScope {
+  try {
+    return CompanyScope.from(scope);
+  } catch (error) {
+    throw WarrantyPostgresError.invalidScope(
+      "company scope must be a valid CompanyScope with a non-empty companyId",
+      { cause: error },
+    );
+  }
+}

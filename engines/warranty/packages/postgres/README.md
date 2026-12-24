@@ -1,23 +1,42 @@
 # @pazos-dev/warranty-postgres
 
-Adaptador PostgreSQL del motor de garantías Warranty. En T10.1 es sólo un scaffold: todavía no hay
-schema `warranty`, migraciones, SQL, política RLS, sesión/UoW ni repositorios.
+Adaptador PostgreSQL del motor de garantías Warranty: schema `warranty` con migraciones versionadas,
+RLS forzada por empresa y persistencia de políticas, asignaciones y snapshots. Usa
+`@pazos-dev/warranty-core` y `pg`.
 
-- Dependencias autorizadas: `@pazos-dev/warranty-core` y `pg`.
-- El schema, las migraciones versionadas (`migrations/NNNN_nombre.{up,down}.sql`), la RLS con
-  `app.company_id` transaccional y los stores se implementan en las tasks de persistencia del
-  [plan](../../odd/tasks/warranty.md). No se crean tablas ni SQL en T10.1.
+Exporta desde la raíz:
 
-## Tests
+- **`PostgresWarrantyPolicyStore`**: implementa `WarrantyPolicyStore` para un `CompanyScope`. El
+  pool se comparte, pero el adaptador se construye con el ámbito de la empresa y cada unidad de
+  trabajo (`run(scope, work)`) abre una transacción y fija `app.company_id` con
+  `set_config(..., true)` de forma transacción-local; las transacciones anidadas con la misma
+  empresa se unen a la exterior y un ámbito distinto se rechaza con
+  `WarrantyCompanyScopeMismatchError`. Sus repositorios `policies`, `assignments` y `snapshots`
+  implementan los puertos del core (inserción, revisión optimista por versión, baja/reactivación
+  lógica, asignaciones idempotentes por clave lógica general o por tercero, búsquedas por sellable,
+  filtros por dirección/estado y snapshots congelados por versión) y las consultas se resuelven con
+  `PolicyQueries`/`PolicyCommands` del core.
+- **Migraciones**: `loadWarrantyMigrations(directory?)` lee `NNNN_<nombre>.{up,down}.sql` y calcula
+  el checksum SHA-256 del `up`; `runWarrantyMigrations(pool, { appliedBy? })` aplica pendientes con
+  bloqueo consultivo, verificación de checksums y una transacción por migración, y devuelve
+  `{ applied }`; `rollbackLastWarrantyMigration(pool)` revierte la última (desarrollo/tests) y
+  devuelve su versión o `null` sin usar `DROP SCHEMA`. La migración `0001_init` crea el schema
+  `warranty` con las tablas `policies`, `policy_assignments` y `policy_snapshots`, claves primarias
+  compuestas `(company_id, ...)`, unicidad lógica de asignaciones `NULLS NOT DISTINCT`, FK
+  compuestas por empresa, trigger de versión monotónica, snapshots inmutables, índices de consulta
+  y RLS `ENABLE` + `FORCE` con la política `tenant_isolation` contra `app.company_id` en las tres
+  tablas de negocio.
+- **`WarrantyPostgresError`**: errores propios con `name` `InvalidCompanyScopeError`,
+  `WarrantyMigrationError` o `InvalidWarrantyRowError` (conserva la causa al traducir).
+- **`CompanyScope`** del core como tipo de ámbito (sin `companyId` en DTOs de negocio).
 
-El runner actual ejecuta `node:test` sobre `dist/` sin base de datos
-(`tests/public-api.test.mjs`). Construir antes de probar:
+Los archivos de migración viven en `migrations/`. Los tests corren contra PostgreSQL real con
+`scripts/run-tests.mjs`: sin `WARRANTY_TEST_DATABASE_URL` levantan un cluster descartable en
+`tmpdir`; si la variable está definida se usa como servidor administrativo para crear y borrar una
+base temporal `warranty_test_<hex>`. El soporte de tests prepara por base un rol de aplicación
+`warranty_app_<hex>` sin `BYPASSRLS` ni owner con grants DML y lo borra al terminar; cada archivo
+parte el schema `warranty` desde cero con las migraciones del paquete. Se rechaza `NODE_ENV=production`
+y cualquier base que no sea `warranty_test_<hex>`; el adaptador nunca lee `DATABASE_URL`.
 
-```bash
-pnpm --filter @pazos-dev/warranty-postgres run build
-pnpm --filter @pazos-dev/warranty-postgres run test
-```
-
-Cuando existan migraciones y stores, las pruebas de persistencia correrán contra PostgreSQL real con
-rol de aplicación sin `BYPASSRLS`, conforme a `docs/multiempresa.md` y `docs/migraciones.md`. El hub
-del motor está en el [README de Warranty](../../README.md).
+El modelo completo, el esquema, los errores y la relación con el plan están en la
+[README del motor](../../README.md) y en el [plan](../../odd/tasks/warranty.md).
