@@ -58,6 +58,7 @@ test("notes postgres: outbox failure rolls back note, number, accumulator and ob
          (select count(*)::int from billing.payment_obligations where note_id = 'cn-blocked') as obligations,
          (select count(*)::int from billing.idempotency_keys
            where operation = 'issue-credit-note') as keys,
+         (select count(*)::int from billing.posting_jobs where fact_id = 'sale-credit-note:cn-blocked') as jobs,
          (select next_number from billing.document_series where id = 'credit-series') as next_number`,
     );
     assert.deepEqual(counts.rows[0], {
@@ -66,6 +67,7 @@ test("notes postgres: outbox failure rolls back note, number, accumulator and ob
       credits: 0,
       obligations: 0,
       keys: 0,
+      jobs: 0,
       next_number: 1,
     });
   });

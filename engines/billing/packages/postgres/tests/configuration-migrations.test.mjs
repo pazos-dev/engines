@@ -24,6 +24,7 @@ test("configuration migrations: 0002 adds constrained RLS tables and rolls back 
       "0007",
       "0008",
       "0009",
+      "0010",
     ]);
 
     for (const table of CONFIG_TABLES) {
@@ -116,7 +117,7 @@ test("configuration migrations: 0002 adds constrained RLS tables and rolls back 
     const files = loadBillingMigrations();
     assert.deepEqual(
       files.map((file) => file.version),
-      ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009"],
+      ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009", "0010"],
     );
     assert.equal(files[1].down !== null, true);
     assert.equal(files[3].down !== null, true);
@@ -124,6 +125,7 @@ test("configuration migrations: 0002 adds constrained RLS tables and rolls back 
     assert.equal(files[6].down !== null, true);
     assert.equal(files[8].down !== null, true);
 
+    assert.equal(await rollbackLastBillingMigration(admin), "0010");
     assert.equal(await rollbackLastBillingMigration(admin), "0009");
     assert.equal(await rollbackLastBillingMigration(admin), "0008");
     assert.equal(await rollbackLastBillingMigration(admin), "0007");
@@ -153,6 +155,7 @@ test("configuration migrations: 0002 adds constrained RLS tables and rolls back 
       "0007",
       "0008",
       "0009",
+      "0010",
     ]);
     for (const table of CONFIG_TABLES) {
       const relation = await admin.query(`select to_regclass('billing.${table}') as name`);

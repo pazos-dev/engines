@@ -61,7 +61,7 @@ test("issue invoice: sale issuance freezes dates, creates exact obligations and 
   assert.equal(obligations[0].partyId, "party-1");
   assert.equal(obligations[0].kind, "invoice");
 
-  assert.equal(invoicing.outboxMessages.length, 1);
+  assert.equal(invoicing.outboxMessages.length, 2);
   const message = invoicing.outboxMessages[0];
   assert.equal(message.topic, "billing.invoice-issued");
   assert.equal(message.aggregateId, "inv-1");

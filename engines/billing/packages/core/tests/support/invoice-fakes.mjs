@@ -1,4 +1,5 @@
 import { DocumentSeriesError, SourceLineUsage } from "../../dist/index.js";
+import { createFakePosting } from "./integration-fakes.mjs";
 
 function keyOf(ref) {
   return `${ref.sourceType}\u0000${ref.sourceId}\u0000${ref.sourceLineId}`;
@@ -21,6 +22,7 @@ export function createFakeInvoicing() {
   const usages = new Map();
   const obligations = new Map();
   const outbox = [];
+  const posting = createFakePosting();
   const stats = {
     invoiceInserts: 0,
     invoiceIssues: 0,
@@ -201,6 +203,33 @@ export function createFakeInvoicing() {
     },
   };
 
+  const snapshot = () => ({
+    invoices: new Map(invoices),
+    series: new Map(series),
+    seriesNext: new Map(seriesNext),
+    usages: new Map(usages),
+    obligations: new Map(obligations),
+    outbox: outbox.map((entry) => ({ ...entry })),
+    posting: posting.snapshot(),
+    stats: { ...stats },
+  });
+  const restore = (saved) => {
+    invoices.clear();
+    for (const [key, value] of saved.invoices) invoices.set(key, value);
+    series.clear();
+    for (const [key, value] of saved.series) series.set(key, value);
+    seriesNext.clear();
+    for (const [key, value] of saved.seriesNext) seriesNext.set(key, value);
+    usages.clear();
+    for (const [key, value] of saved.usages) usages.set(key, value);
+    obligations.clear();
+    for (const [key, value] of saved.obligations) obligations.set(key, value);
+    outbox.length = 0;
+    outbox.push(...saved.outbox);
+    posting.restore(saved.posting);
+    Object.assign(stats, saved.stats);
+  };
+
   return {
     invoiceReader,
     invoiceWriter,
@@ -218,5 +247,12 @@ export function createFakeInvoicing() {
     series,
     usages,
     sameRef,
+    posting,
+    postingJobReader: posting.postingJobReader,
+    postingJobWriter: posting.postingJobWriter,
+    accountingMappingReader: posting.accountingMappingReader,
+    accountingMappingWriter: posting.accountingMappingWriter,
+    snapshot,
+    restore,
   };
 }

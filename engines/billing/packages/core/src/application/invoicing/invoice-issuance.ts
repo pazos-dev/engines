@@ -2,14 +2,17 @@ import { Money } from "@pazos-dev/money";
 
 import {
   DocumentSeriesError,
+  IntegrationError,
   InvoiceError,
   PaymentPlan,
+  PostingJobBuilder,
   type Invoice,
   type PaymentObligation,
 } from "../../domain/index.js";
 import { isIsoDate, utcDateOf } from "../../domain/shared/rules/iso-date.js";
 import { canonicalJson, sha256Hex } from "../shared/idempotency/fingerprint.js";
 import { IdempotencyError } from "../shared/index.js";
+import { buildPostingRequestedMessage } from "../integration/index.js";
 import type { OutboxMessageRequest } from "../shared/outbox/index.js";
 import { consumeSourceCapacity } from "./invoice-draft-builder.js";
 import { toInvoiceDto } from "./mappers.js";
@@ -91,6 +94,12 @@ export async function issueInvoice(
   );
   await context.obligations.insertAll(obligations);
   await context.outbox.enqueue(buildInvoiceOutboxMessage(issued, obligations));
+  const postingJob = PostingJobBuilder.fromInvoice(issued);
+  const postingInsertion = await context.postingJobs.insert(postingJob);
+  if (postingInsertion.status === "idTaken") {
+    throw IntegrationError.jobAlreadyExists(postingJob.factId);
+  }
+  await context.outbox.enqueue(buildPostingRequestedMessage(postingJob));
 
   const done = await context.idempotency.complete({
     ...parts,

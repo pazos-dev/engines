@@ -26,6 +26,7 @@ test("invoicing migrations: 0005 creates series, invoices, sources, usage and RL
       "0007",
       "0008",
       "0009",
+      "0010",
     ]);
 
     const tables = await admin.query(
@@ -113,6 +114,7 @@ test("invoicing migrations: 0005 creates series, invoices, sources, usage and RL
     );
     assert.ok(checks.rows.some((row) => /supplier_voucher/.test(row.definition)));
 
+    assert.equal(await rollbackLastBillingMigration(admin), "0010");
     assert.equal(await rollbackLastBillingMigration(admin), "0009");
     assert.equal(await rollbackLastBillingMigration(admin), "0008");
     assert.equal(await rollbackLastBillingMigration(admin), "0007");
@@ -128,6 +130,7 @@ test("invoicing migrations: 0005 creates series, invoices, sources, usage and RL
       "0007",
       "0008",
       "0009",
+      "0010",
     ]);
     for (const table of INVOICING_TABLES) {
       const relation = await admin.query(`select to_regclass('billing.${table}') as name`);

@@ -10,6 +10,10 @@ import {
 import { adminUrl, poolFor } from "./support/database.mjs";
 
 const BUSINESS_TABLES = [
+  "accounting_mapping",
+  "accounting_mapping_accounts",
+  "posting_jobs",
+  "posting_job_lines",
   "idempotency_keys",
   "inbox_message",
   "outbox_delivery",
@@ -59,6 +63,7 @@ test("migrations: builds the billing schema from zero and is idempotent", async 
       "0007",
       "0008",
       "0009",
+      "0010",
     ]);
     assert.deepEqual(
       (await runBillingMigrations(admin, { appliedBy: "migration-test" })).applied,
@@ -80,6 +85,7 @@ test("migrations: builds the billing schema from zero and is idempotent", async 
         ["0007", "fulfillment", "migration-test"],
         ["0008", "goods_receipts", "migration-test"],
         ["0009", "returns_notes", "migration-test"],
+        ["0010", "posting_jobs", "migration-test"],
       ],
     );
     ledger.rows.forEach((row) => assert.match(row.checksum, /^[0-9a-f]{64}$/));
@@ -91,6 +97,8 @@ test("migrations: builds the billing schema from zero and is idempotent", async 
     assert.deepEqual(
       tables.rows.map((row) => row.table_name),
       [
+        "accounting_mapping",
+        "accounting_mapping_accounts",
         "deliveries",
         "delivery_lines",
         "document_series",
@@ -107,6 +115,8 @@ test("migrations: builds the billing schema from zero and is idempotent", async 
         "outbox_delivery",
         "outbox_message",
         "payment_obligations",
+        "posting_job_lines",
+        "posting_jobs",
         "purchase_line_receipt_totals",
         "purchase_line_return_totals",
         "purchase_lines",
@@ -236,7 +246,7 @@ test("migrations: builds the billing schema from zero and is idempotent", async 
     const files = loadBillingMigrations();
     assert.deepEqual(
       files.map((file) => file.version),
-      ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009"],
+      ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009", "0010"],
     );
     assert.equal(files[0].down !== null, true);
     assert.equal(files[1].down !== null, true);
@@ -247,6 +257,8 @@ test("migrations: builds the billing schema from zero and is idempotent", async 
     assert.equal(files[6].down !== null, true);
     assert.equal(files[7].down !== null, true);
     assert.equal(files[8].down !== null, true);
+    assert.equal(files[9].version, "0010");
+    assert.equal(files[9].down !== null, true);
   } finally {
     await admin.end();
   }
@@ -258,6 +270,16 @@ test("migrations: down reverts cleanly and up recreates the schema", async () =>
     await admin.query("drop schema if exists billing cascade");
     await runBillingMigrations(admin);
 
+    assert.equal(await rollbackLastBillingMigration(admin), "0010");
+    for (const table of [
+      "accounting_mapping",
+      "accounting_mapping_accounts",
+      "posting_jobs",
+      "posting_job_lines",
+    ]) {
+      const relation = await admin.query(`select to_regclass('billing.${table}') as name`);
+      assert.equal(relation.rows[0].name, null, `${table} was dropped`);
+    }
     assert.equal(await rollbackLastBillingMigration(admin), "0009");
     for (const table of [
       "returns",
@@ -319,6 +341,7 @@ test("migrations: down reverts cleanly and up recreates the schema", async () =>
       "0007",
       "0008",
       "0009",
+      "0010",
     ]);
     for (const table of [...BUSINESS_TABLES, "tax_definitions", "rounding_policies"]) {
       const relation = await admin.query(`select to_regclass('billing.${table}') as name`);
@@ -380,13 +403,14 @@ test("migrations: two concurrent runners apply the migration once", async () => 
       "0007",
       "0008",
       "0009",
+      "0010",
     ]);
     const ledger = await admin.query(
       "select version from billing.schema_migrations order by version",
     );
     assert.deepEqual(
       ledger.rows.map((row) => row.version),
-      ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009"],
+      ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009", "0010"],
     );
   } finally {
     await admin.end();
