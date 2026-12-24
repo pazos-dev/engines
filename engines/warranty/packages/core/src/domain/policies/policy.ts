@@ -152,6 +152,7 @@ export class WarrantyPolicy {
   }
 
   withActive(active: boolean): WarrantyPolicy {
+    // Baja y reactivacion avanzan la version para que la concurrencia optimista detecte carreras.
     return new WarrantyPolicy(
       this.id,
       this.name,
@@ -162,7 +163,7 @@ export class WarrantyPolicy {
       this.coverage,
       this.replacementPolicy,
       PolicyRules.requireActive(active),
-      this.version,
+      this.version + 1,
     );
   }
 

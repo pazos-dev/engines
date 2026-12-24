@@ -17,7 +17,7 @@ export interface PolicyListCriteria {
 /**
  * Puerto de politicas de la empresa del ambito.
  * `update` reemplaza solo si la version actual coincide con `expectedVersion` y conserva la
- * version monotona que trae la entidad; una baja/reactivacion mantiene la misma version.
+ * version monotona que trae la entidad; toda mutacion, incluida baja/reactivacion, avanza la version.
  */
 export interface WarrantyPolicyRepository {
   insert(policy: WarrantyPolicy): Promise<void>;

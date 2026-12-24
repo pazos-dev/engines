@@ -27,8 +27,9 @@ T10.3 agrega las políticas reutilizables y sus asignaciones:
   `startsOn`, `Term`, cobertura con inclusiones/exclusiones, continuidad, estado activo y versión
   monotónica), `WarrantyPolicySnapshot` congelado con `policyId`, `policyVersion`, `schemaVersion`
   propio del snapshot, condiciones completas y `tracking` (`quantity` | `unit`), y
-  `WarrantyPolicyAssignment` general o por tercero. Las revisiones incrementan la versión; la baja
-  y reactivación son lógicas y no pierden versiones ni alteran snapshots existentes. El `tracking`
+  `WarrantyPolicyAssignment` general o por tercero. Las revisiones y la baja/reactivación avanzan la
+  versión de forma monotónica para que la concurrencia optimista no pierda cambios; la baja y la
+  reactivación son lógicas y no alteran snapshots existentes. El `tracking`
   se elige al crear el snapshot (no viaja en la política), porque una misma política puede usarse
   para sujetos por cantidad o por unidad según DW1.
 - Aplicación CQRS: `PolicyCommands` (`createPolicy`, `revisePolicy`, `activatePolicy`,

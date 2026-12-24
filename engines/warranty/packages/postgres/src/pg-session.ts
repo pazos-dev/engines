@@ -6,6 +6,7 @@ import type { Pool, PoolClient } from "pg";
 interface OpenTransaction {
   readonly client: PoolClient;
   readonly scope: CompanyScope;
+  closed: boolean;
 }
 
 /**
@@ -30,6 +31,9 @@ export class PgSession {
     const open = this.#open.getStore();
 
     if (open !== undefined) {
+      if (open.closed) {
+        throw PolicyApplicationError.invalidCommand("unit of work transaction is closed");
+      }
       if (!open.scope.equals(scope)) {
         throw PolicyApplicationError.scopeMismatch();
       }
@@ -37,16 +41,20 @@ export class PgSession {
     }
 
     const client = await this.#pool.connect();
+    const transaction: OpenTransaction = { client, scope, closed: false };
     try {
       await client.query("begin");
       await client.query("select set_config('app.company_id', $1, true)", [scope.companyId]);
-      const result = await this.#open.run({ client, scope }, work);
+      const result = await this.#open.run(transaction, work);
+      transaction.closed = true;
       await client.query("commit");
       return result;
     } catch (error) {
+      transaction.closed = true;
       await client.query("rollback").catch(() => undefined);
       throw error;
     } finally {
+      transaction.closed = true;
       client.release();
     }
   }
@@ -54,7 +62,7 @@ export class PgSession {
   async withCompany<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
     return this.transaction(this.#scope, async () => {
       const open = this.#open.getStore();
-      if (open === undefined) {
+      if (open === undefined || open.closed) {
         throw PolicyApplicationError.invalidCommand("unit of work requires an open transaction");
       }
       return work(open.client);

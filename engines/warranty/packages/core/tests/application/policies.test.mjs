@@ -145,7 +145,7 @@ test("deactivating and reactivating a policy is logical and keeps revisions", as
 
   const inactive = await policies.deactivatePolicy(created.id);
   assert.equal(inactive.active, false);
-  assert.equal(inactive.version, 2);
+  assert.equal(inactive.version, 3);
   assert.equal(inactive.name, "Version 2");
   assert.equal((await queries.getPolicy(created.id)).active, false);
 
@@ -160,7 +160,7 @@ test("deactivating and reactivating a policy is logical and keeps revisions", as
 
   const active = await policies.activatePolicy(created.id);
   assert.equal(active.active, true);
-  assert.equal(active.version, 2);
+  assert.equal(active.version, 4);
   assert.equal(active.name, "Version 2");
   assert.deepEqual(
     (await queries.listPolicies({ activeOnly: true })).map((policy) => policy.id),
@@ -214,7 +214,7 @@ test("policy snapshots stay frozen before and after revisions and baja", async (
   assert.equal(stored.policyVersion, 1);
 
   const second = await policies.createPolicySnapshot({ policyId: created.id, tracking: "unit" });
-  assert.equal(second.policyVersion, 2);
+  assert.equal(second.policyVersion, 3);
   assert.equal(second.schemaVersion, 1);
   assert.equal(second.name, "Changed later");
   assert.equal(second.direction, "received");

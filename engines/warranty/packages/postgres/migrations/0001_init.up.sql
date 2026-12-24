@@ -74,6 +74,9 @@ begin
     raise exception 'policy version must stay monotonic and increase by at most one'
       using errcode = '23514';
   end if;
+  if new.active <> old.active and new.version <= old.version then
+    raise exception 'policy active change requires a version increment' using errcode = '23514';
+  end if;
   return new;
 end;
 $$;

@@ -183,13 +183,13 @@ test("Policy revisions increment version monotonically while lifecycle stays log
 
   const inactive = latest.deactivate();
   assert.equal(inactive.active, false);
-  assert.equal(inactive.version, 3);
+  assert.equal(inactive.version, 4);
   assert.equal(inactive.name, "Gold 24 months");
   assert.equal(Object.isFrozen(inactive), true);
 
   const active = inactive.activate();
   assert.equal(active.active, true);
-  assert.equal(active.version, 3);
+  assert.equal(active.version, 5);
   assert.equal(inactive.active, false);
 
   assert.throws(
@@ -228,7 +228,7 @@ test("Policy snapshots freeze complete conditions and never follow revisions or 
   });
   const inactive = revised.deactivate();
   const later = WarrantyPolicySnapshot.capture(inactive, "quantity");
-  assert.equal(later.policyVersion, 2);
+  assert.equal(later.policyVersion, 3);
   assert.equal(later.schemaVersion, 1);
   assert.equal(later.tracking, "quantity");
 

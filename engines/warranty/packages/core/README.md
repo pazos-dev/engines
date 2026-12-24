@@ -16,8 +16,8 @@ todavía no hay garantías, reclamos, resoluciones, ejecuciones ni persistencia 
   explícitos sin leer el reloj.
 - `PhysicalReference` como snapshot congelado de `{ type, value }` opcionales, `Direction` inmutable
   (`issued` / `received`) con `DirectionRules`, y `CompanyScope` autorizado por el host.
-- Dominio de políticas y asignaciones: `WarrantyPolicy` (campos inmutables, versión monotónica al
-  revisar y baja/reactivación lógica), `PolicyCoverage` (descripción e inclusiones/exclusiones de
+- Dominio de políticas y asignaciones: `WarrantyPolicy` (campos inmutables, versión monotónica en
+  toda mutación, incluida la baja/reactivación lógica), `PolicyCoverage` (descripción e inclusiones/exclusiones de
   texto no vacío, sin decisiones automáticas), `WarrantyPolicySnapshot` (copia congelada con
   `policyId`, `policyVersion`, `schemaVersion` propio, condiciones completas y `tracking`
   `quantity` | `unit`) y `WarrantyPolicyAssignment` (general o por tercero, sin importar Catalog). El

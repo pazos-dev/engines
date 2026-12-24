@@ -6,6 +6,7 @@ import {
   InMemoryWarrantyPolicyStore,
   PolicyApplicationError,
   PolicyCommands,
+  PolicyId,
   PolicyQueries,
   SellableId,
 } from "@pazos-dev/warranty-core";
@@ -396,6 +397,75 @@ test("repository: concurrent revisions let one win and reject the stale version"
         .policyVersion,
       2,
     );
+  });
+});
+
+test("repository: concurrent deactivation and revision reject the stale writer", async () => {
+  await withDatabase(async (_admin, app) => {
+    const scope = new CompanyScope("company-a", "actor-1");
+    const store = new PostgresWarrantyPolicyStore(app, scope);
+    const policies = new PolicyCommands(store, { idGenerator: createIds() });
+    const queries = new PolicyQueries(store);
+    await policies.createPolicy(createPolicyInput({ id: "policy-toggle-race" }));
+
+    const results = await Promise.allSettled([
+      policies.deactivatePolicy("policy-toggle-race", 1),
+      policies.revisePolicy({
+        policyId: "policy-toggle-race",
+        expectedVersion: 1,
+        name: "Winner revision",
+      }),
+    ]);
+
+    const fulfilled = results.filter((result) => result.status === "fulfilled");
+    const rejected = results.filter((result) => result.status === "rejected");
+    assert.equal(fulfilled.length, 1);
+    assert.equal(rejected.length, 1);
+    assert.equal(rejected[0].reason.name, "PolicyVersionConflictError");
+
+    const stored = await queries.getPolicy("policy-toggle-race");
+    assert.equal(stored.version, 2);
+    if (fulfilled[0].value.active === false) {
+      assert.equal(stored.active, false);
+      assert.equal(stored.name, "Standard 12 months");
+    } else {
+      assert.equal(stored.active, true);
+      assert.equal(stored.name, "Winner revision");
+    }
+  });
+});
+
+test("unit of work: a detached branch cannot use the released client after rollback", async () => {
+  await withDatabase(async (_admin, app) => {
+    const scope = new CompanyScope("company-a", "actor-1");
+    const store = new PostgresWarrantyPolicyStore(app, scope);
+    const policies = new PolicyCommands(store, { idGenerator: createIds() });
+    await policies.createPolicy(createPolicyInput({ id: "policy-detached" }));
+
+    let release = () => {};
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    let detached;
+    await assert.rejects(
+      store.run(scope, async () => {
+        detached = (async () => {
+          await gate;
+          return store.policies.findById(PolicyId.from("policy-detached"));
+        })();
+        throw new Error("force rollback");
+      }),
+      /force rollback/,
+    );
+
+    release();
+    await assert.rejects(detached, (error) => {
+      assert.ok(error instanceof PolicyApplicationError);
+      assert.equal(error.name, "InvalidPolicyCommandError");
+      return true;
+    });
+    const surviving = await new PolicyQueries(store).getPolicy("policy-detached");
+    assert.equal(surviving.id, "policy-detached");
   });
 });
 

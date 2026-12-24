@@ -200,15 +200,27 @@ test("constraints: policy versions stay monotonic and snapshots stay immutable",
           return true;
         },
       );
+      await expectSqlError(
+        client,
+        "update warranty.policies set active = false where id = 'policy-1'",
+        [],
+        (error) => {
+          assert.equal(error.code, "23514");
+          assert.match(error.message, /active change/);
+          return true;
+        },
+      );
       await client.query(
         "update warranty.policies set version = 3, active = false where id = 'policy-1'",
       );
-      await client.query("update warranty.policies set active = true where id = 'policy-1'");
+      await client.query(
+        "update warranty.policies set version = 4, active = true where id = 'policy-1'",
+      );
 
       const current = await client.query(
         "select version, active from warranty.policies where id = 'policy-1'",
       );
-      assert.deepEqual(current.rows, [{ version: 3, active: true }]);
+      assert.deepEqual(current.rows, [{ version: 4, active: true }]);
 
       await client.query(SNAPSHOT_INSERT, ["company-a", "policy-1", 3]);
       await expectSqlError(
