@@ -28,6 +28,9 @@ const APPLICATION_TABLES = [
   "warranty.policies",
   "warranty.policy_assignments",
   "warranty.policy_snapshots",
+  "warranty.grants",
+  "warranty.grant_evidence",
+  "warranty.idempotency_keys",
 ];
 
 export function poolFor(url, options = {}) {
