@@ -32,7 +32,7 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` hecho · `[!]` bloqueado.
 ## Próximo paso
 
 - **T5** · Billing — `engines/billing/odd/tasks/billing.md` · Issue [#61](https://github.com/pazos-dev/engines/issues/61) (Fase 3).
-  T6 Inventory completa (T6.1–T6.4, 2026-12-20: `b2adce7` · `44c5336` · `098e23e` · `151987f`). Sigue T5 Billing: depende de T1, T2, T3, T4 y T6 (cumplidos); tiene 7 abiertos para cerrar antes de T5.1.
+  T6 Inventory completa (T6.1–T6.4, 2026-12-20: `b2adce7` · `44c5336` · `098e23e` · `151987f`). Sigue T5 Billing: depende de T1, T2, T3, T4 y T6 (cumplidos); 18 decisiones aprobadas DB11–DB28; plan consolidado en PR #80, pendiente de revisión final antes de T5.1. Resolver abiertos por tarea y aplicar skill pragmatic-engineering.
 
 ## Orden por fases
 
@@ -99,18 +99,24 @@ Plan: `engines/pricing/odd/tasks/pricing.md` · Issue: [#60](https://github.com/
 
 ## T5 · Billing — `engines/billing`
 
-Plan: `engines/billing/odd/tasks/billing.md` · Issue: [#61](https://github.com/pazos-dev/engines/issues/61) · Fase 3 · Specs S1, S5, S6, S8, S9, S10 · depende de:
-T1, T2, T3, T4 y T6 · Abiertos: 7.
+Plan: `engines/billing/odd/tasks/billing.md` · Issue: [#61](https://github.com/pazos-dev/engines/issues/61) · Fase 3 · Specs S1, S5, S6, S8, S9, S10 · depende de: T1, T2, T3, T4 y T6. 18 decisiones DB11–DB28 aprobadas; plan consolidado pendiente de revisión final PR #80. Abiertos A1–A12 por tarea, uso obligatorio de pragmatic-engineering. Sin código iniciado.
 
-- [ ] **T5.1** · `feat(billing): scaffold billing engine packages` — `AGENTS.md`, `README.md`, `packages/core` y `packages/postgres`, tsconfigs, barriles y test de API pública.
-- [ ] **T5.2** · `feat(billing): add document, line and tax domain` — documento, líneas, snapshots, estados borrador/emitido, totales, `TaxDefinition`, política de redondeo congelada, errores y tests de inmutabilidad.
-- [ ] **T5.3** · `feat(billing): add sale numbering and credit/debit notes` — series por tipo y punto de venta, reglas de NC/ND contra saldo, numeración determinista y tests de límites.
-- [ ] **T5.4** · `feat(billing): add sale draft, reservation and issue use cases` — comandos de venta, puerto de reserva/consumo con Inventory, emisión idempotente y outbox de asiento/garantía/entrega; tests de fallo de emisión y replay.
-- [ ] **T5.5** · `feat(billing): add purchase use cases and cost components` — factura de compra con número de proveedor, número interno de recepción, componentes de costo, impuestos de compra y pedido de ingreso a Inventory; tests.
-- [ ] **T5.6** · `feat(billing): add posting jobs and accounting mapping` — jobs de posteo `pendiente/contabilizado/fallido`, mapeo por empresa, claim/replay idempotente, pedido de asiento desde el outbox y tests de reintento sin duplicado.
-- [ ] **T5.7** · `feat(billing): add fiscal port and emission state machine` — interfaz `FiscalPort`, estados `solicitando/emitida/rechazada`, reconciliación por consulta tras timeout y doble de pruebas.
-- [ ] **T5.8** · `feat(billing): persist billing in postgres with rls and locks` — schema `billing`, migraciones, RLS, locks de series, outbox e idempotencia; tests de integración, concurrencia de numeración y paridad.
-- [ ] **T5.9** · `docs(billing): document sales, purchases, posting and fiscal contracts` — README con modelo, puertos, errores, esquema y contratos con host, Inventory, Contabilidad, Warranty y Valuation; verificación final de gates.
+- [ ] **T5.1** · `feat(billing): scaffold packages and pragmatic engineering` · depende de: — · Paquetes core/postgres, AGENTS.md, skill pragmatic-engineering adaptada a Billing, README, exports, compilación y API pública mínima. Verificar AGENTS, estándar, workspace y test de importación.
+- [ ] **T5.2** · `feat(billing): establish tenant transactions and durable commands` · depende de: T5.1 · Puertos de UoW, ámbito empresa/actor, adaptador y migraciones base, RLS, idempotencia y Outbox/Inbox conforme a contratos transversales. Tests reales de rollback, replay, claves en conflicto y pool multitenant.
+- [ ] **T5.3** · `feat(billing): implement exact commercial calculations` · depende de: T5.2 · Líneas tipadas, Money/Decimal, precios/snapshots, descuentos por línea/globales, impuestos inclusivos/exclusivos, monedas y redondeo; configuración de tasas y políticas con su adaptador. Vectores, propiedades y reparto exacto.
+- [ ] **T5.4** · `feat(billing): implement quotes and independent sales` · depende de: T5.3 · Quote y Sale con líneas propias, conversiones y venta directa, estados y confirmación, edición optimista, permisos de precio, persistencia y CQRS. Tests de snapshots, vencimiento y no duplicar conversión.
+- [ ] **T5.5** · `feat(billing): implement independent purchases` · depende de: T5.3, T5.4 · Purchase y PurchaseLine, pedido integrado, precios negociados, desglose de costos, confirmación y consultas; sin entradas físicas automáticas. Tests de compras y estados independientes.
+- [ ] **T5.6** · `feat(billing): implement invoice sources and series` · depende de: T5.4, T5.5 · Invoice y líneas de origen N:M, facturación parcial/consolidada, límites y locks, series locales/externas, unicidad de comprobante de proveedor. Borradores; emisión pública se habilita con obligaciones en T5.7. Tests de numeración concurrente y allocations.
+- [ ] **T5.7** · `feat(billing): issue invoices and payment obligations` · depende de: T5.6 · Emisión/registro inmutable con obligaciones por cobrar/pagar, cuotas, fechas y outbox; interoperabilidad con Treasury por ids opacos. Tests de atomicidad, importes exactos y replay; política de reserva de bienes se integra en T5.8 antes de habilitar venta de mercancía en el host.
+- [ ] **T5.8** · `feat(billing): integrate reservations and deliveries` · depende de: T5.4, T5.7 · StockPort, reservas por demanda, Delivery y entregas parciales, almacén/lote o FIFO, consumo y liberación, venta de mostrador coordinada, protección de repuestos ya consumidos. Tests con contratos reales de Inventory, rollback y concurrencia.
+- [ ] **T5.9** · `feat(billing): implement goods receipts and cost dispatch` · depende de: T5.5, T5.7, T5.8 · GoodsReceipt y recepciones parciales con entrada efectiva, trazabilidad a compras/facturas/lotes; captura y asignación de componentes de costo y hechos para Valuation, sin duplicar valoraciones. Tests de sobrerrecepción, reintentos y reconciliación.
+- [ ] **T5.10** · `feat(billing): implement returns and economic corrections` · depende de: T5.7, T5.8, T5.9 · Return y notas de crédito/débito de venta y compra, vínculos por línea, cantidades/importe acumulados, correcciones de obligaciones y hechos compensatorios. Tests de parcialidad, concurrencia y no producir stock por una nota.
+- [ ] **T5.11** · `feat(billing): integrate durable accounting dispatch` · depende de: T5.7, T5.9, T5.10 · Mapeo por empresa, PostingJob, hechos, errores, reintentos y referencias a asientos; contrato con host/Contabilidad y coordinación con Valuation/Treasury. Tests de balance bajo política definida y reconciliación de respuesta perdida.
+- [ ] **T5.12** · `feat(billing): integrate fiscal authorization and reconciliation` · depende de: T5.6, T5.7, T5.10 · FiscalPort, series externas, estados independientes, evidencia y outbox; fakes funcionales y pruebas de timeout/consulta/replay/rechazo, sin DGI real dentro de Billing.
+- [ ] **T5.13** · `feat(billing): integrate warranty grant requests` · depende de: T5.8, T5.9, T5.10 · Snapshots y hechos de entrega, recepción, servicio y devolución por cobertura; contrato durable con Warranty, sin duplicar garantías por factura parcial. Tests con fakes funcionales y contratos.
+- [ ] **T5.14** · `test(billing): verify end-to-end contracts and concurrency` · depende de: T5.1–T5.13 · Flujos completos de mostrador, entrega diferida, compras, crédito, servicios y fallos; suites PostgreSQL/RLS, migraciones, concurrencia y seguridad. Integraciones aún no disponibles se verifican por contrato y quedan declaradas.
+- [ ] **T5.15** · `perf(billing): add reproducible engine benchmarks` · depende de: T5.14 · Benchmarks core/adapter, latencias, throughput y contención con perfiles y semillas reproducibles; informar entorno, carga y errores sin umbrales inventados.
+- [ ] **T5.16** · `docs(billing): document public contracts and release readiness` · depende de: T5.14, T5.15 · README, ejemplos, contratos, schema, operaciones y errores, runbook de outbox y reconciliación; evidencia de gates, aceptación y checklist final. No declarar integración externa real si solo se probó contrato.
 
 ## T6 · Inventory — integración con facturación y endurecimiento
 

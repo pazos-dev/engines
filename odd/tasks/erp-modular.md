@@ -142,14 +142,8 @@ Estas decisiones rigen este plan. Las `D#` citadas sin prefijo pertenecen a
   de la misma transacción que el hecho. El coordinador reclama trabajos con su tenant, reintenta con
   backoff y cada consumidor es idempotente. La primera implementación del outbox vive en el schema de
   Billing; se extrae a kernel cuando un segundo motor lo necesite.
-- **D5** — Reserva antes de emitir. En el monolito, la reserva confirmada y la emisión de la venta
-  van en la misma unidad de trabajo (adaptadores comparten la transacción del pool, patrón de D17). Si
-  la emisión falla antes del commit, no hay reserva que compensar; la compensación y el TTL de
-  reserva son red de seguridad. Los efectos posteriores van por outbox. Al extraer un motor a
-  servicio, se pasa a lease de reserva + coordinador.
-- **D6** — Factura ≠ entrega. La reserva apunta al documento de demanda (pedido o borrador de venta)
-  para sobrevivir entregas parciales; el consumo se hace en la entrega (remito o mostrador), que
-  puede coincidir con la emisión. Orders/Deliveries viven dentro de Billing cuando se construyan.
+- **D5** — Reserva vinculada a demanda comercial de bienes; al confirmar/entregar se coordina con Inventory según política aprobada. En monolito, operaciones que deban ser atómicas pueden compartir PgSession/UoW; rollback de efectos locales juntos. En despliegue separado, pasos durables, reserva, conciliación y compensaciones explícitas. Facturar no consume stock por sí mismo (DB20/DB26 del plan Billing).
+- **D6** — Factura ≠ entrega ≠ liquidación. Pedido integrado en Sale/Purchase confirmado, Quote independiente; Delivery y GoodsReceipt dentro de Billing para cumplimiento parcial/total; reserva por demanda, consumo en entrega y entrada en recepción. Return físico independiente de notas económicas. Flujos inmediatos pueden coordinarse sin duplicar hechos (DB13/DB20/DB21).
 - **D7** — Pricing: `sellableId` opaco (variante comercial o servicio/variante de servicio); listas
   multi-moneda; `PriceEntry` (`origin: "list" | "manual"`) y `Offer` como entidades separadas, cada
   una con vigencia `[from, to)` sobre instantes UTC y sin solapes —entradas por `(empresa, lista,
@@ -159,31 +153,14 @@ Estas decisiones rigen este plan. Las `D#` citadas sin prefijo pertenecen a
   y en lote con `resolve`/`resolveMany` (lista) y `resolveOffer`/`resolveOffers` (oferta). El host
   resuelve el `sellableId` desde el catálogo; Pricing no conoce al catálogo. Se elimina la herencia
   artículo→variante de `odd/tasks/precios.md`.
-- **D8** — Billing reúne ventas y compras con casos de uso e invariantes separados. La venta numera
-  con serie propia (tipo de comprobante + punto de venta, número asignado al emitir, no reutilizado).
-  La compra no numera con serie propia: registra el comprobante del proveedor (tipo, punto de venta,
-  número, identificación fiscal congelada) más un número interno de recepción. Impuestos, crédito
-  fiscal y percepciones de compra tienen reglas propias.
+- **D8** — Billing es motor comercial modular: Sale y Purchase independientes, Quote separado, Invoice con fuentes N:M, líneas tipadas, precios y condiciones congelados al confirmar, facturación parcial/consolidada, notas y devoluciones en ambas direcciones, obligaciones. Numeración interna/externa y fiscal separable; compra conserva identificación de proveedor. Impuestos y redondeo configurables. Detalle en DB11–DB28 del plan T5.
 - **D9** — Costo vs valoración: Billing captura el costo de compra y sus componentes (flete,
   seguros, impuestos no recuperables, percepciones); Valuation es dueño de la valoración de
   existencias, el costo de ventas y los métodos (FIFO, promedio ponderado). Inventario sigue sin
   dinero. Esta decisión supera parcialmente al D9 existente en su parte de valuación.
-- **D10** — Contabilización con dos estados independientes: comercial (emitida, inmutable) y
-  contable (`pendiente → contabilizado | fallido`). Al emitir se encola un pedido de asiento con
-  fecha contable, moneda y cotización congeladas, líneas por rol contable e impuestos; el host lo
-  postea en Contabilidad con `createEntryDraft` + `postEntry` (clave de idempotencia = documento) y
-  guarda el `entryId` en Billing. El mapeo por empresa `rol contable → ledger/journal/cuenta` vive
-  en Billing. Las notas de crédito y débito encolan pedido compensatorio. Contabilidad no cambia su contrato ni
-  conoce documentos comerciales.
-- **D11** — Adaptador fiscal como puerto del host inyectado en Billing. La emisión incluye estado de
-  solicitud al organismo (`borrador → solicitando → emitida | rechazada`), número y CAE pueden venir
-  del organismo según país, y un timeout se reconcilia consultando (nunca se asume fallo). País y
-  régimen fiscal del primer adaptador se deciden antes de la fase 3.
-- **D12** — Warranty: `WarrantyPolicy` (término, cobertura, disparador de inicio: factura, entrega o
-  activación), `WarrantyGrant` (garantía otorgada: snapshot de política, `partyId`, documento y línea
-  de origen opacos, `startsAt`/`endsAt`, override con razón), `WarrantyClaim` y `WarrantyResolution`
-  (con `WorkOrder` opaco). La venta congela el snapshot de política y encola la garantía otorgada por
-  outbox; `startsAt` no es necesariamente la fecha de factura.
+- **D10** — Contabilización desacoplada mediante hechos y Outbox transaccional, PostingJob y estado contable independiente. Roles configurables por empresa; host resuelve mapeo y período e invoca Contabilidad; idempotencia por empresa/hecho, reconciliación, reintentos y correcciones compensatorias. No presumir un asiento por documento ni reconocimiento automático al facturar; mapear con Valuation/Treasury sin duplicar hechos (DB24).
+- **D11** — FiscalPort genérico en Billing, adaptadores externos por país; numeración interna/externa; estados fiscales independientes y conciliación por identidad estable ante timeout. Uruguay es el primer adaptador previsto; requisitos concretos y validez jurídica se verifican durante T12/host (DB25).
+- **D12** — Warranty: WarrantyPolicy, WarrantyGrant, WarrantyClaim y WarrantyResolution bajo autoridad de Warranty. Billing congela snapshots acordados, conserva referencias por línea/cantidad/unidad para clientes y proveedores y comunica hechos efectivos (entrega, recepción o servicio) de forma durable, según política; la factura no activa necesariamente garantía. Warranty determina vigencia/cobertura; host coordina resoluciones explícitas (DB23).
 - **D13** — Treasury es dueño de la liquidación: cobros, pagos, cajas, cuentas bancarias, anticipos,
   imputaciones y conciliación. Billing es dueño de las obligaciones (comprobantes, notas, cuotas y
   vencimientos). El saldo es una vista derivada (proyección o vista SQL del host), nunca una verdad
@@ -228,9 +205,7 @@ superficie, en qué orden y con qué commit de arranque.
 - **T4** · S4 · worker · `feat(pricing): add sellable price engine` — Motor `pricing` por
   `sellableId`, listas, moneda, vigencia sin solapes, append-only, resolución determinista y
   `resolveMany`; plan nuevo y `odd/tasks/precios.md` marcado superado.
-- **T5** · S1, S5, S6, S8, S10 · worker · `feat(billing): add sales and purchases engine` — Motor
-  `billing`: documentos, numeración, impuestos, ventas, compras, contabilización en outbox, puerto
-  fiscal, esquema postgres; sub-briefs en la sección de T5.
+- **T5** · S1, S5, S6, S8, S9, S10 · worker · `feat(billing): add modular commercial engine` — presupuestos, ventas, compras, facturación N:M, fulfillment, devoluciones/notas, obligaciones; integración persistente fiscal/contable/Warranty, PostgreSQL multiempresa. Plan consolidado DB11–DB28; T5.1–T5.16 por funcionalidades, skill pragmatic-engineering obligatoria.
 - **T6** · S6 · worker · `fix(inventory): harden rls, reservations and shared transaction` — Sobre
   `engines/inventory`: RLS `FORCE`/`WITH CHECK`, migraciones, barrido de reservas vencidas, reserva
   ligada a referencia, consumo idempotente y transacción compartida.
@@ -462,56 +437,14 @@ abiertos y log). El plan maestro es el índice de arquitectura y reparto de supe
 ### T5 · Billing — `engines/billing`
 
 - **Fase**: 3 · **Specs**: S1, S5, S6, S8, S9, S10 · **Depende de**: T1, T2, T3, T4, T6.
-- **Superficie de edición**: `engines/billing/**`.
-- **Objetivo**: motor de facturación con paquetes `@pazos-dev/billing-core` y
-  `@pazos-dev/billing-postgres`, cubriendo ventas, compras, impuestos, numeración, contabilización
-  en outbox y puerto fiscal. Sin imports de otros motores: todo por ids opacos, snapshots y puertos
-  que el host inyecta.
-- **Sub-briefs internos** (se detallan en la sesión de diseño del motor):
-  - **Documentos**: comprobante con líneas, partes (cliente/proveedor con snapshot fiscal), moneda y
-    cotización congeladas, descuentos, impuestos y totales; borrador editable → emitido inmutable;
-    notas de crédito/débito que referencian la factura y no exceden su saldo; series por tipo de
-    comprobante y punto de venta con lock en transacción; número no reutilizado. Compra: número del
-    proveedor + número interno de recepción.
-  - **Impuestos**: definiciones por empresa (código, alícuota `Decimal`, base), cálculo por línea
-    determinista, política de redondeo configurable por tipo de comprobante y congelada al emitir;
-    sin declaraciones.
-  - **Ventas**: borrador con snapshots resueltos por el host (Party, sellable de Catálogo, precio
-    de Pricing, política de Warranty); reserva de stock antes de emitir en la misma unidad de
-    trabajo vía puerto de Inventory; al emitir confirma reserva, asigna número/CAE, congela y
-    encola outbox (pedido de asiento, garantía otorgada, consumo/entrega cuando corresponda); si la
-    emisión falla se libera la reserva.
-  - **Compras**: registro de comprobante de proveedor, componentes de costo (flete, seguros,
-    impuestos no recuperables, percepciones), impuestos de compra, número interno de recepción,
-    pedido de ingreso a Inventory por outbox y dato de costo para Valuation; sin reserva ni garantía
-    de venta.
-  - **Contabilización**: `PostingJob` con estado `pendiente | contabilizado | fallido`, intentos y
-    error, líneas por rol contable, fecha contable, moneda y cotización congeladas; mapeo por
-    empresa `rol contable → ledger/journal/cuenta`; se encola en el outbox en la misma transacción
-    de emisión; el host lo postea con `Accounting.createEntryDraft` + `postEntry` usando el id del
-    documento como idempotencia y devuelve el `entryId`; reintentar no duplica asiento; NC/ND
-    generan pedido compensatorio.
-  - **Puerto fiscal**: interfaz `FiscalPort` inyectada por el host con solicitud de emisión y
-    consulta por clave/número; máquina de estados de emisión con `solicitando`, `emitida`,
-    `rechazada`; timeout se reconcilia consultando antes de reintentar; el adaptador concreto del
-    país queda para T12/implementación cuando se decida país y régimen.
-  - **Outbox**: tabla en schema `billing` escrita en la transacción del hecho; el host la reclama
-    con tenant.
-- **Invariantes**: emitido es inmutable; NC/ND no exceden saldo; numeración única y no reutilizada
-  aun con concurrencia; totales = líneas + impuestos con aritmética del kernel; la cotización y la
-  política de redondeo quedan congeladas en el documento; estados comercial y contable
-  independientes; toda operación con clave de idempotencia `(empresa, operación, clave)`.
-- **Fuera de alcance**: catálogo, stock físico, cuentas contables (solo referencias al mapeo),
-  tesorería, garantías como entidad (solo encola el hecho), PDF/documentos (servicio transversal),
-  planes SaaS.
-- **Adaptador Postgres**: schema `billing` con migraciones, RLS, constraints de series/unicidad,
-  tablas de outbox e idempotencia; tests de concurrencia de numeración y de reserva/emisión.
-- **Verificación**: tests de dominio (totales, redondeo, NC/ND, inmutabilidad), emisión idempotente,
-  numeración bajo contención, posteo con replay sin duplicado, fallo de emisión libera reserva,
-  timeout fiscal reconcilia; RLS y gates completos.
-- **Detalle pendiente**: país/régimen fiscal; tipos de comprobante y puntos de venta; política de
-  redondeo por comprobante; cuotas/vencimientos; catálogo de roles contables y mapeo; condición
-  frente al IVA por país.
+- **Superficie**: `engines/billing/**`; plan y tablero sincronizados.
+- **Plan normativo**: [Billing](../../engines/billing/odd/tasks/billing.md), 18 decisiones aprobadas DB11–DB28, detalle de contratos/abiertos/invariantes/aceptación y tareas T5.1–T5.16. Pendiente revisión final de la PR #80; no se inicia código.
+- **Objetivo**: motor comercial modular con `@pazos-dev/billing-core` y `@pazos-dev/billing-postgres`, módulos sales, purchases, invoicing, fulfillment y obligations; CQRS, Money/Decimal, ids opacos y snapshots. Host coordina sin imports de motores.
+- **Alcance**: Quote independiente, Sale/Purchase independientes con pedido integrado, facturación parcial/consolidada por origen, líneas tipadas, descuentos/precios flexibles, impuestos configurables, multimoneda por documento, estados independientes, reservas/entregas/recepciones y lotes/FIFO por Inventory, devoluciones y notas independientes de venta y compra, obligaciones/cuotas, numeración y FiscalPort, integraciones durables con Warranty/Contabilidad/Valuation/Treasury.
+- **Persistencia**: schema billing, company_id obligatorio, relaciones compuestas, RLS forzado, UoW, revisión optimista, locks puntuales, idempotencia, outbox/inbox, migraciones progresivas. Core neutral a framework y país; Uruguay primer adaptador fiscal previsto en T12/host.
+- **Fuera de alcance**: stock, listas de precios, maestros, liquidación, valoración, cuentas/asientos reales, reclamaciones, adaptador fiscal concreto, documentos PDF y SaaS son responsabilidades externas.
+- **Estrategia**: desarrollo incremental por funcionalidad de punta a punta; skill `pragmatic-engineering` obligatoria, TDD, PostgreSQL real, tests de concurrencia/aislamiento, benchmarks reproducibles, un commit verificado por tarea. No se marcan implementaciones hechas por aprobar el plan.
+- **Abiertos**: los detalles A1–A12 del plan T5 se resuelven antes de su tarea afectada. DB1–DB10 del borrador fueron sustituidas/precisadas por las 18 decisiones, sin aprobar automáticamente detalles normativos o de DDL.
 
 ### T6 · Inventory — endurecimiento e integración
 
@@ -689,9 +622,11 @@ El monorepo entrega motores; el host (aplicación) es quien compone y debe imple
 
 1. **Resolución de tenant**: sesión autenticada de Identity → `CompanyScope` → adapters; nunca desde
    un parámetro confiable del frontend.
-2. **Coordinador de venta**: resolver snapshots (Catálogo, Party, Pricing, Warranty) → borrador de
-   Billing → reserva en Inventory → emisión en Billing en la misma unidad de trabajo → outbox para
-   asiento, garantía y consumo/entrega; reintentos idempotentes.
+2. **Coordinador comercial**: resolver snapshots (Catálogo, Party, Pricing, Warranty) → comandos de
+   Billing (Quote/Sale/Purchase; facturación parcial o consolidada; Delivery/GoodsReceipt/Return y
+   obligaciones) → coordinar Inventory (reserva/consumo/entrada y lotes), Treasury, Warranty y
+   Contabilidad por hechos durables del outbox; en monolito puede compartir la UoW; reintentos
+   idempotentes y reconciliación por identidad estable (DB20–DB26).
 3. **Worker de contabilización**: tomar pedidos del outbox de Billing, postear en Contabilidad con
    `createEntryDraft` + `postEntry`, devolver `entryId` y marcar estado.
 4. **Inyección del adaptador fiscal** en Billing y reconciliación de solicitudes pendientes.
@@ -700,13 +635,11 @@ El monorepo entrega motores; el host (aplicación) es quien compone y debe imple
 
 ## Abiertos antes de fase 3 (decisiones del dueño)
 
-- País y régimen fiscal del primer adaptador (bloquea la emisión real; no la máquina de estados de
-  Billing ni los tests con doble).
-- Política de redondeo por tipo de comprobante y momento (por línea, por alícuota, por total).
+- Billing (T5): 18 decisiones DB11–DB28 aprobadas; el plan consolidado de
+  `engines/billing/odd/tasks/billing.md` mantiene los detalles A1–A12 a cerrar con el dueño antes de
+  cada tarea afectada.
 - Método de valoración inicial y su alcance (empresa, depósito o lote); stock negativo.
 - Moneda de lista o por entrada; tratamiento de múltiples monedas en listas y pagos.
-- Identificaciones fiscales y tipos de comprobante del primer país.
-- Catálogo de roles contables y mapeo por empresa.
 - Si la plataforma SaaS queda como módulo del host o como motor `platform` aparte.
 - Catálogo inicial de planes y features.
 
