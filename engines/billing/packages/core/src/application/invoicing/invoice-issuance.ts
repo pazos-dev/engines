@@ -13,6 +13,7 @@ import { isIsoDate, utcDateOf } from "../../domain/shared/rules/iso-date.js";
 import { canonicalJson, sha256Hex } from "../shared/idempotency/fingerprint.js";
 import { IdempotencyError } from "../shared/index.js";
 import { buildPostingRequestedMessage } from "../integration/index.js";
+import { registerFiscalOperation, type FiscalSeriesInfo } from "../fiscal/index.js";
 import type { OutboxMessageRequest } from "../shared/outbox/index.js";
 import { consumeSourceCapacity } from "./invoice-draft-builder.js";
 import { toInvoiceDto } from "./mappers.js";
@@ -69,8 +70,12 @@ export async function issueInvoice(
     current.totals.total,
     options.paymentPlan,
   );
-  const number = await resolveInvoiceNumber(context, current);
-  const issued = current.issue({ number, issuedAt, accountingDate });
+  const resolved = await resolveInvoiceSeries(context, current);
+  const issued = current.issue({
+    number: resolved.number,
+    issuedAt,
+    accountingDate,
+  });
 
   const outcome = await context.invoiceWriter.issue(issued);
   if (outcome === "notFound") {
@@ -100,6 +105,14 @@ export async function issueInvoice(
     throw IntegrationError.jobAlreadyExists(postingJob.factId);
   }
   await context.outbox.enqueue(buildPostingRequestedMessage(postingJob));
+  await registerFiscalOperation(
+    {
+      settings: context.fiscalSettings,
+      operations: context.fiscalOperations,
+      outbox: context.outbox,
+    },
+    { kind: "invoice", document: issued, series: resolved.series },
+  );
 
   const done = await context.idempotency.complete({
     ...parts,
@@ -113,11 +126,16 @@ export async function issueInvoice(
   return toInvoiceDto(issued);
 }
 
-async function resolveInvoiceNumber(
+async function resolveInvoiceSeries(
   context: InvoiceIssuanceContext,
   invoice: Invoice,
-): Promise<number | null> {
-  if (invoice.seriesId === null) return null;
+): Promise<{ readonly number: number | null; readonly series: FiscalSeriesInfo }> {
+  if (invoice.seriesId === null) {
+    return {
+      number: null,
+      series: { seriesId: null, seriesCode: null, numbering: null },
+    };
+  }
   const series = await context.series.findById(invoice.seriesId);
   if (series === null) {
     throw DocumentSeriesError.notFound(invoice.seriesId);
@@ -126,8 +144,13 @@ async function resolveInvoiceNumber(
   if (series.documentType !== expected) {
     throw DocumentSeriesError.typeMismatch(series.id, expected, series.documentType);
   }
-  if (series.numbering === "external") return null;
-  return context.numbering.assignNextNumber(series.id);
+  const info: FiscalSeriesInfo = {
+    seriesId: series.id,
+    seriesCode: series.seriesCode,
+    numbering: series.numbering,
+  };
+  if (series.numbering === "external") return { number: null, series: info };
+  return { number: await context.numbering.assignNextNumber(series.id), series: info };
 }
 
 function resolveAccountingDate(value: string | undefined, issuedAt: Date): string {

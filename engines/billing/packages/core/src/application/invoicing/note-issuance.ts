@@ -11,6 +11,7 @@ import {
 import { utcDateOf } from "../../domain/shared/rules/iso-date.js";
 import { canonicalJson, sha256Hex } from "../shared/idempotency/fingerprint.js";
 import { buildPostingRequestedMessage } from "../integration/index.js";
+import { registerFiscalOperation } from "../fiscal/index.js";
 import { IdempotencyError } from "../shared/index.js";
 import type { IssueNoteDto, NoteDto } from "./dto.js";
 import { toNoteDto } from "./note-mappers.js";
@@ -24,7 +25,7 @@ import {
   requireIsoDate,
   requireText,
   resolveLines,
-  resolveNoteNumber,
+  resolveNoteSeries,
   resolveReturnId,
   storedNoteId,
 } from "./note-resolution.js";
@@ -95,7 +96,8 @@ export async function issueNote(
   const dueDate =
     dto.dueDate === undefined ? accountingDate : requireIsoDate(dto.dueDate, "dueDate");
   const seriesId = normalizeSeriesId(dto.seriesId);
-  const number = await resolveNoteNumber(context, invoice, kind, seriesId);
+  const resolvedSeries = await resolveNoteSeries(context, invoice, kind, seriesId);
+  const number = resolvedSeries.number;
   const props = {
     id,
     direction: invoice.direction,
@@ -159,6 +161,14 @@ export async function issueNote(
     throw IntegrationError.jobAlreadyExists(postingJob.factId);
   }
   await context.outbox.enqueue(buildPostingRequestedMessage(postingJob));
+  await registerFiscalOperation(
+    {
+      settings: context.fiscalSettings,
+      operations: context.fiscalOperations,
+      outbox: context.outbox,
+    },
+    { kind: "note", document: note, series: resolvedSeries.series },
+  );
   const done = await context.idempotency.complete({
     ...parts,
     claimId: claim.claimId,

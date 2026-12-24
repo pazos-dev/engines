@@ -28,6 +28,7 @@ export {
   type UnitOfWork,
 } from "./shared/index.js";
 export * from "./fulfillment/index.js";
+export * from "./fiscal/index.js";
 export * from "./invoicing/index.js";
 export * from "./integration/index.js";
 export * from "./obligations/index.js";

@@ -37,6 +37,7 @@ export function createNoteEnvironment() {
     notes: notes.snapshot(),
     returns: returns.snapshot(),
     invoiceIdempotency: invoiceIdempotency.snapshot(),
+    invoicing: invoicing.snapshot(),
   });
   const restore = (saved) => {
     sales.restore(saved.sales);
@@ -44,6 +45,7 @@ export function createNoteEnvironment() {
     notes.restore(saved.notes);
     returns.restore(saved.returns);
     invoiceIdempotency.restore(saved.invoiceIdempotency);
+    invoicing.restore(saved.invoicing);
   };
   const transaction = async (work) => {
     const saved = snapshot();
@@ -67,6 +69,8 @@ export function createNoteEnvironment() {
     clock,
     returns: returns.reader,
     postingJobs: invoicing.postingJobWriter,
+    fiscalSettings: invoicing.fiscalSettingReader,
+    fiscalOperations: invoicing.fiscalOperationWriter,
   };
   return {
     sales,

@@ -1,5 +1,6 @@
 import { DocumentSeriesError, SourceLineUsage } from "../../dist/index.js";
 import { createFakePosting } from "./integration-fakes.mjs";
+import { createFakeFiscal } from "./fiscal-fakes.mjs";
 
 function keyOf(ref) {
   return `${ref.sourceType}\u0000${ref.sourceId}\u0000${ref.sourceLineId}`;
@@ -23,6 +24,7 @@ export function createFakeInvoicing() {
   const obligations = new Map();
   const outbox = [];
   const posting = createFakePosting();
+  const fiscal = createFakeFiscal();
   const stats = {
     invoiceInserts: 0,
     invoiceIssues: 0,
@@ -211,6 +213,7 @@ export function createFakeInvoicing() {
     obligations: new Map(obligations),
     outbox: outbox.map((entry) => ({ ...entry })),
     posting: posting.snapshot(),
+    fiscal: fiscal.snapshot(),
     stats: { ...stats },
   });
   const restore = (saved) => {
@@ -227,6 +230,7 @@ export function createFakeInvoicing() {
     outbox.length = 0;
     outbox.push(...saved.outbox);
     posting.restore(saved.posting);
+    fiscal.restore(saved.fiscal);
     Object.assign(stats, saved.stats);
   };
 
@@ -252,6 +256,11 @@ export function createFakeInvoicing() {
     postingJobWriter: posting.postingJobWriter,
     accountingMappingReader: posting.accountingMappingReader,
     accountingMappingWriter: posting.accountingMappingWriter,
+    fiscalSettingReader: fiscal.fiscalSettingReader,
+    fiscalSettingWriter: fiscal.fiscalSettingWriter,
+    fiscalOperationReader: fiscal.fiscalOperationReader,
+    fiscalOperationWriter: fiscal.fiscalOperationWriter,
+    fiscal,
     snapshot,
     restore,
   };

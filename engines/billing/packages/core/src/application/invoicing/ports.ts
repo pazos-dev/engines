@@ -17,6 +17,7 @@ import type {
   TaxDefinition,
 } from "../../domain/index.js";
 import type { ReturnReader } from "../fulfillment/index.js";
+import type { FiscalOperationWriter, FiscalSettingReader } from "../fiscal/index.js";
 import type { PostingJobWriter } from "../integration/index.js";
 import type { ObligationWriter } from "../obligations/index.js";
 import type { PurchaseReader } from "../purchases/index.js";
@@ -82,6 +83,8 @@ export interface InvoiceIssuanceContext {
   readonly idempotency: IdempotencyStore;
   readonly outbox: OutboxStore;
   readonly postingJobs: PostingJobWriter;
+  readonly fiscalSettings: FiscalSettingReader;
+  readonly fiscalOperations: FiscalOperationWriter;
   readonly clock: Clock;
 }
 
@@ -137,6 +140,8 @@ export interface NoteIssuanceContext {
   readonly clock: Clock;
   readonly returns: ReturnReader;
   readonly postingJobs: PostingJobWriter;
+  readonly fiscalSettings: FiscalSettingReader;
+  readonly fiscalOperations: FiscalOperationWriter;
 }
 
 export type DocumentSeriesInsertion =

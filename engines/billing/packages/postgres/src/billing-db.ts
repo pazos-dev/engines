@@ -6,6 +6,11 @@ import type {
   DocumentSeriesNumberingStore,
   DocumentSeriesReader,
   DocumentSeriesWriter,
+  FiscalDocumentNumberStore,
+  FiscalOperationReader,
+  FiscalOperationWriter,
+  FiscalSettingReader,
+  FiscalSettingWriter,
   GoodsReceiptReader,
   GoodsReceiptWriter,
   CreditAccumulatorStore,
@@ -36,6 +41,7 @@ import { Pool } from "pg";
 import type { PoolConfig } from "pg";
 
 import { PgRoundingPolicyStore, PgTaxDefinitionStore } from "./configuration/index.js";
+import { PgFiscalDocumentStore, PgFiscalSettingStore, PgFiscalStore } from "./fiscal/index.js";
 import { PgDeliveryStore, PgGoodsReceiptStore, PgReturnStore } from "./fulfillment/index.js";
 import { PgIdempotencyStore } from "./idempotency/index.js";
 import { PgInboxStore } from "./inbox/index.js";
@@ -96,6 +102,11 @@ export class BillingDb {
   readonly postingJobWriter: PostingJobWriter;
   readonly accountingMappingReader: AccountingMappingReader;
   readonly accountingMappingWriter: AccountingMappingWriter;
+  readonly fiscalOperationReader: FiscalOperationReader;
+  readonly fiscalOperationWriter: FiscalOperationWriter;
+  readonly fiscalSettingReader: FiscalSettingReader;
+  readonly fiscalSettingWriter: FiscalSettingWriter;
+  readonly fiscalDocumentNumbers: FiscalDocumentNumberStore;
   #owned: Pool | null;
 
   private constructor(session: PgSession, owned: Pool | null) {
@@ -120,6 +131,9 @@ export class BillingDb {
     const creditAccumulator = new PgCreditAccumulatorStore(session);
     const postingJobs = new PgPostingJobStore(session);
     const accountingMappings = new PgAccountingMappingStore(session);
+    const fiscal = new PgFiscalStore(session);
+    const fiscalSettings = new PgFiscalSettingStore(session);
+    const fiscalDocuments = new PgFiscalDocumentStore(session);
     this.quoteReader = quotes;
     this.quoteWriter = quotes;
     this.saleReader = sales;
@@ -147,6 +161,11 @@ export class BillingDb {
     this.postingJobWriter = postingJobs;
     this.accountingMappingReader = accountingMappings;
     this.accountingMappingWriter = accountingMappings;
+    this.fiscalOperationReader = fiscal;
+    this.fiscalOperationWriter = fiscal;
+    this.fiscalSettingReader = fiscalSettings;
+    this.fiscalSettingWriter = fiscalSettings;
+    this.fiscalDocumentNumbers = fiscalDocuments;
     this.#owned = owned;
 
     Object.freeze(this);
