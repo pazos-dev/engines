@@ -15,7 +15,7 @@ create table warranty.grants (
   quantity text not null,
   physical_references jsonb not null default '[]'::jsonb,
   counterparty_id text not null,
-  snapshot jsonb not null check (jsonb_typeof(snapshot) = 'object'),
+  snapshot jsonb not null,
   origin text not null check (origin in ('billing', 'manual', 'replacement', 'import')),
   starts_on text not null check (starts_on in ('invoice', 'delivery', 'activation', 'manual')),
   recorded_at timestamptz not null,
@@ -79,7 +79,7 @@ create unique index grants_source_fact_key
     coalesce(source_unit_id, '')
   )
   where producer is not null;
-create index grants_sellable_idx on warranty.grants (company_id, subject_kind, sellable_id, id);
+create index grants_sellable_idx on warranty.grants (company_id, sellable_id, subject_kind, id);
 create index grants_unit_idx
   on warranty.grants (company_id, unit_id, id) where unit_id is not null;
 create index grants_counterparty_idx on warranty.grants (company_id, counterparty_id, id);
@@ -183,6 +183,11 @@ begin
      or new.source_unit_id is distinct from old.source_unit_id
      or new.actor_id is distinct from old.actor_id
      or new.reason is distinct from old.reason
+     or new.occurred_at is distinct from old.occurred_at
+     or new.starts_at is distinct from old.starts_at
+     or new.ends_at is distinct from old.ends_at
+     or new.historical_state is distinct from old.historical_state
+     or new.historical_fact_verified is distinct from old.historical_fact_verified
   then
     raise exception 'grant immutable fields cannot change' using errcode = '55000';
   end if;

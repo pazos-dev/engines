@@ -358,6 +358,25 @@ test("grant constraints: evidence history, cross-company FKs, idempotency and im
           return true;
         },
       );
+      for (const assignment of [
+        "occurred_at = now()",
+        "starts_at = now()",
+        "ends_at = now()",
+        "historical_state = 'annulled'",
+        "historical_fact_verified = true",
+      ]) {
+        await expectSqlError(
+          client,
+          `update warranty.grants set ${assignment} where id = 'grant-a'`,
+          [],
+          (error) => {
+            assert.equal(error.code, "55000");
+            assert.match(error.message, /immutable/);
+            return true;
+          },
+          assignment,
+        );
+      }
       await expectSqlError(
         client,
         "delete from warranty.grants where id = 'grant-a'",
