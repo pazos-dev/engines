@@ -24,7 +24,7 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
 
     assert.deepEqual(
       (await runWarrantyMigrations(admin, { appliedBy: "migration-test" })).applied,
-      ["0001", "0002"],
+      ["0001", "0002", "0003"],
     );
     assert.deepEqual(
       (await runWarrantyMigrations(admin, { appliedBy: "migration-test" })).applied,
@@ -34,7 +34,7 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
     const ledger = await admin.query(
       "select version, name, checksum, applied_by from warranty.schema_migrations order by version",
     );
-    assert.equal(ledger.rows.length, 2);
+    assert.equal(ledger.rows.length, 3);
     assert.equal(ledger.rows[0].version, "0001");
     assert.equal(ledger.rows[0].name, "init");
     assert.match(ledger.rows[0].checksum, /^[0-9a-f]{64}$/);
@@ -43,6 +43,10 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
     assert.equal(ledger.rows[1].name, "grants");
     assert.match(ledger.rows[1].checksum, /^[0-9a-f]{64}$/);
     assert.equal(ledger.rows[1].applied_by, "migration-test");
+    assert.equal(ledger.rows[2].version, "0003");
+    assert.equal(ledger.rows[2].name, "grants_hardening");
+    assert.match(ledger.rows[2].checksum, /^[0-9a-f]{64}$/);
+    assert.equal(ledger.rows[2].applied_by, "migration-test");
 
     const tables = await admin.query(
       `select table_name from information_schema.tables
@@ -156,6 +160,7 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
       [
         ["0001", "init", true],
         ["0002", "grants", true],
+        ["0003", "grants_hardening", true],
       ],
     );
   } finally {
@@ -170,6 +175,11 @@ test("migrations: down reverts the schema objects safely and up recreates them",
     assert.equal(await rollbackLastWarrantyMigration(admin), null);
 
     await runWarrantyMigrations(admin);
+    assert.equal(await rollbackLastWarrantyMigration(admin), "0003");
+    for (const table of ["grants", "grant_evidence", "idempotency_keys"]) {
+      const found = await admin.query(`select to_regclass('warranty.${table}') as name`);
+      assert.equal(found.rows[0].name, `warranty.${table}`, `${table} kept by 0003 down`);
+    }
     assert.equal(await rollbackLastWarrantyMigration(admin), "0002");
     for (const table of ["grants", "grant_evidence", "idempotency_keys"]) {
       const found = await admin.query(`select to_regclass('warranty.${table}') as name`);
@@ -192,11 +202,16 @@ test("migrations: down reverts the schema objects safely and up recreates them",
     assert.equal(ledger.rows[0].count, 0);
     assert.equal(await rollbackLastWarrantyMigration(admin), null);
 
-    assert.deepEqual((await runWarrantyMigrations(admin)).applied, ["0001", "0002"]);
+    assert.deepEqual((await runWarrantyMigrations(admin)).applied, ["0001", "0002", "0003"]);
     const recreated = await admin.query("select to_regclass('warranty.policies') as name");
     assert.equal(recreated.rows[0].name, "warranty.policies");
     const recreatedGrants = await admin.query("select to_regclass('warranty.grants') as name");
     assert.equal(recreatedGrants.rows[0].name, "warranty.grants");
+    const triggerDefinition = await admin.query(
+      "select pg_get_functiondef('warranty.reject_grant_mutation()'::regprocedure) as definition",
+    );
+    assert.match(triggerDefinition.rows[0].definition, /historical_state/);
+    assert.match(triggerDefinition.rows[0].definition, /occurred_at/);
   } finally {
     await admin.end();
   }
@@ -210,13 +225,17 @@ test("migrations: two concurrent runners apply each migration once", async () =>
       runWarrantyMigrations(admin, { appliedBy: "left" }),
       runWarrantyMigrations(admin, { appliedBy: "right" }),
     ]);
-    assert.deepEqual(results.flatMap((result) => result.applied).toSorted(), ["0001", "0002"]);
+    assert.deepEqual(results.flatMap((result) => result.applied).toSorted(), [
+      "0001",
+      "0002",
+      "0003",
+    ]);
     const ledger = await admin.query(
       "select version from warranty.schema_migrations order by version",
     );
     assert.deepEqual(
       ledger.rows.map((row) => row.version),
-      ["0001", "0002"],
+      ["0001", "0002", "0003"],
     );
   } finally {
     await admin.end();
