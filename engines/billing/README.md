@@ -78,10 +78,11 @@ const calculation = CommercialCalculation.calculate({
 });
 ```
 
-Persistencia con contexto de empresa y migraciones:
+Persistencia con contexto de empresa y migraciones: la clase de invocación `Billing` se instancia
+una vez con `BillingDb` y los puertos del host (`StockPort`, `FiscalPort`, reloj y ámbito):
 
 ```ts
-import { CompanyScope } from "@pazos-dev/billing-core";
+import { Billing, CompanyScope } from "@pazos-dev/billing-core";
 import { BillingDb, runBillingMigrations } from "@pazos-dev/billing-postgres";
 import { Pool } from "pg";
 
@@ -89,19 +90,30 @@ const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 await runBillingMigrations(pool);
 const db = BillingDb.connect(process.env.DATABASE_URL!);
 
-const scope = CompanyScope.from({ companyId: "company-a", actorId: "user-1" });
-await db.unitOfWork.run(scope, async () => {
-  // db.saleReader, db.saleWriter, db.invoiceReader, db.outbox, db.inbox,
-  // db.idempotency, etc. operan con app.company_id fijado en esta transacción.
+const billing = new Billing(db, {
+  scope: CompanyScope.from({ companyId: "company-a", actorId: "user-1" }),
+  clock: { now: () => new Date() },
+  stock, // StockPort implementado por el host sobre la misma sesión/UoW
+  fiscal, // FiscalPort implementado por el host/DGI/CFE
 });
+
+await billing.registerSeries({
+  id: "series-1",
+  documentType: "sale-invoice",
+  seriesCode: "A",
+  numbering: "internal",
+});
+const invoice = await billing.issueInvoice("inv-1", { idempotencyKey: "issue-1" });
+const page = await billing.listInvoices({ limit: 50 });
 await db.close();
 await pool.end();
 ```
 
-Los comandos son métodos estáticos explícitos (`SaleCommands.confirm`, `InvoiceCommands.issueInvoice`,
-`FulfillmentCommands.registerDelivery`, `NoteCommands.issueCreditNote`,
-`IntegrationCommands.retryPosting`, `FiscalCommands.processFiscalOperation`, etc.); las consultas
-usan paginación keyset. El detalle de contratos, errores y runbooks está en
+`Billing` es la clase de invocación única del motor: expone las operaciones públicas (comandos y
+consultas) como métodos y cada método abre su unidad de trabajo con el `CompanyScope` fijado
+(una transacción anidada con el mismo ámbito se une a la del host). `BillingDb.billing(options)`
+construye la misma instancia. Las clases estáticas `*Commands`/`*Queries` siguen disponibles como
+superficie interna/avanzada; el detalle de métodos, contratos, errores y runbooks está en
 [`docs/operaciones.md`](docs/operaciones.md).
 
 ## Arquitectura y módulos

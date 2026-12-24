@@ -11,6 +11,8 @@ idempotencia, outbox, inbox y paginación keyset).
 
 Superficie principal:
 
+- Clase de invocación: `Billing` (con `BillingDeps` y `BillingOptions`) agrupa todos los comandos
+  y consultas públicos en una instancia acotada a `CompanyScope`; cada método corre en la UoW.
 - Contexto y errores base: `CompanyScope`, `DomainError`, `ApplicationError`, `ValidityWindow`.
 - Cálculo exacto: `CommercialCalculation`, `RoundingPolicy`, `PriceSnapshot`, `TaxDefinition`,
   `RoundingPolicySetting` y puertos de configuración.

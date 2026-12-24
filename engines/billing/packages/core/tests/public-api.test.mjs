@@ -7,6 +7,7 @@ test("API: the package root exposes the tenant, durability, calculation, sales a
   assert.deepEqual(Object.keys(root).toSorted(), [
     "AccountingMapping",
     "ApplicationError",
+    "Billing",
     "CommercialCalculation",
     "CommercialCalculationError",
     "CompanyScope",

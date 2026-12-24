@@ -15,6 +15,8 @@ migraciones están en [`schema.md`](schema.md); el estado de aceptación y gates
 
 El core exporta:
 
+- **Clase de invocación**: `Billing` (con `BillingDeps` y `BillingOptions`), la fachada única para
+  instanciar y manejar todo el motor; ver [Clase de invocación `Billing`](#clase-de-invocación-billing).
 - **Contexto y errores base**: `CompanyScope`, `CompanyScopeError`, `DomainError`,
   `ApplicationError`, `ValidityWindow`, `ValidityWindowError`.
 - **Cálculo y configuración**: `CommercialCalculation`, `RoundingPolicy`, `PriceSnapshot`,
@@ -40,6 +42,57 @@ El core exporta:
   `FISCAL_OPERATION_STATUSES`.
 - **Durabilidad**: `UnitOfWork`, `IdempotencyStore`, `OutboxStore`, `InboxStore`, y los errores y
   tipos de claim/lease.
+
+### Clase de invocación `Billing`
+
+`new Billing(deps, options)` (en `@pazos-dev/billing-core`) es la superficie única del motor:
+
+- `deps` (`BillingDeps`): todos los puertos/stores durables del motor; `BillingDb` de
+  `@pazos-dev/billing-postgres` la cumple estructuralmente y puede pasarse tal cual (o usarse
+  `db.billing(options)`, que instancia la misma clase).
+- `options`: `{ scope, clock, stock, fiscal }` donde `scope` es `CompanyScope` (o
+  `{ companyId, actorId? }`), `clock` es el reloj del host, `stock` implementa `StockPort` y
+  `fiscal` implementa `FiscalPort`.
+- Cada método ejecuta `deps.unitOfWork.run(scope, ...)` y delega en los comandos/consultas
+  correspondientes; una transacción anidada con el mismo ámbito se une a la del host. La instancia
+  queda acotada a la empresa del `scope` al construirse.
+- Métodos disponibles: presupuestos y ventas (`createQuote`, `updateQuote`, `sendQuote`,
+  `acceptQuote`, `rejectQuote`, `markQuoteExpired`, `cancelQuote`, `reviseQuote`, `convertQuote`,
+  `getQuote`, `listQuotes`, `getQuoteRevision`, `listQuoteRevisions`, `createSale`, `updateSale`,
+  `confirmSale`, `closeSale`, `cancelSale`, `getSale`, `listSales`), compras (`createPurchase`,
+  `updatePurchase`, `confirmPurchase`, `closePurchase`, `cancelPurchase`, `convertPurchaseQuote`,
+  `getPurchase`, `listPurchases`), facturación/series/notas (`createInvoiceDraft`,
+  `updateInvoiceDraft`, `issueInvoice`, `consumeSourceCapacity`, `registerSeries`,
+  `setSeriesActive`, `assignNextNumber`, `issueCreditNote`, `issueDebitNote`, `getInvoice`,
+  `listInvoices`, `getNote`, `listNotes`, `getSeries`, `listSeries`), cumplimiento
+  (`releaseSaleStock`, `registerDelivery`, `registerGoodsReceipt`, `confirmCounterSale`,
+  `registerReturn`, `listDeliveries`, `listGoodsReceipts`, `listReturns`,
+  `getSaleFulfillmentProgress`, `getPurchaseFulfillmentProgress`), obligaciones
+  (`listObligationsByInvoice`, `listObligations`), integración contable
+  (`setAccountingMapping`, `recordPostingSuccess`, `recordPostingFailure`, `retryPosting`,
+  `getPostingJob`, `getPostingDispatch`, `listPostingJobs`) y fiscal (`setFiscalSetting`,
+  `markFiscalRequesting`, `recordFiscalAuthorization`, `recordFiscalRejection`,
+  `processFiscalOperation`, `getFiscalStatus`, `listFiscalOperations`, `getFiscalSetting`,
+  `listFiscalSettings`). Las consultas conservan filtros y paginación keyset.
+- Las clases estáticas `*Commands`/`*Queries` se mantienen como API de bajo nivel para código
+  interno, tests y hosts que ya pasan sus stores explícitamente; no reemplazan la fachada.
+
+```ts
+import { Billing, CompanyScope } from "@pazos-dev/billing-core";
+
+const billing = new Billing(db, {
+  scope: CompanyScope.from({ companyId: "company-a", actorId: "user-1" }),
+  clock,
+  stock,
+  fiscal,
+});
+const quote = await billing.createQuote(dto);
+const sale = await billing.convertQuote({ quoteId: quote.id, saleId: "sale-1" });
+const issued = await billing.issueInvoice("inv-1", {
+  idempotencyKey: "issue-1",
+  paymentPlan: { dueDate: "2026-04-01" },
+});
+```
 
 El adaptador PostgreSQL expone `BillingDb` (con `connect(config)` y `fromSession(session)`),
 `PgSession`, `PgUnitOfWork`, `runBillingMigrations`, `rollbackLastBillingMigration`,
