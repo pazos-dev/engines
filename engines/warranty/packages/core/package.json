@@ -1,0 +1,36 @@
+{
+  "name": "@pazos-dev/warranty-core",
+  "version": "0.1.0",
+  "description": "Núcleo embebible del motor de garantías Warranty: dominio puro y aplicación CQRS",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pazos-dev/engines.git",
+    "directory": "engines/warranty/packages/core"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "license": "MIT",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.build.json",
+    "test": "node scripts/run-tests.mjs"
+  },
+  "dependencies": {
+    "@pazos-dev/money": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

@@ -33,7 +33,7 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` hecho · `[!]` bloqueado.
 
 - **T5** · Billing — `engines/billing/odd/tasks/billing.md` · Issue [#61](https://github.com/pazos-dev/engines/issues/61) (Fase 3).
   **T5 completa y mergeada en `main`** (`e9f3399`, 2026-12-23): T5.1–T5.16 + revisión pos-cierre (`34ef762`, `cdab706`, `bc4a83b`, stress `pg-stress-mixed` en `engines/billing/bench/results/2026-12-23-86afbc1.md`) + clase de invocación única `Billing` (`231b9b0`); PRs #80 y #82–#98 mergeadas (sin PRs abiertas de Billing). Evidencia: `engines/billing/docs/readiness.md`; handoff de pendientes B1 fiscal/B2 stress/integraciones reales en el mismo documento. Gates de la cabeza mergeada: `pnpm lint`/`format:check`/`check` exit 0 (`billing-core` 139/139, `billing-postgres` 129/129, CI PR #98 verde).
-  **Siguiente paso recomendado: T10 · Warranty (Fase 3, T10.1–T10.4)** — es lo único pendiente de la Fase 3 del plan maestro y consume el contrato `billing.warranty-grant-requested` ya en `main`. Antes de tocar código, el nuevo agente debe leer `engines/warranty/odd/tasks/warranty.md` completo y cerrar con el dueño los 6 `## Abiertos`; luego actualizar tablero/issue #66 y arrancar T10.1. Alternativas de Fase 4 ya desbloqueadas: T7 Valuation y T8 Treasury (ambas dependen de T1/T5/T6 o T1/T5, cumplidos).
+  **T10 · Warranty en curso** (Fase 3, T10.1–T10.9, rama `docs/warranty-t10-plan`, PR #99 en draft): T10.1 scaffold (7759683), T10.2 fundamentos (7a6017f), T10.3 políticas y asignaciones (41deda8) y T10.4 persistencia de políticas con RLS (88a4065) hechos con gates verdes; siguiente T10.5 `feat(warranty): register issued and received grants`. T7 Valuation y T8 Treasury siguen desbloqueadas por sus dependencias.
 
 ## Orden por fases
 
@@ -41,12 +41,12 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` hecho · `[!]` bloqueado.
   adopta el kernel (después de T1).
 - **Fase 2 · Maestros comerciales**: T3 Party · T4 Pricing (depende de T1 y T2).
 - **Fase 3 · Facturación e integración**: T6 Inventory (puede arrancar en paralelo a T3/T4) · T5
-  Billing (depende de T1, T2, T3, T4 y T6) · T10.1–T10.4 Warranty (políticas y garantías otorgadas) ·
+  Billing (depende de T1, T2, T3, T4 y T6) · T10.1–T10.9 Warranty (políticas y garantías otorgadas/recibidas) ·
   T12 servicios del host según servicio.
 - **Fase 4 · Tesorería y valuación**: T7 Valuation (depende de T1, T5 y T6) · T8 Treasury (depende de
   T1 y T5).
 - **Fase 5 · Órdenes de trabajo y reclamos**: T9 WorkOrder (depende de T2, T3 opcional y T6) ·
-  T10.5–T10.6 Warranty (reclamos, depende de T9).
+  T10.10–T10.16 Warranty (reclamos, resoluciones y cierre; depende de T9).
 - **Fase 6 · Comercialización SaaS**: T11 Plataforma SaaS (host; depende de T2 y del contrato de
   Identity).
 
@@ -165,15 +165,25 @@ T6 · Abiertos: 6.
 
 ## T10 · Warranty — `engines/warranty`
 
-Plan: `engines/warranty/odd/tasks/warranty.md` · Issue: [#66](https://github.com/pazos-dev/engines/issues/66) · Fase 3 (T10.1–T10.4) y Fase 5 (T10.5–T10.6) · Spec
-S8 · depende de: T2, T3 y T5; T9 para reclamos · Abiertos: 6.
+Plan: `engines/warranty/odd/tasks/warranty.md` · Issue: [#66](https://github.com/pazos-dev/engines/issues/66) · Fase 3 (T10.1–T10.9), Fase 5 (T10.10–T10.16) · Spec S8 · depende de: T2, T3 y T5; T9 para reclamos/integración.
+**DW1–DW12 aprobadas (2026-12-24)**. Seis abiertos originales cerrados; uso obligatorio de pragmatic-engineering. Plan consolidado, sin implementación ni gates de código observados. Próxima task T10.1 después de revisar el plan.
 
-- [ ] **T10.1** · `feat(warranty): scaffold warranty engine packages` — `AGENTS.md`, `README.md`, `packages/core` y `packages/postgres`, tsconfigs, barriles y test de API pública.
-- [ ] **T10.2** · `feat(warranty): add warranty policy and granted warranty domain` — `WarrantyPolicy`, `WarrantyGrant`, snapshot de política, `startsOn`, `startsAt`/`endsAt`, override con razón, estados y errores; tests.
-- [ ] **T10.3** · `feat(warranty): add policy and grant commands, queries and memory adapter` — alta de políticas, consulta por `sellableId`/vigencia, creación idempotente de garantía desde outbox, consultas por serie/cliente/documento; tests de contrato.
-- [ ] **T10.4** · `feat(warranty): persist warranties in postgres with rls` — schema, migraciones, RLS, índices, unique de dedupe de outbox; tests de integración, paridad y aislamiento.
-- [ ] **T10.5** · `feat(warranty): add claims and resolutions` — `WarrantyClaim`, `WarrantyResolution`, estado/tramitación, vínculo opaco con WorkOrder y evidencia opaca de Documents; tests de vigencia y resolución única.
-- [ ] **T10.6** · `docs(warranty): document policies, granted warranties and claims` — README con modelo, puertos, errores, esquema y contrato con Billing/WorkOrder/host; verificación final de gates.
+- [x] **T10.1** · `feat(warranty): scaffold warranty packages` · depende de: T2, T3, T5 · Scaffold core/postgres, AGENTS, README, workspace, skill local, export surface, tests según estándar del repo; sin dominio adelantado. — hecho 2026-12-24 · commit 7759683 · gates: pnpm check/lint/format:check exit 0 (core 1/1, postgres 1/1)
+- [x] **T10.2** · `feat(warranty): add warranty foundations` · depende de: T10.1 · IDs/errores, Quantity exacta, term, calendario UTC, referencias físicas, direction, CompanyScope y puertos. — hecho 2026-12-24 · commit 7a6017f · gates: pnpm check/lint/format:check exit 0 (core 19/19, postgres 1/1)
+- [x] **T10.3** · `feat(warranty): add reusable policies and assignments` · depende de: T10.2 · Políticas versionadas, asignaciones por sellable y tercero, snapshot; comandos/query y fake funcional. — hecho 2026-12-24 · commit 41deda8 · gates: pnpm check/lint/format:check exit 0 (core 36/36, postgres 1/1)
+- [x] **T10.4** · `feat(warranty): persist policies with tenant isolation` · depende de: T10.3 · Migraciones up/down, schema, RLS, UoW, stores y consultas de políticas; paridad. — hecho 2026-12-24 · commit 88a4065 · fix de revisión 0e1569c · revisión nativa aprobada (review-84ff8c41aee5193d) · fix revisión PR #99 0897bac · gates: pnpm check/lint/format:check exit 0 (core 39/39, postgres 19/19)
+- [ ] **T10.5** · `feat(warranty): register issued and received grants` · depende de: T10.4 · Grant por cantidad/unidad, alta manual/custom/import, snapshot, source fact, evidencia; persistencia.
+- [ ] **T10.6** · `feat(warranty): activate and query warranty coverage` · depende de: T10.5 · Activación diferida, vigencia derivada, correcciones auditadas, anulación, búsquedas, estado y cantidades.
+- [ ] **T10.7** · `feat(warranty): consume billing warranty facts` · depende de: T10.6 · Decoder v1, mapping del host de hechos, inbox e idempotencia, snapshots completos, contratos de invoice/activation.
+- [ ] **T10.8** · `feat(warranty): publish warranty grant events` · depende de: T10.7 · Outbox y eventos de grants versionados, interoperabilidad con protocolo transversal.
+- [ ] **T10.9** · `feat(warranty): verify grant readiness` · depende de: T10.8 · E2E políticas/garantías, documentación parcial, gates y baseline de benchmark.
+- [ ] **T10.10** · `feat(warranty): add warranty claims lifecycle` · depende de: T10.9, T9 · Claim, máquina de estados, evidencias, historial transaccional; comandos/queries, PG.
+- [ ] **T10.11** · `feat(warranty): add claim resolutions and coverage reservations` · depende de: T10.10 · Resolución vigente, líneas, revisiones, aprobación/rechazo, reservas por cantidad; PG.
+- [ ] **T10.12** · `feat(warranty): confirm partial warranty executions` · depende de: T10.11 · Ejecuciones hijas, referencias, refund/repair/reject/other, efectos preservar/terminar, confirmación parcial.
+- [ ] **T10.13** · `feat(warranty): transfer replacement coverage` · depende de: T10.12 · Reemplazo total/parcial, remaining/restart/manual, nueva garantía, referencias, cadena; PG.
+- [ ] **T10.14** · `feat(warranty): publish claim resolution execution events` · depende de: T10.13 · Eventos de reclamo/decisión/ejecución; adaptador/traducción host documentada, contratos con WorkOrder/Billing/Documents.
+- [ ] **T10.15** · `feat(warranty): complete warranty public api and read models` · depende de: T10.14 · Fachada, DTO, filtros, cursor, permisos de host, API export test, esquema y contratos.
+- [ ] **T10.16** · `feat(warranty): verify warranty release readiness` · depende de: T10.15 · E2E completos, stress/bench reproducibles, docs/readiness, migraciones y gates.
 
 ## T11 · Plataforma SaaS — host (fuera de este monorepo)
 

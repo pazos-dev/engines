@@ -534,27 +534,14 @@ abiertos y log). El plan maestro es el índice de arquitectura y reparto de supe
 
 ### T10 · Warranty — `engines/warranty`
 
-- **Fase**: 3 (políticas y garantías otorgadas) y 5 (reclamos y resoluciones) · **Specs**: S8 ·
-  **Depende de**: T2, T3 (party opaco), T5 (origen de la garantía); T9 para resoluciones en fase 5.
-- **Superficie de edición**: `engines/warranty/**`.
-- **Objetivo**: motor de garantías con `@pazos-dev/warranty-core` y
-  `@pazos-dev/warranty-postgres`.
-- **Modelo mínimo**:
-  - `WarrantyPolicy`: alcance por `sellableId` opaco (artículo/variante/servicio), término,
-    condiciones de cobertura, disparador de inicio (`invoice | delivery | activation`), estado.
-  - `WarrantyGrant`: garantía efectivamente otorgada, con snapshot de política congelado, `partyId`
-    y documento/línea de origen opacos, `startsAt`/`endsAt`, estado; creación desde el outbox de la
-    venta (en fase 3), con `startsAt` según el disparador u override con razón registrada.
-  - Fase 5: `WarrantyClaim` (sobre una garantía otorgada, evidencia por ids opacos de Documents) y
-    `WarrantyResolution` (reemplazo, reparación o rechazo; `workOrderId` opaco).
-- **Invariantes**: una garantía otorgada no se edita, se anula o vence; el `startsAt` no depende
-  necesariamente de la factura; reclamar solo garantías vigentes; una resolución por reclamo.
-- **Fuera de alcance**: políticas en catálogo (viven acá), ejecución técnica (WorkOrder), archivos
-  (Documents), contabilidad.
-- **Verificación**: creación de garantía por venta con distintos disparadores, `startsAt` override,
-  vencimiento, reclamo solo vigente, resolución única, idempotencia de outbox; gates.
-- **Detalle pendiente**: captura del número de serie/IMEI en la línea de venta; alcance exacto de la
-  política; qué cubre una resolución de reemplazo (si genera venta/nota).
+- **Fase**: 3 (T10.1–T10.9, políticas/garantías otorgadas y recibidas) y 5 (T10.10–T10.16, reclamos/resoluciones y cierre) · **Spec**: S8 · **Depende de**: T2, T3, T5; T9 para fase 5.
+- **Superficie de edición**: `engines/warranty/**`. Core `@pazos-dev/warranty-core` y adaptador `@pazos-dev/warranty-postgres`.
+- **Decisiones aprobadas**: DW1–DW12 (2026-12-24), plan detallado y tareas en [warranty.md](../../engines/warranty/odd/tasks/warranty.md). D12 del maestro conserva la autoridad de Warranty y se concreta mediante estas decisiones.
+- **Modelo**: WarrantyPolicy versionada + WarrantyPolicyAssignment reutilizable; WarrantyGrant por unidad/cantidad, issued/received, snapshot inmutable, origen automático/manual/import/replacement, inicio pendiente o activo por invoice/delivery/activation/manual, vigencia derivada; WarrantyClaim con máquina de estados, resoluciones con líneas y confirmaciones parciales, transferencia de cobertura y trazabilidad de reemplazos.
+- **Invariantes**: cantidades exactas, no duplicación de cobertura, correcciones auditadas, separación decisión/ejecución, no anular por devolución automáticamente; aislamiento CompanyScope/RLS, transacciones locales, idempotencia e inbox/outbox.
+- **Fuera de alcance**: dinero/stock/documentos comerciales, ejecución técnica, binarios, identidad, UI, notificaciones, orquestación directa de motores.
+- **Verificación**: TDD incremental, pragmatic-engineering obligatorio, contratos, PostgreSQL real, concurrencia y multiempresa, E2E y benchmarks; gates raíz. Cada task tiene dependencia y criterio en el plan del motor. Facturación/activación y snapshots completos requieren contrato de host verificado: no asumir que el evento de Billing v1 trae todo.
+- **Estado**: seis abiertos originales cerrados por las doce decisiones; implementación pendiente. No marcar hecho sin evidencia.
 
 ### T11 · Plataforma SaaS — host (fuera de este monorepo)
 

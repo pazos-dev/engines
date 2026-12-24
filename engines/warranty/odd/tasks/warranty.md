@@ -1,140 +1,159 @@
-# Warranty — motor de garantías
+# Warranty — motor de garantías (T10 / S8)
 
-Documento de sesión de la tarea T10 del plan maestro `odd/tasks/erp-modular.md`: motor de garantías en
-`engines/warranty` con `@pazos-dev/warranty-core` y `@pazos-dev/warranty-postgres`. Estado: plan
-escrito; el detalle fino se cierra antes de T10.1 (ver `## Abiertos`).
+Plan consolidado: 2026-12-24. Las doce decisiones del dueño (DW1–DW12, opción B) cierran los seis abiertos originales. Esta PR es de planificación; ninguna task de implementación se marca hecha. El plan maestro conserva su numeración D1–D17; el prefijo DW evita colisión. Fuente: conversación de decisión del dueño, plan T10 previo, código actual de Billing y normas del monorepo.
 
 ## Cómo retomar
 
-- Tarea **T10** · Spec **S8** · Fase 3 (políticas y garantías otorgadas) y fase 5 (reclamos y
-  resoluciones) · depende de T2 (convenciones), T3 (Party opaco), T5 (origen de la garantía); T9 para
-  resoluciones en fase 5.
-- Superficie de edición: `engines/warranty/**`.
-- Leer este documento completo hasta `## Log`. Ningún motor importa el paquete de otro; cliente,
-  documento/línea de venta y orden de trabajo se referencian por ids opacos (D1).
-- Tablero: al arrancar y al cerrar cada task, marcá su estado en `odd/tasks/estado.md` (regla y leyenda en el tablero).
-- Gates: `pnpm check`, `pnpm lint`, `pnpm format:check`.
+- Leer este documento hasta Log; luego AGENTS.md raíz, AGENTS.md local (a crear en T10.1), docs/engineering-standard.md, docs/multiempresa.md, docs/migraciones.md, docs/idempotencia.md y docs/outbox-inbox.md. Leer también el plan maestro y el tablero.
+- Obligatorio: **Pragmatic Programming / pragmatic-engineering** vigente (skill Pragmatic Engineering v3.0 del repo). Reutilizar la versión aprobada de Billing en engines/billing/.agents/skills/pragmatic-engineering/SKILL.md o la versión vigente indicada por el dueño; adaptar a Warranty en T10.1 y leer referencias de cada capa, testing, guards/rules y checklist antes de tocar código. No sustituirla por una versión inventada. Si falta, bloquear y resolver con el dueño.
+- Superficie exclusiva engines/warranty/** para implementación; cambios de workspace/contrato transversal sólo con autorización y necesidad explícita. Actualizar odd/tasks/estado.md e issue #66 como espejo al inicio y al cierre de cada task. Una task activa por agente, una task = un commit verificado (o commit de cierre del tablero conforme a su regla).
+- Fase 3: T10.1–T10.9, depende de T2/T3/T5; Fase 5: T10.10–T10.16, depende además de T9 para integración de reclamos. No añadir integraciones reales del host en este monorepo.
+- Gates raíz: pnpm lint, pnpm format:check, pnpm check (typecheck/build/test). No marcar hecho sin resultado observado. Consultar la skill y el estándar antes de proponer dependencia, contrato persistido o cambio de estructura.
 
-## Specs
+## Registro de decisiones aprobadas
 
-- **S8** — Garantías otorgadas distintas de las políticas:
-  > "Debe distinguir las políticas de las garantías efectivamente otorgadas."
-  > "implementaría desde el principio las garantías otorgadas, porque no todas las garantías
-  > comienzan necesariamente en la fecha de facturación."
+| ID | Decisión | Implementación principal |
+| --- | --- | --- |
+| DW1 | Cantidad o unidad física, identificadores opacos y físicos genéricos opcionales | T10.2, T10.5 |
+| DW2 | Modelo unificado issued/received, contraparte y reclamos independientes | T10.5, T10.10 |
+| DW3 | Disparadores invoice/delivery/activation/manual, inicio diferido, vigencia derivada | T10.2, T10.6, T10.7 |
+| DW4 | Políticas reutilizables, asignaciones independientes, versionado y snapshot | T10.3–T10.4 |
+| DW5 | Continuidad remaining/restart/manual, reemplazos parciales y cadena | T10.13 |
+| DW6 | Siete estados de reclamo, historial, transiciones y concurrencia | T10.10–T10.11 |
+| DW7 | Resoluciones tipadas con líneas, revisiones y ejecuciones parciales | T10.11–T10.14 |
+| DW8 | Alta manual/import/custom, cuatro orígenes, evidencia externa y auditoría | T10.5, T10.6, T10.10–T10.12 |
+| DW9 | Core independiente, CQRS, PostgreSQL modular, RLS, UoW | T10.1–T10.16 |
+| DW10 | Integración híbrida vía host, outbox/inbox y contratos versionados | T10.7–T10.8, T10.14 |
+| DW11 | Fachada modular, comandos explícitos, DTO/queries tipados | Todas; T10.15 consolida |
+| DW12 | TDD incremental, skill obligatoria, gates, benchmarks, commit por task | Todas; T10.9/T10.16 verifican |
 
-Del relevamiento del dueño (L3), los conceptos separados:
+## Specs y límites
 
-| Concepto | Ejemplo |
+S8: política distinta de garantía efectivamente otorgada; no toda garantía nace al facturar. Garantías otorgadas y recibidas son independientes. Warranty es dueño de condiciones, vigencia, reclamo, decisión, ejecución confirmada y transferencia de cobertura; no ejecuta reparaciones, movimientos de stock, dinero, impuestos, factura/notas ni reembolsos. Host resuelve permisos y referencias externas; Documents conserva binarios; WorkOrder ejecuta reparación; Billing registra hechos económicos y comerciales; Inventory unidades físicas. Sin UI, Event Sourcing, workflow configurable, OCR, motor de reglas comerciales, broker ni microservicio obligatorio. Categorías y automatización de asignaciones viven en host/Catalog. Las condiciones configuradas no sustituyen obligaciones legales.
+
+## Modelo de dominio
+
+Cuatro raíces: WarrantyPolicy, WarrantyPolicyAssignment, WarrantyGrant, WarrantyClaim. WarrantyResolution, ResolutionLine y WarrantyExecution son entidades hijas de Claim; CoverageTransfer y reservas son datos/operaciones de dominio de cobertura, no otro motor. Referencias documentales como VO/colecciones auditadas; no agregado de archivo. Cada raíz valida construcción, readonly e inmutabilidad (Object.freeze y copias defensivas); comportamiento devuelve estado nuevo o resultado explícito, sin setters. No copiar ejemplos mutables de discusión. Una clase de error por concepto con constructores nombrados, según norma raíz; dominio puro, sin reloj/I/O/ORM. Instantes suministrados por aplicación, IDs opacos y validación no vacía. No normalizar IDs opacos. No añadir dependencias sin aprobación; usar representación exacta para cantidades conforme a contratos del repo (revisar Decimal de Money como kernel autorizado o VO local; no depender de otro motor). Cantidades decimales canónicas positivas sin number flotante; en unidades exactamente uno.
+
+### DW1–DW2: sujeto y participantes
+
+- WarrantySubject discriminado: quantity: sellableId, cantidad positiva exacta; unit: sellableId, unitId, cantidad implícita 1. Identificadores físicos opcionales [{type,value}] no vacíos, sin asumir que unitId es serial/IMEI; no validar unicidad global/formato; conservar snapshot. Consultar tipo+valor por empresa. Productos, variantes y servicios opacos.
+- direction inmutable issued/received; counterpartyId es tercero de Party. Empresa deriva de CompanyScope autorizado (no se registra a sí misma como Party). Misma unidad puede tener garantía recibida y otorgada, sin inferir equivalencia de coberturas ni efecto cruzado. relatedClaimId opcional entre reclamos de la misma empresa, sin auto-resolver. Los derechos del beneficiario externo/interno se verifican por host y reglas de dirección. Ninguna garantía se sobreescribe por llegada de otra.
+- Identidad comercial opcional según origen: sourceDocumentId, sourceLineId, factKind/factId, unitId si aplica. Un hecho por cantidad y uno por unidad cuando tracked. Clave durable por (empresa, productor, clase de hecho, id del hecho, línea, unidad si existe); dedupe adicional a retención de claves. No dedupe por documento solamente: entregas parciales son hechos distintos.
+
+### DW3: registro, activación, vigencia
+
+- createdAt/recordedAt distinto de occurredAt/startsAt. startsOn invoice | delivery | activation | manual; startsAt/endsAt nulos mientras se desconoce fecha efectiva; si se suministra fecha futura sigue pending. endsAt se calcula en UTC, término entero positivo day/month/year, meses/años clamp al último día válido (31 enero → 28/29 febrero). Vigencia [startsAt, endsAt); active sólo con inicio y saldo cubierto, pending antes de inicio, expired desde fin, cancelled por hecho explícito, replaced cuando toda cobertura fue transferida. Cobertura terminada por reembolso es hecho explícito consultable (motivo y saldo), no active aunque no haya vencido; definir representación final sin confundirlo con anulación/reemplazo en T10.12. Guardar hechos, no cron de expiración, ni columna status mutable para estado temporal. Consulta histórica usa hechos efectivos hasta el instante; no deduce historial desde saldo actual. Si se adopta proyección, demostrar paridad.
+- Null/desconocido no se sustituye por receivedAt ni ahora; mantener pendiente con motivo, resolver explícitamente/fecha validada. Corrección/override auditados actor, motivo, valor anterior/nuevo y momento real, con recálculo, no alterar snapshot; si existe reclamo/ejecución incompatible bloquear y exigir compensación explícita. Prohibido backdate arbitrario para hacer pasar reclamos; importación registra fecha original separada de registro.
+- Activación idempotente: replay exacto sin cambios; distinto hecho/fecha conflicto o corrección autorizada; ocurrencia fuera de orden se conserva/reintenta en host. Entregas parciales por fecha independiente, no reiniciar una garantía ya activa. Invoice necesita hecho de factura correlacionable; no inventarlo a partir de entrega, no duplicar por factura parcial. Si factura cubre parcialmente, la distribución explícita por unidades/cantidad/línea del host debe limitar cobertura al hecho y evitar duplicarla por entrega ulterior; contrato de correlación por slice antes de activar. Ver sección Billing.
+
+### DW4: condiciones y asignaciones
+
+- Policy (id/name/description?, direction, startsOn, term, coverage, replacementPolicy, active, version). Coverage descripción no vacía, inclusions/exclusions listas de texto no vacío, sin decisión automática. Versiones monotónicas, baja/reactivación lógica. Snapshot inmutable de policyId/version cuando proceda, nombre, condiciones completas, tracking y schemaVersion del snapshot (distinto de versión de política). No recuperar política actual al recibir una venta congelada aunque se desactive después.
+- Assignment raíz independiente (policyId, sellableId, counterpartyId?, active); múltiple por policy/sellable/tercero, unique lógica por empresa, dirección compatible; tercero vacío representa asignación general. No inferir prioridad ni elegir una política si hay ambigüedad, host elige explícitamente. Consulta incluye disponibles compatibles por dirección/tercero. Masivas por lista de sellableId; host resuelve categorías/herencia; sin Catalog import. Validar referencias internas y no crear pólizas por artículo duplicadas.
+
+### DW5: reemplazos y cobertura
+
+- Política remaining | restart | manual congelada. remaining conserva endsAt original (si entrega después de vencimiento no inventar extensión: sucesor sin vigencia efectiva, caso a probar; no generar período negativo/activo; si corresponde otra cobertura host usa excepción autorizada y auditada). restart nuevo término desde entrega real; manual fecha/término explícitos, actor/motivo, respetar condiciones legalmente exigibles.
+- Aprobación reserva cobertura, no crea sucesor; confirmar entrega efectiva de reemplazo transfiere sólo cantidad ejecutada, crea garantía sucesora con origen replacement, nuevo sujeto explícito (puede ser otro sellableId), referencia previousGrantId, claimId, resolutionId/lineId/executionId y hecho comercial. Valida compatibilidad cantidad/unidad/dirección/empresa y no ciclo. Nueva garantía no vuelve a calcular política desde catálogo, conserva condiciones autorizadas. Reemplazo total estado derived replaced, parcial mantiene saldo; original no se elimina ni anula por defecto. Dirección opuesta intacta.
+- Transacción local: validar reserva y saldo → confirmar ejecución/transferencia → crear sucesor → actualizar saldo/historial → outbox. Locks en orden estable o update condicional con verificación; unique negocio por id de ejecución/hecho, no sólo clave temporal. Correlacionar entrega de reemplazo con grant-requested: no crear otra garantía genérica (host enruta y dedupe durable). No emitir factura ni mover stock.
+- Balance por grant: granted, reserved, transferred, terminated, available = granted - reserved - transferred - terminated, todos exactos y no negativos. Reserva no es pérdida de cobertura; al confirmar transfer/terminate consume reserva y saldo; repair/preserve libera reserva al completar. Cancel/revisión libera sólo pendiente; nunca revive transferencia confirmada. Anulación con reserva/ejecución incompatible se bloquea. Varias reclamaciones pueden coexistir; no comprometer doble la misma unidad/cantidad. Operación interna consistente incluso reclamos con versiones distintas concurrentes.
+
+### DW6: reclamos
+
+- Claim raíz: grantId, counterpart/solicitante opaco autorizado, quantity, descripción, evidenceRefs, estado persistido, actor, openedAt/closedAt, version, historial. Beneficiario correcto según direction. Apertura efectiva durante garantía vigente, no anulada, con cobertura disponible (la reserva se hace al aprobar; no asumir que abrir bloquea stock). Reclamo abierto válido continúa después de vencimiento; excepción/registro tardío requiere autorización, motivo y evidencia de fecha real, no falsificar fecha. Múltiples reclamos; repair no consume cobertura automáticamente.
+- Estados: open → inReview → approved → inExecution → resolved; approved → resolved si confirmación explícita de ejecución inmediata; inReview → rejected; open/inReview/approved → cancelled si no hay ejecución irreversible; inExecution cancelación sólo si se prueba que nada irreversible ocurrió y se libera todo lo pendiente, en otro caso compensación externa auditada, no setter. Terminal resolved/rejected/cancelled sin reapertura ordinaria. Review y transiciones por métodos de intención; historial append-only previo/nuevo/fecha/actor/motivo; closedAt sólo terminal. No duplicar estados de WorkOrder. No resolver por un fallo técnico.
+
+### DW7: resolución y ejecución
+
+- Una resolución vigente por claim, revisiones históricas inmutables. ResolutionLine discriminada repair/replacement/refund/reject/other; cantidad positiva, notas; reject y other con motivo/descripcion no vacía. Suma de líneas decide toda cantidad reclamada; no solapamiento, unidad individual indivisible. Todo reject → rejected sin ejecución; combinación de aprobado/rejected mantiene líneas rechazadas decididas sin efecto. Partial approvals soportadas. Efecto de cobertura explícito compatible: repair preserve, replacement transfer, refund preserve/terminate según compensatorio o devolución confirmada, reject preserve, other explícito. No dinero, impuestos ni cálculo de reembolso; instrucción full/partial(quantity)/external-assessment y Billing confirma hecho.
+- Confirmación parcial por línea: referencia opaca {source, resourceType, resourceId}, cantidad, fecha efectiva, actor/proceso, idempotencyKey e identificador estable de hecho/ejecución. Repair debe referenciar orden técnica; reject sin ejecución/WorkOrder; replacement entrega efectiva; refund confirmación Billing; other evidencia explícita. Validar suma ejecutada ≤ aprobada, no doble ejecución por fuente; sólo pasar resolved al terminar todas aprobadas. Fallo externo queda pendiente; host reintenta o reconcilia. Revisar resolución con justificación conserva anteriores y ejecuciones ya confirmadas, no re-autoriza cantidad ejecutada; sólo cambia pendiente y ajusta reservas en transacción. Implementar y probar comparación de pendientes y referencias estables entre revisiones; no borrar historial.
+
+### DW8: orígenes y evidencia
+
+- origin billing | manual | replacement | import, inmutable. Manual: actor/motivo, direction/tercero/sujeto/condiciones, idempotency key, referencias comerciales opcionales; policy snapshot o custom snapshot sin crear policy ficticia (motivo y autorización). Importación mediante API, mapeo por host/adapter, identificador estable de origen; historical dates + recordedAt, permite vencida/anulada con hecho histórico verificado. No insertar bypass ni simular venta.
+- EvidenceReference {documentId,kind,description?,addedAt,actorId}, kinds purchase-proof/photo/video/technical-report/serial-proof/other. Opcional, IDs no vacíos, evitar duplicados dentro del ámbito. Grant, claim, resolución/ejecución. Agregar/retirar/sustituir asociación con historial y justificación; no elimina archivo; host valida acceso/tenencia y exige documentos si su regla lo necesita. No binaries, OCR, firma ni autenticación.
+
+## Arquitectura y persistencia (DW9)
+
+Paquetes engines/warranty/packages/core y packages/postgres, @pazos-dev/warranty-core y @pazos-dev/warranty-postgres. Core domain/application (commands/queries/ports/DTO, contratos públicos), adaptador PostgreSQL; adaptador/fake funcional en memoria con paridad por contrato (según patrón existente, no ORM en dominio). TS estricto ESM NodeNext, barrels/named exports, imports relativos .js, import type, errores por concepto, sin default/any. No nueva dependencia ni cambios compartidos sin acuerdo. Seguir runner y convenciones reales de hermanos (Billing usa node:test sobre dist; no introducir Vitest sólo por ejemplo previo). Test unitario donde indique la skill/convención vigente, tests contratos/integración en paquetes.
+
+- Scope: CompanyScope del host/Identity al adaptador/UoW. No companyId en DTO de negocio, ni valor del body/query/header elegible por cliente. Pool compartido por proceso, scope no singleton; actor opaco obligatorio para operaciones auditadas (actor de servicio explícito). Toda tabla de negocio company_id text not null, PK/unique/FK internas compuestas; schema warranty. RLS ENABLE + FORCE USING/WITH CHECK, app.company_id transaction-local, deny-by-default sin contexto, rol no propietario con NOBYPASSRLS. No FK externas ni joins a otros motores. Migraciones up/down versionadas según norma, no perder datos. Contexto explícito en infraestructura, no duplicar company en entidades/DTO si norma raíz lo excluye.
+- Modelo lógico: policies, policy_assignments, grants, coverage balance/reservations/transfers, claims, resolution revisions/lines, executions, evidence refs, audit/transition log, idempotency_key, inbox y outbox_message/outbox_delivery según estándares. Nombres y DDL definitivos por task; snapshot JSONB inmutable si corresponde, exact numeric/text canon según kernel; no 12 tablas obligatorias si se representa mejor por VO/tablas existentes. FK interna compuesta y unique por hecho durable. Versiones optimistas y locking local, transacción corta. No cross-motor transaction.
+- Consultas CQRS SQL y DTO (no cargar agregados en listados); filtros por counterparty/sellable/unit/physical type+value/source document/direction/status/vigencia/claim; cursor opaco orden estable (createdAt,id o equivalente), límite explícito, total opt-in. Index candidates company + counterparty/unit/sellable/ends_at/status/created_at, medir write overhead y EXPLAIN. Sin replica de lectura ni Event Sourcing.
+
+## Integración con Billing y eventos (DW10)
+
+Código comprobado: engines/billing/packages/core/src/application/fulfillment/warranty-grant.ts y domain/shared/value-objects/warranty-policy.ts. El tópico real es billing.warranty-grant-requested, payloadVersion 1. Emite product-delivery, service-delivery, goods-receipt, customer-return, supplier-return en cumplimiento, nunca por factura; quantity decimal string, unitIds sólo si tracking unit (una por mensaje), sourceDocumentId/sourceLineId, partyId, sellableId nullable, occurredAt nullable, warrantyPolicy JSON opaco con tracking y policyId opcional; deliveryId/receiptId/returnId por hecho. Key warranty:<eventKind>:<factId>:<sourceLineId>[:<unitId>]. Billing conserva extras JSON pero sólo entiende tracking y policyId. No incluye IMEI/serial ni fecha de factura/activación, ni garantiza snapshot completo de condiciones.
+
+| Hecho v1 | Traducción en host a Warranty |
 | --- | --- |
-| `WarrantyPolicy` | Las pantallas tienen 90 días de garantía. |
-| `Warranty` | Esta pantalla concreta vendida tiene garantía hasta determinada fecha. |
-| `WarrantyClaim` | El cliente reclama por una pantalla defectuosa. |
-| `WarrantyResolution` | Se sustituye, repara o rechaza la reclamación. |
+| product-delivery / service-delivery | Grant issued por hecho/unidad; activar delivery si fecha real conocida; reconocer correlación con grant previo, invoice/activation pendientes o reemplazo, no duplicar. |
+| goods-receipt | Grant received con contraparte proveedor, mismo criterio de entrega/recepción. |
+| customer-return / supplier-return | Registrar/interpretar devolución como hecho sobre garantía existente y contexto de reclamo, no alta automática. Confirmar transferencia/terminación sólo con evidencia de acción correspondiente. |
 
-## Decisiones heredadas del plan maestro
+Si falta sellableId (servicio manual), el host proporciona referencia opaca autorizada y condiciones explícitas, o deja incidencia pendiente/no aplicable; nunca inventar producto. Si falta snapshot completo/versionado, reconciliar contra snapshot histórico congelado/versión autorizada, no consultar política actual y asumir; si irresoluble, entrada pendiente/error tipado permanente según caso. Si occurredAt null, pending. invoice/activation requieren hecho explícito aparte con correlación estable, quantity/unit y fecha real; no asumir cambios en Billing. Diseñar contratos/fixtures de host T10.7: si necesitan nuevas emisiones/productor, propuesta separada al dueño y no tocar Billing en T10. La Fase 3 puede probar entrada pública y fixtures sin afirmar integración real de esos disparadores si productor ausente.
+- Host traduce hechos a comandos; Warranty devuelve hechos públicos, no invoca Billing/WorkOrder/Inventory/Documents. Contrato docs/outbox-inbox.md manda: producer/messageId/topic/companyId/aggregateId/payloadVersion/payload, idempotency_key estable, correlation/causation/aggregateVersion opcionales en payload versionado según estándar. No crear segundo sobre incompatible. Outbox hecho + mensaje en misma UoW, inbox y efecto atómicos, replay no repite, versión desconocida permanente, dependencia pendiente reintento host, sin orden global. Protocolo lease/reconciliación/outbox_delivery según norma. Inbox identifica producer/messageId/consumer/empresa; idem key/fingerprint/result de docs/idempotencia.md, además unique de negocio permanente para evitar duplicación tras retención. No broker ni red en core.
+- Candidatos topics versionados: warranty.grant-registered/activated/cancelled, warranty.coverage-transferred/terminated, warranty.claim-opened/approved/rejected/cancelled/resolved, warranty.resolution-revised, warranty.execution-confirmed. Payload mínimo/estampado de hecho, claves estables y versiones; no serializar agregados. No evento de vencimiento derivado sin caso real. Confirmación externa desconocida se reconcilia por ID estable antes de reintentar; nunca re-ejecutar acción monetaria/física a ciegas. Host maneja permisos, routing, reintento/backoff y compensaciones. No declarar integración real si sólo hay contrato/fake.
 
-- **D1** — Monolito modular; ids opacos y snapshots, sin imports entre motores.
-- **D2** — Multiempresa por ámbito de adaptador con RLS forzado; `companyId` nunca en DTOs de negocio;
-  `actorId` opaco para auditoría.
-- **D12** — Warranty tiene `WarrantyPolicy` (término, cobertura, disparador de inicio:
-  `invoice | delivery | activation`), `WarrantyGrant` (garantía otorgada con snapshot de política,
-  `partyId` y documento/línea de origen opacos, `startsAt`/`endsAt`, override con razón),
-  `WarrantyClaim` y `WarrantyResolution` (con `WorkOrder` opaco). La venta congela el snapshot de
-  política y encola la garantía otorgada por outbox; `startsAt` no es necesariamente la fecha de
-  factura.
-- **D16** — Superficie exclusiva `engines/warranty/**`.
-- **D17** — Migraciones versionadas y tests de idempotencia/concurrencia.
+## API pública y CQRS (DW11)
 
-## Modelo y contrato
+Fachada única instanciable (nombre final alineado con Billing/Identity: Warranty o createWarrantyEngine), DI explícita de UoW/repositorios/queries, clock e idGenerator en aplicación. Adaptador recibe pool; ámbito autorizado en adaptador o invocación según docs/multiempresa.md, fuera del DTO. Commands/queries agrupados por responsabilidad sin bus genérico obligatorio; métodos explícitos, sin CRUD universal ni setters. Exportar sólo fachada, DTO, puertos públicos, eventos y errores; no tablas/implementaciones privadas. Fechas ISO UTC, cantidades decimales string, IDs opacos, estados literales; no entidad en retorno. Validar input en aplicación y invariantes en dominio; host autentica y mapea errores a HTTP. Usar nomenclatura idempotencia transversal (IDEMPOTENCY_KEY_CONFLICT, etc.) y errores de dominio según estándar.
 
-### Fase 3 — políticas y garantías otorgadas
+| Grupo | Comandos orientativos |
+| --- | --- |
+| Policies / assignments | createPolicy, revisePolicy, activate/deactivatePolicy, assignPolicy, assignPoliciesBulk, activate/deactivateAssignment |
+| Grants | registerGrant, registerManualGrant, importGrant, activateGrant, correctGrantDates, cancelGrant |
+| Claims | openClaim, startClaimReview, approveClaim, rejectClaim, cancelClaim |
+| Resolutions / executions | reviseResolution, startExecution, confirmExecution, confirmReplacement |
+| Evidence | addEvidence, removeEvidence |
 
-- **`WarrantyPolicy`** — `{ id, scope: sellableId opaco, term: duración, coverage: condiciones,
-  startsOn: "invoice" | "delivery" | "activation", active }`; el alcance puede ser artículo,
-  variante o servicio (todo opaco vía `sellableId`). El motor no consulta Catalog.
-- **`WarrantyGrant`** (garantía otorgada) — nace por outbox de una venta emitida (Billing) o por alta
-  manual autorizada (definir): `{ id, policyId, policySnapshot, partyId opaco, sourceDocumentId,
-  sourceLineId, sellableId, serial?... (ver Abiertos), startsAt, endsAt, status }`. `startsAt` se
-  calcula según el disparador de la política (fecha de factura, entrega o activación) y admite
-  override con razón registrada; `endsAt` según término. Estados: `active`, `expired`, `void`.
-  Una garantía otorgada no se edita: se anula o vence.
-- **Comandos/consultas** — alta/edición/baja lógica de políticas; consulta de políticas por
-  `sellableId` y vigencia; creación idempotente de `WarrantyGrant` desde mensaje de outbox con
-  `messageId`/documento como clave; consultas de garantías por serie, cliente, documento o rango de
-  fechas; vencimiento por fecha de consulta (el core no lee reloj: recibe el instante).
-- **Outbox** — consume el evento de garantía otorgada que produce Billing; la deduplicación es por
-  inbox (D4/D12).
+Queries: listPolicies, getApplicablePolicies, getGrant/listGrants, findGrantsByUnit/Identifier, getCoverage (instante y saldo), getClaim/listClaims, getClaimHistory/getReplacementHistory, listExpiringGrants. Filtrar por referencias y estado, cursor estable, DTO plano; host enriquece nombres. Comandos reintentables reciben key opaca por ámbito y operation; fingerprint canónico de datos semánticos, replay mismo DTO, conflicto si payload distinto, rollback libera. Autorización antes de replay. Nombres finales por task sin romper contrato transversal.
 
-### Fase 5 — reclamos y resoluciones
+## Plan de ejecución (DW12)
 
-- **`WarrantyClaim`** — `{ id, warrantyId, partyId opaco, description, evidenceRefs: ids opacos de
-  Documents, status, openedAt, closedAt? }`; solo se reclama una garantía vigente.
-- **`WarrantyResolution`** — `{ id, claimId, kind: "replacement" | "repair" | "reject" | otro,
-  workOrderId? opaco, notes, resolvedAt }`; una resolución por reclamo; la reparación referencia una
-  orden de trabajo (WorkOrder) sin que Warranty la ejecute; el reemplazo puede generar documento en
-  Billing/Host (no desde Warranty).
-- **Transiciones** — `claim: open → inReview → resolved | rejected` (definir); resolución inmutable;
-  anulación por evento nuevo si aplica.
+Cada task: leer requisitos y dependencias → fijar alcance y contratos → RED por interfaz pública → GREEN solución completa más chica → REFACTOR → gates → un commit verificado y tablero/issue actualizado. No mocks internos; fakes funcionales de puertos según skill, PostgreSQL real aislado con rol real para persistencia. No marcar hecho por compilar ni por pruebas simuladas. La fase 0 de preparación es esta PR y revisión previa al scaffold; sin tocar código. Las tasks originales T10.1–T10.6 estaban todas pendientes; quedan sustituidas por estas 16, manteniendo T10 y número de issue. No migrar evidencia de tareas inexistentes.
 
-## Invariantes
+| Task | Fase | Dependencias | Commit propuesto | Alcance | Criterio de aceptación específico |
+| --- | --- | --- | --- | --- | --- |
+| T10.1 | 3 | T2, T3, T5 | feat(warranty): scaffold warranty packages | Scaffold core/postgres, AGENTS, README, workspace, skill local, export surface, tests según estándar del repo; sin dominio adelantado. | Leer skill y referencias; API pública mínima compilable; pnpm gates; no nuevas dependencias sin aprobación. |
+| T10.2 | 3 | T10.1 | feat(warranty): add warranty foundations | IDs/errores, Quantity exacta, term, calendario UTC, referencias físicas, direction, CompanyScope y puertos. | Cantidad >0, unidad =1, fin de mes/bisiesto, instantes explícitos, sin I/O; límites y errores probados. |
+| T10.3 | 3 | T10.2 | feat(warranty): add reusable policies and assignments | Políticas versionadas, asignaciones por sellable y tercero, snapshot; comandos/query y fake funcional. | Asignación masiva idempotente; compatibilidad dirección; selección explícita; baja no altera snapshots. |
+| T10.4 | 3 | T10.3 | feat(warranty): persist policies with tenant isolation | Migraciones up/down, schema, RLS, UoW, stores y consultas de políticas; paridad. | Conexión real, rol sin BYPASSRLS, claves compuestas, cross-company rechazado; rollback y filtros probados. |
+| T10.5 | 3 | T10.4 | feat(warranty): register issued and received grants | Grant por cantidad/unidad, alta manual/custom/import, snapshot, source fact, evidencia; persistencia. | Mismo unitId puede tener issued y received; snapshot inmutable; idempotencia local; manual sin Billing y actor/motivo requeridos. |
+| T10.6 | 3 | T10.5 | feat(warranty): activate and query warranty coverage | Activación diferida, vigencia derivada, correcciones auditadas, anulación, búsquedas, estado y cantidades. | Fechas sin inventar; intervalo inclusivo/exclusivo; entrega parcial; consulta por serie/tipo, tercero, origen, expiración; pruebas PostgreSQL. |
+| T10.7 | 3 | T10.6 | feat(warranty): consume billing warranty facts | Decoder v1, mapping del host de hechos, inbox e idempotencia, snapshots completos, contratos de invoice/activation. | Fixtures reales por cantidad/unidad, retorno no crea grant; null/missing sellable/snapshot pendiente; replay, conflicto, fuera de orden; sin imports Billing. |
+| T10.8 | 3 | T10.7 | feat(warranty): publish warranty grant events | Outbox y eventos de grants versionados, interoperabilidad con protocolo transversal. | Hecho/outbox atómicos, payloadVersion obligatorio, replay sin efectos, fallos de entrega recuperables; test real. |
+| T10.9 | 3 | T10.8 | feat(warranty): verify grant readiness | E2E políticas/garantías, documentación parcial, gates y baseline de benchmark. | Flujos issued/received, manual/import, entrega parcial, RLS, idempotencia; reporte observado; Fase 3 lista sin WorkOrder. |
+| T10.10 | 5 | T10.9, T9 | feat(warranty): add warranty claims lifecycle | Claim, máquina de estados, evidencias, historial transaccional; comandos/queries, PG. | Transiciones explícitas, reclamo vigente al abrir, terminales, autorización externa, vencimiento posterior válido, concurrencia por versión. |
+| T10.11 | 5 | T10.10 | feat(warranty): add claim resolutions and coverage reservations | Resolución vigente, líneas, revisiones, aprobación/rechazo, reservas por cantidad; PG. | Suma de líneas = cantidad reclamada; parcial y combinado; 2 reclamos no reservan misma cobertura; revisión y cancelación liberan saldo no ejecutado. |
+| T10.12 | 5 | T10.11 | feat(warranty): confirm partial warranty executions | Ejecuciones hijas, referencias, refund/repair/reject/other, efectos preservar/terminar, confirmación parcial. | No resolver antes de completar; ejecución idempotente por hecho, reembolso sin dinero en Warranty, rollback y no doble aplicación; PG real. |
+| T10.13 | 5 | T10.12 | feat(warranty): transfer replacement coverage | Reemplazo total/parcial, remaining/restart/manual, nueva garantía, referencias, cadena; PG. | No crear sucesor hasta confirmar entrega; transferir una sola vez; operación atómica, concurrencia, misma/diferente unidad, vencimiento pasado y cobertura cero. |
+| T10.14 | 5 | T10.13 | feat(warranty): publish claim resolution execution events | Eventos de reclamo/decisión/ejecución; adaptador/traducción host documentada, contratos con WorkOrder/Billing/Documents. | Reparación aprobada no es completada; no doble factura/stock; reintento y eventos fuera de orden; verificar sin importar motores. |
+| T10.15 | 5 | T10.14 | feat(warranty): complete warranty public api and read models | Fachada, DTO, filtros, cursor, permisos de host, API export test, esquema y contratos. | Consultas sin rehidratar agregados, scope fuera del DTO, límites y cursor estable, errores tipados, documentación de integrador. |
+| T10.16 | 5 | T10.15 | feat(warranty): verify warranty release readiness | E2E completos, stress/bench reproducibles, docs/readiness, migraciones y gates. | Métricas p50/p95/p99, ops/s, errores, parámetros/durabilidad; tests cruzados, rollback, idempotencia/concurrencia; no declarar listo sin gates verdes. |
 
-- Política y garantía otorgada separadas: cambios en una política no reescriben garantías ya
-  otorgadas (snapshot congelado).
-- `startsAt` no depende necesariamente de la factura; override requiere razón registrada.
-- Reclamar solo garantías vigentes al instante recibido; una resolución por reclamo.
-- Alta de garantía desde outbox idempotente por mensaje/documento: reintento no duplica.
-- Multiempresa con RLS; `actorId` opaco para auditoría de overrides/resoluciones.
-- Sin dinero ni stock en el motor.
+### Gates y definición de hecho (todas las tasks)
 
-## Fuera de alcance
+- Pruebas RED/GREEN observadas, límites/errores, contratos y no regresión. Integración PG real si toca persistencia; no mock del DB. pnpm check/lint/format:check en raíz verdes; typecheck/build/test conforme al repo. No desactivar gates ni debilitar tests. Documentar comando/resultado/sha, actualizar tablero y espejo #66, un commit por task. Si bloqueo, dejar [!] e indicar decisión faltante; no marcar hecho.
+- E2E mínimos: issued/received misma unidad independientes; política desactivada respeta snapshot; cantidad y unidad; entrega parcial, null y factura/activación; manual/import; calendario bisiesto y caducidad durante reclamo; apertura fuera vigencia controlada; cinco unidades con reparación/reemplazo/reembolso, parcial y rechazo; revisar resolución tras ejecución; reemplazo diferente y cadena, vencimiento previo a entrega; devolución no alta; evento duplicado/fuera de orden, conflicto, rollback, pérdida de ack, concurrencia entre claims, RLS deny default y pool reutilizado sin fuga. Relación cruzada y FK compuesta rechazadas; idempotencia por negocio incluso tras TTL.
+- Bench en T10.9/T10.16 con seed 42, datasets 10k/100k/1M según recursos (reportar cuáles corren), concurrencias 1/8/16/32, warmup/repeticiones, entorno y commit, p50/p95/p99, ops/s, errores esperados/inesperados, memoria, lock contention, consultas paginadas, alta/claim/ejecución/transferencia. Reportar durabilidad efectiva (fsync/synchronous_commit/full_page_writes) y separar experimental vs producción; sin SLO inventado. El bench funcional falla por errores inesperados/invariantes, no por umbral arbitrario. Documentar limitaciones de integraciones reales y scripts reproducibles. Readiness final, no publicar versión/merge sin aprobación.
 
-Políticas en Catálogo (viven en Warranty); ejecución técnica (WorkOrder); archivos y PDFs
-(Documents); facturación/notas por reemplazo (Billing); contabilidad; notificaciones (host); planes
-SaaS.
+## Abiertos
 
-## Adaptador Postgres
+Los seis de la propuesta original quedan cerrados por DW1 (serial separado), DW3 (disparadores/fechas), DW4 (asignaciones/cobertura), DW5 (continuidad), DW8 (manual/evidencias), DW6/DW7 (reclamo/resolución). Doce decisiones aprobadas; no reabrir en silencio. Puntos técnicos por slice que no son nuevas decisiones del dueño: representación exacta del estado/cobertura terminada y caso remaining con vencimiento anterior a entrega (T10.12–13); formulario/contrato de snapshot completo y correlación invoice/activation con productor no disponible (T10.7); nombres definitivos de DTO, DDL/índices/errores y skill local (T10.1+). Prototipar/validar conforme a contratos existentes; ante choque con decisión, pedir aprobación antes de implementar. No convertir ejemplos previos en cambios de contrato sin revisar. El primero es scaffold; ningún bloqueo de diseño abierto para T10.1.
 
-- Schema `warranty`, migraciones `up`/`down`, tablas de políticas, garantías otorgadas, reclamos y
-  resoluciones con `company_id` y RLS `ENABLE` + `FORCE` + `USING`/`WITH CHECK` (D2).
-- Índices para búsqueda por `sellableId`/vigencia, serie/cliente/documento; unique de resolución por
-  reclamo e idempotencia de outbox.
-- Adaptador en memoria con paridad; tests de vencimiento, reclamo no vigente rechazado, resolución
-  única, idempotencia y aislamiento.
+## Deuda técnica registrada
 
-## Tasks
-
-- **T10.1** · S8 · worker · `feat(warranty): scaffold warranty engine packages` — `AGENTS.md`,
-  `README.md`, `packages/core` y `packages/postgres`, tsconfigs, barriles y test de API pública.
-- **T10.2** · S8 · worker · `feat(warranty): add warranty policy and granted warranty domain` —
-  `WarrantyPolicy`, `WarrantyGrant`, snapshot de política, `startsOn`, `startsAt`/`endsAt`, override
-  con razón, estados y errores; tests.
-- **T10.3** · S8 · worker · `feat(warranty): add policy and grant commands, queries and memory adapter`
-  — alta de políticas, consulta por `sellableId`/vigencia, creación idempotente de garantía desde
-  outbox, consultas por serie/cliente/documento; tests de contrato.
-- **T10.4** · S8 · worker · `feat(warranty): persist warranties in postgres with rls` — schema,
-  migraciones, RLS, índices, unique de dedupe de outbox; tests de integración, paridad y aislamiento.
-- **T10.5** · S8 · worker · `feat(warranty): add claims and resolutions` — `WarrantyClaim`,
-  `WarrantyResolution`, estado/tramitación, vínculo opaco con WorkOrder y evidencia opaca de
-  Documents; tests de vigencia y resolución única.
-- **T10.6** · S8 · worker · `docs(warranty): document policies, granted warranties and claims` —
-  README con modelo, puertos, errores, esquema y contrato con Billing/WorkOrder/host; verificación
-  final de gates.
-
-## Abiertos (cerrar antes de T10.1)
-
-- Captura del número de serie/IMEI en la línea de venta: campo del snapshot de línea de Billing y/o
-  de `WarrantyGrant`.
-- Disparadores de inicio permitidos y cómo se registra la fecha de entrega/activación cuando no
-  coincide con la factura.
-- Alcance exacto de la política (por `sellableId`: artículo, variante, servicio/variante de
-  servicio) y condiciones de cobertura.
-- Qué cubre una resolución de reemplazo: si genera nota/venta en Billing (lo coordina el host) y si
-  cancela o crea nueva garantía.
-- Si existe alta manual de garantía y quién la autoriza; requisitos de evidencia del reclamo.
-- Estados exactos de claim/resolution.
+- Revisión PR #99: `getApplicablePolicies` resuelve políticas con N+1 y `listPolicies` aún no pagina por cursor; reemplazar por consultas SQL con JOIN/proyección DTO y paginación keyset en T10.15.
 
 ## Log
 
-- **L1** — Sesión habilitada por el dueño: crear la carpeta de cada motor con los `.md` de cada plan
-  por separado para abrir sesiones en cada uno. Pedido original, revisión y decisiones de
-  arquitectura en `odd/tasks/erp-modular.md` (`## Log`, L1–L5). Esta sesión retoma T10.
+- L1 — Sesión habilitada por el dueño: crear la carpeta de cada motor con planes separados según odd/tasks/erp-modular.md (L1–L5).
+- L2 — 2026-12-24: dueño aprobó opción B de DW1–DW12; consolidación de plan antes de implementar, alineada con CompanyScope/RLS, estándar inmutable y contrato v1 de Billing en main (2efa574d). PR de documentación; T10.1–T10.16 pendientes; sin afirmar gates de ejecución no corridos. Trabajar sobre rama/PR propuesta y actualizar tablero/issue con evidencia por task.
+- L3 — 2026-12-24: T10.1 (scaffold) implementada en commit 7759683 sobre `docs/warranty-t10-plan` (PR #99 en draft); gates de raíz `pnpm check`/`lint`/`format:check` exit 0, `warranty-core` 1/1 y `warranty-postgres` 1/1. La slice incluye la copia local de la skill pragmatic-engineering (~15 archivos Markdown) además del scaffold mínimo de paquetes, sin dominio adelantado.
+- L4 — 2026-12-24: T10.2 (fundamentos) implementada en commit 7a6017f; `warranty-core` 19/19 y `warranty-postgres` 1/1; `pnpm lint`/`format:check` y `pnpm check` raíz exit 0. Dos intentos previos del check raíz fallaron por tests de timing ajenos (pricing/identity) bajo carga del host; la suite completa secuencial también quedó verde. Corte de slice: el PR #99 sigue en draft con commits de planificación + T10.1 + T10.2; sin merge.
+- L5 — 2026-12-24: T10.3 (políticas y asignaciones) implementada en commit 41deda8; `warranty-core` 36/36 y `warranty-postgres` 1/1; `pnpm lint`/`format:check` y `pnpm check` raíz exit 0 (un intento previo del check raíz falló por el flake de concurrencia de pricing-postgres bajo carga del host, no relacionado). Tracking se elige al capturar el snapshot (no vive en la política); la versión sube sólo al revisar. Corte de slice: PR #99 sigue draft con planificación + T10.1–T10.3; sin merge.
+- L6 — 2026-12-24: T10.4 (persistencia de políticas con aislamiento) implementada en commit 88a4065; `warranty-core` 38/38 y `warranty-postgres` 14/14 contra PostgreSQL real (clúster temporal local; rol de aplicación sin BYPASSRLS). Gates: `pnpm lint` y `format:check` verdes; `pnpm check` raíz exit 0 ejecutado con `workspace-concurrency=1` (los intentos en paralelo fallaron por flakes de timing/timeout en engines ajenos bajo carga del host; la suite completa secuencial también quedó verde). Rehydrate aditivo en core para reconstruir políticas y snapshots persistidos. Corte de slice: PR #99 sigue draft con planificación + T10.1–T10.4 (Fase 3 parcial; grants T10.5–T10.9 pendientes); sin merge.
+- L7 — 2026-12-24: revisión nativa de T10.4 (lineage review-67bb04496add244b) halló 2 hallazgos críticos, corregidos en 0e1569c: la baja/reactivación de política ahora avanza la versión monotónica (con trigger que exige incremento al cambiar `active`) y PgSession marca cerrada la transacción para rechazar ramas destacadas tras rollback. El candidato corregido fue revisado y aprobado en lineage review-84ff8c41aee5193d (3 avisos informativos no bloqueantes: guard solo en reentrada de cliente ya obtenido, reintento de lifecycle tras commit ambiguo, y edición de `0001_init` en vez de migración forward). Gates finales: core 38/38, postgres 16/16, `pnpm check`/`lint`/`format:check` exit 0. El lineage original queda en `correction_required`/`scope_changed` sin recuperar; no bloquea el candidato corregido aprobado.
+- L8 — 2026-12-24: correcciones de la revisión de la PR #99 en commit 0897bac: identidad de snapshot `(company_id, policy_id, policy_version, tracking)` con PK y consultas por tracking; `createPolicySnapshot` rechaza snapshots nuevos de política inactiva (`PolicyInactiveError`) conservando los existentes; inserción atómica `ON CONFLICT DO NOTHING` con devolución del equivalente y conflicto si difiere; `PgSession` descarta la conexión al pool si el rollback falla. Tests: core 39/39, postgres 19/19; `pnpm check`/`lint`/`format:check` exit 0. Deuda N+1/paginación registrada para T10.15.
