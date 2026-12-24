@@ -64,6 +64,16 @@ dobles funcionales** (fakes), no como integración real de extremo a extremo:
 | --- | --- | --- |
 | `@pazos-dev/billing-core` | `packages/core` | Dominio puro y aplicación CQRS, independiente de persistencia y frameworks |
 | `@pazos-dev/billing-postgres` | `packages/postgres` | Schema `billing`, migraciones versionadas, RLS, repositorios y Unit of Work |
+| `@pazos-dev/billing-bench` | `bench` | Paquete privado de benchmarks reproducibles; fuera de `pnpm check`, dentro de lint/format |
+
+## Benchmarks
+
+`engines/billing/bench` contiene el harness reproducible de T5.15 (core de cálculo/obligaciones y
+adaptador PostgreSQL con series, consumo, outbox, consultas e idempotencia), sus parámetros, semilla
+fija y límites. Se corre a mano con
+`pnpm --filter @pazos-dev/billing-bench run bench` y escribe resultados reales en
+`engines/billing/bench/results/<fecha>-<commit>.md`; no forma parte de `pnpm check`. Ver
+[`bench/README.md`](bench/README.md).
 
 ## Límites y módulos
 

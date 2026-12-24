@@ -1,0 +1,17 @@
+{
+  "name": "@pazos-dev/billing-bench",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Benchmark reproducible del motor comercial Billing: calculo, obligaciones, posting y adaptador PostgreSQL con series, consumo, outbox, consultas e idempotencia",
+  "license": "MIT",
+  "scripts": {
+    "bench": "node scripts/bench.mjs"
+  },
+  "dependencies": {
+    "@pazos-dev/billing-core": "workspace:*",
+    "@pazos-dev/billing-postgres": "workspace:*",
+    "@pazos-dev/money": "workspace:*",
+    "pg": "8.23.1"
+  }
+}
