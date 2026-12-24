@@ -1,9 +1,5 @@
-import { CompanyScope } from "../../domain/index.js";
-import type {
-  WarrantyPolicy,
-  WarrantyPolicyAssignment,
-  WarrantyPolicySnapshot,
-} from "../../domain/index.js";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { CompanyScope, PolicyError } from "../../domain/index.js";
 import { AssignmentApplicationError } from "../../application/assignments/errors.js";
 import type {
   AssignmentInsertResult,
@@ -16,23 +12,29 @@ import type {
   WarrantyPolicySnapshotRepository,
   WarrantyPolicyStore,
 } from "../../application/policies/ports.js";
-
-interface MemoryState {
-  readonly policies: Map<string, WarrantyPolicy>;
-  readonly assignments: Map<string, WarrantyPolicyAssignment>;
-  readonly snapshots: Map<string, Map<string, WarrantyPolicySnapshot>>;
-}
+import type {
+  WarrantyGrantRepository,
+  WarrantyGrantStore,
+} from "../../application/grants/ports.js";
+import type { IdempotencyStore } from "../../application/shared/index.js";
+import { cloneState, emptyState } from "./memory-state.js";
+import type { MemoryState } from "./memory-state.js";
+import { createMemoryGrantRepository } from "./in-memory-grant-repository.js";
+import { createMemoryIdempotencyStore } from "./in-memory-idempotency-store.js";
 
 /**
  * Adaptador funcional en memoria del ambito de una empresa.
  * Cada instancia queda fijada al CompanyScope recibido: serializa operaciones, trabaja sobre una
  * copia transaccional y revierte el estado ante cualquier error. Su `scope` no se puede cambiar.
  */
-export class InMemoryWarrantyPolicyStore implements WarrantyPolicyStore {
+export class InMemoryWarrantyPolicyStore implements WarrantyPolicyStore, WarrantyGrantStore {
   readonly policies: WarrantyPolicyRepository;
   readonly assignments: AssignmentRepository;
   readonly snapshots: WarrantyPolicySnapshotRepository;
+  readonly grants: WarrantyGrantRepository;
+  readonly idempotency: IdempotencyStore;
   readonly #scope: CompanyScope;
+  readonly #open = new AsyncLocalStorage<{ closed: boolean }>();
   #state: MemoryState;
   #activeState: MemoryState | undefined;
   #queue: Promise<void> = Promise.resolve();
@@ -45,6 +47,8 @@ export class InMemoryWarrantyPolicyStore implements WarrantyPolicyStore {
     this.policies = createPolicyRepository(current);
     this.assignments = createAssignmentRepository(current);
     this.snapshots = createSnapshotRepository(current);
+    this.grants = createMemoryGrantRepository(current);
+    this.idempotency = createMemoryIdempotencyStore(current);
   }
 
   get scope(): CompanyScope {
@@ -59,15 +63,26 @@ export class InMemoryWarrantyPolicyStore implements WarrantyPolicyStore {
     if (typeof work !== "function") {
       throw PolicyApplicationError.invalidCommand("unit of work requires a function");
     }
+    const open = this.#open.getStore();
+    if (open !== undefined) {
+      if (open.closed) {
+        throw PolicyApplicationError.invalidCommand("unit of work transaction is closed");
+      }
+      return work();
+    }
 
     const result = this.#queue.then(async () => {
       const draft = cloneState(this.#state);
+      const transaction = { closed: false };
       this.#activeState = draft;
       try {
-        const value = await work();
-        this.#state = draft;
-        return value;
+        return await this.#open.run(transaction, async () => {
+          const value = await work();
+          this.#state = draft;
+          return value;
+        });
       } finally {
+        transaction.closed = true;
         this.#activeState = undefined;
       }
     });
@@ -77,26 +92,6 @@ export class InMemoryWarrantyPolicyStore implements WarrantyPolicyStore {
     );
     return result;
   }
-}
-
-function emptyState(): MemoryState {
-  return {
-    policies: new Map(),
-    assignments: new Map(),
-    snapshots: new Map(),
-  };
-}
-
-function cloneState(state: MemoryState): MemoryState {
-  const snapshots = new Map<string, Map<string, WarrantyPolicySnapshot>>();
-  for (const [policyId, entries] of state.snapshots) {
-    snapshots.set(policyId, new Map(entries));
-  }
-  return {
-    policies: new Map(state.policies),
-    assignments: new Map(state.assignments),
-    snapshots,
-  };
 }
 
 function createPolicyRepository(current: () => MemoryState): WarrantyPolicyRepository {
@@ -145,19 +140,24 @@ function createPolicyRepository(current: () => MemoryState): WarrantyPolicyRepos
 function createSnapshotRepository(current: () => MemoryState): WarrantyPolicySnapshotRepository {
   return {
     async insertOrGet(snapshot) {
+      const policyId = snapshot.policyId;
+      const policyVersion = snapshot.policyVersion;
+      if (policyId === undefined || policyVersion === undefined) {
+        throw PolicyError.invalidSnapshot("policy snapshot store requires a policy snapshot");
+      }
       const state = current();
-      let entries = state.snapshots.get(snapshot.policyId.value);
+      let entries = state.snapshots.get(policyId.value);
       if (entries === undefined) {
         entries = new Map();
-        state.snapshots.set(snapshot.policyId.value, entries);
+        state.snapshots.set(policyId.value, entries);
       }
-      const key = snapshotKey(snapshot.policyVersion, snapshot.tracking);
+      const key = snapshotKey(policyVersion, snapshot.tracking);
       const existing = entries.get(key);
       if (existing !== undefined) {
         if (!existing.equals(snapshot)) {
           throw PolicyApplicationError.policySnapshotConflict(
-            snapshot.policyId.value,
-            snapshot.policyVersion,
+            policyId.value,
+            policyVersion,
             snapshot.tracking,
           );
         }

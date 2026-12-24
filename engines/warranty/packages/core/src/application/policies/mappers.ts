@@ -21,6 +21,9 @@ export function policyToDto(policy: WarrantyPolicy): PolicyDto {
 }
 
 export function policySnapshotToDto(snapshot: WarrantyPolicySnapshot): PolicySnapshotDto {
+  if (snapshot.policyId === undefined || snapshot.policyVersion === undefined) {
+    throw new Error("policy snapshot DTO requires a policy id and version");
+  }
   return {
     policyId: snapshot.policyId.value,
     policyVersion: snapshot.policyVersion,

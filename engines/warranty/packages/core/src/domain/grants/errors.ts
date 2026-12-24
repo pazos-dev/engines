@@ -1,0 +1,84 @@
+import { DomainError } from "../shared/index.js";
+
+/** Errores de las garantias otorgadas o recibidas y de su evidencia asociada. */
+export class GrantError extends DomainError {
+  private constructor(message: string, name: string) {
+    super(message, name);
+  }
+
+  static invalidGrant(message = "grant must be a valid object"): GrantError {
+    return new GrantError(message, "InvalidGrantError");
+  }
+
+  static invalidSubject(message = "grant subject is invalid"): GrantError {
+    return new GrantError(message, "InvalidGrantSubjectError");
+  }
+
+  static invalidOrigin(
+    message = "grant origin must be billing, manual, replacement or import",
+  ): GrantError {
+    return new GrantError(message, "InvalidGrantOriginError");
+  }
+
+  static invalidSourceFact(message = "grant source fact is invalid"): GrantError {
+    return new GrantError(message, "InvalidGrantSourceFactError");
+  }
+
+  static invalidSnapshot(message = "grant snapshot is invalid"): GrantError {
+    return new GrantError(message, "InvalidGrantSnapshotError");
+  }
+
+  static invalidRecordedAt(message = "grant recordedAt must be a valid UTC instant"): GrantError {
+    return new GrantError(message, "InvalidGrantRecordedAtError");
+  }
+
+  static invalidOccurredAt(message = "grant occurredAt must be a valid UTC instant"): GrantError {
+    return new GrantError(message, "InvalidGrantOccurredAtError");
+  }
+
+  static invalidStartsAt(message = "grant startsAt must be a valid UTC instant"): GrantError {
+    return new GrantError(message, "InvalidGrantStartsAtError");
+  }
+
+  static invalidEndsAt(message = "grant endsAt is invalid"): GrantError {
+    return new GrantError(message, "InvalidGrantEndsAtError");
+  }
+
+  static invalidActorId(message = "grant actorId must be a non-empty string"): GrantError {
+    return new GrantError(message, "InvalidGrantActorIdError");
+  }
+
+  static invalidReason(message = "grant reason must be a non-empty string"): GrantError {
+    return new GrantError(message, "InvalidGrantReasonError");
+  }
+
+  static invalidHistoricalState(message = "grant historical state is invalid"): GrantError {
+    return new GrantError(message, "InvalidGrantHistoricalStateError");
+  }
+
+  static unverifiedHistoricalFact(
+    message = "expired or annulled historical grants require a verified historical fact",
+  ): GrantError {
+    return new GrantError(message, "GrantHistoricalFactNotVerifiedError");
+  }
+
+  static invalidEvidence(
+    message = "grant evidence must be a list of EvidenceReference",
+  ): GrantError {
+    return new GrantError(message, "InvalidGrantEvidenceError");
+  }
+
+  static duplicateEvidence(documentId: string): GrantError {
+    return new GrantError(
+      `grant already references evidence document ${documentId}`,
+      "DuplicateGrantEvidenceError",
+    );
+  }
+
+  static evidenceNotFound(documentId: string): GrantError {
+    return new GrantError(
+      `grant evidence document ${documentId} was not found`,
+      "GrantEvidenceNotFoundError",
+    );
+  }
+}
