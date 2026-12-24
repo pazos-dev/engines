@@ -1,11 +1,25 @@
 # @pazos-dev/billing-postgres
 
 Adaptador PostgreSQL del motor comercial Billing: schema `billing` con migraciones versionadas, RLS
-forzada, repositorios, consultas y Unit of Work. Usa `@pazos-dev/billing-core` y `@pazos-dev/money`.
+forzada, sesión/transacción compartida (`BillingDb`, `PgSession`, `PgUnitOfWork`), primitivos durables
+de idempotencia/outbox/inbox y helpers exactos de persistencia de Money/Decimal. Usa
+`@pazos-dev/billing-core` y `@pazos-dev/money`.
 
-En T5.1 el paquete sólo deja el scaffold publicable: el barril de `src/index.ts` no expone todavía
-símbolos y `tests/public-api.test.mjs` fija esa superficie vacía. Schema, migraciones, RLS y
-repositorios se agregan en las tasks T5.2+ del [plan](../../odd/tasks/billing.md).
+## Migraciones
+
+Las migraciones viven en `migrations/NNNN_nombre.{up,down}.sql`. `runBillingMigrations` aplica las
+pendientes con bloqueo consultivo y checksum SHA-256 en `billing.schema_migrations`;
+`rollbackLastBillingMigration` revierte la última en desarrollo/tests. La migración `0001_init`
+crea `billing.idempotency_keys`, `billing.outbox_message`, `billing.outbox_delivery`,
+`billing.inbox_message`, sus claves compuestas, RLS `ENABLE` + `FORCE` y la política del rol
+`erp_outbox_coordinator` (sin privilegios ni `BYPASSRLS`).
+
+## Tests
+
+Los tests corren contra PostgreSQL real (`pnpm --filter @pazos-dev/billing-postgres run test`). Con
+`BILLING_TEST_DATABASE_URL` usan ese servidor solo para crear una base temporal `billing_test_*`; sin
+la variable levantan un cluster descartable en `tmpdir` con un puerto libre (requiere `initdb` y
+`pg_ctl` en el `PATH`). La base temporal y el rol de aplicación único se eliminan al terminar.
 
 El contrato completo, el esquema previsto y las decisiones aprobadas están en la
 [README del motor](../../README.md).

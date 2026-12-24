@@ -12,9 +12,11 @@ las tasks T5.1–T5.16 viven en [`odd/tasks/billing.md`](odd/tasks/billing.md).
 
 ## Estado actual
 
-T5.1 deja el scaffold publicable del motor: los dos paquetes compilan y exponen su superficie vacía,
-con la skill `pragmatic-engineering` adaptada a Billing. Dominio, casos de uso, persistencia y
-migraciones llegan en T5.2 en adelante; no hay comportamiento de negocio implementado todavía.
+T5.1 dejó el scaffold publicable del motor y la skill `pragmatic-engineering` adaptada a Billing.
+T5.2 incorpora los fundamentos transversales: `CompanyScope` y puertos de unidad de trabajo,
+sesión/transacción compartida en PostgreSQL con `app.company_id` transaccional, migraciones
+versionadas del schema `billing` con RLS forzada, y los primitivos durables de idempotencia, outbox
+e inbox. Dominio comercial, cálculo exacto y casos de uso llegan en T5.3 en adelante.
 
 ## Paquetes
 
@@ -59,9 +61,11 @@ Hechos diferenciados:
 
 ## API pública
 
-`@pazos-dev/billing-core` y `@pazos-dev/billing-postgres` exportan desde su raíz. En T5.1 la
-superficie pública está vacía a propósito; cada task agrega los símbolos mínimos necesarios y los
-fija en `tests/public-api.test.mjs`.
+`@pazos-dev/billing-core` y `@pazos-dev/billing-postgres` exportan desde su raíz. Cada task agrega
+los símbolos mínimos necesarios y los fija en `tests/public-api.test.mjs`. En T5.2 el core expone
+`CompanyScope`, la jerarquía `DomainError`/`ApplicationError` y los errores/puertos de idempotencia y
+outbox; el adaptador expone `BillingDb`, `PgSession`, `PgUnitOfWork`, el runner de migraciones y los
+helpers exactos de persistencia de Money/Decimal.
 
 ## Plan y especificaciones
 
