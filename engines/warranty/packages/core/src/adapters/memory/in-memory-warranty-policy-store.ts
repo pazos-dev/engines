@@ -13,12 +13,14 @@ import type {
   WarrantyPolicyStore,
 } from "../../application/policies/ports.js";
 import type {
+  GrantLifecycleRepository,
   WarrantyGrantRepository,
   WarrantyGrantStore,
 } from "../../application/grants/ports.js";
 import type { IdempotencyStore } from "../../application/shared/index.js";
 import { cloneState, emptyState } from "./memory-state.js";
 import type { MemoryState } from "./memory-state.js";
+import { createMemoryGrantLifecycleRepository } from "./in-memory-grant-lifecycle-repository.js";
 import { createMemoryGrantRepository } from "./in-memory-grant-repository.js";
 import { createMemoryIdempotencyStore } from "./in-memory-idempotency-store.js";
 
@@ -32,6 +34,7 @@ export class InMemoryWarrantyPolicyStore implements WarrantyPolicyStore, Warrant
   readonly assignments: AssignmentRepository;
   readonly snapshots: WarrantyPolicySnapshotRepository;
   readonly grants: WarrantyGrantRepository;
+  readonly lifecycle: GrantLifecycleRepository;
   readonly idempotency: IdempotencyStore;
   readonly #scope: CompanyScope;
   readonly #open = new AsyncLocalStorage<{ closed: boolean }>();
@@ -48,6 +51,7 @@ export class InMemoryWarrantyPolicyStore implements WarrantyPolicyStore, Warrant
     this.assignments = createAssignmentRepository(current);
     this.snapshots = createSnapshotRepository(current);
     this.grants = createMemoryGrantRepository(current);
+    this.lifecycle = createMemoryGrantLifecycleRepository(current);
     this.idempotency = createMemoryIdempotencyStore(current);
   }
 

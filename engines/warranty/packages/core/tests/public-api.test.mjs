@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-test("API: the package root exposes the T10.5 warranty grant surface", async () => {
+test("API: the package root exposes the T10.6 warranty grant lifecycle surface", async () => {
   const root = await import("../dist/index.js");
 
   assert.deepEqual(Object.keys(root).toSorted(), [
@@ -27,8 +27,12 @@ test("API: the package root exposes the T10.5 warranty grant surface", async () 
     "EvidenceReference",
     "EvidenceRules",
     "GRANT_ORIGINS",
+    "GRANT_STATUSES",
+    "GrantActivationFact",
     "GrantApplicationError",
+    "GrantCancellation",
     "GrantCommands",
+    "GrantDateCorrection",
     "GrantError",
     "GrantId",
     "GrantIdError",

@@ -2,6 +2,7 @@ import type {
   Direction,
   EvidenceKind,
   GrantOrigin,
+  GrantStatus,
   HistoricalGrantState,
   PolicyStartsOn,
   ReplacementPolicy,
@@ -213,7 +214,105 @@ export interface RemoveGrantEvidenceInput {
   readonly removedAt?: string;
 }
 
-export interface ListGrantsFilter {
+export interface CoverageBalanceDto {
+  readonly granted: string;
+  readonly reserved: string;
+  readonly transferred: string;
+  readonly terminated: string;
+  readonly available: string;
+}
+
+export interface GrantActivationDto {
+  readonly id: string;
+  readonly trigger: PolicyStartsOn;
+  readonly startsAt?: string;
+  readonly pendingReason?: string;
+  readonly factKey: string;
+  readonly actorId?: string;
+  readonly reason?: string;
+  readonly recordedAt: string;
+}
+
+export interface GrantDateCorrectionDto {
+  readonly id: string;
+  readonly previousStartsAt?: string;
+  readonly previousEndsAt?: string;
+  readonly newStartsAt: string;
+  readonly newEndsAt: string;
+  readonly actorId: string;
+  readonly reason: string;
+  readonly factKey: string;
+  readonly recordedAt: string;
+}
+
+export interface GrantCancellationDto {
+  readonly id: string;
+  readonly actorId: string;
+  readonly reason: string;
+  readonly factKey: string;
+  readonly recordedAt: string;
+}
+
+export interface GrantLifecycleHistoryDto {
+  readonly activations: readonly GrantActivationDto[];
+  readonly dateCorrections: readonly GrantDateCorrectionDto[];
+  readonly cancellation?: GrantCancellationDto;
+}
+
+export interface GrantCoverageDto {
+  readonly grantId: string;
+  readonly direction: Direction;
+  readonly subject: GrantSubjectDto;
+  readonly counterpartyId: string;
+  readonly origin: GrantOrigin;
+  readonly sourceFact?: GrantSourceFactDto;
+  readonly startsOn: PolicyStartsOn;
+  readonly status: GrantStatus;
+  readonly pendingReason?: string;
+  readonly startsAt?: string;
+  readonly endsAt?: string;
+  readonly at: string;
+  readonly balance: CoverageBalanceDto;
+  readonly cancelledAt?: string;
+  readonly cancellationReason?: string;
+  readonly history: GrantLifecycleHistoryDto;
+}
+
+export interface ActivateGrantInput {
+  readonly grantId: string;
+  readonly startsAt?: string | null;
+  readonly pendingReason?: string | null;
+  readonly trigger?: PolicyStartsOn;
+  readonly fact?: GrantSourceFactInput;
+  readonly actorId?: string;
+  readonly reason?: string;
+  readonly idempotencyKey: string;
+  readonly recordedAt?: string;
+}
+
+export interface CorrectGrantDatesInput {
+  readonly grantId: string;
+  readonly startsAt: string;
+  readonly actorId: string;
+  readonly reason: string;
+  readonly idempotencyKey: string;
+  readonly recordedAt?: string;
+}
+
+export interface CancelGrantInput {
+  readonly grantId: string;
+  readonly actorId: string;
+  readonly reason: string;
+  readonly idempotencyKey: string;
+  readonly recordedAt?: string;
+}
+
+export interface GetCoverageInput {
+  readonly grantId: string;
+  readonly at: string;
+}
+
+export interface GrantSearchFilter {
   readonly direction?: Direction;
   readonly sellableId?: string;
   readonly counterpartyId?: string;
@@ -221,4 +320,20 @@ export interface ListGrantsFilter {
   readonly origin?: GrantOrigin;
   readonly sourceDocumentId?: string;
   readonly physicalReference?: { readonly type: string; readonly value: string };
+}
+
+export interface ListGrantsFilter extends GrantSearchFilter {
+  readonly status?: GrantStatus;
+  readonly at?: string;
+}
+
+export interface ListCoverageFilter extends GrantSearchFilter {
+  readonly at: string;
+  readonly status?: GrantStatus;
+}
+
+export interface ListExpiringGrantsInput extends GrantSearchFilter {
+  readonly from: string;
+  readonly to: string;
+  readonly at?: string;
 }

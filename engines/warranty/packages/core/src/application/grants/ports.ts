@@ -3,7 +3,11 @@ import type {
   CounterpartyId,
   Direction,
   EvidenceReference,
+  GrantActivationFact,
+  GrantCancellation,
+  GrantDateCorrection,
   GrantId,
+  GrantLifecycle,
   GrantSourceFact,
   PhysicalReference,
   SellableId,
@@ -58,10 +62,31 @@ export interface WarrantyGrantRepository {
   removeEvidence(grantId: GrantId, removal: GrantEvidenceRemoval): Promise<WarrantyGrant>;
 }
 
+/**
+ * Hechos append-only del ciclo de vida de una garantia.
+ * `loadForUpdate` serializa por grant las transiciones de comando; `load` es lectura pura.
+ */
+export interface GrantLifecycleRepository {
+  load(grantId: GrantId): Promise<GrantLifecycle>;
+  loadForUpdate(grantId: GrantId): Promise<GrantLifecycle>;
+  insertActivation(fact: GrantActivationFact): Promise<"created" | "existing">;
+  insertDateCorrection(correction: GrantDateCorrection): Promise<void>;
+  insertCancellation(cancellation: GrantCancellation): Promise<"created" | "existing">;
+}
+
+/**
+ * Punto de extension para T10.10+: si existen reclamos/ejecuciones incompatibles, la
+ * implementacion bloquea correcciones de fechas con un error tipado antes de persistirlas.
+ */
+export interface GrantDateCorrectionGuard {
+  assertDatesCorrectionAllowed(grantId: GrantId, nextStartsAt: Date): Promise<void>;
+}
+
 /** Superficie de comandos y consultas de garantias: repositorios, snapshots e idempotencia. */
 export interface WarrantyGrantStore extends UnitOfWork {
   readonly scope: CompanyScope;
   readonly grants: WarrantyGrantRepository;
+  readonly lifecycle: GrantLifecycleRepository;
   readonly snapshots: WarrantyPolicySnapshotRepository;
   readonly idempotency: IdempotencyStore;
 }

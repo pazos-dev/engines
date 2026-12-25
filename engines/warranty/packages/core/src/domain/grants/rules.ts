@@ -3,8 +3,10 @@ import { TextRules } from "../shared/rules/text.js";
 import { EvidenceReference } from "../evidence/index.js";
 import { WarrantyPolicySnapshot } from "../policies/index.js";
 import { GrantError } from "./errors.js";
+import type { GrantActivationFact, GrantDateCorrection, GrantLifecycle } from "./lifecycle.js";
 import { GrantSourceFact } from "./source-fact.js";
 import { WarrantySubject } from "./value-objects/warranty-subject.js";
+import type { WarrantyGrant } from "./grant.js";
 
 export const GRANT_ORIGINS = Object.freeze(["billing", "manual", "replacement", "import"] as const);
 
@@ -13,6 +15,20 @@ export type GrantOrigin = (typeof GRANT_ORIGINS)[number];
 export const HISTORICAL_GRANT_STATES = Object.freeze(["expired", "annulled"] as const);
 
 export type HistoricalGrantState = (typeof HISTORICAL_GRANT_STATES)[number];
+
+/** Estados efectivos derivados de la vigencia y los hechos del ciclo de vida. */
+export const GRANT_STATUSES = Object.freeze(["pending", "active", "expired", "cancelled"] as const);
+
+export type GrantStatus = (typeof GRANT_STATUSES)[number];
+
+export interface DerivedGrantState {
+  readonly status: GrantStatus;
+  readonly pendingReason?: string;
+  readonly startsAt?: Date;
+  readonly endsAt?: Date;
+  readonly cancelledAt?: Date;
+  readonly cancellationReason?: string;
+}
 
 /** Reglas de validacion de una garantia y de sus campos opcionales. */
 export class GrantRules {
@@ -160,4 +176,159 @@ export class GrantRules {
     }
     return value;
   }
+
+  static parseStatus(value: unknown): GrantStatus {
+    if (value === "pending" || value === "active" || value === "expired" || value === "cancelled") {
+      return value;
+    }
+    throw GrantError.invalidStatus();
+  }
+
+  static requireFactKey(value: unknown, field = "factKey"): string {
+    if (!TextRules.isNonEmptyText(value)) {
+      throw GrantError.invalidLifecycle(`grant lifecycle ${field} must be a non-empty string`);
+    }
+    return value;
+  }
+
+  static requirePendingReason(value: unknown): string {
+    if (!TextRules.isNonEmptyText(value)) {
+      throw GrantError.pendingReasonRequired();
+    }
+    return value;
+  }
+
+  static optionalPendingReason(value: unknown): string | undefined {
+    return GrantRules.optionalText(value, () => GrantError.invalidPendingReason());
+  }
+
+  static requireInstant(value: unknown, invalid: () => GrantError): Date {
+    return InstantRules.parseInstant(value, invalid);
+  }
+
+  /**
+   * Deriva estado y vigencia efectiva en un instante `at`.
+   * Solo aplica hechos registrados hasta `at` (consulta historica fiel); la viga es
+   * `[startsAt, endsAt)` en UTC y jamas lee el reloj ni inventa fechas.
+   */
+  static deriveState(
+    grant: WarrantyGrant,
+    lifecycle: GrantLifecycle,
+    at: unknown,
+  ): DerivedGrantState {
+    const instant = GrantRules.requireInstant(at, () => GrantError.invalidInstant());
+    const atMs = instant.getTime();
+    let startsAt = grant.startsAt;
+    let endsAt = grant.endsAt;
+    let pendingReason: string | undefined;
+
+    const events: readonly TimelineEvent[] = [
+      ...lifecycle.dateCorrections
+        .filter((correction) => correction.recordedAt.getTime() <= atMs)
+        .map((fact) => ({
+          at: fact.recordedAt.getTime(),
+          rank: 0,
+          id: fact.id,
+          kind: "correction" as const,
+          fact,
+        })),
+      ...lifecycle.activations
+        .filter((fact) => fact.recordedAt.getTime() <= atMs)
+        .map((fact) => ({
+          at: fact.recordedAt.getTime(),
+          rank: 1,
+          id: fact.id,
+          kind: "activation" as const,
+          fact,
+        })),
+    ].toSorted((left, right) => compareTimelineEvents(left, right));
+    for (const event of events) {
+      if (event.kind === "correction") {
+        startsAt = event.fact.newStartsAt;
+        endsAt = event.fact.newEndsAt;
+        pendingReason = undefined;
+      } else if (event.fact.startsAt !== undefined) {
+        startsAt = event.fact.startsAt;
+        endsAt = grant.snapshot.term.endsAt(event.fact.startsAt);
+        pendingReason = undefined;
+      } else if (event.fact.pendingReason !== undefined) {
+        pendingReason = event.fact.pendingReason;
+      }
+    }
+
+    const cancellation = lifecycle.cancellation;
+    if (cancellation !== null && cancellation.recordedAt.getTime() <= atMs) {
+      return {
+        status: "cancelled",
+        ...(startsAt !== undefined ? { startsAt } : {}),
+        ...(endsAt !== undefined ? { endsAt } : {}),
+        cancelledAt: cancellation.recordedAt,
+        cancellationReason: cancellation.reason,
+      };
+    }
+    if (grant.historicalState === "annulled") {
+      return {
+        status: "cancelled",
+        ...(startsAt !== undefined ? { startsAt } : {}),
+        ...(endsAt !== undefined ? { endsAt } : {}),
+        cancelledAt: grant.occurredAt ?? grant.recordedAt,
+        cancellationReason: grant.reason ?? "historical annulled grant",
+      };
+    }
+    const hasCorrections = lifecycle.dateCorrections.some(
+      (correction) => correction.recordedAt.getTime() <= atMs,
+    );
+    if (grant.historicalState === "expired" && !hasCorrections) {
+      return {
+        status: "expired",
+        ...(startsAt !== undefined ? { startsAt } : {}),
+        ...(endsAt !== undefined ? { endsAt } : {}),
+      };
+    }
+    if (startsAt === undefined || endsAt === undefined) {
+      return {
+        status: "pending",
+        pendingReason: pendingReason ?? `startsOn ${grant.startsOn} date is unknown`,
+      };
+    }
+    const base = {
+      startsAt,
+      endsAt,
+    };
+    if (atMs < startsAt.getTime()) {
+      return {
+        status: "pending",
+        pendingReason: pendingReason ?? `starts at ${startsAt.toISOString()}`,
+        ...base,
+      };
+    }
+    if (atMs < endsAt.getTime()) {
+      return { status: "active", ...base };
+    }
+    return { status: "expired", ...base };
+  }
+}
+
+type TimelineEvent =
+  | {
+      readonly at: number;
+      readonly rank: number;
+      readonly id: string;
+      readonly kind: "correction";
+      readonly fact: GrantDateCorrection;
+    }
+  | {
+      readonly at: number;
+      readonly rank: number;
+      readonly id: string;
+      readonly kind: "activation";
+      readonly fact: GrantActivationFact;
+    };
+
+function compareTimelineEvents(left: TimelineEvent, right: TimelineEvent): number {
+  if (left.at !== right.at) return left.at - right.at;
+  if (left.rank !== right.rank) return left.rank - right.rank;
+  if (left.id < right.id) return -1;
+  if (left.id > right.id) return 1;
+  return 0;
 }

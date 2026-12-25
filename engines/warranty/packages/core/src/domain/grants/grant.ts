@@ -152,6 +152,18 @@ export class WarrantyGrant {
     ) {
       throw GrantError.unverifiedHistoricalFact();
     }
+    if (historicalState === "expired") {
+      if (endsAt !== undefined && endsAt.getTime() > recordedAt.getTime()) {
+        throw GrantError.invalidHistoricalState(
+          "expired historical grant cannot end after its recordedAt",
+        );
+      }
+      if (startsAt !== undefined && startsAt.getTime() >= recordedAt.getTime()) {
+        throw GrantError.invalidHistoricalState(
+          "expired historical grant must start before its recordedAt",
+        );
+      }
+    }
     if (origin === "manual" || origin === "import") {
       if (actorId === undefined) throw GrantError.invalidActorId();
       if (reason === undefined) throw GrantError.invalidReason();

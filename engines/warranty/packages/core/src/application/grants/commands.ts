@@ -26,9 +26,14 @@ import { IdempotencyError } from "../shared/index.js";
 import { GrantApplicationError } from "./errors.js";
 import { grantFingerprint } from "./fingerprint.js";
 import { grantToDto } from "./mappers.js";
-import type { WarrantyGrantStore } from "./ports.js";
+import type { GrantDateCorrectionGuard, WarrantyGrantStore } from "./ports.js";
+import { runActivateGrant, runCancelGrant, runCorrectGrantDates } from "./lifecycle-commands.js";
 import type {
+  ActivateGrantInput,
   AddGrantEvidenceInput,
+  CancelGrantInput,
+  CorrectGrantDatesInput,
+  GrantCoverageDto,
   GrantDto,
   ImportGrantInput,
   RegisterCustomGrantInput,
@@ -40,6 +45,8 @@ import type {
 export interface GrantCommandsOptions {
   readonly idGenerator: IdGenerator;
   readonly clock: Clock;
+  /** Extension T10.10+: bloquea correcciones con reclamos/ejecuciones incompatibles. */
+  readonly correctionGuard?: GrantDateCorrectionGuard;
 }
 
 type SnapshotPlan =
@@ -56,11 +63,13 @@ export class GrantCommands {
   readonly #store: WarrantyGrantStore;
   readonly #idGenerator: IdGenerator;
   readonly #clock: Clock;
+  readonly #correctionGuard: GrantDateCorrectionGuard | undefined;
 
   constructor(store: WarrantyGrantStore, options: GrantCommandsOptions) {
     this.#store = store;
     this.#idGenerator = options.idGenerator;
     this.#clock = options.clock;
+    this.#correctionGuard = options.correctionGuard;
   }
 
   async registerGrant(input: RegisterGrantInput): Promise<GrantDto> {
@@ -257,6 +266,42 @@ export class GrantCommands {
       });
       return grantToDto(updated);
     });
+  }
+
+  async activateGrant(input: ActivateGrantInput): Promise<GrantCoverageDto> {
+    return runActivateGrant(
+      this.#store,
+      {
+        idGenerator: this.#idGenerator,
+        clock: this.#clock,
+        ...(this.#correctionGuard !== undefined ? { correctionGuard: this.#correctionGuard } : {}),
+      },
+      input,
+    );
+  }
+
+  async correctGrantDates(input: CorrectGrantDatesInput): Promise<GrantCoverageDto> {
+    return runCorrectGrantDates(
+      this.#store,
+      {
+        idGenerator: this.#idGenerator,
+        clock: this.#clock,
+        ...(this.#correctionGuard !== undefined ? { correctionGuard: this.#correctionGuard } : {}),
+      },
+      input,
+    );
+  }
+
+  async cancelGrant(input: CancelGrantInput): Promise<GrantCoverageDto> {
+    return runCancelGrant(
+      this.#store,
+      {
+        idGenerator: this.#idGenerator,
+        clock: this.#clock,
+        ...(this.#correctionGuard !== undefined ? { correctionGuard: this.#correctionGuard } : {}),
+      },
+      input,
+    );
   }
 
   async #executeWithIdempotency(args: {
