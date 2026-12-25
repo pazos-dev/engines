@@ -34,6 +34,7 @@ const APPLICATION_TABLES = [
   "warranty.grant_date_corrections",
   "warranty.grant_cancellations",
   "warranty.idempotency_keys",
+  "warranty.inbox_message",
 ];
 
 export function poolFor(url, options = {}) {
