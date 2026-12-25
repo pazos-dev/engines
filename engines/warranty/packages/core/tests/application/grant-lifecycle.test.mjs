@@ -1047,3 +1047,61 @@ test("historical expired grants stay expired and cannot be activated without an 
   });
   assert.equal(corrected.status, "active");
 });
+
+test("lifecycle events: pending activation emits no activated event and cancellation emits once", async () => {
+  const ctx = setup();
+  const { snapshot } = await createPolicySnapshot(ctx, { term: { length: 1, unit: "month" } });
+  const grant = await registerPendingGrant(ctx, snapshot, { factId: "event-fact-1" });
+  assert.equal(
+    ctx.store.outbox
+      .listMessages()
+      .filter((message) => message.topic === "warranty.grant-activated").length,
+    0,
+  );
+
+  await ctx.grantCommands.activateGrant({
+    grantId: grant.id,
+    startsAt: null,
+    pendingReason: "awaiting activation",
+    idempotencyKey: "event-pending",
+    recordedAt: "2026-05-02T00:00:00.000Z",
+  });
+  assert.equal(
+    ctx.store.outbox
+      .listMessages()
+      .filter((message) => message.topic === "warranty.grant-activated").length,
+    0,
+  );
+
+  await ctx.grantCommands.activateGrant({
+    grantId: grant.id,
+    startsAt: "2026-05-10T00:00:00.000Z",
+    fact: SOURCE_FACT,
+    idempotencyKey: "event-complete",
+    recordedAt: "2026-05-03T00:00:00.000Z",
+  });
+  let activated = ctx.store.outbox
+    .listMessages()
+    .filter((message) => message.topic === "warranty.grant-activated");
+  assert.equal(activated.length, 1);
+  assert.equal(activated[0].aggregateId, grant.id);
+  assert.equal(activated[0].payload.payloadVersion, 1);
+  assert.equal(activated[0].payload.startsAt, "2026-05-10T00:00:00.000Z");
+
+  await ctx.grantCommands.cancelGrant({
+    grantId: grant.id,
+    actorId: "actor-cancel",
+    reason: "anulacion",
+    idempotencyKey: "event-cancel",
+    recordedAt: "2026-05-04T00:00:00.000Z",
+  });
+  const cancelled = ctx.store.outbox
+    .listMessages()
+    .filter((message) => message.topic === "warranty.grant-cancelled");
+  assert.equal(cancelled.length, 1);
+  assert.equal(cancelled[0].aggregateId, grant.id);
+  activated = ctx.store.outbox
+    .listMessages()
+    .filter((message) => message.topic === "warranty.grant-activated");
+  assert.equal(activated.length, 1);
+});

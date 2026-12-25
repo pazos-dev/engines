@@ -18,6 +18,7 @@ import type {
   CorrectGrantDatesInput,
   GrantCoverageDto,
 } from "./dto.js";
+import { buildGrantActivatedEvent, buildGrantCancelledEvent } from "./grant-events.js";
 import { grantCoverageToDto } from "./mappers.js";
 import { canonicalJson, sha256Hex } from "../shared/idempotency/fingerprint.js";
 import { IdempotencyError } from "../shared/index.js";
@@ -192,6 +193,9 @@ export async function runActivateGrant(
         dto: grantCoverageToDto(grant, reloaded, recordedAt),
       });
     }
+    if (activation.startsAt !== undefined) {
+      await store.outbox.enqueue(buildGrantActivatedEvent(grant, activation));
+    }
     const nextLifecycle: GrantLifecycle = {
       ...lifecycle,
       activations: [...lifecycle.activations, activation],
@@ -345,6 +349,7 @@ export async function runCancelGrant(
     if (inserted === "existing") {
       throw GrantError.alreadyCancelled();
     }
+    await store.outbox.enqueue(buildGrantCancelledEvent(cancellation));
     const nextLifecycle: GrantLifecycle = { ...lifecycle, cancellation };
     return completeWithCoverage({
       store,

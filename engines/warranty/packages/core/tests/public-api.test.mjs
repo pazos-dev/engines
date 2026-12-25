@@ -29,7 +29,10 @@ test("API: the package root exposes the T10.7 warranty fact inbox surface", asyn
     "EvidenceError",
     "EvidenceReference",
     "EvidenceRules",
+    "GRANT_ACTIVATED_TOPIC",
+    "GRANT_CANCELLED_TOPIC",
     "GRANT_ORIGINS",
+    "GRANT_REGISTERED_TOPIC",
     "GRANT_STATUSES",
     "GrantActivationFact",
     "GrantApplicationError",
@@ -46,6 +49,7 @@ test("API: the package root exposes the T10.7 warranty fact inbox surface", asyn
     "IdempotencyError",
     "InMemoryWarrantyPolicyStore",
     "InstantRules",
+    "OutboxError",
     "POLICY_SNAPSHOT_SCHEMA_VERSION",
     "POLICY_STARTS_ON",
     "PhysicalReference",
@@ -75,6 +79,9 @@ test("API: the package root exposes the T10.7 warranty fact inbox surface", asyn
     "WarrantyPolicyAssignment",
     "WarrantyPolicySnapshot",
     "WarrantySubject",
+    "buildGrantActivatedEvent",
+    "buildGrantCancelledEvent",
+    "buildGrantRegisteredEvent",
     "decodeBillingWarrantyGrantRequested",
   ]);
 });

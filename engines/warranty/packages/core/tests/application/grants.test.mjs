@@ -910,6 +910,7 @@ test("manual grant fails and rolls back when the idempotency claim cannot be com
     assignments: base.store.assignments,
     snapshots: base.store.snapshots,
     grants: base.store.grants,
+    outbox: base.store.outbox,
     run: (scope, work) => base.store.run(scope, work),
     idempotency: {
       claim: (request) => base.store.idempotency.claim(request),

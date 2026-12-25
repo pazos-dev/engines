@@ -1,0 +1,130 @@
+import type {
+  GrantActivationFact,
+  GrantCancellation,
+  GrantSourceFact,
+  WarrantyGrant,
+  WarrantySubject,
+} from "../../domain/index.js";
+import type { OutboxMessageRequest } from "../shared/index.js";
+
+export const GRANT_REGISTERED_TOPIC = "warranty.grant-registered";
+export const GRANT_ACTIVATED_TOPIC = "warranty.grant-activated";
+export const GRANT_CANCELLED_TOPIC = "warranty.grant-cancelled";
+const GRANT_EVENT_PAYLOAD_VERSION = 1;
+
+/** Evento minimo de alta de garantia; no serializa el agregado ni el snapshot completo. */
+export function buildGrantRegisteredEvent(grant: WarrantyGrant): OutboxMessageRequest {
+  const payload: Record<string, unknown> = {
+    payloadVersion: GRANT_EVENT_PAYLOAD_VERSION,
+    grantId: grant.id.value,
+    direction: grant.direction,
+    origin: grant.origin,
+    subject: subjectPayload(grant.subject),
+    counterpartyId: grant.counterpartyId.value,
+  };
+  if (grant.sourceFact !== undefined) {
+    payload.sourceFact = sourceFactPayload(grant.sourceFact);
+  }
+  payload.snapshotRef = {
+    ...(grant.snapshot.policyId !== undefined ? { policyId: grant.snapshot.policyId.value } : {}),
+    ...(grant.snapshot.policyVersion !== undefined
+      ? { policyVersion: grant.snapshot.policyVersion }
+      : {}),
+    schemaVersion: grant.snapshot.schemaVersion,
+    tracking: grant.snapshot.tracking,
+  };
+  if (grant.occurredAt !== undefined) {
+    payload.occurredAt = grant.occurredAt.toISOString();
+  }
+  if (grant.startsAt !== undefined) {
+    payload.startsAt = grant.startsAt.toISOString();
+  }
+  if (grant.endsAt !== undefined) {
+    payload.endsAt = grant.endsAt.toISOString();
+  }
+  payload.recordedAt = grant.recordedAt.toISOString();
+
+  return {
+    id: `grant-registered:${grant.id.value}`,
+    topic: GRANT_REGISTERED_TOPIC,
+    aggregateId: grant.id.value,
+    idempotencyKey: `grant:${grant.id.value}:registered`,
+    payload,
+  };
+}
+
+/** Evento de activacion con fecha concreta; nunca se emite para activaciones pendientes. */
+export function buildGrantActivatedEvent(
+  grant: WarrantyGrant,
+  activation: GrantActivationFact,
+): OutboxMessageRequest {
+  const startsAt = activation.startsAt;
+  if (startsAt === undefined) {
+    throw new Error("invariant: activated grant event requires a concrete startsAt");
+  }
+  return {
+    id: `grant-activated:${grant.id.value}:${activation.id}`,
+    topic: GRANT_ACTIVATED_TOPIC,
+    aggregateId: grant.id.value,
+    idempotencyKey: `grant:${grant.id.value}:activated:${activation.id}`,
+    payload: {
+      payloadVersion: GRANT_EVENT_PAYLOAD_VERSION,
+      grantId: grant.id.value,
+      activationId: activation.id,
+      trigger: activation.trigger,
+      startsAt: startsAt.toISOString(),
+      endsAt: grant.snapshot.term.endsAt(startsAt).toISOString(),
+      recordedAt: activation.recordedAt.toISOString(),
+    },
+  };
+}
+
+/** Evento de anulacion explicita; identifica el hecho de anulacion y su actor/motivo. */
+export function buildGrantCancelledEvent(cancellation: GrantCancellation): OutboxMessageRequest {
+  return {
+    id: `grant-cancelled:${cancellation.grantId.value}:${cancellation.id}`,
+    topic: GRANT_CANCELLED_TOPIC,
+    aggregateId: cancellation.grantId.value,
+    idempotencyKey: `grant:${cancellation.grantId.value}:cancelled:${cancellation.id}`,
+    payload: {
+      payloadVersion: GRANT_EVENT_PAYLOAD_VERSION,
+      grantId: cancellation.grantId.value,
+      cancellationId: cancellation.id,
+      actorId: cancellation.actorId,
+      reason: cancellation.reason,
+      recordedAt: cancellation.recordedAt.toISOString(),
+    },
+  };
+}
+
+function subjectPayload(subject: WarrantySubject): Record<string, unknown> {
+  if (subject.kind === "quantity") {
+    return {
+      kind: "quantity",
+      sellableId: subject.sellableId.value,
+      quantity: subject.quantity.toDecimal(),
+    };
+  }
+  const unitId = subject.unitId;
+  if (unitId === undefined) {
+    throw new Error("invariant: unit warranty subject requires a unitId");
+  }
+  return {
+    kind: "unit",
+    sellableId: subject.sellableId.value,
+    unitId: unitId.value,
+  };
+}
+
+function sourceFactPayload(sourceFact: GrantSourceFact): Record<string, unknown> {
+  return {
+    producer: sourceFact.producer,
+    factKind: sourceFact.factKind,
+    factId: sourceFact.factId,
+    ...(sourceFact.sourceDocumentId !== undefined
+      ? { sourceDocumentId: sourceFact.sourceDocumentId }
+      : {}),
+    ...(sourceFact.sourceLineId !== undefined ? { sourceLineId: sourceFact.sourceLineId } : {}),
+    ...(sourceFact.unitId !== undefined ? { unitId: sourceFact.unitId.value } : {}),
+  };
+}
