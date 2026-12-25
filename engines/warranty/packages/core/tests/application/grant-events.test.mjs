@@ -531,11 +531,11 @@ test("grant events: unit invoice slice reports implicit quantity one and unitId"
   });
   assert.deepEqual(beforeSlices.balance, {
     granted: "1",
-    pending: "0",
+    pending: "1",
     reserved: "0",
     transferred: "0",
     terminated: "0",
-    available: "1",
+    available: "0",
   });
 
   const coverage = await ctx.grantCommands.activateFromInvoiceFact({

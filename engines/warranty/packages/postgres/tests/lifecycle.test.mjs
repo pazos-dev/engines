@@ -1003,11 +1003,11 @@ test("lifecycle: partial invoice slices accumulate without duplicating grant cov
     assert.equal(beforeSlices.status, "pending");
     assert.deepEqual(beforeSlices.balance, {
       granted: "10",
-      pending: "0",
+      pending: "10",
       reserved: "0",
       transferred: "0",
       terminated: "0",
-      available: "10",
+      available: "0",
     });
     const first = await grants.activateFromInvoiceFact({
       grantId: grant.id,

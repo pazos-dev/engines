@@ -313,11 +313,11 @@ test("invoice fact contract distributes partial quantity slices without duplicat
   assert.equal(beforeSlices.status, "pending");
   assert.deepEqual(beforeSlices.balance, {
     granted: "10",
-    pending: "0",
+    pending: "10",
     reserved: "0",
     transferred: "0",
     terminated: "0",
-    available: "10",
+    available: "0",
   });
 
   const first = await ctx.grantCommands.activateFromInvoiceFact({

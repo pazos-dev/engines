@@ -166,7 +166,7 @@ function effectiveBalance(
   atMs: number,
 ): { readonly granted: string; readonly pending: string; readonly available: string } {
   const granted = grant.subject.quantity.toDecimal();
-  if (grant.startsOn !== "invoice" || slices.length === 0) {
+  if (grant.startsOn !== "invoice") {
     return { granted, pending: "0", available: granted };
   }
   const eligible = slices.filter(
