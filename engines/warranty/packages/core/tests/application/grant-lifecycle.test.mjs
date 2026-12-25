@@ -897,6 +897,18 @@ test("lifecycle enforces terminal annulled state, dated activation facts, correc
     idempotencyKey: "order-activate",
     recordedAt: "2026-03-01T00:00:00.000Z",
   });
+  await assert.rejects(
+    () =>
+      ctx.grantCommands.correctGrantDates({
+        grantId: pending.id,
+        startsAt: "2026-03-11T00:00:00.000Z",
+        actorId: "actor-order",
+        reason: "correccion anterior a la activacion",
+        idempotencyKey: "order-correct-before-activation",
+        recordedAt: "2026-03-01T00:00:00.000Z",
+      }),
+    nameIs("GrantDateCorrectionOutOfOrderError"),
+  );
   await ctx.grantCommands.correctGrantDates({
     grantId: pending.id,
     startsAt: "2026-03-15T00:00:00.000Z",

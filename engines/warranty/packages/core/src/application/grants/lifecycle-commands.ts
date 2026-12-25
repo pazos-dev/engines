@@ -233,14 +233,14 @@ export async function runCorrectGrantDates(
     if (options.correctionGuard !== undefined) {
       await options.correctionGuard.assertDatesCorrectionAllowed(grantId, newStartsAt);
     }
-    const latestCorrectionAt = lifecycle.dateCorrections.reduce<number | undefined>(
-      (latest, correction) => {
-        const at = correction.recordedAt.getTime();
-        return latest === undefined || at > latest ? at : latest;
-      },
+    const latestLifecycleAt = [
+      ...lifecycle.activations.map((fact) => fact.recordedAt.getTime()),
+      ...lifecycle.dateCorrections.map((correction) => correction.recordedAt.getTime()),
+    ].reduce<number | undefined>(
+      (latest, at) => (latest === undefined || at > latest ? at : latest),
       undefined,
     );
-    if (latestCorrectionAt !== undefined && recordedAt.getTime() <= latestCorrectionAt) {
+    if (latestLifecycleAt !== undefined && recordedAt.getTime() <= latestLifecycleAt) {
       throw GrantError.dateCorrectionOutOfOrder();
     }
     const currentAt = latestLifecycleInstant(grant.recordedAt, lifecycle);
