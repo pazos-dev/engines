@@ -80,6 +80,7 @@ test("API: the package root exposes the T10.7 warranty fact inbox surface", asyn
     "WarrantyPolicySnapshot",
     "WarrantySubject",
     "buildGrantActivatedEvent",
+    "buildGrantActivatedSliceEvent",
     "buildGrantCancelledEvent",
     "buildGrantRegisteredEvent",
     "decodeBillingWarrantyGrantRequested",

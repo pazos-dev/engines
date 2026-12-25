@@ -48,7 +48,8 @@ export class GrantQueries {
       const grant = await this.#store.grants.findById(grantId);
       if (grant === null) return null;
       const lifecycle = await this.#store.lifecycle.load(grantId);
-      return grantCoverageToDto(grant, lifecycle, at);
+      const slices = await this.#store.lifecycle.listInvoiceSlices(grantId);
+      return grantCoverageToDto(grant, lifecycle, at, slices);
     });
   }
 
@@ -100,7 +101,8 @@ export class GrantQueries {
         ) {
           continue;
         }
-        rows.push(grantCoverageToDto(grant, lifecycle, at));
+        const slices = await this.#store.lifecycle.listInvoiceSlices(grant.id);
+        rows.push(grantCoverageToDto(grant, lifecycle, at, slices));
       }
       return rows;
     });
@@ -131,7 +133,8 @@ export class GrantQueries {
         if (endsAt < from.getTime() || endsAt > to.getTime()) {
           continue;
         }
-        rows.push(grantCoverageToDto(grant, lifecycle, deriveAt));
+        const slices = await this.#store.lifecycle.listInvoiceSlices(grant.id);
+        rows.push(grantCoverageToDto(grant, lifecycle, deriveAt, slices));
       }
       return rows;
     });

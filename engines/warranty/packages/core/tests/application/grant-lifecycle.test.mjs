@@ -131,6 +131,7 @@ test("unknown and future dates stay pending and activation derives half-open UTC
   assert.equal(unknown.endsAt, undefined);
   assert.deepEqual(unknown.balance, {
     granted: "2.50",
+    pending: "0",
     reserved: "0",
     transferred: "0",
     terminated: "0",
@@ -628,6 +629,7 @@ test("coverage queries filter by identifiers, derived status and expiration wind
   const coverage = await ctx.grantQueries.getCoverage({ grantId: quantityGrant.id, at });
   assert.deepEqual(coverage.balance, {
     granted: "3.3333",
+    pending: "0",
     reserved: "0",
     transferred: "0",
     terminated: "0",

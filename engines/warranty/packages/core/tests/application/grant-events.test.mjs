@@ -390,6 +390,206 @@ test("grant events: activation emits only when a concrete activation fact is cre
   assert.equal(activatedMessages.length, 1);
 });
 
+test("grant events: partial invoice slices emit one deterministic activated event per slice and replay silently", async () => {
+  const ctx = setup("company-partial-events", "partial");
+  const snapshotRef = await createSnapshot(ctx, { startsOn: "invoice" });
+  const grant = await ctx.grantCommands.registerGrant({
+    id: "grant-partial-events",
+    direction: "issued",
+    subject: quantitySubject({ quantity: "10" }),
+    counterpartyId: "counterparty-1",
+    snapshot: { source: "policy", ...snapshotRef },
+    sourceFact: sourceFact({ factKind: "invoice", factId: "partial-grant-fact" }),
+    recordedAt: "2026-05-01T10:00:00.000Z",
+  });
+  const first = await ctx.grantCommands.activateFromInvoiceFact({
+    grantId: grant.id,
+    factId: "slice-1",
+    sourceDocumentId: "doc-partial",
+    sourceLineId: "line-1",
+    occurredAt: "2026-04-05T12:00:00.000Z",
+    slice: { kind: "quantity", sellableId: "sellable-1", quantity: "4" },
+    idempotencyKey: "partial-key-1",
+    recordedAt: "2026-04-05T12:01:00.000Z",
+  });
+  assert.deepEqual(first.balance, {
+    granted: "10",
+    pending: "6",
+    reserved: "0",
+    transferred: "0",
+    terminated: "0",
+    available: "4",
+  });
+  const second = await ctx.grantCommands.activateFromInvoiceFact({
+    grantId: grant.id,
+    factId: "slice-2",
+    sourceDocumentId: "doc-partial",
+    sourceLineId: "line-1",
+    occurredAt: "2026-04-06T12:00:00.000Z",
+    slice: { kind: "quantity", sellableId: "sellable-1", quantity: "6" },
+    idempotencyKey: "partial-key-2",
+    recordedAt: "2026-04-06T12:01:00.000Z",
+  });
+  assert.deepEqual(second.balance, {
+    granted: "10",
+    pending: "0",
+    reserved: "0",
+    transferred: "0",
+    terminated: "0",
+    available: "10",
+  });
+  assert.equal(first.history.activations.length, 1);
+  assert.equal(second.history.activations.length, 1);
+
+  const activationId = first.history.activations[0].id;
+  const events = ctx.store.outbox
+    .listMessages()
+    .filter((message) => message.topic === "warranty.grant-activated");
+  assert.equal(events.length, 2);
+  const firstEvent = events.find((message) => message.id === `grant-activated:${grant.id}:slice-1`);
+  const secondEvent = events.find(
+    (message) => message.id === `grant-activated:${grant.id}:slice-2`,
+  );
+  assert.ok(firstEvent);
+  assert.ok(secondEvent);
+  assert.equal(firstEvent.idempotencyKey, `grant:${grant.id}:activated:slice-1`);
+  assert.equal(firstEvent.aggregateId, grant.id);
+  assert.deepEqual(firstEvent.payload, {
+    payloadVersion: 1,
+    grantId: grant.id,
+    activationId,
+    trigger: "invoice",
+    startsAt: "2026-04-05T12:00:00.000Z",
+    endsAt: "2026-05-05T12:00:00.000Z",
+    recordedAt: "2026-04-05T12:01:00.000Z",
+    factId: "slice-1",
+    quantity: "4",
+    sourceDocumentId: "doc-partial",
+    sourceLineId: "line-1",
+  });
+  assert.equal(secondEvent.idempotencyKey, `grant:${grant.id}:activated:slice-2`);
+  assert.equal(secondEvent.aggregateId, grant.id);
+  assert.deepEqual(secondEvent.payload, {
+    payloadVersion: 1,
+    grantId: grant.id,
+    activationId,
+    trigger: "invoice",
+    startsAt: "2026-04-06T12:00:00.000Z",
+    endsAt: "2026-05-05T12:00:00.000Z",
+    recordedAt: "2026-04-06T12:01:00.000Z",
+    factId: "slice-2",
+    quantity: "6",
+    sourceDocumentId: "doc-partial",
+    sourceLineId: "line-1",
+  });
+
+  await ctx.grantCommands.activateFromInvoiceFact({
+    grantId: grant.id,
+    factId: "slice-1",
+    sourceDocumentId: "doc-partial",
+    sourceLineId: "line-1",
+    occurredAt: "2026-04-05T12:00:00.000Z",
+    slice: { kind: "quantity", sellableId: "sellable-1", quantity: "4" },
+    idempotencyKey: "partial-key-1",
+    recordedAt: "2026-04-07T12:01:00.000Z",
+  });
+  await ctx.grantCommands.activateFromInvoiceFact({
+    grantId: grant.id,
+    factId: "slice-1",
+    sourceDocumentId: "doc-partial",
+    sourceLineId: "line-1",
+    occurredAt: "2026-04-05T12:00:00.000Z",
+    slice: { kind: "quantity", sellableId: "sellable-1", quantity: "4" },
+    idempotencyKey: "partial-key-1-natural",
+    recordedAt: "2026-04-08T12:01:00.000Z",
+  });
+  assert.equal(
+    ctx.store.outbox
+      .listMessages()
+      .filter((message) => message.topic === "warranty.grant-activated").length,
+    2,
+  );
+  assert.equal(ctx.store.outbox.listMessages().length, 3);
+});
+
+test("grant events: unit invoice slice reports implicit quantity one and unitId", async () => {
+  const ctx = setup("company-unit-invoice", "unit-inv");
+  const snapshotRef = await createSnapshot(ctx, { startsOn: "invoice" }, "unit");
+  const queries = new GrantQueries(ctx.store);
+  const grant = await ctx.grantCommands.registerGrant({
+    id: "grant-unit-invoice",
+    direction: "issued",
+    subject: unitSubject("unit-1"),
+    counterpartyId: "counterparty-1",
+    snapshot: { source: "policy", ...snapshotRef },
+    sourceFact: sourceFact({ factId: "unit-grant-fact", unitId: "unit-1" }),
+    recordedAt: "2026-05-01T10:00:00.000Z",
+  });
+  const beforeSlices = await queries.getCoverage({
+    grantId: grant.id,
+    at: "2026-05-02T00:00:00.000Z",
+  });
+  assert.deepEqual(beforeSlices.balance, {
+    granted: "1",
+    pending: "0",
+    reserved: "0",
+    transferred: "0",
+    terminated: "0",
+    available: "1",
+  });
+
+  const coverage = await ctx.grantCommands.activateFromInvoiceFact({
+    grantId: grant.id,
+    factId: "unit-slice-1",
+    sourceDocumentId: "doc-unit-invoice",
+    occurredAt: "2026-05-03T00:00:00.000Z",
+    slice: { kind: "unit", sellableId: "sellable-1", unitId: "unit-1" },
+    idempotencyKey: "unit-invoice-1",
+    recordedAt: "2026-05-03T01:00:00.000Z",
+  });
+  assert.deepEqual(coverage.balance, {
+    granted: "1",
+    pending: "0",
+    reserved: "0",
+    transferred: "0",
+    terminated: "0",
+    available: "1",
+  });
+  const beforeRecorded = await queries.getCoverage({
+    grantId: grant.id,
+    at: "2026-05-03T00:30:00.000Z",
+  });
+  assert.deepEqual(beforeRecorded.balance, {
+    granted: "1",
+    pending: "1",
+    reserved: "0",
+    transferred: "0",
+    terminated: "0",
+    available: "0",
+  });
+
+  const events = ctx.store.outbox
+    .listMessages()
+    .filter((message) => message.topic === "warranty.grant-activated");
+  assert.equal(events.length, 1);
+  assert.equal(events[0].id, `grant-activated:${grant.id}:unit-slice-1`);
+  assert.equal(events[0].idempotencyKey, `grant:${grant.id}:activated:unit-slice-1`);
+  assert.deepEqual(events[0].payload, {
+    payloadVersion: 1,
+    grantId: grant.id,
+    activationId: coverage.history.activations[0].id,
+    trigger: "invoice",
+    startsAt: "2026-05-03T00:00:00.000Z",
+    endsAt: "2026-06-03T00:00:00.000Z",
+    recordedAt: "2026-05-03T01:00:00.000Z",
+    factId: "unit-slice-1",
+    quantity: "1",
+    unitId: "unit-1",
+    sourceDocumentId: "doc-unit-invoice",
+  });
+  assert.equal("sourceLineId" in events[0].payload, false);
+});
+
 test("grant events: cancellation emits once on creation and replay is silent", async () => {
   const ctx = setup();
   const snapshotRef = await createSnapshot(ctx);
@@ -479,17 +679,45 @@ test("grant events: invoice and inbox paths emit registered and activated facts 
     idempotencyKey: "invoice-activate-1",
     recordedAt: "2026-05-02T01:00:00.000Z",
   });
+  assert.deepEqual(invoiceCoverage.balance, {
+    granted: "2.50",
+    pending: "0.00",
+    reserved: "0",
+    transferred: "0",
+    terminated: "0",
+    available: "2.50",
+  });
   const invoiceMessages = invoiceCtx.store.outbox.listMessages();
+  assert.equal(invoiceMessages.length, 2);
   assert.deepEqual(invoiceMessages.map((message) => message.topic).toSorted(), [
     "warranty.grant-activated",
     "warranty.grant-registered",
   ]);
-  const invoiceActivation = invoiceCoverage.history.activations[0];
-  assert.ok(
-    invoiceMessages.some(
-      (message) => message.id === `grant-activated:${invoiceGrant.id}:${invoiceActivation.id}`,
-    ),
+  const activatedMessage = invoiceMessages.find(
+    (message) => message.topic === "warranty.grant-activated",
   );
+  assert.ok(activatedMessage);
+  const invoiceActivation = invoiceCoverage.history.activations[0];
+  assert.equal(activatedMessage.id, `grant-activated:${invoiceGrant.id}:invoice-fact-1`);
+  assert.equal(
+    activatedMessage.idempotencyKey,
+    `grant:${invoiceGrant.id}:activated:invoice-fact-1`,
+  );
+  assert.equal(activatedMessage.aggregateId, invoiceGrant.id);
+  assert.deepEqual(activatedMessage.payload, {
+    payloadVersion: 1,
+    grantId: invoiceGrant.id,
+    activationId: invoiceActivation.id,
+    trigger: "invoice",
+    startsAt: "2026-05-02T00:00:00.000Z",
+    endsAt: "2026-06-02T00:00:00.000Z",
+    recordedAt: "2026-05-02T01:00:00.000Z",
+    factId: "invoice-fact-1",
+    quantity: "2.50",
+    sourceDocumentId: "doc-invoice",
+    sourceLineId: "line-1",
+  });
+  assert.equal("unitId" in activatedMessage.payload, false);
 
   const inboxCtx = setup("company-a", "inbox");
   const factCommands = new WarrantyFactCommands(inboxCtx.store, {

@@ -136,6 +136,14 @@ test("invoice fact contract activates an invoice-start grant with replay, confli
   assert.equal(activated.history.activations.length, 1);
   assert.equal(activated.history.activations[0].trigger, "invoice");
   assert.equal(activated.history.activations[0].startsAt, "2026-04-05T12:00:00.000Z");
+  assert.deepEqual(activated.balance, {
+    granted: "2.50",
+    pending: "0.00",
+    reserved: "0",
+    transferred: "0",
+    terminated: "0",
+    available: "2.50",
+  });
 
   const activeAt = await ctx.grantQueries.getCoverage({
     grantId: "grant-invoice",
@@ -298,6 +306,19 @@ test("invoice fact contract distributes partial quantity slices without duplicat
     }),
   );
   assert.equal(grant.startsAt, undefined);
+  const beforeSlices = await ctx.grantQueries.getCoverage({
+    grantId: "grant-partial-invoice",
+    at: "2026-04-04T00:00:00.000Z",
+  });
+  assert.equal(beforeSlices.status, "pending");
+  assert.deepEqual(beforeSlices.balance, {
+    granted: "10",
+    pending: "0",
+    reserved: "0",
+    transferred: "0",
+    terminated: "0",
+    available: "10",
+  });
 
   const first = await ctx.grantCommands.activateFromInvoiceFact({
     grantId: "grant-partial-invoice",
@@ -311,6 +332,14 @@ test("invoice fact contract distributes partial quantity slices without duplicat
   });
   assert.equal(first.startsAt, "2026-04-05T12:00:00.000Z");
   assert.equal(first.history.activations.length, 1);
+  assert.deepEqual(first.balance, {
+    granted: "10",
+    pending: "6",
+    reserved: "0",
+    transferred: "0",
+    terminated: "0",
+    available: "4",
+  });
 
   const second = await ctx.grantCommands.activateFromInvoiceFact({
     grantId: "grant-partial-invoice",
@@ -323,6 +352,33 @@ test("invoice fact contract distributes partial quantity slices without duplicat
     recordedAt: "2026-04-06T12:01:00.000Z",
   });
   assert.equal(second.status, "active");
+  assert.deepEqual(second.balance, {
+    granted: "10",
+    pending: "0",
+    reserved: "0",
+    transferred: "0",
+    terminated: "0",
+    available: "10",
+  });
+
+  const afterFirstOnly = await ctx.grantQueries.getCoverage({
+    grantId: "grant-partial-invoice",
+    at: "2026-04-05T13:00:00.000Z",
+  });
+  assert.equal(afterFirstOnly.balance.available, "4");
+  assert.equal(afterFirstOnly.balance.pending, "6");
+  const beforeFirstRecorded = await ctx.grantQueries.getCoverage({
+    grantId: "grant-partial-invoice",
+    at: "2026-04-05T12:00:30.000Z",
+  });
+  assert.equal(beforeFirstRecorded.balance.available, "0");
+  assert.equal(beforeFirstRecorded.balance.pending, "10");
+  const beforeSecondOccurred = await ctx.grantQueries.getCoverage({
+    grantId: "grant-partial-invoice",
+    at: "2026-04-06T11:00:00.000Z",
+  });
+  assert.equal(beforeSecondOccurred.balance.available, "4");
+  assert.equal(beforeSecondOccurred.balance.pending, "6");
 
   await assert.rejects(
     () =>

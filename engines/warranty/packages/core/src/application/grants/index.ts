@@ -5,6 +5,7 @@ export {
   GRANT_CANCELLED_TOPIC,
   GRANT_REGISTERED_TOPIC,
   buildGrantActivatedEvent,
+  buildGrantActivatedSliceEvent,
   buildGrantCancelledEvent,
   buildGrantRegisteredEvent,
 } from "./grant-events.js";

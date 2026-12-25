@@ -133,8 +133,10 @@ de cobertura:
 - Aplicación CQRS: `GrantCommands.activateGrant`, `correctGrantDates` y `cancelGrant` con
   DTOs planos, fechas ISO UTC, cantidades decimales string, sin `companyId` ni retorno de entidades,
   idempotencia/replay por clave y fingerprint canónico; `GrantQueries.getCoverage` (estado,
-  intervalo y saldo exacto `granted`/`available` con `reserved`/`transferred`/`terminated` en cero
-  hasta T10.11+), `listCoverage` con filtros por unidad, referencia física, tercero, origen,
+  intervalo y saldo exacto `granted`/`pending`/`available` con `reserved`/`transferred`/`terminated`
+  en cero hasta T10.11+; en grants con `startsOn: invoice` la cobertura efectiva surge de los
+  slices de factura elegibles en el instante consultado y el resto queda `pending`),
+  `listCoverage` con filtros por unidad, referencia física, tercero, origen,
   documento, dirección, estado derivado e instante, `listGrants` filtrable por estado/vigencia,
   `listExpiringGrants` por ventana de expiración y `findGrantsByPhysicalReference`.
 - Adaptador en memoria: `InMemoryWarrantyPolicyStore` implementa `GrantLifecycleRepository` con
@@ -217,12 +219,16 @@ T10.8 agrega el outbox transaccional y los eventos versionados de garantías:
   estado resumen del mensaje padre.
 - Eventos de Warranty (producer `warranty`, `payloadVersion: 1`): `warranty.grant-registered`
   (alta manual/custom/import/invoice/inbox solo cuando el hecho se crea, con sujeto, origen,
-  contraparte, snapshotRef mínimo y fechas ISO UTC), `warranty.grant-activated` (solo activaciones
-  nuevas con `startsAt` concreto, nunca pendientes ni replay) y `warranty.grant-cancelled` (solo
-  anulación creada, con actor y motivo). Los constructores determinan `messageId`,
-  `aggregateId = grantId` e `idempotencyKey` estables por hecho (`grant:<grantId>:registered`,
-  `grant:<grantId>:activated:<activationId>`, `grant:<grantId>:cancelled:<cancellationId>`); no se
-  serializa el agregado ni el snapshot completo y el replay idempotente no duplica mensajes.
+  contraparte, snapshotRef mínimo y fechas ISO UTC), `warranty.grant-activated` (activaciones
+  nuevas con `startsAt` concreto, nunca pendientes ni replay; cada slice de factura emite un
+  evento propio con `factId`, `quantity` decimal, `unitId` si aplica, `sourceDocumentId` y
+  `sourceLineId` opcional, y suprime el evento genérico de la activación) y
+  `warranty.grant-cancelled` (solo anulación creada, con actor y motivo). Los constructores
+  determinan `messageId`, `aggregateId = grantId` e `idempotencyKey` estables por hecho
+  (`grant:<grantId>:registered`, `grant:<grantId>:activated:<activationId>` para activaciones
+  genéricas, `grant:<grantId>:activated:<factId>` para slices, y
+  `grant:<grantId>:cancelled:<cancellationId>`); no se serializa el agregado ni el snapshot
+  completo y el replay idempotente no duplica mensajes.
 - Persistencia PostgreSQL: migración forward `0009_warranty_outbox.{up,down}.sql` con
   `warranty.outbox_message` y `warranty.outbox_delivery` (PK/únicos/FK compuestas por empresa,
   check JSONB de `payloadVersion` positivo, estados e intentos, índice de claim), RLS `ENABLE` +
@@ -230,8 +236,11 @@ T10.8 agrega el outbox transaccional y los eventos versionados de garantías:
   sin privilegios ni `BYPASSRLS`; grants solo `select,insert,update` sobre las tablas de outbox);
   `down` elimina solo las tablas y el usage del coordinador sin tocar schema, rol ni otras tablas.
   `PgOutboxStore` implementa claim con `FOR UPDATE SKIP LOCKED`, lease renovable, transiciones
-  condicionadas por `claim_id`, vencimiento al máximo de intentos, backoff y requeue bajo la misma
-  UoW que el hecho de negocio. El test real cubre atomicidad, concurrencia de claim, lease vencido,
+  condicionadas por `claim_id`, vencimiento al máximo de intentos (incluidas las entregas
+  `pending` cuyos intentos agotan un `maxAttempts` reducido) con limpieza acotada por lote,
+  bloqueo del mensaje padre antes de crear entregas, backoff y requeue bajo la misma UoW que el
+  hecho de negocio. El test real cubre atomicidad, concurrencia de claim y de alta de entregas,
+  lease vencido,
   reintentos/tope, requeue, multi-consumidor y resumen del padre, claves de hechos distintos,
   replay sin duplicados, RLS cruzada y visibilidad del coordinador.
 

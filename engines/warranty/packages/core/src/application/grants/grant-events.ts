@@ -6,6 +6,7 @@ import type {
   WarrantySubject,
 } from "../../domain/index.js";
 import type { OutboxMessageRequest } from "../shared/index.js";
+import type { GrantInvoiceSliceFact } from "./ports.js";
 
 export const GRANT_REGISTERED_TOPIC = "warranty.grant-registered";
 export const GRANT_ACTIVATED_TOPIC = "warranty.grant-activated";
@@ -75,6 +76,44 @@ export function buildGrantActivatedEvent(
       startsAt: startsAt.toISOString(),
       endsAt: grant.snapshot.term.endsAt(startsAt).toISOString(),
       recordedAt: activation.recordedAt.toISOString(),
+    },
+  };
+}
+
+/** Evento de activacion por slice de factura con cantidad/unidad y documento de origen. */
+export function buildGrantActivatedSliceEvent(
+  grant: WarrantyGrant,
+  activation: GrantActivationFact,
+  slice: GrantInvoiceSliceFact,
+): OutboxMessageRequest {
+  const activationStartsAt = activation.startsAt;
+  if (activationStartsAt === undefined) {
+    throw new Error(
+      "invariant: activated grant slice event requires a concrete activation startsAt",
+    );
+  }
+  if (slice.quantity === undefined && slice.unitId === undefined) {
+    throw new Error("invariant: invoice slice event requires quantity or unitId");
+  }
+  const quantity = slice.quantity?.toDecimal() ?? "1";
+  return {
+    id: `grant-activated:${grant.id.value}:${slice.factId}`,
+    topic: GRANT_ACTIVATED_TOPIC,
+    aggregateId: grant.id.value,
+    idempotencyKey: `grant:${grant.id.value}:activated:${slice.factId}`,
+    payload: {
+      payloadVersion: GRANT_EVENT_PAYLOAD_VERSION,
+      grantId: grant.id.value,
+      activationId: activation.id,
+      trigger: "invoice",
+      startsAt: slice.occurredAt.toISOString(),
+      endsAt: grant.snapshot.term.endsAt(activationStartsAt).toISOString(),
+      recordedAt: slice.recordedAt.toISOString(),
+      factId: slice.factId,
+      quantity,
+      ...(slice.unitId !== undefined ? { unitId: slice.unitId.value } : {}),
+      sourceDocumentId: slice.sourceDocumentId,
+      ...(slice.sourceLineId !== undefined ? { sourceLineId: slice.sourceLineId } : {}),
     },
   };
 }

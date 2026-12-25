@@ -90,19 +90,24 @@ export class PgOutboxStore implements OutboxStore {
     const consumer = requireText(request.consumer, "consumer");
 
     await this.#session.withCompany(async (client) => {
-      try {
-        await client.query(
-          `insert into warranty.outbox_delivery (company_id, producer, message_id, consumer)
-           values ($1, $2, $3, $4)
-           on conflict (company_id, producer, message_id, consumer) do nothing`,
-          [this.#companyId, OUTBOX_PRODUCER, messageId, consumer],
-        );
-      } catch (error) {
-        if (errorCode(error) === "23503") {
-          throw OutboxError.messageNotFound(messageId);
-        }
-        throw error;
+      // Bloquear el padre antes de insertar evita deadlock entre dos tx que agregan
+      // consumidores distintos al mismo mensaje (KEY SHARE vs FOR UPDATE).
+      const locked = await client.query(
+        `select id from warranty.outbox_message
+          where company_id = $1 and producer = $2 and id = $3
+          for update`,
+        [this.#companyId, OUTBOX_PRODUCER, messageId],
+      );
+      if ((locked.rowCount ?? 0) !== 1) {
+        throw OutboxError.messageNotFound(messageId);
       }
+
+      await client.query(
+        `insert into warranty.outbox_delivery (company_id, producer, message_id, consumer)
+         values ($1, $2, $3, $4)
+         on conflict (company_id, producer, message_id, consumer) do nothing`,
+        [this.#companyId, OUTBOX_PRODUCER, messageId, consumer],
+      );
 
       await recalculateOutboxMessages(client, this.#companyId, [messageId]);
     });
@@ -117,18 +122,41 @@ export class PgOutboxStore implements OutboxStore {
 
     return this.#session.withCompany(async (client) => {
       const stale = await client.query<StaleRow>(
-        `update warranty.outbox_delivery
+        `with stale as (
+           select company_id, producer, message_id, consumer,
+                  status as stale_status, last_error as stale_last_error
+             from warranty.outbox_delivery
+            where company_id = $1 and producer = $2 and consumer = $3
+              and attempts >= $4
+              and (
+                status = 'pending'
+                or (status = 'processing' and locked_until <= now())
+              )
+            order by available_at asc, created_at asc, message_id asc, consumer asc
+            limit $5
+            for update skip locked
+         )
+         update warranty.outbox_delivery d
             set status = 'failed',
                 claim_id = null,
                 locked_by = null,
                 locked_until = null,
-                last_error = coalesce(last_error, 'lease expired after maximum attempts'),
+                last_error = coalesce(
+                  stale.stale_last_error,
+                  case
+                    when stale.stale_status = 'processing'
+                      then 'lease expired after maximum attempts'
+                    else 'maximum attempts reached'
+                  end
+                ),
                 updated_at = now()
-          where company_id = $1 and producer = $2 and consumer = $3
-            and status = 'processing' and locked_until <= now()
-            and attempts >= $4
-          returning message_id`,
-        [this.#companyId, OUTBOX_PRODUCER, consumer, maxAttempts],
+           from stale
+          where d.company_id = stale.company_id
+            and d.producer = stale.producer
+            and d.message_id = stale.message_id
+            and d.consumer = stale.consumer
+         returning d.message_id`,
+        [this.#companyId, OUTBOX_PRODUCER, consumer, maxAttempts, limit],
       );
 
       const { rows } = await client.query<ClaimRow>(

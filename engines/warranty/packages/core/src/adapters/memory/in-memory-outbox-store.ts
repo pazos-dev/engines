@@ -135,23 +135,33 @@ export function createMemoryOutboxStore(
 
       const stale = [...state.outboxDeliveries.entries()]
         .filter(([, delivery]) => {
+          if (delivery.consumer !== consumer || delivery.attempts < maxAttempts) {
+            return false;
+          }
+          if (delivery.status === "pending") {
+            return true;
+          }
           return (
-            delivery.consumer === consumer &&
             delivery.status === "processing" &&
             delivery.lockedUntil !== null &&
-            delivery.lockedUntil.getTime() <= nowMs &&
-            delivery.attempts >= maxAttempts
+            delivery.lockedUntil.getTime() <= nowMs
           );
         })
-        .map(([key, delivery]) => [key, delivery] as const);
-      for (const [key, delivery] of stale) {
+        .map(([key, delivery]) => ({ key, delivery }))
+        .toSorted(compareDeliveries)
+        .slice(0, limit);
+      for (const { key, delivery } of stale) {
+        const reason =
+          delivery.status === "processing"
+            ? "lease expired after maximum attempts"
+            : "maximum attempts reached";
         state.outboxDeliveries.set(key, {
           ...delivery,
           status: "failed",
           claimId: null,
           lockedBy: null,
           lockedUntil: null,
-          lastError: delivery.lastError ?? "lease expired after maximum attempts",
+          lastError: delivery.lastError ?? reason,
           updatedAt: cloneDate(now),
         });
         touched.push(delivery.messageId);
@@ -170,16 +180,7 @@ export function createMemoryOutboxStore(
           );
         })
         .map(([key, delivery]) => ({ key, delivery }))
-        .toSorted((left, right) => {
-          const available =
-            left.delivery.availableAt.getTime() - right.delivery.availableAt.getTime();
-          if (available !== 0) return available;
-          const created = left.delivery.createdAt.getTime() - right.delivery.createdAt.getTime();
-          if (created !== 0) return created;
-          return compareText(left.delivery.messageId, right.delivery.messageId) !== 0
-            ? compareText(left.delivery.messageId, right.delivery.messageId)
-            : compareText(left.delivery.consumer, right.delivery.consumer);
-        })
+        .toSorted(compareDeliveries)
         .slice(0, limit);
 
       const claimed: ClaimedOutboxDelivery[] = [];
@@ -431,6 +432,18 @@ function requireString(value: unknown, field: string): string {
     throw OutboxError.invalidRequest(`${field} must be a string`);
   }
   return value;
+}
+
+function compareDeliveries(
+  left: { readonly delivery: MemoryOutboxDelivery },
+  right: { readonly delivery: MemoryOutboxDelivery },
+): number {
+  const available = left.delivery.availableAt.getTime() - right.delivery.availableAt.getTime();
+  if (available !== 0) return available;
+  const created = left.delivery.createdAt.getTime() - right.delivery.createdAt.getTime();
+  if (created !== 0) return created;
+  const message = compareText(left.delivery.messageId, right.delivery.messageId);
+  return message !== 0 ? message : compareText(left.delivery.consumer, right.delivery.consumer);
 }
 
 function cloneDate(value: Date): Date {

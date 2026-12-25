@@ -458,24 +458,30 @@ test("outbox: exponential backoff is capped and failed deliveries recover only b
   const firstClaim = await claimFor(3);
   const beforeFirst = Date.now();
   const first = await failWith(firstClaim[0].claimId, 3, 25, 40);
+  const afterFirst = Date.now();
   assert.equal(first.status, "pending");
   assert.equal(first.attempts, 1);
-  assert.ok(first.availableAt.getTime() >= beforeFirst + 20);
-  assert.deepEqual(await claimFor(3), []);
+  assert.ok(first.availableAt.getTime() >= beforeFirst + 25);
+  assert.ok(first.availableAt.getTime() <= afterFirst + 25);
+  const pendingAfterFirst = store.outbox.listDeliveries()[0];
+  assert.equal(pendingAfterFirst.status, "pending");
+  assert.equal(pendingAfterFirst.attempts, 1);
+  assert.equal(pendingAfterFirst.availableAt.getTime(), first.availableAt.getTime());
 
-  await sleep(40);
+  await sleep(Math.max(0, first.availableAt.getTime() - Date.now()) + 5);
   const secondClaim = await claimFor(3);
   assert.equal(secondClaim.length, 1);
   assert.equal(secondClaim[0].attempts, 2);
   const beforeSecond = Date.now();
   const second = await failWith(secondClaim[0].claimId, 3, 25, 40);
+  const afterSecond = Date.now();
   assert.equal(second.status, "pending");
   assert.equal(second.attempts, 2);
   // El backoff exponencial 25 * 2 = 50 se limita al tope de 40 ms.
-  assert.ok(second.availableAt.getTime() >= beforeSecond + 35);
-  assert.ok(second.availableAt.getTime() <= beforeSecond + 200);
+  assert.ok(second.availableAt.getTime() >= beforeSecond + 40);
+  assert.ok(second.availableAt.getTime() <= afterSecond + 40);
 
-  await sleep(55);
+  await sleep(Math.max(0, second.availableAt.getTime() - Date.now()) + 5);
   const thirdClaim = await claimFor(3);
   assert.equal(thirdClaim.length, 1);
   assert.equal(thirdClaim[0].attempts, 3);
@@ -489,4 +495,151 @@ test("outbox: exponential backoff is capped and failed deliveries recover only b
   const reopened = await claimFor(3);
   assert.equal(reopened.length, 1);
   assert.equal(reopened[0].attempts, 1);
+});
+
+test("outbox: lowering maxAttempts fails exhausted pending deliveries until manual requeue", async () => {
+  const { store, run } = setup();
+  const messageId = "msg-pending-exhausted";
+  await run(() => store.outbox.enqueue(message(messageId)));
+  await run(() => store.outbox.addDelivery({ messageId, consumer: "accounting" }));
+
+  for (let attempt = 1; attempt <= 4; attempt += 1) {
+    const claimed = await run(() =>
+      store.outbox.claim({
+        consumer: "accounting",
+        worker: `worker-${attempt}`,
+        limit: 10,
+        leaseMs: 60_000,
+        maxAttempts: 5,
+      }),
+    );
+    assert.equal(claimed.length, 1);
+    assert.equal(claimed[0].attempts, attempt);
+    const failed = await run(() =>
+      store.outbox.markFailed({
+        messageId,
+        consumer: "accounting",
+        claimId: claimed[0].claimId,
+        error: `offline-${attempt}`,
+        maxAttempts: 5,
+        baseDelayMs: 0,
+        maxDelayMs: 0,
+      }),
+    );
+    assert.equal(failed.status, "pending");
+    assert.equal(failed.attempts, attempt);
+  }
+
+  const blocked = await run(() =>
+    store.outbox.claim({
+      consumer: "accounting",
+      worker: "worker-lowered",
+      limit: 10,
+      leaseMs: 60_000,
+      maxAttempts: 3,
+    }),
+  );
+  assert.deepEqual(blocked, []);
+  const delivery = store.outbox.listDeliveries()[0];
+  assert.equal(delivery.status, "failed");
+  assert.equal(delivery.attempts, 4);
+  assert.equal(delivery.lastError, "offline-4");
+  assert.equal(store.outbox.listMessages()[0].status, "failed");
+
+  assert.deepEqual(
+    await run(() =>
+      store.outbox.claim({
+        consumer: "accounting",
+        worker: "worker-lowered-2",
+        limit: 10,
+        leaseMs: 60_000,
+        maxAttempts: 3,
+      }),
+    ),
+    [],
+  );
+  assert.equal(await run(() => store.outbox.requeue({ messageId, consumer: "accounting" })), 1);
+  const requeued = store.outbox.listDeliveries()[0];
+  assert.equal(requeued.status, "pending");
+  assert.equal(requeued.attempts, 0);
+  assert.equal(requeued.lastError, null);
+  const recovered = await run(() =>
+    store.outbox.claim({
+      consumer: "accounting",
+      worker: "worker-recovered",
+      limit: 10,
+      leaseMs: 60_000,
+      maxAttempts: 3,
+    }),
+  );
+  assert.equal(recovered.length, 1);
+  assert.equal(recovered[0].messageId, messageId);
+  assert.equal(recovered[0].attempts, 1);
+});
+
+test("outbox: stale exhausted cleanup respects the claim batch limit", async () => {
+  const { store, run } = setup();
+  for (const messageId of ["msg-stale-a", "msg-stale-b"]) {
+    await run(() => store.outbox.enqueue(message(messageId)));
+    await run(() => store.outbox.addDelivery({ messageId, consumer: "accounting" }));
+  }
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    const claimed = await run(() =>
+      store.outbox.claim({
+        consumer: "accounting",
+        worker: `worker-${attempt}`,
+        limit: 10,
+        leaseMs: 60_000,
+        maxAttempts: 3,
+      }),
+    );
+    assert.equal(claimed.length, 2);
+    for (const target of claimed) {
+      assert.equal(target.attempts, attempt);
+      const failed = await run(() =>
+        store.outbox.markFailed({
+          messageId: target.messageId,
+          consumer: "accounting",
+          claimId: target.claimId,
+          error: "offline",
+          maxAttempts: 3,
+          baseDelayMs: 0,
+          maxDelayMs: 0,
+        }),
+      );
+      assert.equal(failed.status, "pending");
+    }
+  }
+
+  const firstSweep = await run(() =>
+    store.outbox.claim({
+      consumer: "accounting",
+      worker: "worker-sweep-1",
+      limit: 1,
+      leaseMs: 60_000,
+      maxAttempts: 2,
+    }),
+  );
+  assert.deepEqual(firstSweep, []);
+  const afterFirst = new Map(
+    store.outbox.listDeliveries().map((delivery) => [delivery.messageId, delivery.status]),
+  );
+  assert.equal(afterFirst.get("msg-stale-a"), "failed");
+  assert.equal(afterFirst.get("msg-stale-b"), "pending");
+
+  const secondSweep = await run(() =>
+    store.outbox.claim({
+      consumer: "accounting",
+      worker: "worker-sweep-2",
+      limit: 1,
+      leaseMs: 60_000,
+      maxAttempts: 2,
+    }),
+  );
+  assert.deepEqual(secondSweep, []);
+  const afterSecond = new Map(
+    store.outbox.listDeliveries().map((delivery) => [delivery.messageId, delivery.status]),
+  );
+  assert.equal(afterSecond.get("msg-stale-a"), "failed");
+  assert.equal(afterSecond.get("msg-stale-b"), "failed");
 });

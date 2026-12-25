@@ -972,11 +972,12 @@ test("lifecycle: pending activation completes with a new audited fact and histor
 });
 
 test("lifecycle: partial invoice slices accumulate without duplicating grant coverage", async () => {
-  await withDatabase(async (_admin, app) => {
+  await withDatabase(async (admin, app) => {
     const scope = new CompanyScope("company-a", "actor-1");
     const store = new PostgresWarrantyPolicyStore(app, scope);
     const policies = new PolicyCommands(store, { idGenerator: createIds("ip") });
     const grants = new GrantCommands(store, { idGenerator: createIds("ig"), clock: fixedClock() });
+    const queries = new GrantQueries(store);
     await policies.createPolicy(policyInput({ id: "invoice-slices-policy", startsOn: "invoice" }));
     await policies.createPolicySnapshot({
       policyId: "invoice-slices-policy",
@@ -995,6 +996,19 @@ test("lifecycle: partial invoice slices accumulate without duplicating grant cov
       sourceFact: { ...INVOICE_FACT, factId: "delivery-partial-pg" },
       recordedAt: "2026-04-01T10:00:00.000Z",
     });
+    const beforeSlices = await queries.getCoverage({
+      grantId: grant.id,
+      at: "2026-04-04T00:00:00.000Z",
+    });
+    assert.equal(beforeSlices.status, "pending");
+    assert.deepEqual(beforeSlices.balance, {
+      granted: "10",
+      pending: "0",
+      reserved: "0",
+      transferred: "0",
+      terminated: "0",
+      available: "10",
+    });
     const first = await grants.activateFromInvoiceFact({
       grantId: grant.id,
       factId: "invoice-pg-1",
@@ -1006,6 +1020,14 @@ test("lifecycle: partial invoice slices accumulate without duplicating grant cov
       recordedAt: "2026-04-05T12:01:00.000Z",
     });
     assert.equal(first.startsAt, "2026-04-05T12:00:00.000Z");
+    assert.deepEqual(first.balance, {
+      granted: "10",
+      pending: "6",
+      reserved: "0",
+      transferred: "0",
+      terminated: "0",
+      available: "4",
+    });
     const second = await grants.activateFromInvoiceFact({
       grantId: grant.id,
       factId: "invoice-pg-2",
@@ -1017,6 +1039,44 @@ test("lifecycle: partial invoice slices accumulate without duplicating grant cov
       recordedAt: "2026-04-06T12:01:00.000Z",
     });
     assert.equal(second.status, "active");
+    assert.deepEqual(second.balance, {
+      granted: "10",
+      pending: "0",
+      reserved: "0",
+      transferred: "0",
+      terminated: "0",
+      available: "10",
+    });
+    const afterFirstOnly = await queries.getCoverage({
+      grantId: grant.id,
+      at: "2026-04-05T13:00:00.000Z",
+    });
+    assert.equal(afterFirstOnly.balance.available, "4");
+    assert.equal(afterFirstOnly.balance.pending, "6");
+    const activatedRows = await admin.query(
+      `select id, idempotency_key, payload
+         from warranty.outbox_message
+        where company_id = 'company-a' and topic = 'warranty.grant-activated'
+        order by id`,
+    );
+    assert.equal(activatedRows.rows.length, 2);
+    assert.deepEqual(
+      activatedRows.rows.map((row) => row.id),
+      [`grant-activated:${grant.id}:invoice-pg-1`, `grant-activated:${grant.id}:invoice-pg-2`],
+    );
+    assert.equal(activatedRows.rows[0].idempotency_key, `grant:${grant.id}:activated:invoice-pg-1`);
+    assert.equal(activatedRows.rows[0].payload.factId, "invoice-pg-1");
+    assert.equal(activatedRows.rows[0].payload.quantity, "4");
+    assert.equal(activatedRows.rows[0].payload.trigger, "invoice");
+    assert.equal(activatedRows.rows[0].payload.startsAt, "2026-04-05T12:00:00.000Z");
+    assert.equal(activatedRows.rows[0].payload.endsAt, "2026-05-05T12:00:00.000Z");
+    assert.equal(activatedRows.rows[0].payload.recordedAt, "2026-04-05T12:01:00.000Z");
+    assert.equal(activatedRows.rows[0].payload.sourceDocumentId, "sale-pg");
+    assert.equal(activatedRows.rows[0].payload.sourceLineId, "line-pg");
+    assert.equal(activatedRows.rows[1].payload.factId, "invoice-pg-2");
+    assert.equal(activatedRows.rows[1].payload.quantity, "6");
+    assert.equal(activatedRows.rows[1].payload.startsAt, "2026-04-06T12:00:00.000Z");
+    assert.equal(activatedRows.rows[1].payload.endsAt, "2026-05-05T12:00:00.000Z");
     const conflict = await rejection(
       grants.activateFromInvoiceFact({
         grantId: grant.id,

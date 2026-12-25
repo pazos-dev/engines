@@ -234,6 +234,40 @@ test("outbox: validates requests, claims with lease, conditions transitions and 
   });
 });
 
+test("outbox: concurrent deliveries for different consumers on one message avoid deadlock", async () => {
+  await withDatabase(async (admin, app) => {
+    const first = setup(app);
+    const second = setup(app);
+    const messageId = "msg-delivery-concurrency";
+    await first.run(() => first.store.outbox.enqueue(message(messageId)));
+
+    let ready = 0;
+    let openGate;
+    const gate = new Promise((resolve) => {
+      openGate = resolve;
+    });
+    const add = (ctx, consumer) =>
+      ctx.run(async () => {
+        ready += 1;
+        if (ready === 2) openGate();
+        await gate;
+        await ctx.store.outbox.addDelivery({ messageId, consumer });
+      });
+    await Promise.all([add(first, "accounting"), add(second, "treasury")]);
+
+    const deliveries = await admin.query(
+      `select consumer from warranty.outbox_delivery
+        where message_id = $1 order by consumer`,
+      [messageId],
+    );
+    assert.deepEqual(deliveries.rows, [{ consumer: "accounting" }, { consumer: "treasury" }]);
+    const parent = await admin.query("select status from warranty.outbox_message where id = $1", [
+      messageId,
+    ]);
+    assert.equal(parent.rows[0].status, "processing");
+  });
+});
+
 test("outbox: concurrent workers skip locked rows and expired leases grant a new claim", async () => {
   await withDatabase(async (_admin, app) => {
     const first = setup(app);
@@ -553,6 +587,181 @@ test("outbox: failure applies capped exponential backoff and exhausts attempts",
     assert.equal(reopened.length, 1);
     assert.equal(reopened[0].messageId, "msg-exhausted");
     assert.equal(reopened[0].attempts, 1);
+  });
+});
+
+test("outbox: lowering maxAttempts fails exhausted pending deliveries until manual requeue", async () => {
+  await withDatabase(async (admin, app) => {
+    const { store, run } = setup(app);
+    const messageId = "msg-pending-exhausted";
+    await run(() => store.outbox.enqueue(message(messageId)));
+    await run(() => store.outbox.addDelivery({ messageId, consumer: "accounting" }));
+
+    for (let attempt = 1; attempt <= 4; attempt += 1) {
+      const claimed = await run(() =>
+        store.outbox.claim({
+          consumer: "accounting",
+          worker: `worker-${attempt}`,
+          limit: 10,
+          leaseMs: 60_000,
+          maxAttempts: 5,
+        }),
+      );
+      assert.equal(claimed.length, 1);
+      assert.equal(claimed[0].attempts, attempt);
+      const failed = await run(() =>
+        store.outbox.markFailed({
+          messageId,
+          consumer: "accounting",
+          claimId: claimed[0].claimId,
+          error: `offline-${attempt}`,
+          maxAttempts: 5,
+          baseDelayMs: 0,
+          maxDelayMs: 0,
+        }),
+      );
+      assert.equal(failed.status, "pending");
+      assert.equal(failed.attempts, attempt);
+    }
+
+    const blocked = await run(() =>
+      store.outbox.claim({
+        consumer: "accounting",
+        worker: "worker-lowered",
+        limit: 10,
+        leaseMs: 60_000,
+        maxAttempts: 3,
+      }),
+    );
+    assert.deepEqual(blocked, []);
+    const delivery = await admin.query(
+      `select status, attempts, last_error from warranty.outbox_delivery
+        where message_id = $1`,
+      [messageId],
+    );
+    assert.deepEqual(delivery.rows[0], {
+      status: "failed",
+      attempts: 4,
+      last_error: "offline-4",
+    });
+    const parent = await admin.query("select status from warranty.outbox_message where id = $1", [
+      messageId,
+    ]);
+    assert.equal(parent.rows[0].status, "failed");
+    assert.deepEqual(
+      await run(() =>
+        store.outbox.claim({
+          consumer: "accounting",
+          worker: "worker-lowered-2",
+          limit: 10,
+          leaseMs: 60_000,
+          maxAttempts: 3,
+        }),
+      ),
+      [],
+    );
+    assert.equal(await run(() => store.outbox.requeue({ messageId, consumer: "accounting" })), 1);
+    const requeued = await admin.query(
+      `select status, attempts, last_error, available_at <= now() as ready
+         from warranty.outbox_delivery where message_id = $1`,
+      [messageId],
+    );
+    assert.deepEqual(requeued.rows[0], {
+      status: "pending",
+      attempts: 0,
+      last_error: null,
+      ready: true,
+    });
+    const recovered = await run(() =>
+      store.outbox.claim({
+        consumer: "accounting",
+        worker: "worker-recovered",
+        limit: 10,
+        leaseMs: 60_000,
+        maxAttempts: 3,
+      }),
+    );
+    assert.equal(recovered.length, 1);
+    assert.equal(recovered[0].messageId, messageId);
+    assert.equal(recovered[0].attempts, 1);
+  });
+});
+
+test("outbox: stale exhausted cleanup respects the claim batch limit", async () => {
+  await withDatabase(async (admin, app) => {
+    const { store, run } = setup(app);
+    const messageIds = ["msg-stale-a", "msg-stale-b"];
+    for (const messageId of messageIds) {
+      await run(() => store.outbox.enqueue(message(messageId)));
+      await run(() => store.outbox.addDelivery({ messageId, consumer: "accounting" }));
+    }
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      const claimed = await run(() =>
+        store.outbox.claim({
+          consumer: "accounting",
+          worker: `worker-${attempt}`,
+          limit: 10,
+          leaseMs: 60_000,
+          maxAttempts: 3,
+        }),
+      );
+      assert.equal(claimed.length, 2);
+      for (const target of claimed) {
+        assert.equal(target.attempts, attempt);
+        const failed = await run(() =>
+          store.outbox.markFailed({
+            messageId: target.messageId,
+            consumer: "accounting",
+            claimId: target.claimId,
+            error: "offline",
+            maxAttempts: 3,
+            baseDelayMs: 0,
+            maxDelayMs: 0,
+          }),
+        );
+        assert.equal(failed.status, "pending");
+      }
+    }
+
+    const firstSweep = await run(() =>
+      store.outbox.claim({
+        consumer: "accounting",
+        worker: "worker-sweep-1",
+        limit: 1,
+        leaseMs: 60_000,
+        maxAttempts: 2,
+      }),
+    );
+    assert.deepEqual(firstSweep, []);
+    let rows = await admin.query(
+      `select message_id, status from warranty.outbox_delivery
+        where message_id = any($1::text[]) order by message_id`,
+      [messageIds],
+    );
+    assert.deepEqual(rows.rows, [
+      { message_id: "msg-stale-a", status: "failed" },
+      { message_id: "msg-stale-b", status: "pending" },
+    ]);
+
+    const secondSweep = await run(() =>
+      store.outbox.claim({
+        consumer: "accounting",
+        worker: "worker-sweep-2",
+        limit: 1,
+        leaseMs: 60_000,
+        maxAttempts: 2,
+      }),
+    );
+    assert.deepEqual(secondSweep, []);
+    rows = await admin.query(
+      `select message_id, status from warranty.outbox_delivery
+        where message_id = any($1::text[]) order by message_id`,
+      [messageIds],
+    );
+    assert.deepEqual(rows.rows, [
+      { message_id: "msg-stale-a", status: "failed" },
+      { message_id: "msg-stale-b", status: "failed" },
+    ]);
   });
 });
 
