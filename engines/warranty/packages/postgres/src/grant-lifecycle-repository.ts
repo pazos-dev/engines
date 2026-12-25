@@ -3,7 +3,10 @@ import {
   type GrantActivationFact,
   type GrantCancellation,
   type GrantDateCorrection,
+  Quantity,
+  UnitId,
   type GrantId,
+  type GrantInvoiceSliceFact,
   type GrantLifecycle,
   type GrantLifecycleRepository,
 } from "@pazos-dev/warranty-core";
@@ -25,6 +28,17 @@ const CORRECTION_COLUMNS =
   "id, grant_id, previous_starts_at, previous_ends_at, new_starts_at, new_ends_at, actor_id, " +
   "reason, fact_key, recorded_at";
 const CANCELLATION_COLUMNS = "id, grant_id, actor_id, reason, fact_key, recorded_at";
+
+interface InvoiceSliceRow {
+  readonly grant_id: string;
+  readonly fact_id: string;
+  readonly source_document_id: string;
+  readonly source_line_id: string | null;
+  readonly quantity: string | null;
+  readonly unit_id: string | null;
+  readonly occurred_at: Date | string;
+  readonly recorded_at: Date | string;
+}
 
 export function createGrantLifecycleRepository(
   session: PgSession,
@@ -108,6 +122,51 @@ export function createGrantLifecycleRepository(
             cancellation.reason,
             cancellation.factKey,
             cancellation.recordedAt.toISOString(),
+          ],
+        );
+        return (inserted.rowCount ?? 0) === 1 ? "created" : "existing";
+      });
+    },
+    async listInvoiceSlices(grantId) {
+      return session.withCompany(async (client) => {
+        const result = await client.query<InvoiceSliceRow>(
+          `select grant_id, fact_id, source_document_id, source_line_id, quantity, unit_id,
+                  occurred_at, recorded_at
+             from warranty.grant_invoice_slices
+            where grant_id = $1
+            order by recorded_at asc, fact_id collate "C" asc`,
+          [grantId.value],
+        );
+        return result.rows.map((row): GrantInvoiceSliceFact => ({
+          grantId,
+          factId: row.fact_id,
+          sourceDocumentId: row.source_document_id,
+          ...(row.source_line_id !== null ? { sourceLineId: row.source_line_id } : {}),
+          ...(row.quantity !== null ? { quantity: Quantity.fromDecimal(row.quantity) } : {}),
+          ...(row.unit_id !== null ? { unitId: UnitId.from(row.unit_id) } : {}),
+          occurredAt: new Date(row.occurred_at),
+          recordedAt: new Date(row.recorded_at),
+        }));
+      });
+    },
+    async insertInvoiceSlice(slice) {
+      return session.withCompany(async (client) => {
+        const inserted = await client.query(
+          `insert into warranty.grant_invoice_slices
+             (company_id, grant_id, fact_id, source_document_id, source_line_id, quantity, unit_id,
+              occurred_at, recorded_at)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+           on conflict (company_id, grant_id, fact_id) do nothing`,
+          [
+            companyId,
+            slice.grantId.value,
+            slice.factId,
+            slice.sourceDocumentId,
+            slice.sourceLineId ?? null,
+            slice.quantity?.toDecimal() ?? null,
+            slice.unitId?.value ?? null,
+            slice.occurredAt.toISOString(),
+            slice.recordedAt.toISOString(),
           ],
         );
         return (inserted.rowCount ?? 0) === 1 ? "created" : "existing";

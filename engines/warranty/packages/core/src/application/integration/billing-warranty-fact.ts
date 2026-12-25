@@ -21,6 +21,7 @@ export type BillingWarrantyFactKey = "deliveryId" | "receiptId" | "returnId";
 
 /** Sobre durable del mensaje tal como lo entrega el coordinador del host (docs/outbox-inbox.md). */
 export interface BillingWarrantyFactEnvelope {
+  readonly companyId: string;
   readonly producer: string;
   readonly messageId: string;
   readonly topic: string;
@@ -35,6 +36,7 @@ export interface BillingWarrantyFactEnvelope {
 
 /** Hecho v1 ya validado y normalizado, sin construir todavia entidades de garantia. */
 export interface DecodedBillingWarrantyFact {
+  readonly companyId: string;
   readonly producer: string;
   readonly messageId: string;
   readonly topic: typeof BILLING_WARRANTY_GRANT_REQUESTED_TOPIC;
@@ -66,6 +68,7 @@ export function decodeBillingWarrantyGrantRequested(envelope: unknown): DecodedB
   if (!isObject(envelope)) {
     throw WarrantyIntegrationError.invalidEnvelope("envelope must be an object");
   }
+  const companyId = requireEnvelopeText(envelope.companyId, "companyId");
   const producer = requireEnvelopeText(envelope.producer, "producer");
   const messageId = requireEnvelopeText(envelope.messageId, "messageId");
   const topic = envelope.topic;
@@ -120,6 +123,7 @@ export function decodeBillingWarrantyGrantRequested(envelope: unknown): DecodedB
   const occurredAt = parseOptionalInstant(payload.occurredAt);
 
   return Object.freeze({
+    companyId,
     producer,
     messageId,
     topic: BILLING_WARRANTY_GRANT_REQUESTED_TOPIC,

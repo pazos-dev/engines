@@ -410,3 +410,45 @@ test("decoder exposes the payload fingerprint used by the inbox conflict check",
   assert.equal(decoded.payloadFingerprint, same.payloadFingerprint);
   assert.notEqual(decoded.payloadFingerprint, changed.payloadFingerprint);
 });
+
+test("inbox rejects a fact whose companyId does not match the authorized scope", async () => {
+  const ctx = setup();
+  await assert.rejects(
+    () => ctx.commands.consumeBillingFact(quantityDeliveryEnvelope({}, { companyId: "company-b" })),
+    (error) =>
+      error instanceof WarrantyIntegrationError &&
+      error.name === "WarrantyFactCompanyMismatchError" &&
+      error.classification === "permanent",
+  );
+  assert.equal((await ctx.grantQueries.listGrants()).length, 0);
+  assert.equal(
+    await ctx.store.inbox.find({
+      producer: "billing",
+      consumer: "warranty",
+      messageId: "warranty-grant-requested:product-delivery:del-1:l1",
+    }),
+    null,
+  );
+});
+
+test("inbox rejects a conflicting complete snapshot for the same source fact", async () => {
+  const ctx = setup();
+  const first = await ctx.commands.consumeBillingFact(quantityDeliveryEnvelope());
+  assert.equal(first.outcome, "grant");
+  const basePolicy = quantityDeliveryPayload().warrantyPolicy;
+  const conflicting = quantityDeliveryEnvelope(
+    {
+      warrantyPolicy: {
+        ...basePolicy,
+        coverage: {
+          description: "Cobertura ampliada",
+          inclusions: ["Repuesto", "Mano de obra"],
+          exclusions: [],
+        },
+      },
+    },
+    { messageId: "warranty-grant-requested:product-delivery:del-1:l1:conflict" },
+  );
+  await assert.rejects(() => ctx.commands.consumeBillingFact(conflicting), assertConflict);
+  assert.equal((await ctx.grantQueries.listGrants()).length, 1);
+});

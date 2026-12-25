@@ -53,6 +53,9 @@ export class WarrantyFactCommands {
     envelope: BillingWarrantyFactEnvelope,
   ): Promise<WarrantyFactConsumeResult> {
     const fact = decodeBillingWarrantyGrantRequested(envelope);
+    if (fact.companyId !== this.#store.scope.companyId) {
+      throw WarrantyIntegrationError.companyMismatch(fact.companyId);
+    }
     return this.#store.run(this.#store.scope, async () => {
       const identity = {
         producer: fact.producer,

@@ -46,6 +46,18 @@ export function createMemoryGrantLifecycleRepository(
       state.grantCancellations.set(cancellation.grantId.value, cancellation);
       return "created";
     },
+    async listInvoiceSlices(grantId) {
+      return [...(current().grantInvoiceSlices.get(grantId.value) ?? [])];
+    },
+    async insertInvoiceSlice(slice) {
+      const state = current();
+      const existing = state.grantInvoiceSlices.get(slice.grantId.value) ?? [];
+      if (existing.some((item) => item.factId === slice.factId)) {
+        return "existing";
+      }
+      state.grantInvoiceSlices.set(slice.grantId.value, [...existing, slice]);
+      return "created";
+    },
   };
 }
 

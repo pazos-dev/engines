@@ -24,7 +24,7 @@ import type { Direction, TrackingMode } from "../../domain/index.js";
 import type { Clock, IdGenerator } from "../shared/index.js";
 import { IdempotencyError } from "../shared/index.js";
 import { GrantApplicationError } from "./errors.js";
-import { grantFingerprint } from "./fingerprint.js";
+import { grantFingerprint, grantFingerprintMatchesExisting } from "./fingerprint.js";
 import { grantToDto } from "./mappers.js";
 import type { GrantDateCorrectionGuard, WarrantyGrantStore } from "./ports.js";
 import { runActivateGrant, runCancelGrant, runCorrectGrantDates } from "./lifecycle-commands.js";
@@ -110,8 +110,9 @@ export class GrantCommands {
       const inserted = await this.#store.grants.insert(grant, fingerprint);
       if (
         inserted.status === "existing" &&
-        (inserted.registrationFingerprint ?? grantFingerprint(inserted.grant, { includeId })) !==
-          fingerprint
+        !grantFingerprintMatchesExisting(inserted.registrationFingerprint, inserted.grant, grant, {
+          includeId,
+        })
       ) {
         throw IdempotencyError.keyConflict("register-grant");
       }
@@ -230,8 +231,9 @@ export class GrantCommands {
       const inserted = await this.#store.grants.insert(grant, fingerprint);
       if (
         inserted.status === "existing" &&
-        (inserted.registrationFingerprint ?? grantFingerprint(inserted.grant, { includeId })) !==
-          fingerprint
+        !grantFingerprintMatchesExisting(inserted.registrationFingerprint, inserted.grant, grant, {
+          includeId,
+        })
       ) {
         throw IdempotencyError.keyConflict("import-grant");
       }
@@ -346,13 +348,34 @@ export class GrantCommands {
         evidence: args.evidence,
       });
       const fingerprint = grantFingerprint(grant, { includeId: args.idProvided });
-      const scope = this.#store.scope.companyId;
-      const claim = await this.#store.idempotency.claim({
-        scope,
-        operation: args.operation,
-        key: args.key,
-        fingerprint,
+      const legacyFingerprint = grantFingerprint(grant, {
+        includeId: args.idProvided,
+        legacySnapshot: true,
       });
+      const scope = this.#store.scope.companyId;
+      let claim;
+      try {
+        claim = await this.#store.idempotency.claim({
+          scope,
+          operation: args.operation,
+          key: args.key,
+          fingerprint,
+        });
+      } catch (error) {
+        if (
+          legacyFingerprint === fingerprint ||
+          !(error instanceof IdempotencyError) ||
+          error.code !== "IDEMPOTENCY_KEY_CONFLICT"
+        ) {
+          throw error;
+        }
+        claim = await this.#store.idempotency.claim({
+          scope,
+          operation: args.operation,
+          key: args.key,
+          fingerprint: legacyFingerprint,
+        });
+      }
       if (claim.status === "replayed") {
         if (claim.resultRef === null || claim.resultRef.length === 0) {
           throw IdempotencyError.recordIncomplete(args.operation);
@@ -366,8 +389,9 @@ export class GrantCommands {
       const inserted = await this.#store.grants.insert(grant, fingerprint);
       if (
         inserted.status === "existing" &&
-        (inserted.registrationFingerprint ??
-          grantFingerprint(inserted.grant, { includeId: args.idProvided })) !== fingerprint
+        !grantFingerprintMatchesExisting(inserted.registrationFingerprint, inserted.grant, grant, {
+          includeId: args.idProvided,
+        })
       ) {
         throw IdempotencyError.keyConflict(args.operation);
       }

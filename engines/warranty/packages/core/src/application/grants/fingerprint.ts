@@ -4,12 +4,18 @@ import { canonicalJson, sha256Hex } from "../shared/idempotency/fingerprint.js";
 export interface GrantFingerprintOptions {
   /** Incluye el id explicitamente suministrado por el llamador; los ids generados no cuentan. */
   readonly includeId?: boolean;
+  /**
+   * Formato legado de compatibilidad: las politicas se identificaban solo por policyId, version
+   * y tracking, sin sus condiciones completas. Solo se usa para reconocer fingerprints ya
+   * persistidos antes de incorporar las condiciones al fingerprint.
+   */
+  readonly legacySnapshot?: boolean;
 }
 
 /**
  * Fingerprint canonico de los datos semanticos de una garantia.
  * Excluye los datos de auditoria/reloj (recordedAt e id generado) y conserva la evidencia inicial
- * declarada, para que un reintento con otra evidencia no se descarte en silencio.
+ * declarada y todas las condiciones relevantes del snapshot (sean de politica o custom).
  */
 export function grantFingerprint(
   grant: WarrantyGrant,
@@ -35,7 +41,7 @@ export function grantFingerprint(
           value: reference.value,
         })),
       },
-      snapshot: snapshotFingerprint(grant.snapshot),
+      snapshot: snapshotFingerprint(grant.snapshot, options.legacySnapshot === true),
       ...(grant.sourceFact !== undefined
         ? {
             sourceFact: {
@@ -65,8 +71,38 @@ export function grantFingerprint(
   );
 }
 
-function snapshotFingerprint(snapshot: WarrantyPolicySnapshot) {
-  if (snapshot.policyId !== undefined) {
+/**
+ * Compatibilidad de deduplicacion durable: acepta el fingerprint nuevo o el formato legado de
+ * snapshot de politica, tanto contra el fingerprint persistido del alta como contra el grant
+ * existente cuando no hay fingerprint almacenado. La consistencia de condiciones de snapshot
+ * se valida ademas contra el snapshot congelado almacenado antes de llegar aca.
+ */
+export function grantFingerprintMatchesExisting(
+  storedFingerprint: string | null,
+  existingGrant: WarrantyGrant,
+  candidateGrant: WarrantyGrant,
+  options: GrantFingerprintOptions = {},
+): boolean {
+  const candidateCurrent = grantFingerprint(candidateGrant, options);
+  const candidateLegacy = grantFingerprint(candidateGrant, {
+    ...options,
+    legacySnapshot: true,
+  });
+  if (storedFingerprint !== null) {
+    return storedFingerprint === candidateCurrent || storedFingerprint === candidateLegacy;
+  }
+  const existingCurrent = grantFingerprint(existingGrant, options);
+  const existingLegacy = grantFingerprint(existingGrant, { ...options, legacySnapshot: true });
+  return (
+    existingCurrent === candidateCurrent ||
+    existingCurrent === candidateLegacy ||
+    existingLegacy === candidateCurrent ||
+    existingLegacy === candidateLegacy
+  );
+}
+
+function snapshotFingerprint(snapshot: WarrantyPolicySnapshot, legacySnapshot: boolean) {
+  if (legacySnapshot && snapshot.policyId !== undefined) {
     return {
       source: "policy",
       policyId: snapshot.policyId.value,
@@ -74,8 +110,20 @@ function snapshotFingerprint(snapshot: WarrantyPolicySnapshot) {
       tracking: snapshot.tracking,
     };
   }
+  const identity =
+    snapshot.policyId !== undefined
+      ? {
+          source: "policy",
+          policyId: snapshot.policyId.value,
+          policyVersion: snapshot.policyVersion ?? null,
+        }
+      : {
+          source: "custom",
+          customActorId: snapshot.customActorId ?? null,
+          customReason: snapshot.customReason ?? null,
+        };
   return {
-    source: "custom",
+    ...identity,
     schemaVersion: snapshot.schemaVersion,
     name: snapshot.name,
     description: snapshot.description ?? null,
@@ -89,8 +137,6 @@ function snapshotFingerprint(snapshot: WarrantyPolicySnapshot) {
     },
     replacementPolicy: snapshot.replacementPolicy,
     tracking: snapshot.tracking,
-    customActorId: snapshot.customActorId ?? null,
-    customReason: snapshot.customReason ?? null,
   };
 }
 

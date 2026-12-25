@@ -970,3 +970,65 @@ test("lifecycle: pending activation completes with a new audited fact and histor
     assert.equal(expiredActivate.name, "GrantExpiredError");
   });
 });
+
+test("lifecycle: partial invoice slices accumulate without duplicating grant coverage", async () => {
+  await withDatabase(async (_admin, app) => {
+    const scope = new CompanyScope("company-a", "actor-1");
+    const store = new PostgresWarrantyPolicyStore(app, scope);
+    const policies = new PolicyCommands(store, { idGenerator: createIds("ip") });
+    const grants = new GrantCommands(store, { idGenerator: createIds("ig"), clock: fixedClock() });
+    await policies.createPolicy(policyInput({ id: "invoice-slices-policy", startsOn: "invoice" }));
+    await policies.createPolicySnapshot({
+      policyId: "invoice-slices-policy",
+      tracking: "quantity",
+    });
+    const grant = await grants.registerGrant({
+      direction: "issued",
+      subject: quantitySubject({ quantity: "10" }),
+      counterpartyId: "counterparty-1",
+      snapshot: {
+        source: "policy",
+        policyId: "invoice-slices-policy",
+        policyVersion: 1,
+        tracking: "quantity",
+      },
+      sourceFact: { ...INVOICE_FACT, factId: "delivery-partial-pg" },
+      recordedAt: "2026-04-01T10:00:00.000Z",
+    });
+    const first = await grants.activateFromInvoiceFact({
+      grantId: grant.id,
+      factId: "invoice-pg-1",
+      sourceDocumentId: "sale-pg",
+      sourceLineId: "line-pg",
+      occurredAt: "2026-04-05T12:00:00.000Z",
+      slice: { kind: "quantity", sellableId: "sellable-1", quantity: "4" },
+      idempotencyKey: "warranty:invoice:pg:1",
+      recordedAt: "2026-04-05T12:01:00.000Z",
+    });
+    assert.equal(first.startsAt, "2026-04-05T12:00:00.000Z");
+    const second = await grants.activateFromInvoiceFact({
+      grantId: grant.id,
+      factId: "invoice-pg-2",
+      sourceDocumentId: "sale-pg",
+      sourceLineId: "line-pg",
+      occurredAt: "2026-04-06T12:00:00.000Z",
+      slice: { kind: "quantity", sellableId: "sellable-1", quantity: "6" },
+      idempotencyKey: "warranty:invoice:pg:2",
+      recordedAt: "2026-04-06T12:01:00.000Z",
+    });
+    assert.equal(second.status, "active");
+    const conflict = await rejection(
+      grants.activateFromInvoiceFact({
+        grantId: grant.id,
+        factId: "invoice-pg-3",
+        sourceDocumentId: "sale-pg",
+        sourceLineId: "line-pg",
+        occurredAt: "2026-04-07T12:00:00.000Z",
+        slice: { kind: "quantity", sellableId: "sellable-1", quantity: "1" },
+        idempotencyKey: "warranty:invoice:pg:3",
+        recordedAt: "2026-04-07T12:01:00.000Z",
+      }),
+    );
+    assert.equal(conflict.name, "InvalidWarrantyFactError");
+  });
+});

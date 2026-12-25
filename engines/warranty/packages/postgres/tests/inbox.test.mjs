@@ -226,16 +226,20 @@ test("warranty postgres inbox: isolates companies and producers on a reused pool
         clock: fixedClock(),
       });
       const envelope = quantityDeliveryEnvelope({}, { messageId: "shared-message" });
+      const envelopeB = quantityDeliveryEnvelope(
+        {},
+        { messageId: "shared-message", companyId: "company-b" },
+      );
 
       const resultA = await commandsA.consumeBillingFact(envelope);
-      const resultB = await commandsB.consumeBillingFact(envelope);
+      const resultB = await commandsB.consumeBillingFact(envelopeB);
       assert.equal(resultA.outcome, "grant");
       assert.equal(resultB.outcome, "grant");
       assert.notEqual(resultA.grantId, resultB.grantId);
 
       // Alternancia sobre la misma unica conexion del pool.
       assert.deepEqual(await commandsA.consumeBillingFact(envelope), resultA);
-      assert.deepEqual(await commandsB.consumeBillingFact(envelope), resultB);
+      assert.deepEqual(await commandsB.consumeBillingFact(envelopeB), resultB);
       const grantsA = await new GrantQueries(storeA).listGrants();
       const grantsB = await new GrantQueries(storeB).listGrants();
       assert.deepEqual(

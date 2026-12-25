@@ -44,6 +44,14 @@ export class WarrantyIntegrationError extends ApplicationError {
     );
   }
 
+  static companyMismatch(companyId: string): WarrantyIntegrationError {
+    return new WarrantyIntegrationError(
+      `warranty fact company ${companyId} does not match the authorized company scope`,
+      "WarrantyFactCompanyMismatchError",
+      "permanent",
+    );
+  }
+
   static invalidEnvelope(detail: string): WarrantyIntegrationError {
     return new WarrantyIntegrationError(
       `invalid warranty fact envelope: ${detail}`,

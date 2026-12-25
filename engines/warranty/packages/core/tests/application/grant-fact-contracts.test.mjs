@@ -173,7 +173,7 @@ test("invoice fact contract activates an invoice-start grant with replay, confli
     () =>
       ctx.grantCommands.activateFromInvoiceFact({
         ...invoiceFact,
-        slice: { kind: "quantity", sellableId: "sellable-1", quantity: "1" },
+        slice: { kind: "quantity", sellableId: "sellable-1", quantity: "3" },
         idempotencyKey: "warranty:invoice:bad-slice",
       }),
     (error) =>
@@ -285,4 +285,72 @@ test("activation fact contract activates an activation-start grant with unit sli
       }),
     (error) => error instanceof GrantError && error.name === "InvalidGrantActorIdError",
   );
+});
+
+test("invoice fact contract distributes partial quantity slices without duplicating coverage", async () => {
+  const ctx = setup();
+  const { snapshot } = await createPolicySnapshot(ctx, { startsOn: "invoice" }, "quantity");
+  const grant = await ctx.grantCommands.registerGrant(
+    deliveryInput(snapshot, {
+      id: "grant-partial-invoice",
+      subject: quantitySubject({ quantity: "10" }),
+      factId: "delivery-partial",
+    }),
+  );
+  assert.equal(grant.startsAt, undefined);
+
+  const first = await ctx.grantCommands.activateFromInvoiceFact({
+    grantId: "grant-partial-invoice",
+    factId: "invoice-partial-1",
+    sourceDocumentId: "sale-partial",
+    sourceLineId: "line-1",
+    occurredAt: "2026-04-05T12:00:00.000Z",
+    slice: { kind: "quantity", sellableId: "sellable-1", quantity: "4" },
+    idempotencyKey: "warranty:invoice:partial-1",
+    recordedAt: "2026-04-05T12:01:00.000Z",
+  });
+  assert.equal(first.startsAt, "2026-04-05T12:00:00.000Z");
+  assert.equal(first.history.activations.length, 1);
+
+  const second = await ctx.grantCommands.activateFromInvoiceFact({
+    grantId: "grant-partial-invoice",
+    factId: "invoice-partial-2",
+    sourceDocumentId: "sale-partial",
+    sourceLineId: "line-1",
+    occurredAt: "2026-04-06T12:00:00.000Z",
+    slice: { kind: "quantity", sellableId: "sellable-1", quantity: "6" },
+    idempotencyKey: "warranty:invoice:partial-2",
+    recordedAt: "2026-04-06T12:01:00.000Z",
+  });
+  assert.equal(second.status, "active");
+
+  await assert.rejects(
+    () =>
+      ctx.grantCommands.activateFromInvoiceFact({
+        grantId: "grant-partial-invoice",
+        factId: "invoice-partial-3",
+        sourceDocumentId: "sale-partial",
+        sourceLineId: "line-1",
+        occurredAt: "2026-04-07T12:00:00.000Z",
+        slice: { kind: "quantity", sellableId: "sellable-1", quantity: "1" },
+        idempotencyKey: "warranty:invoice:partial-3",
+        recordedAt: "2026-04-07T12:01:00.000Z",
+      }),
+    (error) =>
+      error instanceof WarrantyIntegrationError &&
+      error.name === "InvalidWarrantyFactError" &&
+      error.classification === "permanent",
+  );
+
+  const replay = await ctx.grantCommands.activateFromInvoiceFact({
+    grantId: "grant-partial-invoice",
+    factId: "invoice-partial-1",
+    sourceDocumentId: "sale-partial",
+    sourceLineId: "line-1",
+    occurredAt: "2026-04-05T12:00:00.000Z",
+    slice: { kind: "quantity", sellableId: "sellable-1", quantity: "4" },
+    idempotencyKey: "warranty:invoice:partial-1",
+    recordedAt: "2026-04-08T12:01:00.000Z",
+  });
+  assert.deepEqual(replay, first);
 });

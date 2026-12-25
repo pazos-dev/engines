@@ -47,6 +47,18 @@ export async function resolveBillingFactSnapshot(
         `snapshot tracking ${snapshot.tracking} does not match fact tracking ${fact.tracking}`,
       );
     }
+    if (snapshot.policyId !== undefined && snapshot.policyVersion !== undefined) {
+      const stored = await snapshots.findByVersion(
+        snapshot.policyId,
+        snapshot.policyVersion,
+        snapshot.tracking,
+      );
+      if (stored !== null && !stored.equals(snapshot)) {
+        throw WarrantyIntegrationError.invalidSnapshot(
+          "complete snapshot conditions do not match the stored frozen snapshot",
+        );
+      }
+    }
     return snapshot;
   }
   if (fact.policyId !== null && fact.policyVersion !== null) {

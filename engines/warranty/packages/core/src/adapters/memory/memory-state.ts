@@ -1,3 +1,4 @@
+import type { GrantInvoiceSliceFact } from "../../application/grants/ports.js";
 import type {
   EvidenceReference,
   GrantActivationFact,
@@ -39,6 +40,7 @@ export interface MemoryState {
   readonly grantActivations: Map<string, readonly GrantActivationFact[]>;
   readonly grantDateCorrections: Map<string, readonly GrantDateCorrection[]>;
   readonly grantCancellations: Map<string, GrantCancellation>;
+  readonly grantInvoiceSlices: Map<string, readonly GrantInvoiceSliceFact[]>;
   readonly idempotency: Map<string, MemoryIdempotencyRecord>;
   readonly inbox: Map<string, InboxMessageRecord>;
 }
@@ -54,6 +56,7 @@ export function emptyState(): MemoryState {
     grantActivations: new Map(),
     grantDateCorrections: new Map(),
     grantCancellations: new Map(),
+    grantInvoiceSlices: new Map(),
     idempotency: new Map(),
     inbox: new Map(),
   };
@@ -67,6 +70,10 @@ export function cloneState(state: MemoryState): MemoryState {
   const grantActivations = new Map<string, readonly GrantActivationFact[]>();
   for (const [grantId, activations] of state.grantActivations) {
     grantActivations.set(grantId, [...activations]);
+  }
+  const grantInvoiceSlices = new Map<string, readonly GrantInvoiceSliceFact[]>();
+  for (const [grantId, slices] of state.grantInvoiceSlices) {
+    grantInvoiceSlices.set(grantId, [...slices]);
   }
   const grantDateCorrections = new Map<string, readonly GrantDateCorrection[]>();
   for (const [grantId, corrections] of state.grantDateCorrections) {
@@ -82,6 +89,7 @@ export function cloneState(state: MemoryState): MemoryState {
     grantActivations,
     grantDateCorrections,
     grantCancellations: new Map(state.grantCancellations),
+    grantInvoiceSlices,
     idempotency: new Map(state.idempotency),
     inbox: new Map(state.inbox),
   };

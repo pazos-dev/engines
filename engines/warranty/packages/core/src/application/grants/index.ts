@@ -43,6 +43,7 @@ export type {
   GrantDateCorrectionGuard,
   GrantEvidenceRemoval,
   GrantInsertResult,
+  GrantInvoiceSliceFact,
   GrantLifecycleRepository,
   GrantListCriteria,
   WarrantyGrantRepository,

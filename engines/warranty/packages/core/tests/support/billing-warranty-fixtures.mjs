@@ -160,6 +160,7 @@ export function warrantyEnvelope(payload, envelopeOverrides = {}) {
     Array.isArray(payload.unitIds) && payload.unitIds.length > 0 ? `:${payload.unitIds[0]}` : "";
   const suffix = `${factId}:${payload.sourceLineId ?? ""}${unitSuffix}`;
   const base = {
+    companyId: "company-a",
     producer: "billing",
     messageId: `warranty-grant-requested:${payload.eventKind}:${suffix}`,
     topic: TOPIC,
