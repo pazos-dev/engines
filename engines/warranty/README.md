@@ -10,7 +10,7 @@ físicas. Las condiciones configuradas no sustituyen obligaciones legales.
 El diseño consolidado, las doce decisiones aprobadas (DW1–DW12), las specs y las tasks
 T10.1–T10.16 viven en [`odd/tasks/warranty.md`](odd/tasks/warranty.md).
 
-## Estado actual (T10.5)
+## Estado actual (T10.6)
 
 T10.1 crea la estructura publicable del motor: los paquetes `core` y `postgres`, sus barriles, la
 skill local de ingeniería pragmática, este README y la documentación mínima del motor.
@@ -115,30 +115,67 @@ T10.5 agrega la persistencia PostgreSQL de garantías, evidencia e idempotencia 
   inserción de grants usa `ON CONFLICT DO NOTHING` y resuelve la fila existente sin abortar la
   transacción.
 
-Deuda técnica registrada para T10.15: `getApplicablePolicies` aún resuelve políticas por N+1,
-`listPolicies` no pagina por cursor y `listGrants`/`findGrantsByUnit` no tienen aún paginación
-keyset ni read models optimizados; se reemplazarán por consultas SQL con JOIN/proyección DTO y
-paginación keyset.
+T10.6 agrega activación diferida, vigencia derivada, correcciones auditadas, anulación y consultas
+de cobertura:
 
-**No hay todavía** activación/vigencia derivada, correcciones, anulación, consumo de hechos de
-Billing, outbox/inbox, reclamos, resoluciones, ejecuciones ni transferencias de cobertura; esos
-contratos se implementan y documentan en las tasks siguientes (T10.6+, T10.9 y T10.15 para la API
-pública completa y documentación de integrador).
+- Dominio: hechos append-only `GrantActivationFact`, `GrantDateCorrection` y `GrantCancellation`
+  que conservan inmutables el grant registrado y su snapshot. La vigencia se deriva en UTC como
+  `[startsAt, endsAt)` reutilizando `Term` (clamp de fin de mes y años bisiestos); fechas
+  nulas/desconocidas y futuras permanecen `pending` con motivo sin sustituirse por el reloj ni por
+  `recordedAt`, los estados efectivos son `pending`, `active`, `expired` y `cancelled` sin columna
+  mutable ni cron, y `GrantRules.deriveState` aplica solo los hechos registrados hasta el instante
+  consultado. La activación es idempotente (replay exacto sin cambios, conflicto tipado ante otro
+  hecho/fecha y corrección auditada), las entregas parciales son grants independientes que no
+  reinician una garantía activa, las correcciones guardan actor/motivo/valores previos y nuevos y
+  recalculan `endsAt` sin tocar el snapshot, y la anulación es explícita y terminal. Queda el punto
+  de extensión `GrantDateCorrectionGuard` para bloquear correcciones cuando existan reclamos o
+  ejecuciones incompatibles (T10.10+).
+- Aplicación CQRS: `GrantCommands.activateGrant`, `correctGrantDates` y `cancelGrant` con
+  DTOs planos, fechas ISO UTC, cantidades decimales string, sin `companyId` ni retorno de entidades,
+  idempotencia/replay por clave y fingerprint canónico; `GrantQueries.getCoverage` (estado,
+  intervalo y saldo exacto `granted`/`available` con `reserved`/`transferred`/`terminated` en cero
+  hasta T10.11+), `listCoverage` con filtros por unidad, referencia física, tercero, origen,
+  documento, dirección, estado derivado e instante, `listGrants` filtrable por estado/vigencia,
+  `listExpiringGrants` por ventana de expiración y `findGrantsByPhysicalReference`.
+- Adaptador en memoria: `InMemoryWarrantyPolicyStore` implementa `GrantLifecycleRepository` con
+  transacciones y rollback coherentes con PostgreSQL.
+
+T10.6 agrega la persistencia PostgreSQL del ciclo de vida:
+
+- Migración forward `0005_grant_lifecycle.{up,down}.sql` (no toca 0001–0004): tablas append-only
+  `warranty.grant_activations`, `warranty.grant_date_corrections` y `warranty.grant_cancellations`
+  con `company_id text not null`, PK/únicos/FK compuestas por empresa, checks de fechas y
+  auditoría, triggers de inmutabilidad, índices de vigencia/unidad/referencias físicas y RLS
+  `ENABLE` + `FORCE` con `tenant_isolation`. El `down` elimina solo lo agregado por 0005 sin
+  `DROP SCHEMA` y conserva los grants.
+- `PostgresWarrantyPolicyStore` amplía sus repositorios con `lifecycle` (carga pura y con bloqueo
+  por grant para comandos, inserciones append-only con conflicto idempotente); los comandos y
+  consultas del core resuelven paridad con memoria, incluyendo aislamiento RLS en pool reutilizado
+  y rechazo de escrituras cruzadas en las tablas nuevas.
+
+Deuda técnica registrada para T10.15: `getApplicablePolicies` aún resuelve políticas por N+1,
+`listPolicies` no pagina por cursor y los listados de grants/cobertura no tienen aún paginación
+keyset ni read models optimizados (los listados con vigencia cargan hechos de ciclo de vida por
+grant); se reemplazarán por consultas SQL con JOIN/proyección DTO y paginación keyset.
+
+**No hay todavía** consumo de hechos de Billing, outbox/inbox, reclamos, resoluciones, ejecuciones
+ni transferencias de cobertura; esos contratos se implementan y documentan en las tasks siguientes
+(T10.7–T10.16).
 
 Los tests del core fijan la superficie de runtime y el comportamiento de los fundamentos, las
-políticas, asignaciones, snapshots, garantías, evidencia, idempotencia local y su rehidratación. Los
-tests de `@pazos-dev/warranty-postgres` corren contra PostgreSQL real (cluster descartable local o
-`WARRANTY_TEST_DATABASE_URL`) con rol de aplicación sin `BYPASSRLS` y cubren migraciones up/down,
-constraints compuestas y cross-company, RLS sobre conexión reutilizada, rollback transaccional,
-concurrencia de claves idempotentes y de versiones, y paridad con memoria para políticas, grants y
-evidencia.
+políticas, asignaciones, snapshots, garantías, evidencia, ciclo de vida, cobertura derivada,
+idempotencia local y su rehidratación. Los tests de `@pazos-dev/warranty-postgres` corren contra
+PostgreSQL real (cluster descartable local o `WARRANTY_TEST_DATABASE_URL`) con rol de aplicación sin
+`BYPASSRLS` y cubren migraciones up/down/reapply, constraints compuestas y cross-company, RLS sobre
+conexión reutilizada, rollback transaccional, concurrencia de claves idempotentes y de versiones, y
+paridad con memoria para políticas, grants, evidencia y ciclo de vida.
 
 ## Paquetes
 
 | Paquete | Ruta | Rol |
 | --- | --- | --- |
 | `@pazos-dev/warranty-core` | `packages/core` | Núcleo embebible: dominio puro y aplicación CQRS, sin framework, I/O ni base de datos |
-| `@pazos-dev/warranty-postgres` | `packages/postgres` | Adaptador PostgreSQL con schema `warranty`, migraciones versionadas, RLS y store de políticas/asignaciones/snapshots |
+| `@pazos-dev/warranty-postgres` | `packages/postgres` | Adaptador PostgreSQL con schema `warranty`, migraciones versionadas, RLS y store de políticas, asignaciones, snapshots, grants, evidencia y ciclo de vida |
 
 `@pazos-dev/warranty-core` depende de `@pazos-dev/money` para cantidades exactas; `@pazos-dev/warranty-postgres`
 depende del core y de `pg`.
