@@ -20,6 +20,8 @@ const BUSINESS_TABLES = [
   "idempotency_keys",
   "inbox_message",
   "grant_invoice_slices",
+  "outbox_message",
+  "outbox_delivery",
 ];
 
 test("migrations: builds the warranty schema from zero and is idempotent", async () => {
@@ -29,7 +31,7 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
 
     assert.deepEqual(
       (await runWarrantyMigrations(admin, { appliedBy: "migration-test" })).applied,
-      ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008"],
+      ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009"],
     );
     assert.deepEqual(
       (await runWarrantyMigrations(admin, { appliedBy: "migration-test" })).applied,
@@ -39,7 +41,7 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
     const ledger = await admin.query(
       "select version, name, checksum, applied_by from warranty.schema_migrations order by version",
     );
-    assert.equal(ledger.rows.length, 8);
+    assert.equal(ledger.rows.length, 9);
     assert.equal(ledger.rows[0].version, "0001");
     assert.equal(ledger.rows[0].name, "init");
     assert.match(ledger.rows[0].checksum, /^[0-9a-f]{64}$/);
@@ -72,6 +74,10 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
     assert.equal(ledger.rows[7].name, "grant_invoice_slices");
     assert.match(ledger.rows[7].checksum, /^[0-9a-f]{64}$/);
     assert.equal(ledger.rows[7].applied_by, "migration-test");
+    assert.equal(ledger.rows[8].version, "0009");
+    assert.equal(ledger.rows[8].name, "warranty_outbox");
+    assert.match(ledger.rows[8].checksum, /^[0-9a-f]{64}$/);
+    assert.equal(ledger.rows[8].applied_by, "migration-test");
 
     const tables = await admin.query(
       `select table_name from information_schema.tables
@@ -110,6 +116,53 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
       );
       assert.equal(columns.rows[0]?.is_nullable, "NO", `${table} company_id not null`);
     }
+
+    for (const table of ["outbox_message", "outbox_delivery"]) {
+      const coordinatorPolicy = await admin.query(
+        `select roles, qual, with_check from pg_policies
+          where schemaname = 'warranty' and tablename = $1 and policyname = 'outbox_coordinator'`,
+        [table],
+      );
+      assert.equal(coordinatorPolicy.rows.length, 1, `${table} outbox_coordinator policy`);
+      assert.match(String(coordinatorPolicy.rows[0].roles), /erp_outbox_coordinator/);
+      assert.equal(coordinatorPolicy.rows[0].qual, "true");
+      assert.equal(coordinatorPolicy.rows[0].with_check, "true");
+    }
+
+    const coordinatorRole = await admin.query(
+      `select rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolbypassrls
+         from pg_roles where rolname = 'erp_outbox_coordinator'`,
+    );
+    assert.equal(coordinatorRole.rows.length, 1);
+    assert.deepEqual(coordinatorRole.rows[0], {
+      rolcanlogin: false,
+      rolsuper: false,
+      rolcreatedb: false,
+      rolcreaterole: false,
+      rolbypassrls: false,
+    });
+    const coordinatorGrants = await admin.query(
+      `select has_schema_privilege('erp_outbox_coordinator', 'warranty', 'USAGE') as usage,
+              has_table_privilege('erp_outbox_coordinator', 'warranty.outbox_message', 'SELECT') as message_select,
+              has_table_privilege('erp_outbox_coordinator', 'warranty.outbox_message', 'INSERT') as message_insert,
+              has_table_privilege('erp_outbox_coordinator', 'warranty.outbox_message', 'UPDATE') as message_update,
+              has_table_privilege('erp_outbox_coordinator', 'warranty.outbox_message', 'DELETE') as message_delete,
+              has_table_privilege('erp_outbox_coordinator', 'warranty.outbox_delivery', 'SELECT') as delivery_select,
+              has_table_privilege('erp_outbox_coordinator', 'warranty.outbox_delivery', 'INSERT') as delivery_insert,
+              has_table_privilege('erp_outbox_coordinator', 'warranty.outbox_delivery', 'UPDATE') as delivery_update,
+              has_table_privilege('erp_outbox_coordinator', 'warranty.outbox_delivery', 'DELETE') as delivery_delete`,
+    );
+    assert.deepEqual(coordinatorGrants.rows[0], {
+      usage: true,
+      message_select: true,
+      message_insert: true,
+      message_update: true,
+      message_delete: false,
+      delivery_select: true,
+      delivery_insert: true,
+      delivery_update: true,
+      delivery_delete: false,
+    });
 
     const constraints = await admin.query(
       `select conrelid::regclass::text as table_name, conname, contype,
@@ -166,6 +219,36 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
     assert.match(
       byName.get("inbox_message_pkey")?.definition ?? "",
       /\(company_id, producer, consumer, message_id\)/,
+    );
+    assert.match(
+      byName.get("outbox_message_pkey")?.definition ?? "",
+      /\(company_id, producer, id\)/,
+    );
+    assert.ok(
+      constraints.rows.some(
+        (row) =>
+          row.contype === "u" &&
+          /UNIQUE \(company_id, topic, idempotency_key\)/.test(row.definition),
+      ),
+      "outbox_message unique by company, topic and idempotency key",
+    );
+    assert.match(byName.get("outbox_message_status_check")?.definition ?? "", /status/);
+    assert.match(
+      byName.get("outbox_message_payload_version_check")?.definition ?? "",
+      /payloadVersion/,
+    );
+    assert.match(
+      byName.get("outbox_delivery_pkey")?.definition ?? "",
+      /\(company_id, producer, message_id, consumer\)/,
+    );
+    assert.match(
+      byName.get("outbox_delivery_message_fk")?.definition ?? "",
+      /FOREIGN KEY \(company_id, producer, message_id\) REFERENCES warranty\.outbox_message\(company_id, producer, id\)/,
+    );
+    assert.match(byName.get("outbox_delivery_status_check")?.definition ?? "", /status/);
+    assert.match(
+      byName.get("outbox_delivery_attempts_non_negative")?.definition ?? "",
+      /attempts >= 0/,
     );
     assert.match(
       byName.get("grant_cancellations_grant_key")?.definition ?? "",
@@ -244,6 +327,15 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
       ["inbox_message_received_idx", "inbox_message_topic_idx"],
     );
 
+    const outboxIndexes = await admin.query(
+      `select indexname from pg_indexes
+        where schemaname = 'warranty' and indexname = 'outbox_delivery_claim_idx'`,
+    );
+    assert.deepEqual(
+      outboxIndexes.rows.map((row) => row.indexname),
+      ["outbox_delivery_claim_idx"],
+    );
+
     const files = loadWarrantyMigrations();
     assert.deepEqual(
       files.map((file) => [file.version, file.name, file.down !== null]),
@@ -256,6 +348,7 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
         ["0006", "grant_activation_completions", true],
         ["0007", "warranty_inbox", true],
         ["0008", "grant_invoice_slices", true],
+        ["0009", "warranty_outbox", true],
       ],
     );
   } finally {
@@ -291,6 +384,21 @@ test("migrations: down reverts the schema objects safely and up recreates them",
     } finally {
       seed.release();
     }
+    assert.equal(await rollbackLastWarrantyMigration(admin), "0009");
+    for (const table of ["outbox_delivery", "outbox_message"]) {
+      const dropped = await admin.query(`select to_regclass('warranty.${table}') as name`);
+      assert.equal(dropped.rows[0].name, null, `${table} dropped by 0009 down`);
+    }
+    const keptGrantAfterOutbox = await admin.query("select to_regclass('warranty.grants') as name");
+    assert.equal(keptGrantAfterOutbox.rows[0].name, "warranty.grants", "grants kept by 0009 down");
+    const coordinatorUsage = await admin.query(
+      "select has_schema_privilege('erp_outbox_coordinator', 'warranty', 'USAGE') as usage",
+    );
+    assert.equal(coordinatorUsage.rows[0].usage, false, "coordinator usage revoked by 0009 down");
+    const coordinatorRoleKept = await admin.query(
+      "select 1 from pg_roles where rolname = 'erp_outbox_coordinator'",
+    );
+    assert.equal(coordinatorRoleKept.rowCount, 1, "coordinator role kept by 0009 down");
     assert.equal(await rollbackLastWarrantyMigration(admin), "0008");
     const droppedSlices = await admin.query(
       "select to_regclass('warranty.grant_invoice_slices') as name",
@@ -360,6 +468,7 @@ test("migrations: down reverts the schema objects safely and up recreates them",
       "0006",
       "0007",
       "0008",
+      "0009",
     ]);
     const recreated = await admin.query("select to_regclass('warranty.policies') as name");
     assert.equal(recreated.rows[0].name, "warranty.policies");
@@ -373,6 +482,10 @@ test("migrations: down reverts the schema objects safely and up recreates them",
       "select to_regclass('warranty.inbox_message') as name",
     );
     assert.equal(recreatedInbox.rows[0].name, "warranty.inbox_message");
+    for (const table of ["outbox_message", "outbox_delivery"]) {
+      const recreatedTable = await admin.query(`select to_regclass('warranty.${table}') as name`);
+      assert.equal(recreatedTable.rows[0].name, `warranty.${table}`, `${table} recreated`);
+    }
     const triggerDefinition = await admin.query(
       "select pg_get_functiondef('warranty.reject_grant_mutation()'::regprocedure) as definition",
     );
@@ -400,13 +513,14 @@ test("migrations: two concurrent runners apply each migration once", async () =>
       "0006",
       "0007",
       "0008",
+      "0009",
     ]);
     const ledger = await admin.query(
       "select version from warranty.schema_migrations order by version",
     );
     assert.deepEqual(
       ledger.rows.map((row) => row.version),
-      ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008"],
+      ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009"],
     );
   } finally {
     await admin.end();

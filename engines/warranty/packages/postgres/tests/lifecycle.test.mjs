@@ -1032,3 +1032,81 @@ test("lifecycle: partial invoice slices accumulate without duplicating grant cov
     assert.equal(conflict.name, "InvalidWarrantyFactError");
   });
 });
+
+test("lifecycle events: Postgres emits versioned activated and cancelled events atomically", async () => {
+  await withDatabase(async (admin, app) => {
+    const scope = new CompanyScope("company-a", "actor-1");
+    const store = new PostgresWarrantyPolicyStore(app, scope);
+    const grants = new GrantCommands(store, {
+      idGenerator: createIds("event-grant"),
+      clock: fixedClock(),
+    });
+    const grant = await grants.registerCustomGrant({
+      id: "lifecycle-event-grant",
+      direction: "issued",
+      subject: quantitySubject({ physicalReferences: [] }),
+      counterpartyId: "counterparty-1",
+      snapshot: customSnapshot(),
+      actorId: "actor-custom",
+      reason: "alta evento",
+      idempotencyKey: "lifecycle-event-grant-1",
+      recordedAt: "2026-01-01T00:00:00.000Z",
+    });
+    await grants.activateGrant({
+      grantId: grant.id,
+      startsAt: null,
+      pendingReason: "awaiting date",
+      actorId: "actor-custom",
+      reason: "activacion",
+      idempotencyKey: "lifecycle-event-pending",
+      recordedAt: "2026-01-02T00:00:00.000Z",
+    });
+    let activated = await admin.query(
+      `select id from warranty.outbox_message
+        where company_id = 'company-a' and topic = 'warranty.grant-activated'`,
+    );
+    assert.equal(activated.rows.length, 0);
+
+    const completed = await grants.activateGrant({
+      grantId: grant.id,
+      startsAt: "2026-01-10T00:00:00.000Z",
+      actorId: "actor-custom",
+      reason: "activacion",
+      idempotencyKey: "lifecycle-event-complete",
+      recordedAt: "2026-01-03T00:00:00.000Z",
+    });
+    const activationId = completed.history.activations[1].id;
+    activated = await admin.query(
+      `select id, payload from warranty.outbox_message
+        where company_id = 'company-a' and topic = 'warranty.grant-activated'`,
+    );
+    assert.equal(activated.rows.length, 1);
+    assert.equal(activated.rows[0].id, `grant-activated:${grant.id}:${activationId}`);
+    assert.equal(activated.rows[0].payload.startsAt, "2026-01-10T00:00:00.000Z");
+    assert.equal(activated.rows[0].payload.endsAt, "2026-02-10T00:00:00.000Z");
+
+    const cancelled = await grants.cancelGrant({
+      grantId: grant.id,
+      actorId: "actor-cancel",
+      reason: "anulacion",
+      idempotencyKey: "lifecycle-event-cancel",
+      recordedAt: "2026-01-04T00:00:00.000Z",
+    });
+    const cancellationId = cancelled.history.cancellation.id;
+    const cancelledRows = await admin.query(
+      `select id, payload from warranty.outbox_message
+        where company_id = 'company-a' and topic = 'warranty.grant-cancelled'`,
+    );
+    assert.equal(cancelledRows.rows.length, 1);
+    assert.equal(cancelledRows.rows[0].id, `grant-cancelled:${grant.id}:${cancellationId}`);
+    assert.equal(cancelledRows.rows[0].payload.cancellationId, cancellationId);
+    assert.equal(
+      (
+        await admin.query(
+          "select count(*)::int as count from warranty.outbox_message where company_id = 'company-a'",
+        )
+      ).rows[0].count,
+      3,
+    );
+  });
+});
