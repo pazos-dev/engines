@@ -10,7 +10,7 @@ físicas. Las condiciones configuradas no sustituyen obligaciones legales.
 El diseño consolidado, las doce decisiones aprobadas (DW1–DW12), las specs y las tasks
 T10.1–T10.16 viven en [`odd/tasks/warranty.md`](odd/tasks/warranty.md).
 
-## Estado actual (T10.4)
+## Estado actual (T10.5)
 
 T10.1 crea la estructura publicable del motor: los paquetes `core` y `postgres`, sus barriles, la
 skill local de ingeniería pragmática, este README y la documentación mínima del motor.
@@ -70,19 +70,68 @@ T10.4 agrega la persistencia PostgreSQL de políticas, asignaciones y snapshots:
 - El core agrega `WarrantyPolicy.rehydrate` y `WarrantyPolicySnapshot.rehydrate` para reconstruir
   versiones y snapshots persistidos conservando versión, `schemaVersion` y condiciones congeladas.
 
-Deuda técnica registrada para T10.15: `getApplicablePolicies` aún resuelve políticas por N+1 y
-`listPolicies` no pagina por cursor; se reemplazarán por consultas SQL con JOIN/proyección DTO y
+
+T10.5 agrega el alta y persistencia de garantías otorgadas y recibidas con evidencia auditada:
+
+- Dominio: `WarrantyGrant` inmutable con `GrantId`, dirección `issued`/`received` independiente
+  (la misma unidad puede tener ambas), sujeto discriminado `WarrantySubject` por cantidad exacta o
+  unidad con cantidad implícita uno y referencias físicas opacas opcionales, contraparte opaca,
+  snapshot congelado de condiciones (de política o `WarrantyPolicySnapshot.custom` con actor y
+  motivo, sin crear una política ficticia), origen inmutable `billing | manual | replacement |
+  import`, fechas `recordedAt`/`occurredAt`/`startsAt`/`endsAt` sin inventar valores pendientes
+  (`endsAt` se deriva del término UTC cuando hay `startsAt`), identidad de hecho de origen
+  `GrantSourceFact` (productor, clase, id, documento, línea y unidad) y auditoría `actorId`/`reason`
+  obligatoria para alta manual, importación y snapshot custom. La importación histórica separa
+  fechas originales de `recordedAt` y exige hecho histórico verificado para estados `expired` o
+  `annulled`. `EvidenceReference` (`documentId`, `kind`, `description?`, `addedAt`, `actorId`) vive
+  en el módulo `evidence`, sin binarios ni OCR, y el grant rechaza documentos duplicados, permite
+  agregar y retirar con validación.
+- Aplicación CQRS: `GrantCommands` (`registerGrant` para origen billing con dedupe durable por
+  `(empresa, productor, clase de hecho, id del hecho, línea y unidad si aplica)` —no solo por
+  documento—, `registerManualGrant`, `registerCustomGrant` con `actorId`, `reason` e
+  `idempotencyKey` explícita y sin dependencia de Billing, `importGrant`, `addEvidence` y
+  `removeEvidence`) y `GrantQueries` (`getGrant`, `listGrants` con filtros básicos por dirección,
+  sellable, tercero, unidad, origen, documento y referencia física, y `findGrantsByUnit`). Los
+  replays devuelven la misma garantía sin duplicar y un payload distinto para la misma clave o hecho
+  falla con `IdempotencyError` (`IDEMPOTENCY_KEY_CONFLICT`). Los comandos reciben reloj y generador
+  de ids inyectados.
+- Adaptador en memoria: `InMemoryWarrantyPolicyStore` ahora también implementa
+  `WarrantyGrantStore` con repositorio de grants, evidencia e idempotencia, transacciones anidadas
+  que se unen a la unidad de trabajo activa, rollback completo y aislamiento por `CompanyScope`.
+
+T10.5 agrega la persistencia PostgreSQL de garantías, evidencia e idempotencia local:
+
+- Migración forward `0002_grants.{up,down}.sql` (no altera `0001_init`): tablas
+  `warranty.grants`, `warranty.grant_evidence` y `warranty.idempotency_keys`, todas con
+  `company_id text not null`, PK/unique/FK compuestas por empresa, snapshot congelado en JSONB,
+  cantidad exacta en texto validado, índice único parcial de hecho de origen tolerante a
+  línea/unidad ausentes, FK compuesta de evidencia, triggers de inmutabilidad de grant y de
+  historial de evidencia, índices de consulta por sellable/unidad/tercero/dirección/origen/documento
+  y RLS `ENABLE` + `FORCE` con `tenant_isolation`. El `down` elimina solo lo agregado por 0002 sin
+  `DROP SCHEMA`.
+- `PostgresWarrantyPolicyStore` amplía sus repositorios con `grants` e `idempotency`; la sesión
+  transaccional compartida mantiene el ámbito por transacción, los replays concurrentes de una
+  misma clave devuelven la misma garantía y un conflicto de fingerprint falla tipado. La
+  inserción de grants usa `ON CONFLICT DO NOTHING` y resuelve la fila existente sin abortar la
+  transacción.
+
+Deuda técnica registrada para T10.15: `getApplicablePolicies` aún resuelve políticas por N+1,
+`listPolicies` no pagina por cursor y `listGrants`/`findGrantsByUnit` no tienen aún paginación
+keyset ni read models optimizados; se reemplazarán por consultas SQL con JOIN/proyección DTO y
 paginación keyset.
 
-**No hay todavía** garantías, reclamos, resoluciones, ejecuciones, evidencia, idempotencia, inbox ni
-outbox; esos contratos se implementan y documentan en las tasks siguientes (T10.5+ y T10.15 para la
-API pública completa y documentación de integrador).
+**No hay todavía** activación/vigencia derivada, correcciones, anulación, consumo de hechos de
+Billing, outbox/inbox, reclamos, resoluciones, ejecuciones ni transferencias de cobertura; esos
+contratos se implementan y documentan en las tasks siguientes (T10.6+, T10.9 y T10.15 para la API
+pública completa y documentación de integrador).
 
 Los tests del core fijan la superficie de runtime y el comportamiento de los fundamentos, las
-políticas, asignaciones, snapshots y su rehidratación. Los tests de `@pazos-dev/warranty-postgres`
-corren contra PostgreSQL real (cluster descartable local o `WARRANTY_TEST_DATABASE_URL`) con rol de
-aplicación sin `BYPASSRLS` y cubren migraciones up/down, constraints compuestas y cross-company, RLS
-sobre conexión reutilizada, rollback transaccional, concurrencia optimista y paridad con memoria.
+políticas, asignaciones, snapshots, garantías, evidencia, idempotencia local y su rehidratación. Los
+tests de `@pazos-dev/warranty-postgres` corren contra PostgreSQL real (cluster descartable local o
+`WARRANTY_TEST_DATABASE_URL`) con rol de aplicación sin `BYPASSRLS` y cubren migraciones up/down,
+constraints compuestas y cross-company, RLS sobre conexión reutilizada, rollback transaccional,
+concurrencia de claves idempotentes y de versiones, y paridad con memoria para políticas, grants y
+evidencia.
 
 ## Paquetes
 

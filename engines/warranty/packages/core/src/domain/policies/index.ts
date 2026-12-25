@@ -6,7 +6,11 @@ export type {
   WarrantyPolicyRevision,
 } from "./policy.js";
 export { WarrantyPolicySnapshot } from "./policy-snapshot.js";
-export type { WarrantyPolicySnapshotRehydrateProps } from "./policy-snapshot.js";
+export type {
+  WarrantyCustomSnapshotProps,
+  WarrantyPolicySnapshotJSON,
+  WarrantyPolicySnapshotRehydrateProps,
+} from "./policy-snapshot.js";
 export {
   POLICY_SNAPSHOT_SCHEMA_VERSION,
   POLICY_STARTS_ON,

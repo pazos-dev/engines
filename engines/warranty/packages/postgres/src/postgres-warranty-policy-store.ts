@@ -2,6 +2,9 @@ import {
   CompanyScope,
   PolicyApplicationError,
   type AssignmentRepository,
+  type IdempotencyStore,
+  type WarrantyGrantRepository,
+  type WarrantyGrantStore,
   type WarrantyPolicyRepository,
   type WarrantyPolicySnapshotRepository,
   type WarrantyPolicyStore,
@@ -9,6 +12,8 @@ import {
 import type { Pool } from "pg";
 
 import { WarrantyPostgresError } from "./errors.js";
+import { createWarrantyGrantRepositories } from "./grant-repositories.js";
+import { createPgIdempotencyStore } from "./pg-idempotency-store.js";
 import { PgSession } from "./pg-session.js";
 import { PgUnitOfWork } from "./pg-unit-of-work.js";
 import { createWarrantyPolicyRepositories } from "./repositories.js";
@@ -20,11 +25,13 @@ import { createWarrantyPolicyRepositories } from "./repositories.js";
  * unidad de trabajo abre una transaccion y fija `app.company_id` de forma transaccion-local, asi
  * RLS acota lectura y escritura y la conexion vuelve al pool sin contexto (docs/multiempresa.md).
  */
-export class PostgresWarrantyPolicyStore implements WarrantyPolicyStore {
+export class PostgresWarrantyPolicyStore implements WarrantyPolicyStore, WarrantyGrantStore {
   readonly scope: CompanyScope;
   readonly policies: WarrantyPolicyRepository;
   readonly assignments: AssignmentRepository;
   readonly snapshots: WarrantyPolicySnapshotRepository;
+  readonly grants: WarrantyGrantRepository;
+  readonly idempotency: IdempotencyStore;
   readonly #session: PgSession;
   readonly #unitOfWork: PgUnitOfWork;
 
@@ -36,6 +43,8 @@ export class PostgresWarrantyPolicyStore implements WarrantyPolicyStore {
     this.policies = repositories.policies;
     this.assignments = repositories.assignments;
     this.snapshots = repositories.snapshots;
+    this.grants = createWarrantyGrantRepositories(this.#session, this.scope.companyId).grants;
+    this.idempotency = createPgIdempotencyStore(this.#session, this.scope.companyId);
   }
 
   async run<T>(scope: CompanyScope, work: () => Promise<T>): Promise<T> {

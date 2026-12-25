@@ -1,6 +1,7 @@
 import {
   AssignmentApplicationError,
   PolicyApplicationError,
+  PolicyError,
   type AssignmentInsertResult,
   type AssignmentRepository,
   type PolicyId,
@@ -240,6 +241,11 @@ function createSnapshotRepository(
 ): WarrantyPolicySnapshotRepository {
   return {
     async insertOrGet(snapshot) {
+      const policyId = snapshot.policyId;
+      const policyVersion = snapshot.policyVersion;
+      if (policyId === undefined || policyVersion === undefined) {
+        throw PolicyError.invalidSnapshot("policy snapshot store requires a policy snapshot");
+      }
       return session.withCompany(async (client) => {
         try {
           const inserted = await client.query<SnapshotRow>(
@@ -252,8 +258,8 @@ function createSnapshotRepository(
              returning ${SNAPSHOT_COLUMNS}`,
             [
               companyId,
-              snapshot.policyId.value,
-              snapshot.policyVersion,
+              policyId.value,
+              policyVersion,
               snapshot.schemaVersion,
               snapshot.name,
               snapshot.description ?? null,
@@ -273,27 +279,27 @@ function createSnapshotRepository(
           const existing = await client.query<SnapshotRow>(
             `select ${SNAPSHOT_COLUMNS} from warranty.policy_snapshots
               where policy_id = $1 and policy_version = $2 and tracking = $3`,
-            [snapshot.policyId.value, snapshot.policyVersion, snapshot.tracking],
+            [policyId.value, policyVersion, snapshot.tracking],
           );
           const row = existing.rows[0];
           if (row === undefined) {
             throw PolicyApplicationError.policySnapshotConflict(
-              snapshot.policyId.value,
-              snapshot.policyVersion,
+              policyId.value,
+              policyVersion,
               snapshot.tracking,
             );
           }
           const stored = snapshotFromRow(row);
           if (!stored.equals(snapshot)) {
             throw PolicyApplicationError.policySnapshotConflict(
-              snapshot.policyId.value,
-              snapshot.policyVersion,
+              policyId.value,
+              policyVersion,
               snapshot.tracking,
             );
           }
           return stored;
         } catch (error) {
-          throw translateSnapshotInsert(error, snapshot.policyId.value, snapshot.policyVersion);
+          throw translateSnapshotInsert(error, policyId.value, policyVersion);
         }
       });
     },
