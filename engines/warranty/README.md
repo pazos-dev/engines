@@ -10,7 +10,7 @@ físicas. Las condiciones configuradas no sustituyen obligaciones legales.
 El diseño consolidado, las doce decisiones aprobadas (DW1–DW12), las specs y las tasks
 T10.1–T10.16 viven en [`odd/tasks/warranty.md`](odd/tasks/warranty.md).
 
-## Estado actual (T10.6)
+## Estado actual (T10.7)
 
 T10.1 crea la estructura publicable del motor: los paquetes `core` y `postgres`, sus barriles, la
 skill local de ingeniería pragmática, este README y la documentación mínima del motor.
@@ -153,29 +153,83 @@ T10.6 agrega la persistencia PostgreSQL del ciclo de vida:
   consultas del core resuelven paridad con memoria, incluyendo aislamiento RLS en pool reutilizado
   y rechazo de escrituras cruzadas en las tablas nuevas.
 
+T10.7 agrega el consumo de hechos de Billing por host, decoder v1, inbox durable e idempotencia:
+
+- Dominio/aplicación: decoder puro `decodeBillingWarrantyGrantRequested` para el tópico
+  `billing.warranty-grant-requested` (`payloadVersion: 1`) que valida sobre durable
+  (`producer`, `messageId`, `topic`, `aggregateId?`, `idempotencyKey?`, `payloadVersion`,
+  `payload`, `correlation`/`causation` opcionales y `receivedAt` explícito), `eventKind`
+  (`product-delivery`, `service-delivery`, `goods-receipt`, `customer-return`,
+  `supplier-return`), `deliveryId`/`receiptId`/`returnId` según el hecho, `quantity` decimal
+  string, `unitIds` de una sola unidad solo con tracking `unit`, `occurredAt` ISO o null,
+  `sellableId`/referencias nulas y `warrantyPolicy` opaco con tracking, `policyId`/`policyVersion`
+  opcionales y extras; versión/tópico/eventKind desconocidos o payload/envelope malformados son
+  errores permanentes tipados (`WarrantyIntegrationError`, clasificación `pending`/`permanent`),
+  sin importar ningún paquete de Billing.
+- Mapeo del host: `product-delivery`/`service-delivery` crean grant `issued` y `goods-receipt`
+  grant `received` (contraparte `partyId`) con `sourceFact` producer del mensaje (`billing`),
+  `factKind` = `eventKind`, `factId` dinámico, documento/línea y `unitId` cuando el sujeto es
+  unidad; `tracking: unit` usa `unitIds[0]` como sujeto unitario y `tracking: quantity` usa la
+  cantidad exacta. Si el snapshot tiene `startsOn: delivery` y `occurredAt` conocido, el grant
+  nace con `startsAt`/`endsAt` derivados del término congelado; con `occurredAt` nulo o con otros
+  disparadores (`invoice`/`activation`/`manual`) queda pendiente sin inventar fechas. Las
+  devoluciones (`customer-return`/`supplier-return`) nunca crean grant: se registran como
+  resultado `no-grant`/`return-fact` (`ignored`) con el contexto decodificado para reclamos y
+  transferencias futuras. Falta de `sellableId` (servicio manual) o snapshot incompleto/irresoluble
+  queda como error pendiente y el host reintenta; nunca se consulta la política actual.
+- Snapshots completos: se acepta un `WarrantyPolicySnapshot` congelado completo traído en
+  `warrantyPolicy`/extras (misma forma y `schemaVersion`), o se resuelve la versión congelada
+  almacenada por `policyId`/`policyVersion`/`tracking` con el repositorio de snapshots; si falta o
+  no es completo, el hecho queda pendiente sin grant.
+- Inbox y consumer `WarrantyFactCommands.consumeBillingFact`: fija el ámbito con `CompanyScope`,
+  decodifica/mapea y aplica el efecto en la misma unidad de trabajo que inserta el registro de
+  inbox `(empresa, producer, consumer, messageId)` con fingerprint SHA-256 del payload canónico,
+  estado (`processed`/`ignored`), resultado JSONB y `receivedAt`/`processedAt` explícitos. Mismo
+  mensaje y mismo fingerprint devuelve el resultado guardado sin duplicar; mismo `messageId` con
+  otro payload falla con `IdempotencyError` (`IDEMPOTENCY_KEY_CONFLICT`); un mismo hecho de origen
+  con otro mensaje deduplica por la clave durable del grant y un payload semántico distinto es
+  conflicto. Los errores pendientes revierten efecto e inbox para reintento del host; los
+  permanentes quedan clasificados. No hay broker ni red en el core.
+- Contratos host de factura y activación: `GrantCommands.activateFromInvoiceFact` y
+  `activateFromActivationFact` reciben DTOs explícitos con `grantId`, `factId`, documento/línea,
+  fecha real (`occurredAt`), slice explícito cantidad/unidad y clave idempotente estable; validan
+  el slice contra el sujeto de la garantía y reutilizan la lógica existente de activación
+  (replay, conflicto, activación pendiente si la garantía aún no existe) sin asumir que Billing
+  emita esos hechos.
+- Persistencia PostgreSQL: migración forward `0007_warranty_inbox.{up,down}.sql` con
+  `warranty.inbox_message` (`company_id`, `producer`, `consumer`, `message_id`, `topic`,
+  `payload_version`, `payload_fingerprint`, `status`, `result` JSONB, `received_at`,
+  `processed_at`), PK compuesta por empresa/productor/consumidor/mensaje, checks de texto,
+  versión, fingerprint, estado y forma JSON, índices por tópico y recepción, trigger de
+  inmutabilidad, RLS `ENABLE` + `FORCE` con `tenant_isolation` y `down` que elimina solo lo
+  agregado por 0007. El adaptador en memoria y `PostgresWarrantyPolicyStore` exponen `inbox` con
+  paridad transaccional y aislamiento por empresa.
+
 Deuda técnica registrada para T10.15: `getApplicablePolicies` aún resuelve políticas por N+1,
 `listPolicies` no pagina por cursor y los listados de grants/cobertura no tienen aún paginación
 keyset ni read models optimizados (los listados con vigencia cargan hechos de ciclo de vida por
 grant); se reemplazarán por consultas SQL con JOIN/proyección DTO y paginación keyset.
 
-**No hay todavía** consumo de hechos de Billing, outbox/inbox, reclamos, resoluciones, ejecuciones
-ni transferencias de cobertura; esos contratos se implementan y documentan en las tasks siguientes
-(T10.7–T10.16).
+**No hay todavía** outbox publishing de hechos de Warranty (T10.8), reclamos, resoluciones,
+ejecuciones ni transferencias de cobertura; esos contratos se implementan y documentan en las
+tasks siguientes (T10.8–T10.16). El contrato de factura/activación es una entrada del host:
+Billing no emite esos hechos en esta fase.
 
 Los tests del core fijan la superficie de runtime y el comportamiento de los fundamentos, las
 políticas, asignaciones, snapshots, garantías, evidencia, ciclo de vida, cobertura derivada,
-idempotencia local y su rehidratación. Los tests de `@pazos-dev/warranty-postgres` corren contra
-PostgreSQL real (cluster descartable local o `WARRANTY_TEST_DATABASE_URL`) con rol de aplicación sin
-`BYPASSRLS` y cubren migraciones up/down/reapply, constraints compuestas y cross-company, RLS sobre
-conexión reutilizada, rollback transaccional, concurrencia de claves idempotentes y de versiones, y
-paridad con memoria para políticas, grants, evidencia y ciclo de vida.
+idempotencia local, decoder/mapping de hechos de Billing, inbox y contratos de factura/activación.
+Los tests de `@pazos-dev/warranty-postgres` corren contra PostgreSQL real (cluster descartable local
+o `WARRANTY_TEST_DATABASE_URL`) con rol de aplicación sin `BYPASSRLS` y cubren migraciones
+up/down/reapply, constraints compuestas y cross-company, RLS sobre conexión reutilizada, rollback
+transaccional, concurrencia de claves idempotentes y de versiones, y paridad con memoria para
+políticas, grants, evidencia, ciclo de vida e inbox.
 
 ## Paquetes
 
 | Paquete | Ruta | Rol |
 | --- | --- | --- |
 | `@pazos-dev/warranty-core` | `packages/core` | Núcleo embebible: dominio puro y aplicación CQRS, sin framework, I/O ni base de datos |
-| `@pazos-dev/warranty-postgres` | `packages/postgres` | Adaptador PostgreSQL con schema `warranty`, migraciones versionadas, RLS y store de políticas, asignaciones, snapshots, grants, evidencia y ciclo de vida |
+| `@pazos-dev/warranty-postgres` | `packages/postgres` | Adaptador PostgreSQL con schema `warranty`, migraciones versionadas, RLS y store de políticas, asignaciones, snapshots, grants, evidencia, ciclo de vida e inbox |
 
 `@pazos-dev/warranty-core` depende de `@pazos-dev/money` para cantidades exactas; `@pazos-dev/warranty-postgres`
 depende del core y de `pg`.
