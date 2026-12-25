@@ -1,8 +1,9 @@
 # @pazos-dev/warranty-postgres
 
 Adaptador PostgreSQL del motor de garantías Warranty: schema `warranty` con migraciones versionadas,
-RLS forzada por empresa y persistencia de políticas, asignaciones, snapshots, garantías, evidencia e
-idempotencia local. Usa `@pazos-dev/warranty-core` y `pg`.
+RLS forzada por empresa y persistencia de políticas, asignaciones, snapshots, garantías, evidencia,
+ciclo de vida (activación, correcciones y anulación) e idempotencia local. Usa
+`@pazos-dev/warranty-core` y `pg`.
 
 Exporta desde la raíz:
 
@@ -12,13 +13,13 @@ Exporta desde la raíz:
   `set_config(..., true)` de forma transacción-local; las transacciones anidadas con la misma
   empresa se unen a la exterior y un ámbito distinto se rechaza con
   `WarrantyCompanyScopeMismatchError`. Sus repositorios `policies`, `assignments`, `snapshots`,
-  `grants` e `idempotency` implementan los puertos del core (inserción, revisión optimista por
-  versión, baja/reactivación lógica, asignaciones idempotentes por clave lógica general o por
-  tercero, búsquedas por sellable, filtros por dirección/estado, snapshots congelados por
-  política/versión/tracking con inserción atómica idempotente, grants con dedupe durable por hecho
-  de origen, evidencia con historial de retiro y claves idempotentes con fingerprint y replay) y las
-  consultas se resuelven con `PolicyQueries`/`PolicyCommands`/`GrantQueries`/`GrantCommands` del
-  core. La inserción de grants usa `ON CONFLICT DO NOTHING` y resuelve la fila existente sin abortar
+  `grants`, `lifecycle` e `idempotency` implementan los puertos del core (inserción, revisión
+  optimista por versión, baja/reactivación lógica, asignaciones idempotentes por clave lógica
+  general o por tercero, búsquedas por sellable, filtros por dirección/estado, snapshots congelados
+  por política/versión/tracking con inserción atómica idempotente, grants con dedupe durable por
+  hecho de origen, evidencia con historial de retiro, hechos append-only de ciclo de vida con
+  bloqueo por grant para comandos y claves idempotentes con fingerprint y replay) y las consultas
+  se resuelven con `PolicyQueries`/`PolicyCommands`/`GrantQueries`/`GrantCommands` del core. La inserción de grants usa `ON CONFLICT DO NOTHING` y resuelve la fila existente sin abortar
   la transacción. Si el `rollback` falla, la sesión descarta la conexión del pool con el error; una
   rama asíncrona que sobrevive a la transacción no puede usar el cliente liberado.
 - **Migraciones**: `loadWarrantyMigrations(directory?)` lee `NNNN_<nombre>.{up,down}.sql` y calcula
@@ -35,7 +36,12 @@ Exporta desde la raíz:
   cantidad exacta validada, índice único parcial de hecho de origen
   `(company_id, producer, fact_kind, fact_id, coalesce(source_line_id, ''), coalesce(source_unit_id, ''))`,
   triggers de inmutabilidad de grants e historial de evidencia, índices de consulta y RLS forzada;
-  su `down` elimina solo esas tablas y funciones sin tocar 0001 ni el schema.
+  su `down` elimina solo esas tablas y funciones sin tocar 0001 ni el schema. La migración forward
+  `0005_grant_lifecycle` agrega las tablas append-only `grant_activations`,
+  `grant_date_corrections` y `grant_cancellations` (PK/únicos/FK compuestas por empresa, checks de
+  fechas y auditoría, triggers de inmutabilidad), índices de vigencia/unidad/referencias físicas
+  (`grants_starts_at_idx`, `grants_ends_at_idx`, GIN `grants_physical_references_idx`) y RLS forzada
+  con `tenant_isolation`; su `down` quita solo lo agregado por 0005 y preserva los grants.
 - **`WarrantyPostgresError`**: errores propios con `name` `InvalidCompanyScopeError`,
   `WarrantyMigrationError` o `InvalidWarrantyRowError` (conserva la causa al traducir).
 - **`CompanyScope`** del core como tipo de ámbito (sin `companyId` en DTOs de negocio).
@@ -48,9 +54,11 @@ base temporal `warranty_test_<hex>`. El soporte de tests prepara por base un rol
 parte el schema `warranty` desde cero con las migraciones del paquete. Se rechaza `NODE_ENV=production`
 y cualquier base que no sea `warranty_test_<hex>`; el adaptador nunca lee `DATABASE_URL`.
 
-Deuda técnica para T10.15: las consultas de aplicabilidad resuelven políticas por N+1 y los listados
-de políticas y grants no paginan por cursor; pasarán a SQL con JOIN/proyección DTO y paginación
-keyset. La activación/vigencia, consumo de hechos de Billing y outbox/inbox quedan para T10.6–T10.8.
+Deuda técnica para T10.15: las consultas de aplicabilidad resuelven políticas por N+1, los listados
+de políticas y grants no paginan por cursor y las consultas de cobertura/listados con vigencia
+derivada cargan hechos de ciclo de vida por grant (N+1); pasarán a SQL con JOIN/proyección DTO y
+paginación keyset. El consumo de hechos de Billing y el outbox/inbox quedan para T10.7–T10.8; los
+reclamos, resoluciones, ejecuciones y transferencias para T10.10–T10.14.
 
 El modelo completo, el esquema, los errores y la relación con el plan están en la
 [README del motor](../../README.md) y en el [plan](../../odd/tasks/warranty.md).

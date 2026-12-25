@@ -2,6 +2,7 @@ import {
   CompanyScope,
   PolicyApplicationError,
   type AssignmentRepository,
+  type GrantLifecycleRepository,
   type IdempotencyStore,
   type WarrantyGrantRepository,
   type WarrantyGrantStore,
@@ -12,6 +13,7 @@ import {
 import type { Pool } from "pg";
 
 import { WarrantyPostgresError } from "./errors.js";
+import { createGrantLifecycleRepository } from "./grant-lifecycle-repository.js";
 import { createWarrantyGrantRepositories } from "./grant-repositories.js";
 import { createPgIdempotencyStore } from "./pg-idempotency-store.js";
 import { PgSession } from "./pg-session.js";
@@ -31,6 +33,7 @@ export class PostgresWarrantyPolicyStore implements WarrantyPolicyStore, Warrant
   readonly assignments: AssignmentRepository;
   readonly snapshots: WarrantyPolicySnapshotRepository;
   readonly grants: WarrantyGrantRepository;
+  readonly lifecycle: GrantLifecycleRepository;
   readonly idempotency: IdempotencyStore;
   readonly #session: PgSession;
   readonly #unitOfWork: PgUnitOfWork;
@@ -44,6 +47,7 @@ export class PostgresWarrantyPolicyStore implements WarrantyPolicyStore, Warrant
     this.assignments = repositories.assignments;
     this.snapshots = repositories.snapshots;
     this.grants = createWarrantyGrantRepositories(this.#session, this.scope.companyId).grants;
+    this.lifecycle = createGrantLifecycleRepository(this.#session, this.scope.companyId);
     this.idempotency = createPgIdempotencyStore(this.#session, this.scope.companyId);
   }
 

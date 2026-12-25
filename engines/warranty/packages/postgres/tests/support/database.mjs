@@ -30,6 +30,9 @@ const APPLICATION_TABLES = [
   "warranty.policy_snapshots",
   "warranty.grants",
   "warranty.grant_evidence",
+  "warranty.grant_activations",
+  "warranty.grant_date_corrections",
+  "warranty.grant_cancellations",
   "warranty.idempotency_keys",
 ];
 
