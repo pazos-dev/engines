@@ -83,6 +83,12 @@ test("inbox: quantity and unit delivery facts create issued grants with date and
   assert.equal(quantity.occurredAt, "2026-04-01T10:00:00.000Z");
 
   const grant = await ctx.grantQueries.getGrant(quantity.grantId);
+  const registeredEvents = ctx.store.outbox
+    .listMessages()
+    .filter((message) => message.topic === "warranty.grant-registered");
+  assert.equal(registeredEvents.length, 1);
+  assert.equal(registeredEvents[0].id, `grant-registered:${quantity.grantId}`);
+  assert.equal(registeredEvents[0].payload.payloadVersion, 1);
   assert.equal(grant.origin, "billing");
   assert.equal(grant.direction, "issued");
   assert.equal(grant.startsOn, "delivery");
@@ -312,6 +318,12 @@ test("inbox: replays stored results, rejects message conflicts and dedupes sourc
   const replay = await ctx.commands.consumeBillingFact(envelope);
   assert.deepEqual(replay, first);
   assert.equal((await ctx.grantQueries.listGrants()).length, 1);
+  assert.equal(
+    ctx.store.outbox
+      .listMessages()
+      .filter((message) => message.id === `grant-registered:${first.grantId}`).length,
+    1,
+  );
 
   // Otro mensaje con el mismo hecho semantico no duplica la garantia.
   const duplicateFact = quantityDeliveryEnvelope(

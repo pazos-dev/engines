@@ -1,3 +1,4 @@
+import { Decimal } from "@pazos-dev/money";
 import { GrantRules } from "../../domain/index.js";
 import type {
   EvidenceReference,
@@ -17,6 +18,7 @@ import type {
   GrantSourceFactDto,
   GrantSubjectDto,
 } from "./dto.js";
+import type { GrantInvoiceSliceFact } from "./ports.js";
 
 export function grantToDto(grant: WarrantyGrant): GrantDto {
   return {
@@ -108,10 +110,11 @@ export function grantCoverageToDto(
   grant: WarrantyGrant,
   lifecycle: GrantLifecycle,
   at: Date,
+  slices: readonly GrantInvoiceSliceFact[] = [],
 ): GrantCoverageDto {
   const state = GrantRules.deriveState(grant, lifecycle, at);
   const atMs = at.getTime();
-  const granted = grant.subject.quantity.toDecimal();
+  const balance = effectiveBalance(grant, slices, atMs);
   const activations = lifecycle.activations
     .filter((fact) => fact.recordedAt.getTime() <= atMs)
     .toSorted((left, right) => compareFacts(left.recordedAt, left.id, right.recordedAt, right.id))
@@ -138,11 +141,12 @@ export function grantCoverageToDto(
     ...(state.endsAt !== undefined ? { endsAt: state.endsAt.toISOString() } : {}),
     at: at.toISOString(),
     balance: {
-      granted,
+      granted: balance.granted,
+      pending: balance.pending,
       reserved: "0",
       transferred: "0",
       terminated: "0",
-      available: granted,
+      available: balance.available,
     },
     ...(state.cancelledAt !== undefined ? { cancelledAt: state.cancelledAt.toISOString() } : {}),
     ...(state.cancellationReason !== undefined
@@ -153,6 +157,37 @@ export function grantCoverageToDto(
       dateCorrections,
       ...(cancellation !== undefined ? { cancellation } : {}),
     },
+  };
+}
+
+function effectiveBalance(
+  grant: WarrantyGrant,
+  slices: readonly GrantInvoiceSliceFact[],
+  atMs: number,
+): { readonly granted: string; readonly pending: string; readonly available: string } {
+  const granted = grant.subject.quantity.toDecimal();
+  if (grant.startsOn !== "invoice") {
+    return { granted, pending: "0", available: granted };
+  }
+  const eligible = slices.filter(
+    (slice) => slice.occurredAt.getTime() <= atMs && slice.recordedAt.getTime() <= atMs,
+  );
+  const grantedDecimal = Decimal.fromDecimal(granted);
+  let activeDecimal: Decimal;
+  if (grant.subject.kind === "quantity") {
+    activeDecimal = eligible.reduce((total, slice) => {
+      if (slice.quantity === undefined) return total;
+      return total.add(Decimal.fromDecimal(slice.quantity.toDecimal()));
+    }, Decimal.fromDecimal("0"));
+  } else {
+    activeDecimal = eligible.some((slice) => slice.unitId !== undefined)
+      ? grantedDecimal
+      : Decimal.fromDecimal("0");
+  }
+  return {
+    granted,
+    pending: grantedDecimal.subtract(activeDecimal).toDecimal(),
+    available: activeDecimal.toDecimal(),
   };
 }
 

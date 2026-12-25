@@ -223,6 +223,7 @@ export interface RemoveGrantEvidenceInput {
 
 export interface CoverageBalanceDto {
   readonly granted: string;
+  readonly pending: string;
   readonly reserved: string;
   readonly transferred: string;
   readonly terminated: string;

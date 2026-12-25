@@ -4,6 +4,7 @@ import {
   type AssignmentRepository,
   type GrantLifecycleRepository,
   type IdempotencyStore,
+  type OutboxStore,
   type WarrantyFactStore,
   type WarrantyGrantRepository,
   type WarrantyGrantStore,
@@ -18,6 +19,7 @@ import { WarrantyPostgresError } from "./errors.js";
 import { createGrantLifecycleRepository } from "./grant-lifecycle-repository.js";
 import { createWarrantyGrantRepositories } from "./grant-repositories.js";
 import { createPgIdempotencyStore } from "./pg-idempotency-store.js";
+import { PgOutboxStore } from "./outbox/index.js";
 import { createPgInboxMessageStore } from "./pg-inbox-message-store.js";
 import { PgSession } from "./pg-session.js";
 import { PgUnitOfWork } from "./pg-unit-of-work.js";
@@ -41,6 +43,7 @@ export class PostgresWarrantyPolicyStore
   readonly lifecycle: GrantLifecycleRepository;
   readonly idempotency: IdempotencyStore;
   readonly inbox: WarrantyInboxMessageStore;
+  readonly outbox: OutboxStore;
   readonly #session: PgSession;
   readonly #unitOfWork: PgUnitOfWork;
 
@@ -56,6 +59,7 @@ export class PostgresWarrantyPolicyStore
     this.lifecycle = createGrantLifecycleRepository(this.#session, this.scope.companyId);
     this.idempotency = createPgIdempotencyStore(this.#session, this.scope.companyId);
     this.inbox = createPgInboxMessageStore(this.#session, this.scope.companyId);
+    this.outbox = new PgOutboxStore(this.#session, this.scope.companyId);
   }
 
   async run<T>(scope: CompanyScope, work: () => Promise<T>): Promise<T> {

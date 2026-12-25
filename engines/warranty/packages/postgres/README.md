@@ -2,8 +2,8 @@
 
 Adaptador PostgreSQL del motor de garantías Warranty: schema `warranty` con migraciones versionadas,
 RLS forzada por empresa y persistencia de políticas, asignaciones, snapshots, garantías, evidencia,
-ciclo de vida (activación, correcciones y anulación), idempotencia local e inbox de hechos
-externos. Usa `@pazos-dev/warranty-core` y `pg`.
+ciclo de vida (activación, correcciones y anulación), idempotencia local, inbox de hechos
+externos y outbox transaccional de eventos de garantías. Usa `@pazos-dev/warranty-core` y `pg`.
 
 Exporta desde la raíz:
 
@@ -13,7 +13,7 @@ Exporta desde la raíz:
   `set_config(..., true)` de forma transacción-local; las transacciones anidadas con la misma
   empresa se unen a la exterior y un ámbito distinto se rechaza con
   `WarrantyCompanyScopeMismatchError`. Sus repositorios `policies`, `assignments`, `snapshots`,
-  `grants`, `lifecycle`, `idempotency` e `inbox` implementan los puertos del core (inserción, revisión
+  `grants`, `lifecycle`, `idempotency`, `inbox` y `outbox` implementan los puertos del core (inserción, revisión
   optimista por versión, baja/reactivación lógica, asignaciones idempotentes por clave lógica
   general o por tercero, búsquedas por sellable, filtros por dirección/estado, snapshots congelados
   por política/versión/tracking con inserción atómica idempotente, grants con dedupe durable por
@@ -51,7 +51,12 @@ Exporta desde la raíz:
   `producer`, `consumer`, `message_id`, `topic`, `payload_version`, `payload_fingerprint`,
   `status`, `result` JSONB, `received_at`, `processed_at`) con PK compuesta, checks de texto,
   versión, fingerprint, estado y forma JSON, índices por tópico/recepción, trigger de inmutabilidad
-  y RLS forzada con `tenant_isolation`; su `down` elimina solo lo agregado por 0007.
+  y RLS forzada con `tenant_isolation`; su `down` elimina solo lo agregado por 0007. La migración
+  forward `0009_warranty_outbox` agrega `warranty.outbox_message` y `warranty.outbox_delivery`
+  (PK/únicos/FK compuestas por empresa, check JSONB de `payloadVersion` positivo, estados/intentos e
+  índice de claim), RLS forzada con `tenant_isolation` y política para `erp_outbox_coordinator`
+  (rol condicional sin `BYPASSRLS`, grants solo de lectura/escritura sobre outbox); su `down` elimina
+  solo esas tablas y el usage del coordinador.
 - **`WarrantyPostgresError`**: errores propios con `name` `InvalidCompanyScopeError`,
   `WarrantyMigrationError` o `InvalidWarrantyRowError` (conserva la causa al traducir).
 - **`CompanyScope`** del core como tipo de ámbito (sin `companyId` en DTOs de negocio).
@@ -63,14 +68,17 @@ base temporal `warranty_test_<hex>`. El soporte de tests prepara por base un rol
 `warranty_app_<hex>` sin `BYPASSRLS` ni owner con grants DML y lo borra al terminar; cada archivo
 parte el schema `warranty` desde cero con las migraciones del paquete. Los tests de T10.7 cubren
 además el inbox: efecto atómico, replay/conflicto, rollback de pendientes, constraints e
-inmutabilidad, RLS sobre pool reutilizado y paridad con el adaptador en memoria. Se rechaza `NODE_ENV=production`
+inmutabilidad, RLS sobre pool reutilizado y paridad con el adaptador en memoria. Los tests de T10.8
+cubren outbox real: atomicidad con el hecho de negocio, claim concurrente con `SKIP LOCKED`, lease
+vencido/intentos, renovación, backoff/tope, requeue manual, multi-consumidor y resumen del padre,
+hechos distintos del mismo documento, replay sin duplicar eventos, RLS cruzada y coordinador. Se rechaza `NODE_ENV=production`
 y cualquier base que no sea `warranty_test_<hex>`; el adaptador nunca lee `DATABASE_URL`.
 
 Deuda técnica para T10.15: las consultas de aplicabilidad resuelven políticas por N+1, los listados
 de políticas y grants no paginan por cursor y las consultas de cobertura/listados con vigencia
 derivada cargan hechos de ciclo de vida por grant (N+1); pasarán a SQL con JOIN/proyección DTO y
-paginación keyset. El outbox publishing de hechos de Warranty queda para T10.8; los reclamos,
-resoluciones, ejecuciones y transferencias para T10.10–T10.14.
+paginación keyset. Los reclamos, resoluciones, ejecuciones y transferencias quedan para
+T10.10–T10.14.
 
 El modelo completo, el esquema, los errores y la relación con el plan están en la
 [README del motor](../../README.md) y en el [plan](../../odd/tasks/warranty.md).

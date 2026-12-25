@@ -1,4 +1,5 @@
 import type { GrantInvoiceSliceFact } from "../../application/grants/ports.js";
+import type { OutboxPayload } from "../../application/shared/index.js";
 import type {
   EvidenceReference,
   GrantActivationFact,
@@ -16,6 +17,33 @@ export interface GrantEvidenceHistoryEntry {
   readonly removedAt?: Date;
   readonly removedActorId?: string;
   readonly removalReason?: string;
+}
+
+export type MemoryOutboxStatus = "pending" | "processing" | "done" | "failed";
+
+export interface MemoryOutboxMessage {
+  readonly id: string;
+  readonly topic: string;
+  readonly aggregateId: string;
+  readonly idempotencyKey: string;
+  readonly payload: OutboxPayload;
+  readonly status: MemoryOutboxStatus;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+}
+
+export interface MemoryOutboxDelivery {
+  readonly messageId: string;
+  readonly consumer: string;
+  readonly status: MemoryOutboxStatus;
+  readonly attempts: number;
+  readonly availableAt: Date;
+  readonly lockedBy: string | null;
+  readonly lockedUntil: Date | null;
+  readonly claimId: string | null;
+  readonly lastError: string | null;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
 }
 
 export interface MemoryIdempotencyRecord {
@@ -43,6 +71,8 @@ export interface MemoryState {
   readonly grantInvoiceSlices: Map<string, readonly GrantInvoiceSliceFact[]>;
   readonly idempotency: Map<string, MemoryIdempotencyRecord>;
   readonly inbox: Map<string, InboxMessageRecord>;
+  readonly outboxMessages: Map<string, MemoryOutboxMessage>;
+  readonly outboxDeliveries: Map<string, MemoryOutboxDelivery>;
 }
 
 export function emptyState(): MemoryState {
@@ -59,6 +89,8 @@ export function emptyState(): MemoryState {
     grantInvoiceSlices: new Map(),
     idempotency: new Map(),
     inbox: new Map(),
+    outboxMessages: new Map(),
+    outboxDeliveries: new Map(),
   };
 }
 
@@ -79,6 +111,14 @@ export function cloneState(state: MemoryState): MemoryState {
   for (const [grantId, corrections] of state.grantDateCorrections) {
     grantDateCorrections.set(grantId, [...corrections]);
   }
+  const outboxMessages = new Map<string, MemoryOutboxMessage>();
+  for (const [id, message] of state.outboxMessages) {
+    outboxMessages.set(id, cloneOutboxMessage(message));
+  }
+  const outboxDeliveries = new Map<string, MemoryOutboxDelivery>();
+  for (const [key, delivery] of state.outboxDeliveries) {
+    outboxDeliveries.set(key, cloneOutboxDelivery(delivery));
+  }
   return {
     policies: new Map(state.policies),
     assignments: new Map(state.assignments),
@@ -92,6 +132,27 @@ export function cloneState(state: MemoryState): MemoryState {
     grantInvoiceSlices,
     idempotency: new Map(state.idempotency),
     inbox: new Map(state.inbox),
+    outboxMessages,
+    outboxDeliveries,
+  };
+}
+
+function cloneOutboxMessage(message: MemoryOutboxMessage): MemoryOutboxMessage {
+  return {
+    ...message,
+    payload: JSON.parse(JSON.stringify(message.payload)) as OutboxPayload,
+    createdAt: new Date(message.createdAt.getTime()),
+    updatedAt: new Date(message.updatedAt.getTime()),
+  };
+}
+
+function cloneOutboxDelivery(delivery: MemoryOutboxDelivery): MemoryOutboxDelivery {
+  return {
+    ...delivery,
+    availableAt: new Date(delivery.availableAt.getTime()),
+    lockedUntil: delivery.lockedUntil === null ? null : new Date(delivery.lockedUntil.getTime()),
+    createdAt: new Date(delivery.createdAt.getTime()),
+    updatedAt: new Date(delivery.updatedAt.getTime()),
   };
 }
 
@@ -105,4 +166,8 @@ export function idempotencyRecordKey(scope: string, operation: string, key: stri
 
 export function inboxMessageKey(producer: string, consumer: string, messageId: string): string {
   return JSON.stringify([producer, consumer, messageId]);
+}
+
+export function outboxDeliveryKey(messageId: string, consumer: string): string {
+  return JSON.stringify([messageId, consumer]);
 }

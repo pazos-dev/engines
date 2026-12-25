@@ -4,9 +4,10 @@ Núcleo embebible del motor de garantías Warranty: dominio puro y aplicación C
 reloj ni base de datos. En T10.7 contiene los fundamentos de dominio, las políticas versionadas y sus
 asignaciones con snapshots congelados, las garantías otorgadas/recibidas con evidencia e idempotencia
 local, su ciclo de vida con activación diferida, vigencia derivada, correcciones auditadas,
-anulación y consultas de cobertura, el consumo de hechos de Billing con decoder v1, inbox y
-contratos de factura/activación, más un adaptador funcional en memoria; todavía no hay outbox,
-reclamos, resoluciones, ejecuciones, transferencias ni persistencia PostgreSQL en este paquete.
+anulación y consultas de cobertura, el consumo de hechos de Billing con decoder v1, inbox,
+contratos de factura/activación y outbox transaccional con eventos versionados de garantías, más un
+adaptador funcional en memoria; todavía no hay reclamos, resoluciones, ejecuciones, transferencias
+ni persistencia PostgreSQL en este paquete.
 
 - Dependencia autorizada: `@pazos-dev/money` para cantidades exactas (`Decimal`).
 - Errores base `DomainError` y `ApplicationError`, más un error por concepto con constructores
@@ -82,10 +83,18 @@ reclamos, resoluciones, ejecuciones, transferencias ni persistencia PostgreSQL e
   `activateFromActivationFact` son contratos host explícitos con `grantId`, `factId`, fecha real,
   slice cantidad/unidad y clave idempotente estable sobre la lógica de activación existente; no
   asumen que Billing emita esos hechos.
+- Outbox y eventos (T10.8): `OutboxStore` en `application/shared/outbox` con sobre validado
+  (`payloadVersion` entero positivo obligatorio), errores propios y protocolo de entregas por
+  consumidor (lease, intentos, backoff exponencial, requeue manual y resumen derivado del padre).
+  `buildGrantRegisteredEvent`, `buildGrantActivatedEvent` y `buildGrantCancelledEvent` producen
+  mensajes determinísticos `warranty.grant-registered`/`-activated`/`-cancelled` con
+  `payloadVersion: 1`, payload mínimo sin agregado/snapshot y claves idempotentes por hecho; solo se
+  encolan cuando el alta, activación con fecha concreta o anulación se crea en la misma unidad de
+  trabajo, nunca en replay ni para activaciones pendientes.
 - Adaptador en memoria: `InMemoryWarrantyPolicyStore`, fijado a un `CompanyScope`, con transacción
   por copia, transacciones anidadas, rollback ante error, idempotencia local y aislamiento por
-  empresa; también implementa `WarrantyGrantStore` para grants y evidencia y expone `inbox` con
-  paridad transaccional.
+  empresa; también implementa `WarrantyGrantStore` para grants y evidencia y expone `inbox` y
+  `outbox` con paridad transaccional.
 
 La superficie pública completa se agrega por task según
 [`odd/tasks/warranty.md`](../../odd/tasks/warranty.md); el outbox publishing llega en T10.8, y los

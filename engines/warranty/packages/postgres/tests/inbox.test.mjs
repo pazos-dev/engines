@@ -108,6 +108,22 @@ test("warranty postgres inbox: atomic effects, stored replay, conflict and pendi
       sourceLineId: "l1",
     });
 
+    const registered = await withCompany(app, "company-a", async (client) => {
+      const { rows } = await client.query(
+        `select id, producer, topic, payload, status from warranty.outbox_message
+          where company_id = 'company-a' and aggregate_id = $1`,
+        [result.grantId],
+      );
+      return rows;
+    });
+    assert.equal(registered.length, 1);
+    assert.equal(registered[0].id, `grant-registered:${result.grantId}`);
+    assert.equal(registered[0].producer, "warranty");
+    assert.equal(registered[0].topic, "warranty.grant-registered");
+    assert.equal(registered[0].payload.payloadVersion, 1);
+    assert.equal(registered[0].payload.origin, "billing");
+    assert.equal(registered[0].status, "pending");
+
     const storedRow = await withCompany(app, "company-a", async (client) => {
       const { rows } = await client.query(
         `select producer, consumer, topic, payload_version, payload_fingerprint, status, result,
@@ -133,9 +149,16 @@ test("warranty postgres inbox: atomic effects, stored replay, conflict and pendi
     const counts = await withCompany(app, "company-a", async (client) => {
       const grants = await client.query("select count(*)::int as count from warranty.grants");
       const inbox = await client.query("select count(*)::int as count from warranty.inbox_message");
-      return { grants: grants.rows[0].count, inbox: inbox.rows[0].count };
+      const outbox = await client.query(
+        "select count(*)::int as count from warranty.outbox_message",
+      );
+      return {
+        grants: grants.rows[0].count,
+        inbox: inbox.rows[0].count,
+        outbox: outbox.rows[0].count,
+      };
     });
-    assert.deepEqual(counts, { grants: 1, inbox: 1 });
+    assert.deepEqual(counts, { grants: 1, inbox: 1, outbox: 1 });
 
     await assert.rejects(
       () =>
@@ -184,6 +207,13 @@ test("warranty postgres inbox: atomic effects, stored replay, conflict and pendi
       }),
       null,
     );
+    const afterPendingOutbox = await withCompany(app, "company-a", async (client) => {
+      const { rows } = await client.query(
+        "select count(*)::int as count from warranty.outbox_message",
+      );
+      return rows[0].count;
+    });
+    assert.equal(afterPendingOutbox, 1);
 
     await policyCommands.createPolicy(policyInput({ id: "pol-ref", name: "Ref policy" }));
     await policyCommands.createPolicySnapshot({ policyId: "pol-ref", tracking: "quantity" });

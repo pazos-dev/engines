@@ -15,6 +15,8 @@ import type { GrantInvoiceSliceFact, WarrantyGrantStore } from "./ports.js";
 import { GrantQueries } from "./queries.js";
 import { canonicalJson, sha256Hex } from "../shared/idempotency/fingerprint.js";
 import { IdempotencyError } from "../shared/index.js";
+import type { GrantActivationFact } from "../../domain/index.js";
+import { buildGrantActivatedSliceEvent } from "./grant-events.js";
 import type { ActivationGrantFactInput, GrantCoverageDto, InvoiceGrantFactInput } from "./dto.js";
 
 /**
@@ -98,7 +100,11 @@ export async function runActivateFromInvoiceFact(
       occurredAt,
       recordedAt: recordedInstant,
     };
-    await store.lifecycle.insertInvoiceSlice(sliceFact);
+    const insertedSlice = await store.lifecycle.insertInvoiceSlice(sliceFact);
+    if (insertedSlice === "existing") {
+      const existingCoverage = await coverageAt(store, grantId, recordedInstant);
+      return completeInvoiceFact(store, idempotencyKey, claim.claimId, grantId, existingCoverage);
+    }
 
     let coverage: GrantCoverageDto;
     if (lifecycle.activations.length === 0) {
@@ -120,6 +126,12 @@ export async function runActivateFromInvoiceFact(
     } else {
       coverage = await coverageAt(store, grantId, recordedInstant);
     }
+    const updatedLifecycle = await store.lifecycle.load(grantId);
+    const activation = latestActivationFact(updatedLifecycle.activations);
+    if (activation === undefined) {
+      throw new Error("invariant: invoice slice activation fact is missing");
+    }
+    await store.outbox.enqueue(buildGrantActivatedSliceEvent(grant, activation, sliceFact));
     return completeInvoiceFact(store, idempotencyKey, claim.claimId, grantId, coverage);
   });
 }
@@ -389,6 +401,20 @@ async function coverageAt(
     throw WarrantyIntegrationError.pendingGrant(grantId.value);
   }
   return coverage;
+}
+
+function latestActivationFact(
+  facts: readonly GrantActivationFact[],
+): GrantActivationFact | undefined {
+  return [...facts]
+    .toSorted((left, right) => {
+      const difference = left.recordedAt.getTime() - right.recordedAt.getTime();
+      if (difference !== 0) return difference;
+      if (left.id < right.id) return -1;
+      if (left.id > right.id) return 1;
+      return 0;
+    })
+    .at(-1);
 }
 
 function addDecimals(values: readonly string[]): string {

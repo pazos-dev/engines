@@ -1,5 +1,14 @@
 export { GrantApplicationError } from "./errors.js";
 export { GrantCommands } from "./commands.js";
+export {
+  GRANT_ACTIVATED_TOPIC,
+  GRANT_CANCELLED_TOPIC,
+  GRANT_REGISTERED_TOPIC,
+  buildGrantActivatedEvent,
+  buildGrantActivatedSliceEvent,
+  buildGrantCancelledEvent,
+  buildGrantRegisteredEvent,
+} from "./grant-events.js";
 export type { GrantCommandsOptions } from "./commands.js";
 export { GrantQueries } from "./queries.js";
 export type {

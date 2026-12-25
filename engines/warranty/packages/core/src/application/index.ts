@@ -3,8 +3,9 @@ export * from "./grants/index.js";
 export * from "./inbox/index.js";
 export * from "./integration/index.js";
 export * from "./policies/index.js";
-export { ApplicationError, IdempotencyError } from "./shared/index.js";
+export { ApplicationError, IdempotencyError, OutboxError } from "./shared/index.js";
 export type {
+  ClaimedOutboxDelivery,
   Clock,
   IdGenerator,
   IdempotencyClaimRequest,
@@ -13,5 +14,16 @@ export type {
   IdempotencyErrorCode,
   IdempotencyKeyParts,
   IdempotencyStore,
+  OutboxClaimRequest,
+  OutboxDeliveryRef,
+  OutboxDeliveryRequest,
+  OutboxErrorCode,
+  OutboxFailRequest,
+  OutboxFailureOutcome,
+  OutboxMessageRequest,
+  OutboxPayload,
+  OutboxRenewLeaseRequest,
+  OutboxRequeueRequest,
+  OutboxStore,
   UnitOfWork,
 } from "./shared/index.js";

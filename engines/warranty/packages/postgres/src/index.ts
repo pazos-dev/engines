@@ -4,4 +4,5 @@ export {
   rollbackLastWarrantyMigration,
   runWarrantyMigrations,
 } from "./migrations.js";
+export { PgOutboxStore } from "./outbox/index.js";
 export { PostgresWarrantyPolicyStore } from "./postgres-warranty-policy-store.js";

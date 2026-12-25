@@ -133,8 +133,10 @@ de cobertura:
 - Aplicación CQRS: `GrantCommands.activateGrant`, `correctGrantDates` y `cancelGrant` con
   DTOs planos, fechas ISO UTC, cantidades decimales string, sin `companyId` ni retorno de entidades,
   idempotencia/replay por clave y fingerprint canónico; `GrantQueries.getCoverage` (estado,
-  intervalo y saldo exacto `granted`/`available` con `reserved`/`transferred`/`terminated` en cero
-  hasta T10.11+), `listCoverage` con filtros por unidad, referencia física, tercero, origen,
+  intervalo y saldo exacto `granted`/`pending`/`available` con `reserved`/`transferred`/`terminated`
+  en cero hasta T10.11+; en grants con `startsOn: invoice` la cobertura efectiva surge de los
+  slices de factura elegibles en el instante consultado y el resto queda `pending`),
+  `listCoverage` con filtros por unidad, referencia física, tercero, origen,
   documento, dirección, estado derivado e instante, `listGrants` filtrable por estado/vigencia,
   `listExpiringGrants` por ventana de expiración y `findGrantsByPhysicalReference`.
 - Adaptador en memoria: `InMemoryWarrantyPolicyStore` implementa `GrantLifecycleRepository` con
@@ -205,31 +207,68 @@ T10.7 agrega el consumo de hechos de Billing por host, decoder v1, inbox durable
   agregado por 0007. El adaptador en memoria y `PostgresWarrantyPolicyStore` exponen `inbox` con
   paridad transaccional y aislamiento por empresa.
 
+T10.8 agrega el outbox transaccional y los eventos versionados de garantías:
+
+- Protocolo outbox en core (`application/shared/outbox` y `OutboxError`): puertos
+  `enqueue`/`addDelivery`/`claim`/`renewLease`/`markDone`/`markFailed`/`requeue` equivalentes al
+  contrato transversal `docs/outbox-inbox.md`, validación de sobre con `payloadVersion` entero
+  positivo obligatorio y errores tipados (`InvalidOutboxPayloadError`, `InvalidOutboxRequestError`,
+  `OutboxDuplicateMessageError`, `OutboxMessageNotFoundError`). `WarrantyGrantStore` expone
+  `outbox`; el adaptador en memoria clona mensajes/entregas en la unidad de trabajo para revertir
+  el outbox ante rollback y reproduce lease, intentos, backoff exponencial, requeue manual y el
+  estado resumen del mensaje padre.
+- Eventos de Warranty (producer `warranty`, `payloadVersion: 1`): `warranty.grant-registered`
+  (alta manual/custom/import/invoice/inbox solo cuando el hecho se crea, con sujeto, origen,
+  contraparte, snapshotRef mínimo y fechas ISO UTC), `warranty.grant-activated` (activaciones
+  nuevas con `startsAt` concreto, nunca pendientes ni replay; cada slice de factura emite un
+  evento propio con `factId`, `quantity` decimal, `unitId` si aplica, `sourceDocumentId` y
+  `sourceLineId` opcional, y suprime el evento genérico de la activación) y
+  `warranty.grant-cancelled` (solo anulación creada, con actor y motivo). Los constructores
+  determinan `messageId`, `aggregateId = grantId` e `idempotencyKey` estables por hecho
+  (`grant:<grantId>:registered`, `grant:<grantId>:activated:<activationId>` para activaciones
+  genéricas, `grant:<grantId>:activated:<factId>` para slices, y
+  `grant:<grantId>:cancelled:<cancellationId>`); no se serializa el agregado ni el snapshot
+  completo y el replay idempotente no duplica mensajes.
+- Persistencia PostgreSQL: migración forward `0009_warranty_outbox.{up,down}.sql` con
+  `warranty.outbox_message` y `warranty.outbox_delivery` (PK/únicos/FK compuestas por empresa,
+  check JSONB de `payloadVersion` positivo, estados e intentos, índice de claim), RLS `ENABLE` +
+  `FORCE` con `tenant_isolation` y política permisiva para `erp_outbox_coordinator` (rol condicional
+  sin privilegios ni `BYPASSRLS`; grants solo `select,insert,update` sobre las tablas de outbox);
+  `down` elimina solo las tablas y el usage del coordinador sin tocar schema, rol ni otras tablas.
+  `PgOutboxStore` implementa claim con `FOR UPDATE SKIP LOCKED`, lease renovable, transiciones
+  condicionadas por `claim_id`, vencimiento al máximo de intentos (incluidas las entregas
+  `pending` cuyos intentos agotan un `maxAttempts` reducido) con limpieza acotada por lote,
+  bloqueo del mensaje padre antes de crear entregas, backoff y requeue bajo la misma UoW que el
+  hecho de negocio. El test real cubre atomicidad, concurrencia de claim y de alta de entregas,
+  lease vencido,
+  reintentos/tope, requeue, multi-consumidor y resumen del padre, claves de hechos distintos,
+  replay sin duplicados, RLS cruzada y visibilidad del coordinador.
+
 Deuda técnica registrada para T10.15: `getApplicablePolicies` aún resuelve políticas por N+1,
 `listPolicies` no pagina por cursor y los listados de grants/cobertura no tienen aún paginación
 keyset ni read models optimizados (los listados con vigencia cargan hechos de ciclo de vida por
 grant); se reemplazarán por consultas SQL con JOIN/proyección DTO y paginación keyset.
 
-**No hay todavía** outbox publishing de hechos de Warranty (T10.8), reclamos, resoluciones,
+**No hay todavía** reclamos, resoluciones,
 ejecuciones ni transferencias de cobertura; esos contratos se implementan y documentan en las
-tasks siguientes (T10.8–T10.16). El contrato de factura/activación es una entrada del host:
+tasks siguientes (T10.10–T10.16). El contrato de factura/activación es una entrada del host:
 Billing no emite esos hechos en esta fase.
 
 Los tests del core fijan la superficie de runtime y el comportamiento de los fundamentos, las
 políticas, asignaciones, snapshots, garantías, evidencia, ciclo de vida, cobertura derivada,
-idempotencia local, decoder/mapping de hechos de Billing, inbox y contratos de factura/activación.
+idempotencia local, decoder/mapping de hechos de Billing, inbox, contratos de factura/activación, outbox y eventos versionados de garantías.
 Los tests de `@pazos-dev/warranty-postgres` corren contra PostgreSQL real (cluster descartable local
 o `WARRANTY_TEST_DATABASE_URL`) con rol de aplicación sin `BYPASSRLS` y cubren migraciones
 up/down/reapply, constraints compuestas y cross-company, RLS sobre conexión reutilizada, rollback
 transaccional, concurrencia de claves idempotentes y de versiones, y paridad con memoria para
-políticas, grants, evidencia, ciclo de vida e inbox.
+políticas, grants, evidencia, ciclo de vida, inbox y outbox (lease, backoff, requeue y resumen del padre).
 
 ## Paquetes
 
 | Paquete | Ruta | Rol |
 | --- | --- | --- |
 | `@pazos-dev/warranty-core` | `packages/core` | Núcleo embebible: dominio puro y aplicación CQRS, sin framework, I/O ni base de datos |
-| `@pazos-dev/warranty-postgres` | `packages/postgres` | Adaptador PostgreSQL con schema `warranty`, migraciones versionadas, RLS y store de políticas, asignaciones, snapshots, grants, evidencia, ciclo de vida e inbox |
+| `@pazos-dev/warranty-postgres` | `packages/postgres` | Adaptador PostgreSQL con schema `warranty`, migraciones versionadas, RLS y store de políticas, asignaciones, snapshots, grants, evidencia, ciclo de vida, inbox y outbox |
 
 `@pazos-dev/warranty-core` depende de `@pazos-dev/money` para cantidades exactas; `@pazos-dev/warranty-postgres`
 depende del core y de `pg`.

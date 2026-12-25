@@ -25,6 +25,7 @@ import type { Clock, IdGenerator } from "../shared/index.js";
 import { IdempotencyError } from "../shared/index.js";
 import { GrantApplicationError } from "./errors.js";
 import { grantFingerprint, grantFingerprintMatchesExisting } from "./fingerprint.js";
+import { buildGrantRegisteredEvent } from "./grant-events.js";
 import { grantToDto } from "./mappers.js";
 import type { GrantDateCorrectionGuard, WarrantyGrantStore } from "./ports.js";
 import { runActivateGrant, runCancelGrant, runCorrectGrantDates } from "./lifecycle-commands.js";
@@ -115,6 +116,9 @@ export class GrantCommands {
         })
       ) {
         throw IdempotencyError.keyConflict("register-grant");
+      }
+      if (inserted.status === "created") {
+        await this.#store.outbox.enqueue(buildGrantRegisteredEvent(inserted.grant));
       }
       return grantToDto(inserted.grant);
     });
@@ -236,6 +240,9 @@ export class GrantCommands {
         })
       ) {
         throw IdempotencyError.keyConflict("import-grant");
+      }
+      if (inserted.status === "created") {
+        await this.#store.outbox.enqueue(buildGrantRegisteredEvent(inserted.grant));
       }
       return grantToDto(inserted.grant);
     });
@@ -394,6 +401,9 @@ export class GrantCommands {
         })
       ) {
         throw IdempotencyError.keyConflict(args.operation);
+      }
+      if (inserted.status === "created") {
+        await this.#store.outbox.enqueue(buildGrantRegisteredEvent(inserted.grant));
       }
       const completed = await this.#store.idempotency.complete({
         scope,
