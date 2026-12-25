@@ -772,3 +772,149 @@ test("date correction guard is an extension point that blocks and rolls back cor
   assert.equal(unchanged.startsAt, "2026-01-10T00:00:00.000Z");
   assert.equal(unchanged.history.dateCorrections.length, 0);
 });
+
+test("lifecycle enforces terminal annulled state, dated activation facts, correction order and actor fingerprints", async () => {
+  const ctx = setup();
+  const { snapshot } = await createPolicySnapshot(ctx);
+  const baseFact = {
+    producer: "billing",
+    factKind: "invoice",
+    factId: "fact-annulled",
+    sourceDocumentId: "doc-annulled",
+    sourceLineId: "line-annulled",
+  };
+  const annulled = await ctx.grantCommands.importGrant({
+    direction: "issued",
+    subject: quantitySubject(),
+    counterpartyId: "counterparty-1",
+    snapshot,
+    sourceFact: baseFact,
+    actorId: "actor-import",
+    reason: "Importacion historica anulada",
+    recordedAt: "2026-05-01T10:00:00.000Z",
+    startsAt: "2026-04-01T00:00:00.000Z",
+    endsAt: "2026-05-01T00:00:00.000Z",
+    historicalState: "annulled",
+    historicalFactVerified: true,
+  });
+  const nameIs = (name) => (error) => error instanceof GrantError && error.name === name;
+  await assert.rejects(
+    () =>
+      ctx.grantCommands.activateGrant({
+        grantId: annulled.id,
+        startsAt: "2026-04-02T00:00:00.000Z",
+        idempotencyKey: "annulled-activate",
+      }),
+    nameIs("GrantCancelledError"),
+  );
+  await assert.rejects(
+    () =>
+      ctx.grantCommands.correctGrantDates({
+        grantId: annulled.id,
+        startsAt: "2026-04-03T00:00:00.000Z",
+        actorId: "actor-a",
+        reason: "motivo",
+        idempotencyKey: "annulled-correct",
+      }),
+    nameIs("GrantCancelledError"),
+  );
+  await assert.rejects(
+    () =>
+      ctx.grantCommands.cancelGrant({
+        grantId: annulled.id,
+        actorId: "actor-a",
+        reason: "motivo",
+        idempotencyKey: "annulled-cancel",
+      }),
+    nameIs("GrantAlreadyCancelledError"),
+  );
+
+  const dated = await ctx.grantCommands.importGrant({
+    direction: "issued",
+    subject: quantitySubject(),
+    counterpartyId: "counterparty-1",
+    snapshot,
+    sourceFact: { ...baseFact, factId: "fact-dated" },
+    actorId: "actor-import",
+    reason: "Importacion con fecha",
+    recordedAt: "2026-05-01T10:00:00.000Z",
+    startsAt: "2026-04-01T00:00:00.000Z",
+    endsAt: "2026-05-01T00:00:00.000Z",
+  });
+  const datedFact = { ...baseFact, factId: "fact-dated" };
+  const activated = await ctx.grantCommands.activateGrant({
+    grantId: dated.id,
+    startsAt: "2026-04-01T00:00:00.000Z",
+    fact: datedFact,
+    idempotencyKey: "dated-activate",
+    actorId: "actor-act",
+    reason: "confirmacion",
+    recordedAt: "2026-05-02T00:00:00.000Z",
+  });
+  assert.equal(activated.history.activations.length, 1);
+  await assert.rejects(
+    () =>
+      ctx.grantCommands.activateGrant({
+        grantId: dated.id,
+        startsAt: "2026-04-01T00:00:00.000Z",
+        fact: { ...datedFact, factId: "fact-other" },
+        idempotencyKey: "dated-activate-other",
+        recordedAt: "2026-05-02T00:00:00.000Z",
+      }),
+    nameIs("GrantActivationConflictError"),
+  );
+  await assert.rejects(
+    () =>
+      ctx.grantCommands.activateGrant({
+        grantId: dated.id,
+        startsAt: "2026-04-01T00:00:00.000Z",
+        fact: datedFact,
+        idempotencyKey: "dated-activate",
+        actorId: "actor-other",
+        reason: "confirmacion",
+        recordedAt: "2026-05-02T00:00:00.000Z",
+      }),
+    (error) => error.name === "IdempotencyKeyConflictError",
+  );
+
+  const pending = await registerPendingGrant(ctx, snapshot, { factId: "fact-order" });
+  await assert.rejects(
+    () =>
+      ctx.grantCommands.correctGrantDates({
+        grantId: pending.id,
+        startsAt: "2026-03-01T00:00:00.000Z",
+        actorId: "actor-order",
+        reason: "sin fecha efectiva",
+        idempotencyKey: "undated-correct",
+      }),
+    nameIs("GrantDateCorrectionRequiresDatesError"),
+  );
+  const orderFact = { ...SOURCE_FACT, factId: "order-invoice" };
+  await ctx.grantCommands.activateGrant({
+    grantId: pending.id,
+    startsAt: "2026-03-10T00:00:00.000Z",
+    fact: orderFact,
+    idempotencyKey: "order-activate",
+    recordedAt: "2026-03-01T00:00:00.000Z",
+  });
+  await ctx.grantCommands.correctGrantDates({
+    grantId: pending.id,
+    startsAt: "2026-03-15T00:00:00.000Z",
+    actorId: "actor-order",
+    reason: "correccion 1",
+    idempotencyKey: "order-correct-1",
+    recordedAt: "2026-03-05T00:00:00.000Z",
+  });
+  await assert.rejects(
+    () =>
+      ctx.grantCommands.correctGrantDates({
+        grantId: pending.id,
+        startsAt: "2026-03-20T00:00:00.000Z",
+        actorId: "actor-order",
+        reason: "correccion 2",
+        idempotencyKey: "order-correct-2",
+        recordedAt: "2026-03-05T00:00:00.000Z",
+      }),
+    nameIs("GrantDateCorrectionOutOfOrderError"),
+  );
+});

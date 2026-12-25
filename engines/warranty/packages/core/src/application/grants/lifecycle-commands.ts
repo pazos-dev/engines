@@ -99,6 +99,7 @@ export async function runActivateGrant(
       startsAt: startsAt?.toISOString() ?? null,
       pendingReason: pendingReason ?? null,
       factKey,
+      actorId: actorId ?? null,
       reason: reason ?? null,
     });
     const claim = await store.idempotency.claim({
@@ -111,7 +112,7 @@ export async function runActivateGrant(
       return storedCoverage(claim.result, ACTIVATE_OPERATION);
     }
     const lifecycle = await store.lifecycle.loadForUpdate(grantId);
-    if (lifecycle.cancellation !== null) {
+    if (lifecycle.cancellation !== null || grant.historicalState === "annulled") {
       throw GrantError.cancelledGrant();
     }
 
@@ -129,6 +130,9 @@ export async function runActivateGrant(
         dto: grantCoverageToDto(grant, lifecycle, recordedAt),
       });
     }
+    if (lifecycle.dateCorrections.length > 0) {
+      throw GrantError.activationConflict();
+    }
     if (grant.startsAt !== undefined || grant.endsAt !== undefined) {
       if (
         startsAt === undefined ||
@@ -137,14 +141,13 @@ export async function runActivateGrant(
       ) {
         throw GrantError.activationConflict();
       }
-      return completeWithCoverage({
-        store,
-        operation: ACTIVATE_OPERATION,
-        key: idempotencyKey,
-        claimId: claim.claimId,
-        grantId,
-        dto: grantCoverageToDto(grant, lifecycle, recordedAt),
-      });
+      if (
+        resolvedFact !== undefined &&
+        grant.sourceFact !== undefined &&
+        sourceFactKey(grant.sourceFact) !== factKey
+      ) {
+        throw GrantError.activationConflict();
+      }
     }
 
     const activation = GrantActivationFact.create({
@@ -205,6 +208,7 @@ export async function runCorrectGrantDates(
   const fingerprint = lifecycleFingerprint({
     grantId: grantId.value,
     startsAt: newStartsAt.toISOString(),
+    actorId,
     reason,
   });
 
@@ -223,15 +227,28 @@ export async function runCorrectGrantDates(
       throw GrantApplicationError.grantNotFound(grantId.value);
     }
     const lifecycle = await store.lifecycle.loadForUpdate(grantId);
-    if (lifecycle.cancellation !== null) {
+    if (lifecycle.cancellation !== null || grant.historicalState === "annulled") {
       throw GrantError.cancelledGrant();
     }
     if (options.correctionGuard !== undefined) {
       await options.correctionGuard.assertDatesCorrectionAllowed(grantId, newStartsAt);
     }
+    const latestCorrectionAt = lifecycle.dateCorrections.reduce<number | undefined>(
+      (latest, correction) => {
+        const at = correction.recordedAt.getTime();
+        return latest === undefined || at > latest ? at : latest;
+      },
+      undefined,
+    );
+    if (latestCorrectionAt !== undefined && recordedAt.getTime() <= latestCorrectionAt) {
+      throw GrantError.dateCorrectionOutOfOrder();
+    }
     const currentAt = latestLifecycleInstant(grant.recordedAt, lifecycle);
     const current = GrantRules.deriveState(grant, lifecycle, currentAt);
-    if (current.startsAt !== undefined && current.startsAt.getTime() === newStartsAt.getTime()) {
+    if (current.startsAt === undefined || current.endsAt === undefined) {
+      throw GrantError.dateCorrectionRequiresDates();
+    }
+    if (current.startsAt.getTime() === newStartsAt.getTime()) {
       throw GrantError.redundantDateCorrection();
     }
     const newEndsAt = grant.snapshot.term.endsAt(newStartsAt);
@@ -276,6 +293,7 @@ export async function runCancelGrant(
   const recordedAt = parseRecordedAt(input.recordedAt, options.clock);
   const fingerprint = lifecycleFingerprint({
     grantId: grantId.value,
+    actorId,
     reason,
   });
 
@@ -294,7 +312,7 @@ export async function runCancelGrant(
       throw GrantApplicationError.grantNotFound(grantId.value);
     }
     const lifecycle = await store.lifecycle.loadForUpdate(grantId);
-    if (lifecycle.cancellation !== null) {
+    if (lifecycle.cancellation !== null || grant.historicalState === "annulled") {
       throw GrantError.alreadyCancelled();
     }
     const cancellation = GrantCancellation.create({

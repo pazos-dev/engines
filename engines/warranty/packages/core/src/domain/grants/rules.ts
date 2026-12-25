@@ -3,7 +3,7 @@ import { TextRules } from "../shared/rules/text.js";
 import { EvidenceReference } from "../evidence/index.js";
 import { WarrantyPolicySnapshot } from "../policies/index.js";
 import { GrantError } from "./errors.js";
-import type { GrantLifecycle } from "./lifecycle.js";
+import type { GrantActivationFact, GrantDateCorrection, GrantLifecycle } from "./lifecycle.js";
 import { GrantSourceFact } from "./source-fact.js";
 import { WarrantySubject } from "./value-objects/warranty-subject.js";
 import type { WarrantyGrant } from "./grant.js";
@@ -222,30 +222,38 @@ export class GrantRules {
     let endsAt = grant.endsAt;
     let pendingReason: string | undefined;
 
-    const activations = lifecycle.activations
-      .filter((fact) => fact.recordedAt.getTime() <= atMs)
-      .toSorted((left, right) =>
-        compareFacts(left.recordedAt, left.id, right.recordedAt, right.id),
-      );
-    for (const fact of activations) {
-      if (fact.startsAt !== undefined) {
-        startsAt = fact.startsAt;
-        endsAt = grant.snapshot.term.endsAt(fact.startsAt);
+    const events: readonly TimelineEvent[] = [
+      ...lifecycle.dateCorrections
+        .filter((correction) => correction.recordedAt.getTime() <= atMs)
+        .map((fact) => ({
+          at: fact.recordedAt.getTime(),
+          rank: 0,
+          id: fact.id,
+          kind: "correction" as const,
+          fact,
+        })),
+      ...lifecycle.activations
+        .filter((fact) => fact.recordedAt.getTime() <= atMs)
+        .map((fact) => ({
+          at: fact.recordedAt.getTime(),
+          rank: 1,
+          id: fact.id,
+          kind: "activation" as const,
+          fact,
+        })),
+    ].toSorted((left, right) => compareTimelineEvents(left, right));
+    for (const event of events) {
+      if (event.kind === "correction") {
+        startsAt = event.fact.newStartsAt;
+        endsAt = event.fact.newEndsAt;
         pendingReason = undefined;
-      } else if (fact.pendingReason !== undefined) {
-        pendingReason = fact.pendingReason;
+      } else if (event.fact.startsAt !== undefined) {
+        startsAt = event.fact.startsAt;
+        endsAt = grant.snapshot.term.endsAt(event.fact.startsAt);
+        pendingReason = undefined;
+      } else if (event.fact.pendingReason !== undefined) {
+        pendingReason = event.fact.pendingReason;
       }
-    }
-
-    const corrections = lifecycle.dateCorrections
-      .filter((correction) => correction.recordedAt.getTime() <= atMs)
-      .toSorted((left, right) =>
-        compareFacts(left.recordedAt, left.id, right.recordedAt, right.id),
-      );
-    for (const correction of corrections) {
-      startsAt = correction.newStartsAt;
-      endsAt = correction.newEndsAt;
-      pendingReason = undefined;
     }
 
     const cancellation = lifecycle.cancellation;
@@ -291,15 +299,26 @@ export class GrantRules {
   }
 }
 
-function compareFacts(
-  leftRecordedAt: Date,
-  leftId: string,
-  rightRecordedAt: Date,
-  rightId: string,
-): number {
-  const difference = leftRecordedAt.getTime() - rightRecordedAt.getTime();
-  if (difference !== 0) return difference;
-  if (leftId < rightId) return -1;
-  if (leftId > rightId) return 1;
+type TimelineEvent =
+  | {
+      readonly at: number;
+      readonly rank: number;
+      readonly id: string;
+      readonly kind: "correction";
+      readonly fact: GrantDateCorrection;
+    }
+  | {
+      readonly at: number;
+      readonly rank: number;
+      readonly id: string;
+      readonly kind: "activation";
+      readonly fact: GrantActivationFact;
+    };
+
+function compareTimelineEvents(left: TimelineEvent, right: TimelineEvent): number {
+  if (left.at !== right.at) return left.at - right.at;
+  if (left.rank !== right.rank) return left.rank - right.rank;
+  if (left.id < right.id) return -1;
+  if (left.id > right.id) return 1;
   return 0;
 }

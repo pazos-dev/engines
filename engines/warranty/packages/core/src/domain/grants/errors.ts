@@ -125,6 +125,18 @@ export class GrantError extends DomainError {
     return new GrantError(message, "RedundantGrantDateCorrectionError");
   }
 
+  static dateCorrectionRequiresDates(
+    message = "grant date correction requires an already effective start date",
+  ): GrantError {
+    return new GrantError(message, "GrantDateCorrectionRequiresDatesError");
+  }
+
+  static dateCorrectionOutOfOrder(
+    message = "date corrections must be recorded after previous corrections",
+  ): GrantError {
+    return new GrantError(message, "GrantDateCorrectionOutOfOrderError");
+  }
+
   static evidenceNotFound(documentId: string): GrantError {
     return new GrantError(
       `grant evidence document ${documentId} was not found`,
