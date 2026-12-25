@@ -28,7 +28,10 @@ import { grantFingerprint } from "./fingerprint.js";
 import { grantToDto } from "./mappers.js";
 import type { GrantDateCorrectionGuard, WarrantyGrantStore } from "./ports.js";
 import { runActivateGrant, runCancelGrant, runCorrectGrantDates } from "./lifecycle-commands.js";
+import type { GrantLifecycleCommandOptions } from "./lifecycle-commands.js";
+import { runActivateFromActivationFact, runActivateFromInvoiceFact } from "./fact-contracts.js";
 import type {
+  ActivationGrantFactInput,
   ActivateGrantInput,
   AddGrantEvidenceInput,
   CancelGrantInput,
@@ -36,6 +39,7 @@ import type {
   GrantCoverageDto,
   GrantDto,
   ImportGrantInput,
+  InvoiceGrantFactInput,
   RegisterCustomGrantInput,
   RegisterGrantInput,
   RegisterManualGrantInput,
@@ -56,7 +60,8 @@ type SnapshotPlan =
       readonly policyVersion: number;
       readonly tracking: TrackingMode;
     }
-  | { readonly kind: "custom"; readonly value: Record<string, unknown> };
+  | { readonly kind: "custom"; readonly value: Record<string, unknown> }
+  | { readonly kind: "snapshot"; readonly value: unknown };
 
 /** Comandos de alta de garantias, origen facturable/manual/import y evidencia asociada. */
 export class GrantCommands {
@@ -269,39 +274,31 @@ export class GrantCommands {
   }
 
   async activateGrant(input: ActivateGrantInput): Promise<GrantCoverageDto> {
-    return runActivateGrant(
-      this.#store,
-      {
-        idGenerator: this.#idGenerator,
-        clock: this.#clock,
-        ...(this.#correctionGuard !== undefined ? { correctionGuard: this.#correctionGuard } : {}),
-      },
-      input,
-    );
+    return runActivateGrant(this.#store, this.#lifecycleOptions(), input);
+  }
+
+  async activateFromInvoiceFact(input: InvoiceGrantFactInput): Promise<GrantCoverageDto> {
+    return runActivateFromInvoiceFact(this.#store, this.#lifecycleOptions(), input);
+  }
+
+  async activateFromActivationFact(input: ActivationGrantFactInput): Promise<GrantCoverageDto> {
+    return runActivateFromActivationFact(this.#store, this.#lifecycleOptions(), input);
   }
 
   async correctGrantDates(input: CorrectGrantDatesInput): Promise<GrantCoverageDto> {
-    return runCorrectGrantDates(
-      this.#store,
-      {
-        idGenerator: this.#idGenerator,
-        clock: this.#clock,
-        ...(this.#correctionGuard !== undefined ? { correctionGuard: this.#correctionGuard } : {}),
-      },
-      input,
-    );
+    return runCorrectGrantDates(this.#store, this.#lifecycleOptions(), input);
   }
 
   async cancelGrant(input: CancelGrantInput): Promise<GrantCoverageDto> {
-    return runCancelGrant(
-      this.#store,
-      {
-        idGenerator: this.#idGenerator,
-        clock: this.#clock,
-        ...(this.#correctionGuard !== undefined ? { correctionGuard: this.#correctionGuard } : {}),
-      },
-      input,
-    );
+    return runCancelGrant(this.#store, this.#lifecycleOptions(), input);
+  }
+
+  #lifecycleOptions(): GrantLifecycleCommandOptions {
+    return {
+      idGenerator: this.#idGenerator,
+      clock: this.#clock,
+      ...(this.#correctionGuard !== undefined ? { correctionGuard: this.#correctionGuard } : {}),
+    };
   }
 
   async #executeWithIdempotency(args: {
@@ -409,6 +406,9 @@ export class GrantCommands {
       }
       return snapshot;
     }
+    if (plan.kind === "snapshot") {
+      return WarrantyPolicySnapshot.fromJSON(plan.value);
+    }
     const customActor = GrantRules.requireActorId(actorId);
     const customReason = GrantRules.requireReason(reason);
     return buildCustomSnapshot(plan.value, direction, customActor, customReason);
@@ -451,7 +451,10 @@ function parseSnapshotInput(value: unknown): SnapshotPlan {
   if (record.source === "custom") {
     return { kind: "custom", value: record };
   }
-  throw GrantApplicationError.invalidCommand("snapshot source must be policy or custom");
+  if (record.source === "snapshot") {
+    return { kind: "snapshot", value: record.snapshot };
+  }
+  throw GrantApplicationError.invalidCommand("snapshot source must be policy, custom or snapshot");
 }
 
 function toSubject(value: unknown): WarrantySubject {

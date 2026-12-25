@@ -17,25 +17,33 @@ import type {
   WarrantyGrantRepository,
   WarrantyGrantStore,
 } from "../../application/grants/ports.js";
+import type {
+  WarrantyFactStore,
+  WarrantyInboxMessageStore,
+} from "../../application/inbox/index.js";
 import type { IdempotencyStore } from "../../application/shared/index.js";
 import { cloneState, emptyState } from "./memory-state.js";
 import type { MemoryState } from "./memory-state.js";
 import { createMemoryGrantLifecycleRepository } from "./in-memory-grant-lifecycle-repository.js";
 import { createMemoryGrantRepository } from "./in-memory-grant-repository.js";
 import { createMemoryIdempotencyStore } from "./in-memory-idempotency-store.js";
+import { createMemoryInboxMessageStore } from "./in-memory-inbox-message-store.js";
 
 /**
  * Adaptador funcional en memoria del ambito de una empresa.
  * Cada instancia queda fijada al CompanyScope recibido: serializa operaciones, trabaja sobre una
  * copia transaccional y revierte el estado ante cualquier error. Su `scope` no se puede cambiar.
  */
-export class InMemoryWarrantyPolicyStore implements WarrantyPolicyStore, WarrantyGrantStore {
+export class InMemoryWarrantyPolicyStore
+  implements WarrantyPolicyStore, WarrantyGrantStore, WarrantyFactStore
+{
   readonly policies: WarrantyPolicyRepository;
   readonly assignments: AssignmentRepository;
   readonly snapshots: WarrantyPolicySnapshotRepository;
   readonly grants: WarrantyGrantRepository;
   readonly lifecycle: GrantLifecycleRepository;
   readonly idempotency: IdempotencyStore;
+  readonly inbox: WarrantyInboxMessageStore;
   readonly #scope: CompanyScope;
   readonly #open = new AsyncLocalStorage<{ closed: boolean }>();
   #state: MemoryState;
@@ -53,6 +61,7 @@ export class InMemoryWarrantyPolicyStore implements WarrantyPolicyStore, Warrant
     this.grants = createMemoryGrantRepository(current);
     this.lifecycle = createMemoryGrantLifecycleRepository(current);
     this.idempotency = createMemoryIdempotencyStore(current);
+    this.inbox = createMemoryInboxMessageStore(current);
   }
 
   get scope(): CompanyScope {

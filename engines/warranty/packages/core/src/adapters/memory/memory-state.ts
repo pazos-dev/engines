@@ -8,6 +8,7 @@ import type {
   WarrantyPolicyAssignment,
   WarrantyPolicySnapshot,
 } from "../../domain/index.js";
+import type { InboxMessageRecord } from "../../application/inbox/ports.js";
 
 export interface GrantEvidenceHistoryEntry {
   readonly evidence: EvidenceReference;
@@ -39,6 +40,7 @@ export interface MemoryState {
   readonly grantDateCorrections: Map<string, readonly GrantDateCorrection[]>;
   readonly grantCancellations: Map<string, GrantCancellation>;
   readonly idempotency: Map<string, MemoryIdempotencyRecord>;
+  readonly inbox: Map<string, InboxMessageRecord>;
 }
 
 export function emptyState(): MemoryState {
@@ -53,6 +55,7 @@ export function emptyState(): MemoryState {
     grantDateCorrections: new Map(),
     grantCancellations: new Map(),
     idempotency: new Map(),
+    inbox: new Map(),
   };
 }
 
@@ -80,6 +83,7 @@ export function cloneState(state: MemoryState): MemoryState {
     grantDateCorrections,
     grantCancellations: new Map(state.grantCancellations),
     idempotency: new Map(state.idempotency),
+    inbox: new Map(state.inbox),
   };
 }
 
@@ -89,4 +93,8 @@ export function evidenceHistoryKey(grantId: string, documentId: string): string 
 
 export function idempotencyRecordKey(scope: string, operation: string, key: string): string {
   return JSON.stringify([scope, operation, key]);
+}
+
+export function inboxMessageKey(producer: string, consumer: string, messageId: string): string {
+  return JSON.stringify([producer, consumer, messageId]);
 }

@@ -110,7 +110,14 @@ export interface CustomSnapshotInput {
   readonly tracking: TrackingMode;
 }
 
-export type GrantSnapshotInput = PolicySnapshotReferenceInput | CustomSnapshotInput;
+/** Snapshot congelado completo provisto por el host/mensaje (sin consultar la politica actual). */
+export interface FrozenSnapshotInput {
+  readonly source: "snapshot";
+  readonly snapshot: unknown;
+}
+
+export type GrantSnapshotInput =
+  PolicySnapshotReferenceInput | CustomSnapshotInput | FrozenSnapshotInput;
 
 export interface GrantSourceFactInput {
   readonly producer: string;
@@ -336,4 +343,35 @@ export interface ListExpiringGrantsInput extends GrantSearchFilter {
   readonly from: string;
   readonly to: string;
   readonly at?: string;
+}
+
+export interface GrantFactSliceInput {
+  readonly kind: "quantity" | "unit";
+  readonly sellableId: string;
+  readonly quantity?: string;
+  readonly unitId?: string;
+}
+
+export interface InvoiceGrantFactInput {
+  readonly grantId: string;
+  readonly factId: string;
+  readonly sourceDocumentId: string;
+  readonly sourceLineId?: string | null;
+  readonly occurredAt: string;
+  readonly slice: GrantFactSliceInput;
+  readonly idempotencyKey: string;
+  readonly recordedAt?: string;
+}
+
+export interface ActivationGrantFactInput {
+  readonly grantId: string;
+  readonly factId: string;
+  readonly sourceDocumentId?: string | null;
+  readonly sourceLineId?: string | null;
+  readonly occurredAt: string;
+  readonly slice: GrantFactSliceInput;
+  readonly actorId: string;
+  readonly reason: string;
+  readonly idempotencyKey: string;
+  readonly recordedAt?: string;
 }
