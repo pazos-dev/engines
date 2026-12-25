@@ -109,5 +109,7 @@ pnpm --filter @pazos-dev/warranty-core run build
 pnpm --filter @pazos-dev/warranty-core run test
 ```
 
-El hub del motor y los contratos transversales están en el
+El hub del motor, el reporte de readiness de Fase 3
+([`docs/readiness.md`](../../docs/readiness.md)), el E2E real PostgreSQL del adaptador y el baseline de
+benchmark ([`bench/`](../../bench/README.md)) están documentados en el
 [README de Warranty](../../README.md).

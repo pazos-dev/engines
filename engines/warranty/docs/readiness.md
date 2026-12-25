@@ -1,0 +1,140 @@
+# Warranty — readiness de Fase 3 (T10.9)
+
+Fecha: 2026-12-25 · Rama: `feat/warranty-t10-9` · Base: `main` (`b46e6d0`) · Spec: S8 (DW1–DW12, Fase 3).
+
+Este documento reporta el estado observado de la Fase 3 de Warranty (T10.1–T10.9: políticas, asignaciones,
+garantías otorgadas/recibidas, vigencia, consumo de hechos de Billing y outbox de eventos). **La Fase 5
+(reclamos, resoluciones, ejecuciones, transferencias, fachada completa y readiness final) no está
+implementada** y se documenta como límite explícito; ver T10.10–T10.16 en
+[`odd/tasks/warranty.md`](../odd/tasks/warranty.md).
+
+## Estado de tareas
+
+| Task | Estado | Evidencia principal |
+| --- | --- | --- |
+| T10.1 Scaffold | Hecho | Paquetes `@pazos-dev/warranty-core` y `@pazos-dev/warranty-postgres`, skill local y gates |
+| T10.2 Fundamentos | Hecho | IDs opacos, errores, `Quantity`/`Decimal`, `Term` UTC, `CompanyScope`, puertos |
+| T10.3 Políticas y asignaciones | Hecho | Políticas versionadas, asignaciones, snapshots congelados y CQRS |
+| T10.4 Persistencia multiempresa | Hecho | Migración `0001_init`, RLS forzada, UoW y stores PostgreSQL |
+| T10.5 Registro de garantías | Hecho | Migraciones `0002`–`0004`, alta billing/manual/custom/import, evidencia, idempotencia durable |
+| T10.6 Activación y vigencia | Hecho | Migraciones `0005`–`0006`, activación diferida, correcciones, anulación, cobertura derivada |
+| T10.7 Consumo de hechos Billing | Hecho | Migración `0007`–`0008`, decoder v1, inbox, slices parciales de factura, RLS |
+| T10.8 Outbox y eventos | Hecho | Migración `0009`, outbox transaccional, eventos versionados de grants, lease/backoff/requeue |
+| T10.9 Readiness Fase 3 | Este documento | E2E real PostgreSQL, documentación parcial y baseline de benchmark |
+
+## Cobertura observada de S8 / Fase 3
+
+- **Políticas y snapshots (DW4)**: políticas versionadas con baja/reactivación lógica, asignaciones por
+  sellable/tercero, snapshots congelados por política+versión+tracking o custom autorizados; una política
+  desactivada no impide usar snapshots ya congelados en garantías existentes ni elegir candidatos
+  inactivos.
+- **Sujeto y participantes (DW1–DW2)**: garantías por cantidad exacta (`Decimal`, sin flotantes) o unidad
+  física opaca; la misma unidad puede tener garantía `issued` y `received` independientes sin efecto
+  cruzado; referencias físicas opcionales; contraparte y evidencia auditada.
+- **Registro y orígenes (DW3, DW8)**: orígenes `billing`, `manual`, `replacement` (reservado a T10.13) e
+  `import`; alta manual/custom con actor/motivo, importación con fechas históricas separadas de
+  `recordedAt` y hecho verificado para `expired`/`annulled`; dedupe durable por hecho de origen e
+  idempotencia con replay exacto/conflicto tipado.
+- **Activación y vigencia (DW3)**: fechas desconocidas/null quedan `pending` sin inventar `now()`; inicio
+  diferido, correcciones auditadas, anulación append-only, intervalo UTC `[startsAt, endsAt)` con clamp de
+  mes bisiesto; activaciones parciales por factura derivan cobertura efectiva `pending`/`available` por
+  slice y fecha (factura de 4 sobre 10 → `pending: 6`, `available: 4`; segunda factura de 6 → `pending: 0`,
+  `available: 10`).
+- **Integración Billing por host (DW10)**: decoder puro v1 del tópico
+  `billing.warranty-grant-requested` sin importar Billing; entregas/recepción crean `issued`/`received`;
+  devoluciones no crean garantía; falta de sellable/snapshot/fecha queda pendiente con error tipado; inbox
+  durable con fingerprint y efecto atómico; replay/conflicto/rollback y validación de `companyId` contra
+  el `CompanyScope`.
+- **Outbox y eventos (DW10)**: `warranty.grant-registered`, `warranty.grant-activated` (incluye cada slice
+  parcial con `quantity`/`factId`) y `warranty.grant-cancelled`, con `payloadVersion: 1`, claves
+  determinísticas y escritura en la misma UoW que el hecho; sin serializar el agregado ni el snapshot
+  completo. Protocolo de entregas con `FOR UPDATE SKIP LOCKED`, lease renovable, backoff exponencial,
+  máximo de intentos, requeue manual y resumen derivado del padre; `addDelivery` bloquea el padre antes de
+  insertar; entregas `pending` con intentos agotados pasan a `failed` y son recuperables por `requeue`.
+- **Persistencia multiempresa (DW9)**: PostgreSQL real con migraciones `0001`–`0009` up/down/reapply,
+  schema `warranty`, PK/únicos/FK compuestas por empresa, RLS `ENABLE` + `FORCE`, rol de aplicación sin
+  `BYPASSRLS`, rechazo de escrituras cruzadas y pool reutilizado sin fuga de ámbito; coordinador de outbox
+  con permisos acotados y sin `BYPASSRLS`.
+- **CQRS y DTO (DW11)**: comandos y queries explícitos, DTO planos sin `companyId` (ámbito solo en
+  `CompanyScope` del adaptador), fechas ISO UTC y cantidades decimales string; errores tipados por
+  concepto; barrel de exports con named exports.
+
+## Gates observados
+
+Comandos ejecutados sobre la rama, previo al commit documental final:
+
+| Gate | Resultado observado |
+| --- | --- |
+| `pnpm --filter @pazos-dev/warranty-core run build/typecheck/test` | exit 0 · **94/94** tests |
+| `pnpm --filter @pazos-dev/warranty-postgres run build/typecheck/test` | exit 0 · **56/56** tests reales PostgreSQL (48 previos + 8 E2E con subtests) |
+| `pnpm exec oxlint engines/warranty` | exit 0 (solo avisos advisory de `max-lines` preexistentes) |
+| `pnpm format:check` | exit 0 |
+| `pnpm check` raíz | ejecutado en el cierre de la task con `workspace-concurrency=1`; resultado registrado en el Log del plan y en la PR |
+
+El E2E de readiness vive en
+[`packages/postgres/tests/e2e-grant-readiness.test.mjs`](../packages/postgres/tests/e2e-grant-readiness.test.mjs)
+y cubre en una suite serial contra PostgreSQL real: políticas/asignaciones/snapshots con evidencia,
+alta billing/manual/custom/import con idempotencia y eventos, slices parciales cantidad/unidad con
+cobertura y eventos, inbox v1 real (atomicidad, replay, conflicto, rollback, `companyId`, devoluciones),
+RLS/sin contexto/coordinador, outbox de grant (claim/lease/ack y anulación) y bordes de calendario
+(bisiesto/clamp/expiración). Los flujos de Fase 5 listados como brechas quedan explícitamente fuera.
+
+## Baseline de benchmark
+
+Paquete reproducible en [`bench/`](../bench/README.md), sin dependencias nuevas y con
+`bench/results/2026-12-25-b46e6d0.md` (full, dataset 10k, concurrencias 1/8/16/32, 3 repeticiones) y
+`bench/results/2026-12-25-b46e6d0-100k.md` (query-only 100k, 1 repetición). Comando observado:
+
+```bash
+node engines/warranty/bench/src/main.mjs --profile=full
+node engines/warranty/bench/src/main.mjs --profile=full --scenarios=pg-queries \
+  --datasets=100000 --runs=1 --output=engines/warranty/bench/results/2026-12-25-b46e6d0-100k.md
+```
+
+Entorno observado: host 8 vCPU / 11.2 GB RAM, Node v26.13.0, PostgreSQL 18.6, semilla PRNG 42,
+`fsync=off`, `synchronous_commit=off`, `full_page_writes=off` en clúster descartable local. **Durabilidad
+efectiva: no durable (experimental)**; las cifras no representan presupuestos de producción. El reporte
+detalla CPU/RAM, versión de PostgreSQL, commit base `b46e6d0` con cambios sin commit del worktree,
+método, calentamiento separado, memorias RSS/heap/maxRSS y contención de locks muestreada.
+
+Resumen de medianas observadas (dataset 10k, concurrencias 1/8/16/32):
+
+| Escenario | ops/s mediana [rango] | p50 ms | p95 ms | p99 ms | errores inesperados |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `pg-register-grants` (billing/manual/import + outbox) | 283.3 [208.6–317.7] | 27.680 | 146.804 | 186.342 | 0 |
+| `pg-activate-grants` (slices 4+6/10 + evento) | 60.5 [55.5–64.4] | 104.754 | 585.583 | 627.218 | 0 |
+| `pg-queries` (coverage/listados sobre 10k) | 343.9 [316.1–406.8] | 10.170 | 26.478 | 31.286 | 0 |
+| `pg-inbox-consume` (consume/replay/conflicto esperado) | 347.7 [237.7–347.8] | 16.557 | 139.086 | 185.855 | 0 (192 conflictos esperados/rep) |
+| `pg-outbox-protocol` (claim/lease/ack/requeue) | 95.8 [91.4–101.2] | 41.456 | 153.962 | 208.936 | 0 |
+| `pg-queries` (100k query-only, 1 rep) | 109.3 | 16.555 | 122.114 | 142.472 | 0 |
+
+Contención de locks: 0 muestras con espera y 0 locks no concedidos en todas las corridas. Dataset 1M:
+**no ejecutado / Sin verificar** (limitación de recursos/tiempo del host; queda reportado en el Markdown).
+Los escenarios de reclamos/resoluciones/ejecuciones/transferencias no aplican en Fase 3 y quedan para
+T10.16.
+
+## Límites y contratos no reales
+
+- **Sin reclamos ni WorkOrder**: Warranty no crea `Claim`, `WarrantyResolution`, `WarrantyExecution`,
+  revisiones, reservas ni transferencias de reemplazo en esta fase; no ejecuta reparaciones, movimientos
+  de stock, dinero, impuestos ni facturas.
+- **Integraciones híbridas vía host**: Billing no se importa; el tópico v1 de entrada se valida con
+  fixtures de su forma real y el host traduce hechos. `activateFromInvoiceFact` y
+  `activateFromActivationFact` son contratos explícitos del host para hechos que Billing no emite hoy.
+  No hay broker, coordinador de outbox ni worker de entrega implementados en el monorepo; el host/coordinador
+  es dueño del enrutamiento `topic → consumidores` y del wiring real.
+- **Documentos y permisos**: `EvidenceReference` guarda IDs opacos; binarios, OCR, acceso documental y
+  permisos de usuario son responsabilidad de Documents/host.
+- **Deuda técnica registrada para T10.15**: `getApplicablePolicies` con N+1, listados sin cursor
+  keyset/paginación, cobertura/listados que cargan hechos de ciclo de vida (y ahora slices de factura)
+  por grant; se reemplazarán por consultas SQL/proyección y paginación cuando se consolide la API pública.
+- **Retención de idempotencia**: la clave durable por hecho de origen y las constraints permanentes
+  evitan duplicación; la retención TTL de claves de idempotencia no está implementada en esta fase.
+- **Readiness final**: este reporte cubre la Fase 3; la Fase 5 y el readiness de release completo quedan
+  para T10.10–T10.16. No se declara release ni se publica versión sin revisión y aprobación del dueño.
+
+## Handoff siguiente
+
+T10.10 inicia la Fase 5 con el ciclo de vida de `Claim` (máquina de estados, historial transaccional,
+vencimiento posterior al abrir y concurrencia por versión), reutilizando las garantías, cobertura y outbox
+ya verificados en Fase 3.
