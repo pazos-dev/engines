@@ -930,3 +930,120 @@ test("lifecycle enforces terminal annulled state, dated activation facts, correc
     nameIs("GrantDateCorrectionOutOfOrderError"),
   );
 });
+
+test("pending activation can be completed with a new audited fact and consistent dedupe", async () => {
+  const ctx = setup();
+  const { snapshot } = await createPolicySnapshot(ctx);
+  const pending = await registerPendingGrant(ctx, snapshot, { factId: "fact-completion" });
+  const unresolved = await ctx.grantCommands.activateGrant({
+    grantId: pending.id,
+    startsAt: null,
+    pendingReason: "awaiting activation",
+    idempotencyKey: "pending-1",
+    recordedAt: "2026-05-02T00:00:00.000Z",
+  });
+  assert.equal(unresolved.status, "pending");
+  const completed = await ctx.grantCommands.activateGrant({
+    grantId: pending.id,
+    startsAt: "2026-05-10T00:00:00.000Z",
+    fact: SOURCE_FACT,
+    idempotencyKey: "complete-1",
+    actorId: "actor-complete",
+    reason: "activacion real",
+    recordedAt: "2026-05-03T00:00:00.000Z",
+  });
+  assert.equal(completed.startsAt, "2026-05-10T00:00:00.000Z");
+  assert.equal(completed.history.activations.length, 2);
+  assert.equal(completed.history.activations[0].pendingReason, "awaiting activation");
+
+  const replay = await ctx.grantCommands.activateGrant({
+    grantId: pending.id,
+    startsAt: "2026-05-10T00:00:00.000Z",
+    fact: SOURCE_FACT,
+    idempotencyKey: "complete-2",
+    actorId: "actor-complete",
+    reason: "activacion real",
+    recordedAt: "2026-05-04T00:00:00.000Z",
+  });
+  assert.equal(replay.startsAt, "2026-05-10T00:00:00.000Z");
+  assert.equal(replay.history.activations.length, 2);
+
+  await assert.rejects(
+    () =>
+      ctx.grantCommands.activateGrant({
+        grantId: pending.id,
+        startsAt: "2026-05-10T00:00:00.000Z",
+        fact: SOURCE_FACT,
+        idempotencyKey: "complete-3",
+        actorId: "actor-other",
+        reason: "activacion real",
+        recordedAt: "2026-05-04T00:00:00.000Z",
+      }),
+    (error) => error instanceof GrantError && error.name === "GrantActivationConflictError",
+  );
+});
+
+test("historical expired grants stay expired and cannot be activated without an authorized correction", async () => {
+  const ctx = setup();
+  const { snapshot } = await createPolicySnapshot(ctx);
+  const baseFact = {
+    producer: "billing",
+    factKind: "invoice",
+    factId: "fact-expired",
+    sourceDocumentId: "doc-expired",
+    sourceLineId: "line-expired",
+  };
+  const imported = await ctx.grantCommands.importGrant({
+    direction: "issued",
+    subject: quantitySubject(),
+    counterpartyId: "counterparty-1",
+    snapshot,
+    sourceFact: baseFact,
+    actorId: "actor-import",
+    reason: "Importacion historica vencida",
+    recordedAt: "2026-05-01T10:00:00.000Z",
+    historicalState: "expired",
+    historicalFactVerified: true,
+  });
+  const coverage = await ctx.grantQueries.getCoverage({
+    grantId: imported.id,
+    at: "2026-06-01T00:00:00.000Z",
+  });
+  assert.equal(coverage.status, "expired");
+  await assert.rejects(
+    () =>
+      ctx.grantCommands.activateGrant({
+        grantId: imported.id,
+        startsAt: "2026-05-15T00:00:00.000Z",
+        idempotencyKey: "expired-activate",
+      }),
+    (error) => error instanceof GrantError && error.name === "GrantExpiredError",
+  );
+  await assert.rejects(
+    () =>
+      ctx.grantCommands.importGrant({
+        direction: "issued",
+        subject: quantitySubject(),
+        counterpartyId: "counterparty-1",
+        snapshot,
+        sourceFact: { ...baseFact, factId: "fact-expired-contradictory" },
+        actorId: "actor-import",
+        reason: "Importacion contradictoria",
+        recordedAt: "2026-05-01T10:00:00.000Z",
+        startsAt: "2026-04-25T00:00:00.000Z",
+        endsAt: "2026-05-25T00:00:00.000Z",
+        historicalState: "expired",
+        historicalFactVerified: true,
+      }),
+    (error) => error instanceof GrantError && error.name === "InvalidGrantHistoricalStateError",
+  );
+  const corrected = await ctx.grantCommands.correctGrantDates({
+    grantId: imported.id,
+    startsAt: "2026-06-01T00:00:00.000Z",
+    actorId: "actor-fix",
+    reason: "correccion autorizada",
+    idempotencyKey: "expired-correct",
+    recordedAt: "2026-06-15T00:00:00.000Z",
+  });
+  assert.equal(corrected.status, "active");
+});

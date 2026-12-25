@@ -52,8 +52,7 @@ export function createGrantLifecycleRepository(
           `insert into warranty.grant_activations
              (company_id, id, grant_id, trigger_kind, starts_at, pending_reason, fact_key,
               actor_id, reason, recorded_at)
-           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-           on conflict (company_id, grant_id) do nothing`,
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
           [
             companyId,
             fact.id,
@@ -67,7 +66,8 @@ export function createGrantLifecycleRepository(
             fact.recordedAt.toISOString(),
           ],
         );
-        return (inserted.rowCount ?? 0) === 1 ? "created" : "existing";
+        void inserted;
+        return "created" as const;
       });
     },
     async insertDateCorrection(correction: GrantDateCorrection) {

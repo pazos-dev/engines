@@ -27,7 +27,7 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
 
     assert.deepEqual(
       (await runWarrantyMigrations(admin, { appliedBy: "migration-test" })).applied,
-      ["0001", "0002", "0003", "0004", "0005"],
+      ["0001", "0002", "0003", "0004", "0005", "0006"],
     );
     assert.deepEqual(
       (await runWarrantyMigrations(admin, { appliedBy: "migration-test" })).applied,
@@ -37,7 +37,7 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
     const ledger = await admin.query(
       "select version, name, checksum, applied_by from warranty.schema_migrations order by version",
     );
-    assert.equal(ledger.rows.length, 5);
+    assert.equal(ledger.rows.length, 6);
     assert.equal(ledger.rows[0].version, "0001");
     assert.equal(ledger.rows[0].name, "init");
     assert.match(ledger.rows[0].checksum, /^[0-9a-f]{64}$/);
@@ -58,6 +58,10 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
     assert.equal(ledger.rows[4].name, "grant_lifecycle");
     assert.match(ledger.rows[4].checksum, /^[0-9a-f]{64}$/);
     assert.equal(ledger.rows[4].applied_by, "migration-test");
+    assert.equal(ledger.rows[5].version, "0006");
+    assert.equal(ledger.rows[5].name, "grant_activation_completions");
+    assert.match(ledger.rows[5].checksum, /^[0-9a-f]{64}$/);
+    assert.equal(ledger.rows[5].applied_by, "migration-test");
 
     const tables = await admin.query(
       `select table_name from information_schema.tables
@@ -137,10 +141,8 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
       /\(company_id, scope, operation, key\)/,
     );
     assert.match(byName.get("grant_activations_pkey")?.definition ?? "", /\(company_id, id\)/);
-    assert.match(
-      byName.get("grant_activations_grant_key")?.definition ?? "",
-      /UNIQUE \(company_id, grant_id\)/,
-    );
+    assert.equal(byName.get("grant_activations_grant_key"), undefined);
+    assert.equal(byName.get("grant_activations_fact_key"), undefined);
     assert.match(
       byName.get("grant_activations_grant_fk")?.definition ?? "",
       /FOREIGN KEY \(company_id, grant_id\) REFERENCES warranty\.grants\(company_id, id\)/,
@@ -224,6 +226,7 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
         ["0003", "grants_hardening", true],
         ["0004", "grant_registration_fingerprint", true],
         ["0005", "grant_lifecycle", true],
+        ["0006", "grant_activation_completions", true],
       ],
     );
   } finally {
@@ -258,6 +261,11 @@ test("migrations: down reverts the schema objects safely and up recreates them",
       await seed.query("commit");
     } finally {
       seed.release();
+    }
+    assert.equal(await rollbackLastWarrantyMigration(admin), "0006");
+    for (const table of ["grant_activations", "grant_date_corrections", "grant_cancellations"]) {
+      const found = await admin.query(`select to_regclass('warranty.${table}') as name`);
+      assert.equal(found.rows[0].name, `warranty.${table}`, `${table} kept by 0006 down`);
     }
     assert.equal(await rollbackLastWarrantyMigration(admin), "0005");
     for (const table of ["grant_activations", "grant_date_corrections", "grant_cancellations"]) {
@@ -310,6 +318,7 @@ test("migrations: down reverts the schema objects safely and up recreates them",
       "0003",
       "0004",
       "0005",
+      "0006",
     ]);
     const recreated = await admin.query("select to_regclass('warranty.policies') as name");
     assert.equal(recreated.rows[0].name, "warranty.policies");
@@ -343,13 +352,14 @@ test("migrations: two concurrent runners apply each migration once", async () =>
       "0003",
       "0004",
       "0005",
+      "0006",
     ]);
     const ledger = await admin.query(
       "select version from warranty.schema_migrations order by version",
     );
     assert.deepEqual(
       ledger.rows.map((row) => row.version),
-      ["0001", "0002", "0003", "0004", "0005"],
+      ["0001", "0002", "0003", "0004", "0005", "0006"],
     );
   } finally {
     await admin.end();

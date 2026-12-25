@@ -115,6 +115,12 @@ export class GrantError extends DomainError {
     return new GrantError(message, "GrantCancelledError");
   }
 
+  static expiredGrant(
+    message = "expired historical grant cannot be activated without an authorized date correction",
+  ): GrantError {
+    return new GrantError(message, "GrantExpiredError");
+  }
+
   static alreadyCancelled(message = "grant is already cancelled"): GrantError {
     return new GrantError(message, "GrantAlreadyCancelledError");
   }

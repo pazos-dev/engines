@@ -1,4 +1,9 @@
-import type { GrantDateCorrection, GrantId, GrantLifecycle } from "../../domain/index.js";
+import type {
+  GrantActivationFact,
+  GrantDateCorrection,
+  GrantId,
+  GrantLifecycle,
+} from "../../domain/index.js";
 import { GrantApplicationError } from "../../application/grants/errors.js";
 import type { GrantLifecycleRepository } from "../../application/grants/ports.js";
 import type { MemoryState } from "./memory-state.js";
@@ -19,10 +24,8 @@ export function createMemoryGrantLifecycleRepository(
     },
     async insertActivation(fact) {
       const state = current();
-      if (state.grantActivations.has(fact.grantId.value)) {
-        return "existing";
-      }
-      state.grantActivations.set(fact.grantId.value, fact);
+      const existing = state.grantActivations.get(fact.grantId.value) ?? [];
+      state.grantActivations.set(fact.grantId.value, [...existing, fact]);
       return "created";
     },
     async insertDateCorrection(correction) {
@@ -47,13 +50,21 @@ export function createMemoryGrantLifecycleRepository(
 }
 
 function readLifecycle(state: MemoryState, grantId: GrantId): GrantLifecycle {
-  const activation = state.grantActivations.get(grantId.value);
+  const activations = state.grantActivations.get(grantId.value) ?? [];
   const corrections = state.grantDateCorrections.get(grantId.value) ?? [];
   return {
-    activations: activation === undefined ? [] : [activation],
+    activations: [...activations].toSorted(compareActivations),
     dateCorrections: [...corrections].toSorted(compareCorrections),
     cancellation: state.grantCancellations.get(grantId.value) ?? null,
   };
+}
+
+function compareActivations(left: GrantActivationFact, right: GrantActivationFact): number {
+  const difference = left.recordedAt.getTime() - right.recordedAt.getTime();
+  if (difference !== 0) return difference;
+  if (left.id < right.id) return -1;
+  if (left.id > right.id) return 1;
+  return 0;
 }
 
 function compareCorrections(left: GrantDateCorrection, right: GrantDateCorrection): number {

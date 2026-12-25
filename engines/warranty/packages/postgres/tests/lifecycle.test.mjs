@@ -896,3 +896,77 @@ test("RLS: lifecycle facts isolate companies on a reused pool and reject cross-c
     { max: 1 },
   );
 });
+
+test("lifecycle: pending activation completes with a new audited fact and historical expired stays expired", async () => {
+  await withDatabase(async (_admin, app) => {
+    const scope = new CompanyScope("company-a", "actor-1");
+    const store = new PostgresWarrantyPolicyStore(app, scope);
+    const policies = new PolicyCommands(store, { idGenerator: createIds("lp") });
+    const grants = new GrantCommands(store, { idGenerator: createIds("lg"), clock: fixedClock() });
+    const queries = new GrantQueries(store);
+    await policies.createPolicy(policyInput({ id: "lifecycle-review-policy" }));
+    await policies.createPolicySnapshot({
+      policyId: "lifecycle-review-policy",
+      tracking: "quantity",
+    });
+    const base = {
+      direction: "issued",
+      subject: quantitySubject(),
+      counterpartyId: "counterparty-1",
+      snapshot: {
+        source: "policy",
+        policyId: "lifecycle-review-policy",
+        policyVersion: 1,
+        tracking: "quantity",
+      },
+    };
+    const grant = await grants.registerGrant({
+      ...base,
+      sourceFact: { ...INVOICE_FACT, factId: "life-complete" },
+      recordedAt: "2026-05-01T10:00:00.000Z",
+    });
+    const pending = await grants.activateGrant({
+      grantId: grant.id,
+      startsAt: null,
+      pendingReason: "awaiting activation",
+      idempotencyKey: "pg-pending-1",
+      recordedAt: "2026-05-02T00:00:00.000Z",
+    });
+    assert.equal(pending.status, "pending");
+    const completed = await grants.activateGrant({
+      grantId: grant.id,
+      startsAt: "2026-05-10T00:00:00.000Z",
+      fact: { ...INVOICE_FACT, factId: "life-complete-act" },
+      idempotencyKey: "pg-complete-1",
+      recordedAt: "2026-05-03T00:00:00.000Z",
+    });
+    assert.equal(completed.startsAt, "2026-05-10T00:00:00.000Z");
+    assert.equal(completed.history.activations.length, 2);
+    assert.equal(
+      (await queries.getCoverage({ grantId: grant.id, at: "2026-05-11T00:00:00.000Z" })).status,
+      "active",
+    );
+
+    const expired = await grants.importGrant({
+      ...base,
+      sourceFact: { ...INVOICE_FACT, factId: "life-expired-import" },
+      actorId: "actor-import",
+      reason: "historico vencido",
+      recordedAt: "2026-05-01T10:00:00.000Z",
+      historicalState: "expired",
+      historicalFactVerified: true,
+    });
+    assert.equal(
+      (await queries.getCoverage({ grantId: expired.id, at: "2026-06-01T00:00:00.000Z" })).status,
+      "expired",
+    );
+    const expiredActivate = await rejection(
+      grants.activateGrant({
+        grantId: expired.id,
+        startsAt: "2026-05-15T00:00:00.000Z",
+        idempotencyKey: "pg-expired-act",
+      }),
+    );
+    assert.equal(expiredActivate.name, "GrantExpiredError");
+  });
+});

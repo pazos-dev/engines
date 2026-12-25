@@ -38,6 +38,8 @@ interface DesiredActivation {
   readonly startsAt: Date | undefined;
   readonly pendingReason: string | undefined;
   readonly factKey: string;
+  readonly actorId: string | undefined;
+  readonly reason: string | undefined;
 }
 
 export async function runActivateGrant(
@@ -92,6 +94,8 @@ export async function runActivateGrant(
       startsAt,
       pendingReason,
       factKey,
+      actorId,
+      reason,
     };
     const fingerprint = lifecycleFingerprint({
       grantId: grantId.value,
@@ -115,38 +119,49 @@ export async function runActivateGrant(
     if (lifecycle.cancellation !== null || grant.historicalState === "annulled") {
       throw GrantError.cancelledGrant();
     }
+    if (grant.historicalState === "expired") {
+      throw GrantError.expiredGrant();
+    }
 
-    const existing = lifecycle.activations[0];
+    const existing = latestActivationFact(lifecycle.activations);
     if (existing !== undefined) {
-      if (!matchesActivation(existing, desired)) {
-        throw GrantError.activationConflict();
+      if (matchesActivation(existing, desired)) {
+        return completeWithCoverage({
+          store,
+          operation: ACTIVATE_OPERATION,
+          key: idempotencyKey,
+          claimId: claim.claimId,
+          grantId,
+          dto: grantCoverageToDto(grant, lifecycle, recordedAt),
+        });
       }
-      return completeWithCoverage({
-        store,
-        operation: ACTIVATE_OPERATION,
-        key: idempotencyKey,
-        claimId: claim.claimId,
-        grantId,
-        dto: grantCoverageToDto(grant, lifecycle, recordedAt),
-      });
-    }
-    if (lifecycle.dateCorrections.length > 0) {
-      throw GrantError.activationConflict();
-    }
-    if (grant.startsAt !== undefined || grant.endsAt !== undefined) {
+      const completesPending = existing.startsAt === undefined && desired.startsAt !== undefined;
       if (
-        startsAt === undefined ||
-        grant.startsAt === undefined ||
-        startsAt.getTime() !== grant.startsAt.getTime()
+        !completesPending ||
+        lifecycle.dateCorrections.length > 0 ||
+        recordedAt.getTime() <= latestLifecycleInstant(grant.recordedAt, lifecycle).getTime()
       ) {
         throw GrantError.activationConflict();
       }
-      if (
-        resolvedFact !== undefined &&
-        grant.sourceFact !== undefined &&
-        sourceFactKey(grant.sourceFact) !== factKey
-      ) {
+    } else {
+      if (lifecycle.dateCorrections.length > 0) {
         throw GrantError.activationConflict();
+      }
+      if (grant.startsAt !== undefined || grant.endsAt !== undefined) {
+        if (
+          startsAt === undefined ||
+          grant.startsAt === undefined ||
+          startsAt.getTime() !== grant.startsAt.getTime()
+        ) {
+          throw GrantError.activationConflict();
+        }
+        if (
+          resolvedFact !== undefined &&
+          grant.sourceFact !== undefined &&
+          sourceFactKey(grant.sourceFact) !== factKey
+        ) {
+          throw GrantError.activationConflict();
+        }
       }
     }
 
@@ -164,7 +179,7 @@ export async function runActivateGrant(
     const inserted = await store.lifecycle.insertActivation(activation);
     if (inserted === "existing") {
       const reloaded = await store.lifecycle.loadForUpdate(grantId);
-      const existingFact = reloaded.activations[0];
+      const existingFact = latestActivationFact(reloaded.activations);
       if (existingFact === undefined || !matchesActivation(existingFact, desired)) {
         throw GrantError.activationConflict();
       }
@@ -245,10 +260,13 @@ export async function runCorrectGrantDates(
     }
     const currentAt = latestLifecycleInstant(grant.recordedAt, lifecycle);
     const current = GrantRules.deriveState(grant, lifecycle, currentAt);
-    if (current.startsAt === undefined || current.endsAt === undefined) {
+    if (
+      (current.startsAt === undefined || current.endsAt === undefined) &&
+      grant.historicalState !== "expired"
+    ) {
       throw GrantError.dateCorrectionRequiresDates();
     }
-    if (current.startsAt.getTime() === newStartsAt.getTime()) {
+    if (current.startsAt !== undefined && current.startsAt.getTime() === newStartsAt.getTime()) {
       throw GrantError.redundantDateCorrection();
     }
     const newEndsAt = grant.snapshot.term.endsAt(newStartsAt);
@@ -363,11 +381,27 @@ async function completeWithCoverage(args: CompleteArgs): Promise<GrantCoverageDt
   return args.dto;
 }
 
+function latestActivationFact(
+  facts: readonly GrantActivationFact[],
+): GrantActivationFact | undefined {
+  return [...facts]
+    .toSorted((left, right) => {
+      const difference = left.recordedAt.getTime() - right.recordedAt.getTime();
+      if (difference !== 0) return difference;
+      if (left.id < right.id) return -1;
+      if (left.id > right.id) return 1;
+      return 0;
+    })
+    .at(-1);
+}
+
 function matchesActivation(fact: GrantActivationFact, desired: DesiredActivation): boolean {
   if (
     fact.trigger !== desired.trigger ||
     fact.factKey !== desired.factKey ||
-    fact.pendingReason !== desired.pendingReason
+    fact.pendingReason !== desired.pendingReason ||
+    fact.actorId !== desired.actorId ||
+    fact.reason !== desired.reason
   ) {
     return false;
   }

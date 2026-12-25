@@ -275,6 +275,16 @@ export class GrantRules {
         cancellationReason: grant.reason ?? "historical annulled grant",
       };
     }
+    const hasCorrections = lifecycle.dateCorrections.some(
+      (correction) => correction.recordedAt.getTime() <= atMs,
+    );
+    if (grant.historicalState === "expired" && !hasCorrections) {
+      return {
+        status: "expired",
+        ...(startsAt !== undefined ? { startsAt } : {}),
+        ...(endsAt !== undefined ? { endsAt } : {}),
+      };
+    }
     if (startsAt === undefined || endsAt === undefined) {
       return {
         status: "pending",

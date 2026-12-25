@@ -35,7 +35,7 @@ export interface MemoryState {
   readonly grants: Map<string, WarrantyGrant>;
   readonly grantFingerprints: Map<string, string>;
   readonly grantEvidenceHistory: Map<string, GrantEvidenceHistoryEntry>;
-  readonly grantActivations: Map<string, GrantActivationFact>;
+  readonly grantActivations: Map<string, readonly GrantActivationFact[]>;
   readonly grantDateCorrections: Map<string, readonly GrantDateCorrection[]>;
   readonly grantCancellations: Map<string, GrantCancellation>;
   readonly idempotency: Map<string, MemoryIdempotencyRecord>;
@@ -61,6 +61,10 @@ export function cloneState(state: MemoryState): MemoryState {
   for (const [policyId, entries] of state.snapshots) {
     snapshots.set(policyId, new Map(entries));
   }
+  const grantActivations = new Map<string, readonly GrantActivationFact[]>();
+  for (const [grantId, activations] of state.grantActivations) {
+    grantActivations.set(grantId, [...activations]);
+  }
   const grantDateCorrections = new Map<string, readonly GrantDateCorrection[]>();
   for (const [grantId, corrections] of state.grantDateCorrections) {
     grantDateCorrections.set(grantId, [...corrections]);
@@ -72,7 +76,7 @@ export function cloneState(state: MemoryState): MemoryState {
     grants: new Map(state.grants),
     grantFingerprints: new Map(state.grantFingerprints),
     grantEvidenceHistory: new Map(state.grantEvidenceHistory),
-    grantActivations: new Map(state.grantActivations),
+    grantActivations,
     grantDateCorrections,
     grantCancellations: new Map(state.grantCancellations),
     idempotency: new Map(state.idempotency),
