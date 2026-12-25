@@ -30,6 +30,7 @@ export interface MemoryState {
   readonly assignments: Map<string, WarrantyPolicyAssignment>;
   readonly snapshots: Map<string, Map<string, WarrantyPolicySnapshot>>;
   readonly grants: Map<string, WarrantyGrant>;
+  readonly grantFingerprints: Map<string, string>;
   readonly grantEvidenceHistory: Map<string, GrantEvidenceHistoryEntry>;
   readonly idempotency: Map<string, MemoryIdempotencyRecord>;
 }
@@ -40,6 +41,7 @@ export function emptyState(): MemoryState {
     assignments: new Map(),
     snapshots: new Map(),
     grants: new Map(),
+    grantFingerprints: new Map(),
     grantEvidenceHistory: new Map(),
     idempotency: new Map(),
   };
@@ -55,6 +57,7 @@ export function cloneState(state: MemoryState): MemoryState {
     assignments: new Map(state.assignments),
     snapshots,
     grants: new Map(state.grants),
+    grantFingerprints: new Map(state.grantFingerprints),
     grantEvidenceHistory: new Map(state.grantEvidenceHistory),
     idempotency: new Map(state.idempotency),
   };

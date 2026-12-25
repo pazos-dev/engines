@@ -89,10 +89,21 @@ export class GrantSourceFact {
   equals(other: GrantSourceFact): boolean {
     return (
       other instanceof GrantSourceFact &&
+      this.hasSameDurableIdentity(other) &&
+      this.sourceDocumentId === other.sourceDocumentId
+    );
+  }
+
+  /**
+   * Identidad durable del hecho: productor, clase, id, linea y unidad. El documento de origen
+   * forma parte del fingerprint semantico, no de la clave de deduplicacion.
+   */
+  hasSameDurableIdentity(other: GrantSourceFact): boolean {
+    return (
+      other instanceof GrantSourceFact &&
       this.producer === other.producer &&
       this.factKind === other.factKind &&
       this.factId === other.factId &&
-      this.sourceDocumentId === other.sourceDocumentId &&
       this.sourceLineId === other.sourceLineId &&
       sameOptionalUnit(this.unitId, other.unitId)
     );

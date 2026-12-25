@@ -34,7 +34,7 @@ export function createWarrantyGrantRepositories(
 
 function createGrantRepository(session: PgSession, companyId: string): WarrantyGrantRepository {
   return {
-    async insert(grant) {
+    async insert(grant, registrationFingerprint) {
       return session.withCompany(async (client) => {
         const inserted = await client.query(
           `insert into warranty.grants
@@ -42,17 +42,17 @@ function createGrantRepository(session: PgSession, companyId: string): WarrantyG
               physical_references, counterparty_id, snapshot, origin, starts_on, recorded_at,
               occurred_at, starts_at, ends_at, producer, fact_kind, fact_id, source_document_id,
               source_line_id, source_unit_id, actor_id, reason, historical_state,
-              historical_fact_verified)
+              historical_fact_verified, registration_fingerprint)
            values ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10::jsonb, $11, $12, $13, $14,
-                   $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26)
+                   $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)
            on conflict do nothing`,
-          grantInsertValues(companyId, grant),
+          grantInsertValues(companyId, grant, registrationFingerprint),
         );
         if ((inserted.rowCount ?? 0) === 1) {
           for (const evidence of grant.evidence) {
             await insertEvidenceRow(client, companyId, grant.id.value, evidence);
           }
-          return { status: "created", grant };
+          return { status: "created", grant, registrationFingerprint };
         }
         const existingById = await findGrantByIdWithClient(client, grant.id);
         if (existingById !== null) {
@@ -61,14 +61,22 @@ function createGrantRepository(session: PgSession, companyId: string): WarrantyG
             existingById.sourceFact !== undefined &&
             grant.sourceFact.equals(existingById.sourceFact)
           ) {
-            return { status: "existing", grant: existingById };
+            return {
+              status: "existing",
+              grant: existingById,
+              registrationFingerprint: await registrationFingerprintOf(client, grant.id.value),
+            };
           }
           throw GrantApplicationError.grantIdAlreadyExists(grant.id.value);
         }
         if (grant.sourceFact !== undefined) {
           const existing = await findGrantBySourceWithClient(client, grant.sourceFact);
           if (existing !== null) {
-            return { status: "existing", grant: existing };
+            return {
+              status: "existing",
+              grant: existing,
+              registrationFingerprint: await registrationFingerprintOf(client, existing.id.value),
+            };
           }
         }
         throw WarrantyPostgresError.invalidRow(
@@ -178,7 +186,11 @@ function createGrantRepository(session: PgSession, companyId: string): WarrantyG
   };
 }
 
-function grantInsertValues(companyId: string, grant: WarrantyGrant): unknown[] {
+function grantInsertValues(
+  companyId: string,
+  grant: WarrantyGrant,
+  registrationFingerprint: string,
+): unknown[] {
   const sourceFact = grant.sourceFact;
   return [
     companyId,
@@ -207,7 +219,19 @@ function grantInsertValues(companyId: string, grant: WarrantyGrant): unknown[] {
     grant.reason ?? null,
     grant.historicalState ?? null,
     grant.historicalFactVerified,
+    registrationFingerprint,
   ];
+}
+
+async function registrationFingerprintOf(
+  client: PoolClient,
+  grantId: string,
+): Promise<string | null> {
+  const result = await client.query<{ readonly registration_fingerprint: string | null }>(
+    "select registration_fingerprint from warranty.grants where id = $1",
+    [grantId],
+  );
+  return result.rows[0]?.registration_fingerprint ?? null;
 }
 
 async function insertEvidenceRow(

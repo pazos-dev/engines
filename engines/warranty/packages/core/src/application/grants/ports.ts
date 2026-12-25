@@ -15,8 +15,16 @@ import type { IdempotencyStore, UnitOfWork } from "../shared/index.js";
 import type { WarrantyPolicySnapshotRepository } from "../policies/index.js";
 
 export type GrantInsertResult =
-  | { readonly status: "created"; readonly grant: WarrantyGrant }
-  | { readonly status: "existing"; readonly grant: WarrantyGrant };
+  | {
+      readonly status: "created";
+      readonly grant: WarrantyGrant;
+      readonly registrationFingerprint: string;
+    }
+  | {
+      readonly status: "existing";
+      readonly grant: WarrantyGrant;
+      readonly registrationFingerprint: string | null;
+    };
 
 export interface GrantListCriteria {
   readonly direction?: Direction;
@@ -41,7 +49,8 @@ export interface GrantEvidenceRemoval {
  * devuelve la garantia existente para que la aplicacion compare el payload y decida replay o error.
  */
 export interface WarrantyGrantRepository {
-  insert(grant: WarrantyGrant): Promise<GrantInsertResult>;
+  /** Persiste el alta junto a su fingerprint original inmutable; un hecho ya existente lo devuelve. */
+  insert(grant: WarrantyGrant, registrationFingerprint: string): Promise<GrantInsertResult>;
   findById(id: GrantId): Promise<WarrantyGrant | null>;
   findBySourceFact(sourceFact: GrantSourceFact): Promise<WarrantyGrant | null>;
   list(criteria?: GrantListCriteria): Promise<readonly WarrantyGrant[]>;

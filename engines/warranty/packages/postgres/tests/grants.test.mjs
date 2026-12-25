@@ -648,3 +648,60 @@ test("RLS: grants, evidence and idempotency keys isolate companies on a reused p
     { max: 1 },
   );
 });
+
+test("grants: Postgres keeps durable source identity without document and replays after evidence changes", async () => {
+  await withDatabase(async (_admin, app) => {
+    const scope = new CompanyScope("company-a", "actor-1");
+    const store = new PostgresWarrantyPolicyStore(app, scope);
+    const policies = new PolicyCommands(store, { idGenerator: createIds("doc-policy") });
+    const grants = new GrantCommands(store, {
+      idGenerator: createIds("doc-grant"),
+      clock: fixedClock(),
+    });
+    const queries = new GrantQueries(store);
+    await policies.createPolicy(createPolicyInput({ id: "policy-doc" }));
+    await policies.createPolicySnapshot({ policyId: "policy-doc", tracking: "quantity" });
+
+    const input = {
+      direction: "issued",
+      subject: quantitySubject(),
+      counterpartyId: "counterparty-doc",
+      snapshot: policyRef("policy-doc"),
+      evidence: [
+        {
+          documentId: "doc-initial",
+          kind: "purchase-proof",
+          description: "Factura",
+          addedAt: "2026-05-01T09:00:00.000Z",
+          actorId: "actor-doc",
+        },
+      ],
+      sourceFact: {
+        producer: "billing",
+        factKind: "product-delivery",
+        factId: "fact-doc-regression",
+        sourceDocumentId: "doc-a",
+        sourceLineId: "line-doc",
+      },
+    };
+    const created = await grants.registerGrant(input);
+    const conflict = await rejection(
+      grants.registerGrant({
+        ...input,
+        sourceFact: { ...input.sourceFact, sourceDocumentId: "doc-b" },
+      }),
+    );
+    assert.equal(conflict.name, "IdempotencyKeyConflictError");
+    await grants.addEvidence({
+      grantId: created.id,
+      documentId: "doc-later",
+      kind: "photo",
+      addedAt: "2026-05-02T09:00:00.000Z",
+      actorId: "actor-doc",
+    });
+    const replay = await grants.registerGrant(input);
+    assert.equal(replay.id, created.id);
+    assert.equal(replay.evidence.length, 2);
+    assert.equal((await queries.listGrants()).length, 1);
+  });
+});

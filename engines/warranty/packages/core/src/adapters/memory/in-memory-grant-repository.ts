@@ -12,7 +12,7 @@ import type { MemoryState } from "./memory-state.js";
 
 export function createMemoryGrantRepository(current: () => MemoryState): WarrantyGrantRepository {
   return {
-    async insert(grant): Promise<GrantInsertResult> {
+    async insert(grant, registrationFingerprint): Promise<GrantInsertResult> {
       const state = current();
       const existingById = state.grants.get(grant.id.value);
       if (existingById !== undefined) {
@@ -21,23 +21,32 @@ export function createMemoryGrantRepository(current: () => MemoryState): Warrant
           existingById.sourceFact !== undefined &&
           grant.sourceFact.equals(existingById.sourceFact)
         ) {
-          return { status: "existing", grant: existingById };
+          return {
+            status: "existing",
+            grant: existingById,
+            registrationFingerprint: state.grantFingerprints.get(existingById.id.value) ?? null,
+          };
         }
         throw GrantApplicationError.grantIdAlreadyExists(grant.id.value);
       }
       if (grant.sourceFact !== undefined) {
         const existing = findBySourceFactInState(state, grant.sourceFact);
         if (existing !== null) {
-          return { status: "existing", grant: existing };
+          return {
+            status: "existing",
+            grant: existing,
+            registrationFingerprint: state.grantFingerprints.get(existing.id.value) ?? null,
+          };
         }
       }
       state.grants.set(grant.id.value, grant);
+      state.grantFingerprints.set(grant.id.value, registrationFingerprint);
       for (const evidence of grant.evidence) {
         state.grantEvidenceHistory.set(evidenceHistoryKey(grant.id.value, evidence.documentId), {
           evidence,
         });
       }
-      return { status: "created", grant };
+      return { status: "created", grant, registrationFingerprint };
     },
     async findById(id) {
       return current().grants.get(id.value) ?? null;
@@ -88,7 +97,7 @@ function findBySourceFactInState(
   sourceFact: GrantSourceFact,
 ): WarrantyGrant | null {
   for (const grant of state.grants.values()) {
-    if (grant.sourceFact !== undefined && grant.sourceFact.equals(sourceFact)) {
+    if (grant.sourceFact !== undefined && grant.sourceFact.hasSameDurableIdentity(sourceFact)) {
       return grant;
     }
   }

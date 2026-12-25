@@ -92,10 +92,12 @@ export class GrantCommands {
         reason: input.reason,
         evidence,
       });
-      const inserted = await this.#store.grants.insert(grant);
+      const fingerprint = grantFingerprint(grant, { includeId });
+      const inserted = await this.#store.grants.insert(grant, fingerprint);
       if (
         inserted.status === "existing" &&
-        grantFingerprint(inserted.grant, { includeId }) !== grantFingerprint(grant, { includeId })
+        (inserted.registrationFingerprint ?? grantFingerprint(inserted.grant, { includeId })) !==
+          fingerprint
       ) {
         throw IdempotencyError.keyConflict("register-grant");
       }
@@ -210,10 +212,12 @@ export class GrantCommands {
         historicalFactVerified: input.historicalFactVerified,
         evidence,
       });
-      const inserted = await this.#store.grants.insert(grant);
+      const fingerprint = grantFingerprint(grant, { includeId });
+      const inserted = await this.#store.grants.insert(grant, fingerprint);
       if (
         inserted.status === "existing" &&
-        grantFingerprint(inserted.grant, { includeId }) !== grantFingerprint(grant, { includeId })
+        (inserted.registrationFingerprint ?? grantFingerprint(inserted.grant, { includeId })) !==
+          fingerprint
       ) {
         throw IdempotencyError.keyConflict("import-grant");
       }
@@ -317,10 +321,11 @@ export class GrantCommands {
         }
         return grantToDto(stored);
       }
-      const inserted = await this.#store.grants.insert(grant);
+      const inserted = await this.#store.grants.insert(grant, fingerprint);
       if (
         inserted.status === "existing" &&
-        grantFingerprint(inserted.grant, { includeId: args.idProvided }) !== fingerprint
+        (inserted.registrationFingerprint ??
+          grantFingerprint(inserted.grant, { includeId: args.idProvided })) !== fingerprint
       ) {
         throw IdempotencyError.keyConflict(args.operation);
       }

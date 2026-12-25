@@ -863,6 +863,42 @@ test("billing source-fact replay rejects a different id or initial evidence but 
     conflict,
   );
   await assert.rejects(() => ctx.grantCommands.registerGrant({ ...input, evidence: [] }), conflict);
+  await ctx.grantCommands.addEvidence({
+    grantId: grant.id,
+    ...evidenceInput({ documentId: "evidence-2" }),
+  });
+  const replayAfterEvidence = await ctx.grantCommands.registerGrant(input);
+  assert.equal(replayAfterEvidence.id, grant.id);
+  assert.equal(replayAfterEvidence.evidence.length, 2);
+});
+
+test("source-fact durable identity ignores the document while the fingerprint rejects a different one", async () => {
+  const ctx = setup();
+  const { policyId } = await createSnapshotCommands(ctx);
+  const base = billingInput(policySnapshotInput(policyId), {
+    sourceFact: {
+      producer: "billing",
+      factKind: "product-delivery",
+      factId: "fact-doc-key",
+      sourceDocumentId: "doc-a",
+      sourceLineId: "line-doc",
+    },
+  });
+  const grant = await ctx.grantCommands.registerGrant(base);
+  const conflict = (error) =>
+    error instanceof IdempotencyError && error.code === "IDEMPOTENCY_KEY_CONFLICT";
+  await assert.rejects(
+    () =>
+      ctx.grantCommands.registerGrant({
+        ...base,
+        sourceFact: { ...base.sourceFact, sourceDocumentId: "doc-b" },
+      }),
+    conflict,
+  );
+  assert.deepEqual(
+    (await ctx.grantQueries.listGrants()).map((item) => item.id),
+    [grant.id],
+  );
 });
 
 test("manual grant fails and rolls back when the idempotency claim cannot be completed", async () => {
