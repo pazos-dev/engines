@@ -90,7 +90,7 @@ concepts.
   ```ts
   export class GrantError extends DomainError {
     static invalidQuantity(): GrantError {
-      return new GrantError("...", "InvalidGrantQuantityError");
+      return new GrantError('...', 'InvalidGrantQuantityError');
     }
   }
   ```
@@ -140,13 +140,13 @@ own.
 
 ## Language
 
-| Artifact                                | Language                                                             |
-| --------------------------------------- | -------------------------------------------------------------------- |
-| Identifiers, public API, exported types | English (`WarrantyGrant`, `CreateGrantDto`, `GrantCommands`)         |
-| Source comments and doc comments        | Spanish, no accents or `ñ` in existing files (keep that ASCII style) |
-| README, package docs                    | Spanish with correct accents                                         |
-| Test names, test file names             | English, matching `tests/public-api.test.mjs`                        |
-| Commit messages                         | Conventional Commits, English subject                                |
+| Artifact | Language |
+| --- | --- |
+| Identifiers, public API, exported types | English (`WarrantyGrant`, `CreateGrantDto`, `GrantCommands`) |
+| Source comments and doc comments | Spanish, no accents or `ñ` in existing files (keep that ASCII style) |
+| README, package docs | Spanish with correct accents |
+| Test names, test file names | English, matching `tests/public-api.test.mjs` |
+| Commit messages | Conventional Commits, English subject |
 
 The upstream standard asks for Spanish test names. This engine's suite is English, so English wins
 here; do not rewrite existing test names.

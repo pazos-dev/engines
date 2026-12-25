@@ -37,7 +37,7 @@ ni persistencia PostgreSQL en este paquete.
   `billing | manual | replacement | import`, fechas sin inventar pendientes, `GrantSourceFact` para
   dedupe durable por productor/clase/hecho/línea/unidad y auditoría `actorId`/`reason`), y
   `EvidenceReference` con kinds `purchase-proof | photo | video | technical-report | serial-proof |
-other`, validación, unicidad de documento dentro del grant y agregado/retiro con historial en el
+  other`, validación, unicidad de documento dentro del grant y agregado/retiro con historial en el
   adaptador. `WarrantyPolicySnapshot.custom` y `WarrantyPolicySnapshot.fromJSON`/`toJSON` sostienen
   snapshots a medida y persistencia congelada.
 - Ciclo de vida de garantías (T10.6): hechos append-only `GrantActivationFact`,
@@ -71,7 +71,7 @@ other`, validación, unicidad de documento dentro del grant y agregado/retiro co
   returnId, cantidad decimal string, unitIds de una unidad solo con tracking `unit`, occurredAt
   ISO/null, campos nulos y `warrantyPolicy` opaco con tracking/policyId/policyVersion/extras);
   errores tipados `WarrantyIntegrationError` con clasificación `pending`/`permanent` (`Unsupported
-WarrantyTopicError`, `UnsupportedWarrantyPayloadVersionError`, `UnsupportedWarrantyEventKindError`,
+  WarrantyTopicError`, `UnsupportedWarrantyPayloadVersionError`, `UnsupportedWarrantyEventKindError`,
   `InvalidWarrantyEnvelopeError`, `InvalidWarrantyFactError`, `InvalidWarrantySnapshotError` y los
   pendientes de sellable/snapshot/grant). `WarrantyFactCommands.consumeBillingFact` aplica el
   mapeo del host (entregas/servicio → grant issued; recepción → grant received; devoluciones →

@@ -11,8 +11,8 @@ Throw exceptions by default; use a result type only when the outcome is a busine
   export class GrantError extends DomainError {
     static invalidQuantity(): GrantError {
       return new GrantError(
-        "La cantidad de la garantia debe ser positiva y exacta",
-        "InvalidGrantQuantityError",
+        'La cantidad de la garantia debe ser positiva y exacta',
+        'InvalidGrantQuantityError',
       );
     }
   }

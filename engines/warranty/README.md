@@ -55,7 +55,7 @@ T10.4 agrega la persistencia PostgreSQL de políticas, asignaciones y snapshots:
   `warranty.policy_snapshots`, todas con `company_id text not null`, claves primarias/únicas/FK
   compuestas por empresa, unicidad lógica de asignaciones general/por tercero (`NULLS NOT DISTINCT`),
   versión monotónica de política (trigger), snapshots inmutables con PK `(company_id, policy_id,
-policy_version, tracking)`, índices de consulta y RLS
+  policy_version, tracking)`, índices de consulta y RLS
   `ENABLE` + `FORCE` con `tenant_isolation` contra `current_setting('app.company_id', true)`.
 - Adaptador `@pazos-dev/warranty-postgres`: `PostgresWarrantyPolicyStore` implementa
   `WarrantyPolicyStore` (repositorios de políticas, asignaciones y snapshots + `UnitOfWork`); cada
@@ -70,6 +70,7 @@ policy_version, tracking)`, índices de consulta y RLS
 - El core agrega `WarrantyPolicy.rehydrate` y `WarrantyPolicySnapshot.rehydrate` para reconstruir
   versiones y snapshots persistidos conservando versión, `schemaVersion` y condiciones congeladas.
 
+
 T10.5 agrega el alta y persistencia de garantías otorgadas y recibidas con evidencia auditada:
 
 - Dominio: `WarrantyGrant` inmutable con `GrantId`, dirección `issued`/`received` independiente
@@ -77,7 +78,7 @@ T10.5 agrega el alta y persistencia de garantías otorgadas y recibidas con evid
   unidad con cantidad implícita uno y referencias físicas opacas opcionales, contraparte opaca,
   snapshot congelado de condiciones (de política o `WarrantyPolicySnapshot.custom` con actor y
   motivo, sin crear una política ficticia), origen inmutable `billing | manual | replacement |
-import`, fechas `recordedAt`/`occurredAt`/`startsAt`/`endsAt` sin inventar valores pendientes
+  import`, fechas `recordedAt`/`occurredAt`/`startsAt`/`endsAt` sin inventar valores pendientes
   (`endsAt` se deriva del término UTC cuando hay `startsAt`), identidad de hecho de origen
   `GrantSourceFact` (productor, clase, id, documento, línea y unidad) y auditoría `actorId`/`reason`
   obligatoria para alta manual, importación y snapshot custom. La importación histórica separa
@@ -219,7 +220,7 @@ T10.8 agrega el outbox transaccional y los eventos versionados de garantías:
   contraparte, snapshotRef mínimo y fechas ISO UTC), `warranty.grant-activated` (solo activaciones
   nuevas con `startsAt` concreto, nunca pendientes ni replay) y `warranty.grant-cancelled` (solo
   anulación creada, con actor y motivo). Los constructores determinan `messageId`,
-  `aggregateId = grantId` y `idempotencyKey` estables por hecho (`grant:<grantId>:registered`,
+  `aggregateId = grantId` e `idempotencyKey` estables por hecho (`grant:<grantId>:registered`,
   `grant:<grantId>:activated:<activationId>`, `grant:<grantId>:cancelled:<cancellationId>`); no se
   serializa el agregado ni el snapshot completo y el replay idempotente no duplica mensajes.
 - Persistencia PostgreSQL: migración forward `0009_warranty_outbox.{up,down}.sql` con
@@ -255,9 +256,9 @@ políticas, grants, evidencia, ciclo de vida, inbox y outbox (lease, backoff, re
 
 ## Paquetes
 
-| Paquete                        | Ruta                | Rol                                                                                                                                                                      |
-| ------------------------------ | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `@pazos-dev/warranty-core`     | `packages/core`     | Núcleo embebible: dominio puro y aplicación CQRS, sin framework, I/O ni base de datos                                                                                    |
+| Paquete | Ruta | Rol |
+| --- | --- | --- |
+| `@pazos-dev/warranty-core` | `packages/core` | Núcleo embebible: dominio puro y aplicación CQRS, sin framework, I/O ni base de datos |
 | `@pazos-dev/warranty-postgres` | `packages/postgres` | Adaptador PostgreSQL con schema `warranty`, migraciones versionadas, RLS y store de políticas, asignaciones, snapshots, grants, evidencia, ciclo de vida, inbox y outbox |
 
 `@pazos-dev/warranty-core` depende de `@pazos-dev/money` para cantidades exactas; `@pazos-dev/warranty-postgres`
@@ -265,20 +266,20 @@ depende del core y de `pg`.
 
 ## Decisiones aprobadas (DW1–DW12)
 
-| ID   | Decisión                                                                                   |
-| ---- | ------------------------------------------------------------------------------------------ |
-| DW1  | Cantidad o unidad física, identificadores opacos y físicos genéricos opcionales            |
-| DW2  | Modelo unificado `issued` / `received`, contraparte y reclamos independientes              |
-| DW3  | Disparadores invoice / delivery / activation / manual, inicio diferido y vigencia derivada |
-| DW4  | Políticas reutilizables, asignaciones independientes, versionado y snapshot congelado      |
-| DW5  | Continuidad `remaining` / `restart` / `manual`, reemplazos parciales y cadena de sucesores |
-| DW6  | Siete estados de reclamo, historial, transiciones explícitas y concurrencia                |
-| DW7  | Resoluciones tipadas con líneas, revisiones y ejecuciones parciales idempotentes           |
-| DW8  | Alta manual, importación y custom, cuatro orígenes, evidencia externa y auditoría          |
-| DW9  | Core independiente, CQRS, PostgreSQL modular, schema `warranty`, RLS y UoW                 |
-| DW10 | Integración híbrida vía host, outbox/inbox y contratos versionados sin broker              |
-| DW11 | Fachada modular, comandos explícitos, DTO y queries tipados                                |
-| DW12 | TDD incremental, skill obligatoria, gates, benchmarks y verificación observada             |
+| ID | Decisión |
+| --- | --- |
+| DW1 | Cantidad o unidad física, identificadores opacos y físicos genéricos opcionales |
+| DW2 | Modelo unificado `issued` / `received`, contraparte y reclamos independientes |
+| DW3 | Disparadores invoice / delivery / activation / manual, inicio diferido y vigencia derivada |
+| DW4 | Políticas reutilizables, asignaciones independientes, versionado y snapshot congelado |
+| DW5 | Continuidad `remaining` / `restart` / `manual`, reemplazos parciales y cadena de sucesores |
+| DW6 | Siete estados de reclamo, historial, transiciones explícitas y concurrencia |
+| DW7 | Resoluciones tipadas con líneas, revisiones y ejecuciones parciales idempotentes |
+| DW8 | Alta manual, importación y custom, cuatro orígenes, evidencia externa y auditoría |
+| DW9 | Core independiente, CQRS, PostgreSQL modular, schema `warranty`, RLS y UoW |
+| DW10 | Integración híbrida vía host, outbox/inbox y contratos versionados sin broker |
+| DW11 | Fachada modular, comandos explícitos, DTO y queries tipados |
+| DW12 | TDD incremental, skill obligatoria, gates, benchmarks y verificación observada |
 
 El detalle de cada decisión, los límites y los criterios de aceptación por task están en el
 [plan](odd/tasks/warranty.md); este scaffold no anticipa esas decisiones.

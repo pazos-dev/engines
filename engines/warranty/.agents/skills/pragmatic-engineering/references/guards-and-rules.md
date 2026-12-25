@@ -8,15 +8,15 @@ invariant.
 
 ## Choose the abstraction
 
-| Abstraction   | Shape                                                                                          | Use here                                                                   |
-| ------------- | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| Rule          | Static predicate or normaliser, pure, throws when it validates                                 | Default in this repo: `<Concept>Rules`                                     |
-| Decision rule | Static method that returns the resulting value or throws instead of returning a partial result | A quantity/amount adjustment that either succeeds exactly or fails         |
-| Guard         | `static x(): void`, throws a typed error, no return value                                      | Only when a precondition is reused across call sites or the entity mutates |
-| Value object  | Owns its own invariant and equality                                                            | `PolicyId`, `GrantId`, `Quantity`                                          |
-| Specification | Composable predicate object                                                                    | Only when AND/OR/NOT composition is genuinely reused                       |
-| Policy        | Encapsulated business decision returning a value                                               | When a decision must be named and swapped (rounding policy, tax treatment) |
-| Validator     | Boundary shape check                                                                           | Not in `core`: entity construction is the validator                        |
+| Abstraction | Shape | Use here |
+| --- | --- | --- |
+| Rule | Static predicate or normaliser, pure, throws when it validates | Default in this repo: `<Concept>Rules` |
+| Decision rule | Static method that returns the resulting value or throws instead of returning a partial result | A quantity/amount adjustment that either succeeds exactly or fails |
+| Guard | `static x(): void`, throws a typed error, no return value | Only when a precondition is reused across call sites or the entity mutates |
+| Value object | Owns its own invariant and equality | `PolicyId`, `GrantId`, `Quantity` |
+| Specification | Composable predicate object | Only when AND/OR/NOT composition is genuinely reused |
+| Policy | Encapsulated business decision returning a value | When a decision must be named and swapped (rounding policy, tax treatment) |
+| Validator | Boundary shape check | Not in `core`: entity construction is the validator |
 
 ## How this repo already does it
 
