@@ -1,11 +1,12 @@
 # @pazos-dev/warranty-core
 
 Núcleo embebible del motor de garantías Warranty: dominio puro y aplicación CQRS, sin framework, I/O,
-reloj ni base de datos. En T10.6 contiene los fundamentos de dominio, las políticas versionadas y sus
+reloj ni base de datos. En T10.7 contiene los fundamentos de dominio, las políticas versionadas y sus
 asignaciones con snapshots congelados, las garantías otorgadas/recibidas con evidencia e idempotencia
 local, su ciclo de vida con activación diferida, vigencia derivada, correcciones auditadas,
-anulación y consultas de cobertura, más un adaptador funcional en memoria; todavía no hay reclamos,
-resoluciones, ejecuciones, transferencias ni persistencia PostgreSQL en este paquete.
+anulación y consultas de cobertura, el consumo de hechos de Billing con decoder v1, inbox y
+contratos de factura/activación, más un adaptador funcional en memoria; todavía no hay outbox,
+reclamos, resoluciones, ejecuciones, transferencias ni persistencia PostgreSQL en este paquete.
 
 - Dependencia autorizada: `@pazos-dev/money` para cantidades exactas (`Decimal`).
 - Errores base `DomainError` y `ApplicationError`, más un error por concepto con constructores
@@ -64,14 +65,31 @@ resoluciones, ejecuciones, transferencias ni persistencia PostgreSQL en este paq
   `actorId`+`reason`, sin depender de Billing; importación separa fechas históricas de `recordedAt` y
   exige hecho verificado para `expired`/`annulled`. Replays devuelven el mismo grant y un conflicto
   de payload falla con `IdempotencyError` (`IDEMPOTENCY_KEY_CONFLICT`).
+- Consumo de hechos de Billing (T10.7): `decodeBillingWarrantyGrantRequested` valida el sobre
+  durable y el payload v1 de `billing.warranty-grant-requested` (eventKind, deliveryId/receiptId/
+  returnId, cantidad decimal string, unitIds de una unidad solo con tracking `unit`, occurredAt
+  ISO/null, campos nulos y `warrantyPolicy` opaco con tracking/policyId/policyVersion/extras);
+  errores tipados `WarrantyIntegrationError` con clasificación `pending`/`permanent` (`Unsupported
+  WarrantyTopicError`, `UnsupportedWarrantyPayloadVersionError`, `UnsupportedWarrantyEventKindError`,
+  `InvalidWarrantyEnvelopeError`, `InvalidWarrantyFactError`, `InvalidWarrantySnapshotError` y los
+  pendientes de sellable/snapshot/grant). `WarrantyFactCommands.consumeBillingFact` aplica el
+  mapeo del host (entregas/servicio → grant issued; recepción → grant received; devoluciones →
+  resultado `no-grant`/`return-fact` sin grant), resuelve snapshots congelados completos traídos en
+  el mensaje o almacenados por `policyId`/`policyVersion`/`tracking` (nunca la política actual) y
+  registra el inbox en la misma unidad de trabajo: replay por fingerprint, conflicto tipado
+  (`IDEMPOTENCY_KEY_CONFLICT`), dedupe durable por hecho de origen, rollback de pendientes y
+  resultado guardado para el replay. `GrantCommands.activateFromInvoiceFact` y
+  `activateFromActivationFact` son contratos host explícitos con `grantId`, `factId`, fecha real,
+  slice cantidad/unidad y clave idempotente estable sobre la lógica de activación existente; no
+  asumen que Billing emita esos hechos.
 - Adaptador en memoria: `InMemoryWarrantyPolicyStore`, fijado a un `CompanyScope`, con transacción
   por copia, transacciones anidadas, rollback ante error, idempotencia local y aislamiento por
-  empresa; también implementa `WarrantyGrantStore` para grants y evidencia.
+  empresa; también implementa `WarrantyGrantStore` para grants y evidencia y expone `inbox` con
+  paridad transaccional.
 
 La superficie pública completa se agrega por task según
-[`odd/tasks/warranty.md`](../../odd/tasks/warranty.md); el consumo de hechos de Billing y el
-outbox/inbox llegan en T10.7–T10.8, y los reclamos, resoluciones, ejecuciones y transferencias en
-T10.10–T10.14.
+[`odd/tasks/warranty.md`](../../odd/tasks/warranty.md); el outbox publishing llega en T10.8, y los
+reclamos, resoluciones, ejecuciones y transferencias en T10.10–T10.14.
 
 ## Tests
 

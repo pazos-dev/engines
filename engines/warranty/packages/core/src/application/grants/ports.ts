@@ -10,6 +10,7 @@ import type {
   GrantLifecycle,
   GrantSourceFact,
   PhysicalReference,
+  Quantity,
   SellableId,
   UnitId,
   WarrantyGrant,
@@ -66,12 +67,25 @@ export interface WarrantyGrantRepository {
  * Hechos append-only del ciclo de vida de una garantia.
  * `loadForUpdate` serializa por grant las transiciones de comando; `load` es lectura pura.
  */
+export interface GrantInvoiceSliceFact {
+  readonly grantId: GrantId;
+  readonly factId: string;
+  readonly sourceDocumentId: string;
+  readonly sourceLineId?: string;
+  readonly quantity?: Quantity;
+  readonly unitId?: UnitId;
+  readonly occurredAt: Date;
+  readonly recordedAt: Date;
+}
+
 export interface GrantLifecycleRepository {
   load(grantId: GrantId): Promise<GrantLifecycle>;
   loadForUpdate(grantId: GrantId): Promise<GrantLifecycle>;
   insertActivation(fact: GrantActivationFact): Promise<"created" | "existing">;
   insertDateCorrection(correction: GrantDateCorrection): Promise<void>;
   insertCancellation(cancellation: GrantCancellation): Promise<"created" | "existing">;
+  listInvoiceSlices(grantId: GrantId): Promise<readonly GrantInvoiceSliceFact[]>;
+  insertInvoiceSlice(slice: GrantInvoiceSliceFact): Promise<"created" | "existing">;
 }
 
 /**

@@ -2,25 +2,30 @@
 
 Adaptador PostgreSQL del motor de garantías Warranty: schema `warranty` con migraciones versionadas,
 RLS forzada por empresa y persistencia de políticas, asignaciones, snapshots, garantías, evidencia,
-ciclo de vida (activación, correcciones y anulación) e idempotencia local. Usa
-`@pazos-dev/warranty-core` y `pg`.
+ciclo de vida (activación, correcciones y anulación), idempotencia local e inbox de hechos
+externos. Usa `@pazos-dev/warranty-core` y `pg`.
 
 Exporta desde la raíz:
 
-- **`PostgresWarrantyPolicyStore`**: implementa `WarrantyPolicyStore` y `WarrantyGrantStore` para un
-  `CompanyScope`. El pool se comparte, pero el adaptador se construye con el ámbito de la empresa y
+- **`PostgresWarrantyPolicyStore`**: implementa `WarrantyPolicyStore`, `WarrantyGrantStore` y
+  `WarrantyFactStore` para un `CompanyScope`. El pool se comparte, pero el adaptador se construye con el ámbito de la empresa y
   cada unidad de trabajo (`run(scope, work)`) abre una transacción y fija `app.company_id` con
   `set_config(..., true)` de forma transacción-local; las transacciones anidadas con la misma
   empresa se unen a la exterior y un ámbito distinto se rechaza con
   `WarrantyCompanyScopeMismatchError`. Sus repositorios `policies`, `assignments`, `snapshots`,
-  `grants`, `lifecycle` e `idempotency` implementan los puertos del core (inserción, revisión
+  `grants`, `lifecycle`, `idempotency` e `inbox` implementan los puertos del core (inserción, revisión
   optimista por versión, baja/reactivación lógica, asignaciones idempotentes por clave lógica
   general o por tercero, búsquedas por sellable, filtros por dirección/estado, snapshots congelados
   por política/versión/tracking con inserción atómica idempotente, grants con dedupe durable por
   hecho de origen, evidencia con historial de retiro, hechos append-only de ciclo de vida con
   bloqueo por grant para comandos y claves idempotentes con fingerprint y replay) y las consultas
-  se resuelven con `PolicyQueries`/`PolicyCommands`/`GrantQueries`/`GrantCommands` del core. La inserción de grants usa `ON CONFLICT DO NOTHING` y resuelve la fila existente sin abortar
-  la transacción. Si el `rollback` falla, la sesión descarta la conexión del pool con el error; una
+  se resuelven con `PolicyQueries`/`PolicyCommands`/`GrantQueries`/`GrantCommands` del core. El
+  repositorio `inbox` inserta con `ON CONFLICT DO NOTHING` sobre
+  `(company_id, producer, consumer, message_id)`, devuelve el resultado guardado ante replay del
+  mismo fingerprint, falla con `IDEMPOTENCY_KEY_CONFLICT` si el fingerprint difiere y opera en la
+  misma transacción que el efecto de `WarrantyFactCommands` (los errores pendientes revierten
+  efecto e inbox). La inserción de grants usa `ON CONFLICT DO NOTHING` y resuelve la fila existente
+  sin abortar la transacción. Si el `rollback` falla, la sesión descarta la conexión del pool con el error; una
   rama asíncrona que sobrevive a la transacción no puede usar el cliente liberado.
 - **Migraciones**: `loadWarrantyMigrations(directory?)` lee `NNNN_<nombre>.{up,down}.sql` y calcula
   el checksum SHA-256 del `up`; `runWarrantyMigrations(pool, { appliedBy? })` aplica pendientes con
@@ -41,7 +46,12 @@ Exporta desde la raíz:
   `grant_date_corrections` y `grant_cancellations` (PK/únicos/FK compuestas por empresa, checks de
   fechas y auditoría, triggers de inmutabilidad), índices de vigencia/unidad/referencias físicas
   (`grants_starts_at_idx`, `grants_ends_at_idx`, GIN `grants_physical_references_idx`) y RLS forzada
-  con `tenant_isolation`; su `down` quita solo lo agregado por 0005 y preserva los grants.
+  con `tenant_isolation`; su `down` quita solo lo agregado por 0005 y preserva los grants. La
+  migración forward `0007_warranty_inbox` agrega `warranty.inbox_message` (`company_id`,
+  `producer`, `consumer`, `message_id`, `topic`, `payload_version`, `payload_fingerprint`,
+  `status`, `result` JSONB, `received_at`, `processed_at`) con PK compuesta, checks de texto,
+  versión, fingerprint, estado y forma JSON, índices por tópico/recepción, trigger de inmutabilidad
+  y RLS forzada con `tenant_isolation`; su `down` elimina solo lo agregado por 0007.
 - **`WarrantyPostgresError`**: errores propios con `name` `InvalidCompanyScopeError`,
   `WarrantyMigrationError` o `InvalidWarrantyRowError` (conserva la causa al traducir).
 - **`CompanyScope`** del core como tipo de ámbito (sin `companyId` en DTOs de negocio).
@@ -51,14 +61,16 @@ Los archivos de migración viven en `migrations/`. Los tests corren contra Postg
 `tmpdir`; si la variable está definida se usa como servidor administrativo para crear y borrar una
 base temporal `warranty_test_<hex>`. El soporte de tests prepara por base un rol de aplicación
 `warranty_app_<hex>` sin `BYPASSRLS` ni owner con grants DML y lo borra al terminar; cada archivo
-parte el schema `warranty` desde cero con las migraciones del paquete. Se rechaza `NODE_ENV=production`
+parte el schema `warranty` desde cero con las migraciones del paquete. Los tests de T10.7 cubren
+además el inbox: efecto atómico, replay/conflicto, rollback de pendientes, constraints e
+inmutabilidad, RLS sobre pool reutilizado y paridad con el adaptador en memoria. Se rechaza `NODE_ENV=production`
 y cualquier base que no sea `warranty_test_<hex>`; el adaptador nunca lee `DATABASE_URL`.
 
 Deuda técnica para T10.15: las consultas de aplicabilidad resuelven políticas por N+1, los listados
 de políticas y grants no paginan por cursor y las consultas de cobertura/listados con vigencia
 derivada cargan hechos de ciclo de vida por grant (N+1); pasarán a SQL con JOIN/proyección DTO y
-paginación keyset. El consumo de hechos de Billing y el outbox/inbox quedan para T10.7–T10.8; los
-reclamos, resoluciones, ejecuciones y transferencias para T10.10–T10.14.
+paginación keyset. El outbox publishing de hechos de Warranty queda para T10.8; los reclamos,
+resoluciones, ejecuciones y transferencias para T10.10–T10.14.
 
 El modelo completo, el esquema, los errores y la relación con el plan están en la
 [README del motor](../../README.md) y en el [plan](../../odd/tasks/warranty.md).
