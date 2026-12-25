@@ -328,6 +328,21 @@ test("invoice fact contract distributes partial quantity slices without duplicat
     () =>
       ctx.grantCommands.activateFromInvoiceFact({
         grantId: "grant-partial-invoice",
+        factId: "invoice-partial-early",
+        sourceDocumentId: "sale-partial",
+        sourceLineId: "line-1",
+        occurredAt: "2026-04-04T12:00:00.000Z",
+        slice: { kind: "quantity", sellableId: "sellable-1", quantity: "1" },
+        idempotencyKey: "warranty:invoice:partial-early",
+        recordedAt: "2026-04-07T12:01:00.000Z",
+      }),
+    (error) => error instanceof GrantError && error.name === "GrantActivationConflictError",
+  );
+
+  await assert.rejects(
+    () =>
+      ctx.grantCommands.activateFromInvoiceFact({
+        grantId: "grant-partial-invoice",
         factId: "invoice-partial-3",
         sourceDocumentId: "sale-partial",
         sourceLineId: "line-1",

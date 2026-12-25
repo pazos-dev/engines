@@ -83,6 +83,11 @@ export async function runActivateFromInvoiceFact(
       const coverage = await coverageAt(store, grantId, recordedInstant);
       return completeInvoiceFact(store, idempotencyKey, claim.claimId, grantId, coverage);
     }
+    if (existingSlices.some((existing) => occurredAt.getTime() < existing.occurredAt.getTime())) {
+      throw GrantError.activationConflict(
+        "invoice slice start is earlier than a recorded invoice fact",
+      );
+    }
     assertSliceCoverage(grant.subject, existingSlices, slice);
     const sliceFact: GrantInvoiceSliceFact = {
       grantId,
