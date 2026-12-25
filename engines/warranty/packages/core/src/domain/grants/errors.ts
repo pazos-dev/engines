@@ -75,6 +75,56 @@ export class GrantError extends DomainError {
     );
   }
 
+  static invalidLifecycle(message = "grant lifecycle fact is invalid"): GrantError {
+    return new GrantError(message, "InvalidGrantLifecycleError");
+  }
+
+  static invalidStatus(
+    message = "grant status must be pending, active, expired or cancelled",
+  ): GrantError {
+    return new GrantError(message, "InvalidGrantStatusError");
+  }
+
+  static invalidInstant(message = "grant instant must be a valid UTC instant"): GrantError {
+    return new GrantError(message, "InvalidGrantInstantError");
+  }
+
+  static invalidActivationTrigger(
+    message = "grant activation trigger must match the grant startsOn",
+  ): GrantError {
+    return new GrantError(message, "InvalidGrantActivationTriggerError");
+  }
+
+  static pendingReasonRequired(
+    message = "pending activation requires a non-empty pendingReason",
+  ): GrantError {
+    return new GrantError(message, "GrantPendingReasonRequiredError");
+  }
+
+  static invalidPendingReason(message = "grant pendingReason is invalid"): GrantError {
+    return new GrantError(message, "InvalidGrantPendingReasonError");
+  }
+
+  static activationConflict(
+    message = "grant is already activated with a different fact or date",
+  ): GrantError {
+    return new GrantError(message, "GrantActivationConflictError");
+  }
+
+  static cancelledGrant(message = "cancelled grant cannot be changed"): GrantError {
+    return new GrantError(message, "GrantCancelledError");
+  }
+
+  static alreadyCancelled(message = "grant is already cancelled"): GrantError {
+    return new GrantError(message, "GrantAlreadyCancelledError");
+  }
+
+  static redundantDateCorrection(
+    message = "grant date correction does not change the effective dates",
+  ): GrantError {
+    return new GrantError(message, "RedundantGrantDateCorrectionError");
+  }
+
   static evidenceNotFound(documentId: string): GrantError {
     return new GrantError(
       `grant evidence document ${documentId} was not found`,

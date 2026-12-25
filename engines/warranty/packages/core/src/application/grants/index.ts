@@ -3,11 +3,22 @@ export { GrantCommands } from "./commands.js";
 export type { GrantCommandsOptions } from "./commands.js";
 export { GrantQueries } from "./queries.js";
 export type {
+  ActivateGrantInput,
   AddGrantEvidenceInput,
+  CancelGrantInput,
+  CorrectGrantDatesInput,
+  CoverageBalanceDto,
   CustomSnapshotInput,
+  GetCoverageInput,
+  GrantActivationDto,
+  GrantCancellationDto,
+  GrantCoverageDto,
+  GrantDateCorrectionDto,
   GrantDto,
   GrantEvidenceDto,
   GrantEvidenceInput,
+  GrantLifecycleHistoryDto,
+  GrantSearchFilter,
   GrantSnapshotDto,
   GrantSnapshotInput,
   GrantSourceFactDto,
@@ -15,6 +26,8 @@ export type {
   GrantSubjectDto,
   GrantSubjectInput,
   ImportGrantInput,
+  ListCoverageFilter,
+  ListExpiringGrantsInput,
   ListGrantsFilter,
   PolicySnapshotReferenceInput,
   RegisterCustomGrantInput,
@@ -23,8 +36,10 @@ export type {
   RemoveGrantEvidenceInput,
 } from "./dto.js";
 export type {
+  GrantDateCorrectionGuard,
   GrantEvidenceRemoval,
   GrantInsertResult,
+  GrantLifecycleRepository,
   GrantListCriteria,
   WarrantyGrantRepository,
   WarrantyGrantStore,

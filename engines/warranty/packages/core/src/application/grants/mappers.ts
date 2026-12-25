@@ -1,10 +1,16 @@
+import { GrantRules } from "../../domain/index.js";
 import type {
   EvidenceReference,
+  GrantLifecycle,
   WarrantyGrant,
   WarrantyPolicySnapshot,
   WarrantySubject,
 } from "../../domain/index.js";
 import type {
+  GrantActivationDto,
+  GrantCancellationDto,
+  GrantCoverageDto,
+  GrantDateCorrectionDto,
   GrantDto,
   GrantEvidenceDto,
   GrantSnapshotDto,
@@ -95,4 +101,112 @@ function compareText(left: string, right: string): number {
   if (left < right) return -1;
   if (left > right) return 1;
   return 0;
+}
+
+/** DTO de cobertura y vigencia derivadas en un instante explicito, con historial hasta ese instante. */
+export function grantCoverageToDto(
+  grant: WarrantyGrant,
+  lifecycle: GrantLifecycle,
+  at: Date,
+): GrantCoverageDto {
+  const state = GrantRules.deriveState(grant, lifecycle, at);
+  const atMs = at.getTime();
+  const granted = grant.subject.quantity.toDecimal();
+  const activations = lifecycle.activations
+    .filter((fact) => fact.recordedAt.getTime() <= atMs)
+    .toSorted((left, right) => compareFacts(left.recordedAt, left.id, right.recordedAt, right.id))
+    .map(activationToDto);
+  const dateCorrections = lifecycle.dateCorrections
+    .filter((correction) => correction.recordedAt.getTime() <= atMs)
+    .toSorted((left, right) => compareFacts(left.recordedAt, left.id, right.recordedAt, right.id))
+    .map(correctionToDto);
+  const cancellation =
+    lifecycle.cancellation !== null && lifecycle.cancellation.recordedAt.getTime() <= atMs
+      ? cancellationToDto(lifecycle.cancellation)
+      : undefined;
+  return {
+    grantId: grant.id.value,
+    direction: grant.direction,
+    subject: subjectToDto(grant.subject),
+    counterpartyId: grant.counterpartyId.value,
+    origin: grant.origin,
+    ...(grant.sourceFact !== undefined ? { sourceFact: sourceFactToDto(grant.sourceFact) } : {}),
+    startsOn: grant.startsOn,
+    status: state.status,
+    ...(state.pendingReason !== undefined ? { pendingReason: state.pendingReason } : {}),
+    ...(state.startsAt !== undefined ? { startsAt: state.startsAt.toISOString() } : {}),
+    ...(state.endsAt !== undefined ? { endsAt: state.endsAt.toISOString() } : {}),
+    at: at.toISOString(),
+    balance: {
+      granted,
+      reserved: "0",
+      transferred: "0",
+      terminated: "0",
+      available: granted,
+    },
+    ...(state.cancelledAt !== undefined ? { cancelledAt: state.cancelledAt.toISOString() } : {}),
+    ...(state.cancellationReason !== undefined
+      ? { cancellationReason: state.cancellationReason }
+      : {}),
+    history: {
+      activations,
+      dateCorrections,
+      ...(cancellation !== undefined ? { cancellation } : {}),
+    },
+  };
+}
+
+function activationToDto(fact: GrantLifecycle["activations"][number]): GrantActivationDto {
+  const startsAt = fact.startsAt;
+  return {
+    id: fact.id,
+    trigger: fact.trigger,
+    ...(startsAt !== undefined ? { startsAt: startsAt.toISOString() } : {}),
+    ...(fact.pendingReason !== undefined ? { pendingReason: fact.pendingReason } : {}),
+    factKey: fact.factKey,
+    ...(fact.actorId !== undefined ? { actorId: fact.actorId } : {}),
+    ...(fact.reason !== undefined ? { reason: fact.reason } : {}),
+    recordedAt: fact.recordedAt.toISOString(),
+  };
+}
+
+function correctionToDto(
+  correction: GrantLifecycle["dateCorrections"][number],
+): GrantDateCorrectionDto {
+  const previousStartsAt = correction.previousStartsAt;
+  const previousEndsAt = correction.previousEndsAt;
+  return {
+    id: correction.id,
+    ...(previousStartsAt !== undefined ? { previousStartsAt: previousStartsAt.toISOString() } : {}),
+    ...(previousEndsAt !== undefined ? { previousEndsAt: previousEndsAt.toISOString() } : {}),
+    newStartsAt: correction.newStartsAt.toISOString(),
+    newEndsAt: correction.newEndsAt.toISOString(),
+    actorId: correction.actorId,
+    reason: correction.reason,
+    factKey: correction.factKey,
+    recordedAt: correction.recordedAt.toISOString(),
+  };
+}
+
+function cancellationToDto(
+  cancellation: NonNullable<GrantLifecycle["cancellation"]>,
+): GrantCancellationDto {
+  return {
+    id: cancellation.id,
+    actorId: cancellation.actorId,
+    reason: cancellation.reason,
+    factKey: cancellation.factKey,
+    recordedAt: cancellation.recordedAt.toISOString(),
+  };
+}
+
+function compareFacts(
+  leftRecordedAt: Date,
+  leftId: string,
+  rightRecordedAt: Date,
+  rightId: string,
+): number {
+  const difference = leftRecordedAt.getTime() - rightRecordedAt.getTime();
+  if (difference !== 0) return difference;
+  return compareText(leftId, rightId);
 }

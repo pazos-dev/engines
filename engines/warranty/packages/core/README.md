@@ -1,11 +1,11 @@
 # @pazos-dev/warranty-core
 
 Núcleo embebible del motor de garantías Warranty: dominio puro y aplicación CQRS, sin framework, I/O,
-reloj ni base de datos. En T10.5 contiene los fundamentos de dominio, las políticas versionadas y sus
+reloj ni base de datos. En T10.6 contiene los fundamentos de dominio, las políticas versionadas y sus
 asignaciones con snapshots congelados, las garantías otorgadas/recibidas con evidencia e idempotencia
-local, los comandos/consultas y un adaptador funcional en memoria; todavía no hay activación/vigencia
-derivada, reclamos, resoluciones, ejecuciones, transferencias ni persistencia PostgreSQL en este
-paquete.
+local, su ciclo de vida con activación diferida, vigencia derivada, correcciones auditadas,
+anulación y consultas de cobertura, más un adaptador funcional en memoria; todavía no hay reclamos,
+resoluciones, ejecuciones, transferencias ni persistencia PostgreSQL en este paquete.
 
 - Dependencia autorizada: `@pazos-dev/money` para cantidades exactas (`Decimal`).
 - Errores base `DomainError` y `ApplicationError`, más un error por concepto con constructores
@@ -38,10 +38,25 @@ paquete.
   other`, validación, unicidad de documento dentro del grant y agregado/retiro con historial en el
   adaptador. `WarrantyPolicySnapshot.custom` y `WarrantyPolicySnapshot.fromJSON`/`toJSON` sostienen
   snapshots a medida y persistencia congelada.
+- Ciclo de vida de garantías (T10.6): hechos append-only `GrantActivationFact`,
+  `GrantDateCorrection` y `GrantCancellation` que no mutan el grant ni su snapshot. La vigencia se
+  deriva en UTC con `[startsAt, endsAt)` reutilizando `Term`; fechas nulas/desconocidas y futuras
+  quedan `pending` con motivo sin sustituciones por el reloj, y los estados efectivos son `pending`,
+  `active`, `expired` o `cancelled` sin columna mutable ni cron. `GrantRules.deriveState` usa los
+  hechos registrados hasta el instante consultado para consulta histórica; la activación es
+  idempotente (replay exacto sin cambios, conflicto tipado ante otro hecho/fecha y corrección
+  auditada), las entregas parciales son grants independientes y la anulación es terminal con actor
+  y motivo. `GrantDateCorrectionGuard` queda como punto de extensión para bloquear correcciones
+  cuando T10.10+ implemente reclamos/ejecuciones incompatibles.
 - Aplicación CQRS: `PolicyCommands`, `AssignmentCommands`, `PolicyQueries`, `GrantCommands`
   (`registerGrant`, `registerManualGrant`, `registerCustomGrant`, `importGrant`, `addEvidence`,
-  `removeEvidence`) y `GrantQueries` (`getGrant`, `listGrants`, `findGrantsByUnit`), DTOs planos sin
-  `companyId`, puertos de repositorio y `IdempotencyStore` más `Clock`, `IdGenerator` y `UnitOfWork`.
+  `removeEvidence`, `activateGrant`, `correctGrantDates`, `cancelGrant`) y `GrantQueries`
+  (`getGrant`, `listGrants` con filtro por estado derivado e instante, `getCoverage`, `listCoverage`,
+  `listExpiringGrants`, `findGrantsByUnit`, `findGrantsByPhysicalReference`), DTOs planos sin
+  `companyId` con fechas ISO UTC, cantidades decimales string e historial de ciclo de vida, puertos
+  de repositorio y `IdempotencyStore` más `Clock`, `IdGenerator` y `UnitOfWork`. `getCoverage`
+  devuelve estado derivado en un instante, intervalo efectivo y saldo exacto (`granted`, `available`
+  y `reserved`/`transferred`/`terminated` en cero hasta que T10.11+ implemente consumo de cobertura).
   La asignación masiva es idempotente por clave lógica política+sellable+tercero; las consultas de
   aplicabilidad filtran por dirección y devuelven candidatos generales y de tercero con
   especificidad explícita sin elegir una política automáticamente. El alta billing deduplica por
@@ -54,8 +69,9 @@ paquete.
   empresa; también implementa `WarrantyGrantStore` para grants y evidencia.
 
 La superficie pública completa se agrega por task según
-[`odd/tasks/warranty.md`](../../odd/tasks/warranty.md); la activación/vigencia, reclamos,
-resoluciones, ejecuciones y transferencias llegan en tasks posteriores (T10.6+).
+[`odd/tasks/warranty.md`](../../odd/tasks/warranty.md); el consumo de hechos de Billing y el
+outbox/inbox llegan en T10.7–T10.8, y los reclamos, resoluciones, ejecuciones y transferencias en
+T10.10–T10.14.
 
 ## Tests
 
