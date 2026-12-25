@@ -40,19 +40,19 @@ carries the local case; `references/repo-conventions.md` holds the authoritative
 
 ## This engine in one table
 
-| Item | How it works here |
-| --- | --- |
-| Layout | `engines/warranty/packages/*` — one publishable artifact per package; `core` has domain + application, `postgres` implements its ports |
-| Modules | `policies`, `assignments`, `grants`, `claims`, `resolutions`, `executions`, `coverage`, `evidence`; `shared` only for domain-neutral semantics (opaque ids, exact quantities, dates, company scope, pagination, idempotency, outbox/inbox) |
-| Concept folder | `<concept>/<concept>.ts`, `rules.ts`, `errors.ts`, `dto.ts`, `value-objects/*`, `index.ts` |
-| Exact quantities | `Decimal` from `@pazos-dev/money` is the only shared kernel allowed for exact quantities, terms and coverage balances; never `number` for exact quantities or floats |
-| Mutation | Entities are immutable: `readonly` fields, assigned once in the constructor, `Object.freeze(this)` |
-| Validation | `Rules` static classes own predicates and normalisation; they throw the concept error |
-| Errors | One error class per concept with named constructors, extending `DomainError` / `ApplicationError` |
-| Exports | Named exports only; one `index.ts` barrel per source folder; relative imports end in `.js` |
-| Tests | `packages/*/tests/**/*.test.mjs`, Node test runner, import from `dist/index.js` |
-| Commands | `pnpm typecheck`, `pnpm build`, `pnpm test`, `pnpm check` (all three); root gates `pnpm lint` and `pnpm format:check` |
-| Language | Identifiers and public API in English; code comments in Spanish (accent-free in existing sources); README/docs in Spanish with accents; test names in English, as the current suite does |
+| Item             | How it works here                                                                                                                                                                                                                          |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Layout           | `engines/warranty/packages/*` — one publishable artifact per package; `core` has domain + application, `postgres` implements its ports                                                                                                     |
+| Modules          | `policies`, `assignments`, `grants`, `claims`, `resolutions`, `executions`, `coverage`, `evidence`; `shared` only for domain-neutral semantics (opaque ids, exact quantities, dates, company scope, pagination, idempotency, outbox/inbox) |
+| Concept folder   | `<concept>/<concept>.ts`, `rules.ts`, `errors.ts`, `dto.ts`, `value-objects/*`, `index.ts`                                                                                                                                                 |
+| Exact quantities | `Decimal` from `@pazos-dev/money` is the only shared kernel allowed for exact quantities, terms and coverage balances; never `number` for exact quantities or floats                                                                       |
+| Mutation         | Entities are immutable: `readonly` fields, assigned once in the constructor, `Object.freeze(this)`                                                                                                                                         |
+| Validation       | `Rules` static classes own predicates and normalisation; they throw the concept error                                                                                                                                                      |
+| Errors           | One error class per concept with named constructors, extending `DomainError` / `ApplicationError`                                                                                                                                          |
+| Exports          | Named exports only; one `index.ts` barrel per source folder; relative imports end in `.js`                                                                                                                                                 |
+| Tests            | `packages/*/tests/**/*.test.mjs`, Node test runner, import from `dist/index.js`                                                                                                                                                            |
+| Commands         | `pnpm typecheck`, `pnpm build`, `pnpm test`, `pnpm check` (all three); root gates `pnpm lint` and `pnpm format:check`                                                                                                                      |
+| Language         | Identifiers and public API in English; code comments in Spanish (accent-free in existing sources); README/docs in Spanish with accents; test names in English, as the current suite does                                                   |
 
 ## References
 
