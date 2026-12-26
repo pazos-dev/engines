@@ -37,9 +37,12 @@ implementada** y se documenta como límite explícito; ver T10.10–T10.16 en
   idempotencia con replay exacto/conflicto tipado.
 - **Activación y vigencia (DW3)**: fechas desconocidas/null quedan `pending` sin inventar `now()`; inicio
   diferido, correcciones auditadas, anulación append-only, intervalo UTC `[startsAt, endsAt)` con clamp de
-  mes bisiesto; activaciones parciales por factura derivan cobertura efectiva `pending`/`available` por
-  slice y fecha (factura de 4 sobre 10 → `pending: 6`, `available: 4`; segunda factura de 6 → `pending: 0`,
-  `available: 10`).
+  mes bisiesto; activaciones parciales por factura derivan cobertura efectiva `pending`/`available` y estado
+  por bloque individual `[fechaFactura, finSegunTermino]` (factura de 4 el 5-abr sobre 10 → `pending: 6`,
+  `available: 4`; factura de 6 el 6-abr → `pending: 0`, `available: 10`; al vencer el 5-may el primer
+  bloque deja 6 disponibles y el 6-may vence el segundo, `available: 0`). Cada `warranty.grant-activated`
+  publica el `endsAt` de su propio slice; una garantía anulada rechaza nuevos slices con
+  `GrantCancelledError` sin emitir eventos, conservando el replay de hechos ya procesados.
 - **Integración Billing por host (DW10)**: decoder puro v1 del tópico
   `billing.warranty-grant-requested` sin importar Billing; entregas/recepción crean `issued`/`received`;
   devoluciones no crean garantía; falta de sellable/snapshot/fecha queda pendiente con error tipado; inbox
@@ -65,11 +68,11 @@ Comandos ejecutados sobre la rama, previo al commit documental final:
 
 | Gate | Resultado observado |
 | --- | --- |
-| `pnpm --filter @pazos-dev/warranty-core run build/typecheck/test` | exit 0 · **94/94** tests |
-| `pnpm --filter @pazos-dev/warranty-postgres run build/typecheck/test` | exit 0 · **56/56** tests reales PostgreSQL (48 previos + 8 E2E con subtests) |
+| `pnpm --filter @pazos-dev/warranty-core run build/typecheck/test` | exit 0 · **95/95** tests |
+| `pnpm --filter @pazos-dev/warranty-postgres run build/typecheck/test` | exit 0 · **57/57** tests reales PostgreSQL (incluye 8 E2E con subtests) |
 | `pnpm exec oxlint engines/warranty` | exit 0 (solo avisos advisory de `max-lines` preexistentes) |
 | `pnpm format:check` | exit 0 |
-| `pnpm check` raíz | exit 0 en intento 2 con `workspace-concurrency=1` (intento 1 falló por flake ajeno de `identity` bajo carga; core 94/94 y postgres 56/56 verdes) |
+| `pnpm check` raíz | exit 0 con `workspace-concurrency=1` (core 95/95 y postgres 57/57 verdes; reintentos por flakes ajenos de `identity` bajo carga) |
 
 El E2E de readiness vive en
 [`packages/postgres/tests/e2e-grant-readiness.test.mjs`](../packages/postgres/tests/e2e-grant-readiness.test.mjs)
@@ -81,9 +84,11 @@ RLS/sin contexto/coordinador, outbox de grant (claim/lease/ack y anulación) y b
 
 ## Baseline de benchmark
 
-Paquete reproducible en [`bench/`](../bench/README.md), sin dependencias nuevas y con
-`bench/results/2026-12-25-b46e6d0.md` (full, dataset 10k, concurrencias 1/8/16/32, 3 repeticiones) y
-`bench/results/2026-12-25-b46e6d0-100k.md` (query-only 100k, 1 repetición). Comando observado:
+Paquete reproducible en [`bench/`](../bench/README.md), sin dependencias nuevas y con reportes
+regenerados el 2026-12-26 sobre este worktree (commit base `c911357` con fixes sin commit):
+`bench/results/2026-12-25-b46e6d0.md` (full, dataset 10k, concurrencias 1/8/16/32, 3 repeticiones,
+320 muestras/caso en queries y >=128 en el resto) y `bench/results/2026-12-25-b46e6d0-100k.md`
+(query-only 100k, 1 repetición, 320 muestras/caso). Comando observado:
 
 ```bash
 node engines/warranty/bench/src/main.mjs --profile=full
@@ -94,19 +99,21 @@ node engines/warranty/bench/src/main.mjs --profile=full --scenarios=pg-queries \
 Entorno observado: host 8 vCPU / 11.2 GB RAM, Node v26.13.0, PostgreSQL 18.6, semilla PRNG 42,
 `fsync=off`, `synchronous_commit=off`, `full_page_writes=off` en clúster descartable local. **Durabilidad
 efectiva: no durable (experimental)**; las cifras no representan presupuestos de producción. El reporte
-detalla CPU/RAM, versión de PostgreSQL, commit base `b46e6d0` con cambios sin commit del worktree,
-método, calentamiento separado, memorias RSS/heap/maxRSS y contención de locks muestreada.
+detalla CPU/RAM, versión de PostgreSQL, commit base `c911357` con cambios sin commit del worktree,
+método, calentamiento separado, memorias RSS/heap/maxRSS, contención de locks muestreada y **concurrencia
+efectiva/workers** verificada por caso (el runner falla como invariante si no alcanza la concurrencia
+solicitada). `full` tardó ~3m02s y `100k query-only` ~1m13s.
 
-Resumen de medianas observadas (dataset 10k, concurrencias 1/8/16/32):
+Resumen de medianas observadas (dataset 10k, concurrencias efectivas 1/8/16/32, 3 repeticiones):
 
-| Escenario | ops/s mediana [rango] | p50 ms | p95 ms | p99 ms | errores inesperados |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| `pg-register-grants` (billing/manual/import + outbox) | 283.3 [208.6–317.7] | 27.680 | 146.804 | 186.342 | 0 |
-| `pg-activate-grants` (slices 4+6/10 + evento) | 60.5 [55.5–64.4] | 104.754 | 585.583 | 627.218 | 0 |
-| `pg-queries` (coverage/listados sobre 10k) | 343.9 [316.1–406.8] | 10.170 | 26.478 | 31.286 | 0 |
-| `pg-inbox-consume` (consume/replay/conflicto esperado) | 347.7 [237.7–347.8] | 16.557 | 139.086 | 185.855 | 0 (192 conflictos esperados/rep) |
-| `pg-outbox-protocol` (claim/lease/ack/requeue) | 95.8 [91.4–101.2] | 41.456 | 153.962 | 208.936 | 0 |
-| `pg-queries` (100k query-only, 1 rep) | 109.3 | 16.555 | 122.114 | 142.472 | 0 |
+| Escenario | muestras/caso | ops/s mediana [rango] | p50 ms | p95 ms | p99 ms | errores inesperados |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `pg-register-grants` (billing/manual/import + outbox) | >=128 | 334.9 [282.7–341.2] | 21.061 | 68.632 | 94.794 | 0 |
+| `pg-activate-grants` (slices 4+6/10 + evento) | >=128 | 85.5 [76.7–87.8] | 73.489 | 383.959 | 481.316 | 0 |
+| `pg-queries` (coverage/listados sobre 10k) | 320 | 495.2 [154.2–530.3] | 13.733 | 58.169 | 86.800 | 0 |
+| `pg-inbox-consume` (consume/replay/conflicto esperado) | >=128 | 272.4 [220.2–311.2] | 21.181 | 122.978 | 164.775 | 0 (512 conflictos esperados/rep) |
+| `pg-outbox-protocol` (claim/lease/ack/requeue) | 129–160 | 229.0 [226.0–233.6] | 26.761 | 99.538 | 122.477 | 0 |
+| `pg-queries` (100k query-only, 1 rep) | 320 | 118.5 | 29.427 | 317.291 | 446.251 | 0 |
 
 Contención de locks: 0 muestras con espera y 0 locks no concedidos en todas las corridas. Dataset 1M:
 **no ejecutado / Sin verificar** (limitación de recursos/tiempo del host; queda reportado en el Markdown).

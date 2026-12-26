@@ -264,10 +264,11 @@ T10.9 verifica el readiness de Fase 3 y agrega documentación parcial y baseline
   `WARRANTY_BENCH_DATABASE_URL` con base temporal `warranty_bench_<hex>`, rol de aplicación
   `NOBYPASSRLS` y migraciones `0001`–`0009`. Escenarios: alta de grants, activación/invoice slices
   4+6/10, queries de cobertura/listados, inbox consume/replay/conflicto y protocolo de outbox. Resultados
-  observados en `bench/results/2026-12-25-b46e6d0.md` (full 10k, concurrencias 1/8/16/32, 3 reps) y
-  `bench/results/2026-12-25-b46e6d0-100k.md` (query-only 100k), con clúster descartable no durable
-  (`fsync=off`, `synchronous_commit=off`, `full_page_writes=off`, experimental) y dataset 1M sin
-  verificar; no se fijan SLO ni presupuestos de producción.
+  observados y regenerados en `bench/results/2026-12-25-b46e6d0.md` (full 10k, concurrencias
+  efectivas verificadas 1/8/16/32, 3 reps, 320 muestras en queries y >=128 en el resto) y
+  `bench/results/2026-12-25-b46e6d0-100k.md` (query-only 100k, 320 muestras), con clúster descartable
+  no durable (`fsync=off`, `synchronous_commit=off`, `full_page_writes=off`, experimental) y dataset
+  1M sin verificar; no se fijan SLO ni presupuestos de producción.
 
 Deuda técnica registrada para T10.15: `getApplicablePolicies` aún resuelve políticas por N+1,
 `listPolicies` no pagina por cursor y los listados de grants/cobertura no tienen aún paginación
