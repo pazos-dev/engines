@@ -98,6 +98,8 @@ export class ClaimCommands {
           documentId: item.documentId,
           kind: item.kind,
           description: item.description ?? null,
+          addedAt: item.addedAt.toISOString(),
+          actorId: item.actorId,
         }))
         .toSorted((left, right) => compareText(left.documentId, right.documentId)),
       externalAuthorization: authorization?.toJSON() ?? null,

@@ -768,3 +768,28 @@ test("claim commands rollback releases idempotency keys and validation errors", 
     (error) => error instanceof ClaimError && error.name === "InvalidClaimActorIdError",
   );
 });
+
+test("openClaim idempotency covers evidence audit metadata and later grant cancellation", async () => {
+  const ctx = setup();
+  const grant = await createActiveGrant(ctx, { id: "grant-audit", policyId: "policy-audit" });
+  const base = openInput(grant.id, { id: "claim-audit", idempotencyKey: "audit-key" });
+  const first = await ctx.claims.openClaim(base);
+  assert.equal(first.evidence[0].addedAt, "2026-03-09T10:00:00.000Z");
+
+  await assert.rejects(
+    () =>
+      ctx.claims.openClaim({
+        ...base,
+        evidence: [evidenceInput({ addedAt: "2026-03-09T11:00:00.000Z" })],
+      }),
+    (error) => error instanceof IdempotencyError && error.code === "IDEMPOTENCY_KEY_CONFLICT",
+  );
+  await assert.rejects(
+    () =>
+      ctx.claims.openClaim({
+        ...base,
+        evidence: [evidenceInput({ actorId: "other-actor" })],
+      }),
+    (error) => error instanceof IdempotencyError && error.code === "IDEMPOTENCY_KEY_CONFLICT",
+  );
+});
