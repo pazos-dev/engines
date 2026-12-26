@@ -72,7 +72,7 @@ Comandos ejecutados sobre la rama, previo al commit documental final:
 | `pnpm --filter @pazos-dev/warranty-postgres run build/typecheck/test` | exit 0 · **57/57** tests reales PostgreSQL (incluye 8 E2E con subtests) |
 | `pnpm exec oxlint engines/warranty` | exit 0 (solo avisos advisory de `max-lines` preexistentes) |
 | `pnpm format:check` | exit 0 |
-| `pnpm check` raíz | exit 0 con `workspace-concurrency=1` (core 96/96 y postgres 57/57 verdes; reintentos por flakes ajenos de `identity` bajo carga) |
+| `pnpm check` raíz | exit 0 en intento 3 con `workspace-concurrency=1` (intentos 1–2 con flakes ajenos de billing-postgres/catalog; core 96/96 y postgres 57/57 verdes) |
 
 El E2E de readiness vive en
 [`packages/postgres/tests/e2e-grant-readiness.test.mjs`](../packages/postgres/tests/e2e-grant-readiness.test.mjs)
