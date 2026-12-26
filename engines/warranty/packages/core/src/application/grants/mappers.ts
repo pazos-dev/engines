@@ -115,7 +115,7 @@ export function grantCoverageToDto(
 ): GrantCoverageDto {
   const state = resolveCoverageState(grant, lifecycle, at, slices);
   const atMs = at.getTime();
-  const balance = effectiveBalance(grant, slices, atMs);
+  const balance = effectiveBalance(grant, lifecycle, slices, atMs);
   const activations = lifecycle.activations
     .filter((fact) => fact.recordedAt.getTime() <= atMs)
     .toSorted((left, right) => compareFacts(left.recordedAt, left.id, right.recordedAt, right.id))
@@ -234,6 +234,7 @@ export function resolveCoverageState(
 
 function effectiveBalance(
   grant: WarrantyGrant,
+  lifecycle: GrantLifecycle,
   slices: readonly GrantInvoiceSliceFact[],
   atMs: number,
 ): { readonly granted: string; readonly pending: string; readonly available: string } {
@@ -245,11 +246,18 @@ function effectiveBalance(
   const zero = Decimal.fromDecimal("0");
   const known = slices.filter((slice) => slice.recordedAt.getTime() <= atMs);
   const term = grant.snapshot.term;
+  const correction = latestEffectiveCorrection(lifecycle, atMs);
+  const correctedActive =
+    correction === undefined
+      ? undefined
+      : atMs >= correction.newStartsAt.getTime() && atMs < correction.newEndsAt.getTime();
   if (grant.subject.kind === "unit") {
     const invoiced = known.filter(
       (slice) => slice.unitId !== undefined && slice.occurredAt.getTime() <= atMs,
     );
-    const active = invoiced.some((slice) => atMs < term.endsAt(slice.occurredAt).getTime());
+    const active =
+      invoiced.length > 0 &&
+      (correctedActive ?? invoiced.some((slice) => atMs < term.endsAt(slice.occurredAt).getTime()));
     const invoicedDecimal = invoiced.length > 0 ? grantedDecimal : zero;
     const activeDecimal = active ? grantedDecimal : zero;
     return {
@@ -265,7 +273,8 @@ function effectiveBalance(
     const amount =
       slice.quantity === undefined ? zero : Decimal.fromDecimal(slice.quantity.toDecimal());
     invoicedDecimal = invoicedDecimal.add(amount);
-    if (atMs < term.endsAt(slice.occurredAt).getTime()) {
+    const active = correctedActive ?? atMs < term.endsAt(slice.occurredAt).getTime();
+    if (active) {
       activeDecimal = activeDecimal.add(amount);
     }
   }
@@ -274,6 +283,20 @@ function effectiveBalance(
     pending: grantedDecimal.subtract(invoicedDecimal).toDecimal(),
     available: activeDecimal.toDecimal(),
   };
+}
+
+function latestEffectiveCorrection(
+  lifecycle: GrantLifecycle,
+  atMs: number,
+): GrantLifecycle["dateCorrections"][number] | undefined {
+  let latest: GrantLifecycle["dateCorrections"][number] | undefined;
+  for (const correction of lifecycle.dateCorrections) {
+    if (correction.recordedAt.getTime() > atMs) continue;
+    if (latest === undefined || correction.recordedAt.getTime() >= latest.recordedAt.getTime()) {
+      latest = correction;
+    }
+  }
+  return latest;
 }
 
 function activationToDto(fact: GrantLifecycle["activations"][number]): GrantActivationDto {

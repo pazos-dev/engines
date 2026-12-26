@@ -597,3 +597,47 @@ test("invoice fact contract rejects new slices on cancelled or annulled grants w
     0,
   );
 });
+
+test("invoice fact coverage honors effective date correction beyond original slice term", async () => {
+  const ctx = setup();
+  const { snapshot } = await createPolicySnapshot(ctx, { startsOn: "invoice" }, "quantity");
+  await ctx.grantCommands.registerGrant(
+    deliveryInput(snapshot, {
+      id: "grant-corrected-invoice",
+      subject: quantitySubject({ quantity: "10" }),
+      factId: "delivery-corrected",
+    }),
+  );
+  const first = await ctx.grantCommands.activateFromInvoiceFact({
+    grantId: "grant-corrected-invoice",
+    factId: "invoice-corrected-1",
+    sourceDocumentId: "sale-corrected",
+    sourceLineId: "line-1",
+    occurredAt: "2026-04-05T12:00:00.000Z",
+    slice: { kind: "quantity", sellableId: "sellable-1", quantity: "4" },
+    idempotencyKey: "warranty:invoice:corrected-1",
+    recordedAt: "2026-04-05T12:01:00.000Z",
+  });
+  assert.equal(first.balance.available, "4");
+  await ctx.grantCommands.correctGrantDates({
+    grantId: "grant-corrected-invoice",
+    startsAt: "2026-05-01T00:00:00.000Z",
+    actorId: "actor-correction",
+    reason: "fecha corregida",
+    idempotencyKey: "correct-corrected-invoice",
+    recordedAt: "2026-04-10T12:00:00.000Z",
+  });
+  const corrected = await ctx.grantQueries.getCoverage({
+    grantId: "grant-corrected-invoice",
+    at: "2026-05-15T00:00:00.000Z",
+  });
+  assert.equal(corrected.status, "active");
+  assert.deepEqual(corrected.balance, {
+    granted: "10",
+    pending: "6",
+    reserved: "0",
+    transferred: "0",
+    terminated: "0",
+    available: "4",
+  });
+});
