@@ -21,12 +21,25 @@ import {
 } from "./claim-rows.js";
 
 const CLAIM_COLUMNS =
-  "id, grant_id, counterparty_id, quantity, description, status, actor_id, opened_at, " +
-  "closed_at, version, related_claim_id, authorization_reference, authorization_reason, " +
-  "authorization_evidence_document_id";
-const TRANSITION_COLUMNS =
-  "claim_id, version, previous_status, new_status, recorded_at, actor_id, reason, " +
-  "authorization_reference, authorization_reason, authorization_evidence_document_id";
+  "c.id, c.grant_id, c.counterparty_id, c.quantity, c.description, c.status, c.actor_id, " +
+  "c.opened_at, c.closed_at, c.version, c.related_claim_id, c.authorization_reference, " +
+  "c.authorization_reason, c.authorization_evidence_document_id";
+const CLAIM_AGGREGATES =
+  "coalesce((select jsonb_agg(jsonb_build_object(" +
+  "'claim_id', t.claim_id, 'version', t.version, 'previous_status', t.previous_status, " +
+  "'new_status', t.new_status, 'recorded_at', to_char(t.recorded_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'), 'actor_id', t.actor_id, " +
+  "'reason', t.reason, 'authorization_reference', t.authorization_reference, " +
+  "'authorization_reason', t.authorization_reason, " +
+  "'authorization_evidence_document_id', t.authorization_evidence_document_id) " +
+  "order by t.version) from warranty.claim_transitions t where t.claim_id = c.id), '[]'::jsonb) " +
+  "as transitions_json, " +
+  "coalesce((select jsonb_agg(jsonb_build_object(" +
+  "'claim_id', e.claim_id, 'document_id', e.document_id, 'kind', e.kind, " +
+  "'description', e.description, 'added_at', to_char(e.added_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'), 'actor_id', e.actor_id, " +
+  "'removed_at', case when e.removed_at is null then null else to_char(e.removed_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') end, 'removed_actor_id', e.removed_actor_id, " +
+  "'removal_reason', e.removal_reason) order by e.document_id collate \"C\") " +
+  "from warranty.claim_evidence e where e.claim_id = c.id and e.removed_at is null), '[]'::jsonb) " +
+  "as evidence_json";
 const EVIDENCE_COLUMNS =
   "claim_id, document_id, kind, description, added_at, actor_id, removed_at, removed_actor_id, " +
   "removal_reason";
@@ -100,12 +113,8 @@ export function createWarrantyClaimRepository(
     async list(criteria = {}) {
       return session.withCompany(async (client) => {
         const result = await listClaimRows(client, criteria);
-        if (result.length === 0) return [];
-        const ids = result.map((row) => row.id);
-        const transitions = await loadTransitions(client, ids);
-        const evidence = await loadActiveEvidence(client, ids);
         return result.map((row) =>
-          claimFromRow(row, transitions.get(row.id) ?? [], evidence.get(row.id) ?? []),
+          claimFromRow(row, row.transitions_json ?? [], row.evidence_json ?? []),
         );
       });
     },
@@ -123,22 +132,30 @@ export function createWarrantyClaimRepository(
   };
 }
 
+interface AggregatedClaimRow extends ClaimRow {
+  readonly transitions_json: readonly ClaimTransitionRow[] | null;
+  readonly evidence_json: readonly ClaimEvidenceRow[] | null;
+}
+
 async function findClaimByIdWithClient(
   client: PoolClient,
   id: ClaimId,
 ): Promise<WarrantyClaim | null> {
-  const result = await client.query<ClaimRow>(
-    `select ${CLAIM_COLUMNS} from warranty.claims where id = $1 for share`,
+  const result = await client.query<AggregatedClaimRow>(
+    `select ${CLAIM_COLUMNS}, ${CLAIM_AGGREGATES}
+       from warranty.claims c
+      where c.id = $1`,
     [id.value],
   );
   const row = result.rows[0];
   if (row === undefined) return null;
-  const transitions = await loadTransitions(client, [row.id]);
-  const evidence = await loadActiveEvidence(client, [row.id]);
-  return claimFromRow(row, transitions.get(row.id) ?? [], evidence.get(row.id) ?? []);
+  return claimFromRow(row, row.transitions_json ?? [], row.evidence_json ?? []);
 }
 
-async function listClaimRows(client: PoolClient, criteria: ClaimListCriteria): Promise<ClaimRow[]> {
+async function listClaimRows(
+  client: PoolClient,
+  criteria: ClaimListCriteria,
+): Promise<AggregatedClaimRow[]> {
   const conditions: string[] = [];
   const values: unknown[] = [];
   const add = (sql: string, value: unknown): void => {
@@ -169,58 +186,13 @@ async function listClaimRows(client: PoolClient, criteria: ClaimListCriteria): P
     values.push(criteria.offset);
     pagination += ` offset $${values.length}`;
   }
-  const result = await client.query<ClaimRow>(
-    `select ${CLAIM_COLUMNS} from warranty.claims${where}
-      order by opened_at asc, id collate "C" asc${pagination}
-      for share`,
+  const result = await client.query<AggregatedClaimRow>(
+    `select ${CLAIM_COLUMNS}, ${CLAIM_AGGREGATES}
+       from warranty.claims c${where}
+      order by c.opened_at asc, c.id collate "C" asc${pagination}`,
     values,
   );
   return result.rows;
-}
-
-async function loadTransitions(
-  client: PoolClient,
-  claimIds: readonly string[],
-): Promise<Map<string, ClaimTransitionRow[]>> {
-  const grouped = new Map<string, ClaimTransitionRow[]>();
-  if (claimIds.length === 0) return grouped;
-  const result = await client.query<ClaimTransitionRow>(
-    `select ${TRANSITION_COLUMNS} from warranty.claim_transitions
-      where claim_id = any($1::text[])
-      order by claim_id collate "C" asc, version asc`,
-    [claimIds],
-  );
-  for (const row of result.rows) {
-    appendRow(grouped, row.claim_id, row);
-  }
-  return grouped;
-}
-
-async function loadActiveEvidence(
-  client: PoolClient,
-  claimIds: readonly string[],
-): Promise<Map<string, ClaimEvidenceRow[]>> {
-  const grouped = new Map<string, ClaimEvidenceRow[]>();
-  if (claimIds.length === 0) return grouped;
-  const result = await client.query<ClaimEvidenceRow>(
-    `select ${EVIDENCE_COLUMNS} from warranty.claim_evidence
-      where claim_id = any($1::text[]) and removed_at is null
-      order by claim_id collate "C" asc, document_id collate "C" asc`,
-    [claimIds],
-  );
-  for (const row of result.rows) {
-    appendRow(grouped, row.claim_id, row);
-  }
-  return grouped;
-}
-
-function appendRow<T>(grouped: Map<string, T[]>, key: string, row: T): void {
-  const existing = grouped.get(key);
-  if (existing === undefined) {
-    grouped.set(key, [row]);
-  } else {
-    existing.push(row);
-  }
 }
 
 function claimInsertValues(companyId: string, claim: WarrantyClaim): unknown[] {
