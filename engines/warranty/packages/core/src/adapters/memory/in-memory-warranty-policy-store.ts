@@ -12,6 +12,7 @@ import type {
   WarrantyPolicySnapshotRepository,
   WarrantyPolicyStore,
 } from "../../application/policies/ports.js";
+import type { ClaimRepository } from "../../application/claims/ports.js";
 import type {
   GrantLifecycleRepository,
   WarrantyGrantRepository,
@@ -24,6 +25,7 @@ import type {
 import type { IdempotencyStore, OutboxStore } from "../../application/shared/index.js";
 import { cloneState, emptyState } from "./memory-state.js";
 import type { MemoryState } from "./memory-state.js";
+import { createMemoryClaimRepository } from "./in-memory-claim-repository.js";
 import { createMemoryGrantLifecycleRepository } from "./in-memory-grant-lifecycle-repository.js";
 import { createMemoryGrantRepository } from "./in-memory-grant-repository.js";
 import { createMemoryIdempotencyStore } from "./in-memory-idempotency-store.js";
@@ -42,6 +44,7 @@ export class InMemoryWarrantyPolicyStore
   readonly assignments: AssignmentRepository;
   readonly snapshots: WarrantyPolicySnapshotRepository;
   readonly grants: WarrantyGrantRepository;
+  readonly claims: ClaimRepository;
   readonly lifecycle: GrantLifecycleRepository;
   readonly idempotency: IdempotencyStore;
   readonly inbox: WarrantyInboxMessageStore;
@@ -61,6 +64,7 @@ export class InMemoryWarrantyPolicyStore
     this.assignments = createAssignmentRepository(current);
     this.snapshots = createSnapshotRepository(current);
     this.grants = createMemoryGrantRepository(current);
+    this.claims = createMemoryClaimRepository(current);
     this.lifecycle = createMemoryGrantLifecycleRepository(current);
     this.idempotency = createMemoryIdempotencyStore(current);
     this.inbox = createMemoryInboxMessageStore(current);

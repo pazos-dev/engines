@@ -1,3 +1,4 @@
+import type { ClaimEvidenceHistoryEntry } from "../../application/claims/ports.js";
 import type { GrantInvoiceSliceFact } from "../../application/grants/ports.js";
 import type { OutboxPayload } from "../../application/shared/index.js";
 import type {
@@ -5,6 +6,7 @@ import type {
   GrantActivationFact,
   GrantCancellation,
   GrantDateCorrection,
+  WarrantyClaim,
   WarrantyGrant,
   WarrantyPolicy,
   WarrantyPolicyAssignment,
@@ -63,6 +65,8 @@ export interface MemoryState {
   readonly assignments: Map<string, WarrantyPolicyAssignment>;
   readonly snapshots: Map<string, Map<string, WarrantyPolicySnapshot>>;
   readonly grants: Map<string, WarrantyGrant>;
+  readonly claims: Map<string, WarrantyClaim>;
+  readonly claimEvidenceHistory: Map<string, ClaimEvidenceHistoryEntry>;
   readonly grantFingerprints: Map<string, string>;
   readonly grantEvidenceHistory: Map<string, GrantEvidenceHistoryEntry>;
   readonly grantActivations: Map<string, readonly GrantActivationFact[]>;
@@ -81,6 +85,8 @@ export function emptyState(): MemoryState {
     assignments: new Map(),
     snapshots: new Map(),
     grants: new Map(),
+    claims: new Map(),
+    claimEvidenceHistory: new Map(),
     grantFingerprints: new Map(),
     grantEvidenceHistory: new Map(),
     grantActivations: new Map(),
@@ -98,6 +104,10 @@ export function cloneState(state: MemoryState): MemoryState {
   const snapshots = new Map<string, Map<string, WarrantyPolicySnapshot>>();
   for (const [policyId, entries] of state.snapshots) {
     snapshots.set(policyId, new Map(entries));
+  }
+  const claimEvidenceHistory = new Map<string, ClaimEvidenceHistoryEntry>();
+  for (const [key, entry] of state.claimEvidenceHistory) {
+    claimEvidenceHistory.set(key, cloneClaimEvidenceHistoryEntry(entry));
   }
   const grantActivations = new Map<string, readonly GrantActivationFact[]>();
   for (const [grantId, activations] of state.grantActivations) {
@@ -124,6 +134,8 @@ export function cloneState(state: MemoryState): MemoryState {
     assignments: new Map(state.assignments),
     snapshots,
     grants: new Map(state.grants),
+    claims: new Map(state.claims),
+    claimEvidenceHistory,
     grantFingerprints: new Map(state.grantFingerprints),
     grantEvidenceHistory: new Map(state.grantEvidenceHistory),
     grantActivations,
@@ -156,8 +168,33 @@ function cloneOutboxDelivery(delivery: MemoryOutboxDelivery): MemoryOutboxDelive
   };
 }
 
+function cloneClaimEvidenceHistoryEntry(
+  entry: ClaimEvidenceHistoryEntry,
+): ClaimEvidenceHistoryEntry {
+  return {
+    evidence: entry.evidence,
+    ...(entry.removedAt !== undefined ? { removedAt: new Date(entry.removedAt.getTime()) } : {}),
+    ...(entry.removedActorId !== undefined ? { removedActorId: entry.removedActorId } : {}),
+    ...(entry.removalReason !== undefined ? { removalReason: entry.removalReason } : {}),
+  };
+}
+
 export function evidenceHistoryKey(grantId: string, documentId: string): string {
   return JSON.stringify([grantId, documentId]);
+}
+
+export function claimEvidenceHistoryKey(claimId: string, documentId: string): string {
+  return JSON.stringify([claimId, documentId]);
+}
+
+export function claimIdFromEvidenceHistoryKey(key: string): string | null {
+  try {
+    const parsed: unknown = JSON.parse(key);
+    if (!Array.isArray(parsed) || typeof parsed[0] !== "string") return null;
+    return parsed[0];
+  } catch {
+    return null;
+  }
 }
 
 export function idempotencyRecordKey(scope: string, operation: string, key: string): string {

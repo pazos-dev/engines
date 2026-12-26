@@ -1,13 +1,14 @@
 # @pazos-dev/warranty-core
 
 Núcleo embebible del motor de garantías Warranty: dominio puro y aplicación CQRS, sin framework, I/O,
-reloj ni base de datos. En T10.7 contiene los fundamentos de dominio, las políticas versionadas y sus
-asignaciones con snapshots congelados, las garantías otorgadas/recibidas con evidencia e idempotencia
-local, su ciclo de vida con activación diferida, vigencia derivada, correcciones auditadas,
-anulación y consultas de cobertura, el consumo de hechos de Billing con decoder v1, inbox,
-contratos de factura/activación y outbox transaccional con eventos versionados de garantías, más un
-adaptador funcional en memoria; todavía no hay reclamos, resoluciones, ejecuciones, transferencias
-ni persistencia PostgreSQL en este paquete.
+reloj ni base de datos. En T10.10 contiene los fundamentos de dominio, las políticas versionadas y
+sus asignaciones con snapshots congelados, las garantías otorgadas/recibidas con evidencia e
+idempotencia local, su ciclo de vida con activación diferida, vigencia derivada, correcciones
+auditadas, anulación y consultas de cobertura, el consumo de hechos de Billing con decoder v1,
+inbox, contratos de factura/activación, outbox transaccional con eventos versionados de garantías y
+los reclamos con sus transiciones, evidencia auditada y autorización externa, más un adaptador
+funcional en memoria; todavía no hay resoluciones, ejecuciones, transferencias ni persistencia
+PostgreSQL en este paquete.
 
 - Dependencia autorizada: `@pazos-dev/money` para cantidades exactas (`Decimal`).
 - Errores base `DomainError` y `ApplicationError`, más un error por concepto con constructores
@@ -91,14 +92,35 @@ ni persistencia PostgreSQL en este paquete.
   `payloadVersion: 1`, payload mínimo sin agregado/snapshot y claves idempotentes por hecho; solo se
   encolan cuando el alta, activación con fecha concreta o anulación se crea en la misma unidad de
   trabajo, nunca en replay ni para activaciones pendientes.
+- Reclamos (T10.10): `WarrantyClaim` inmutable con `ClaimId`, `GrantId`, `CounterpartyId`,
+  `Quantity` exacta (unidad exactamente uno), descripción, evidencia `EvidenceReference`, estado
+  persistido de siete valores (`open`, `inReview`, `approved`, `inExecution`, `resolved`,
+  `rejected`, `cancelled`), actor, `openedAt`/`closedAt`, versión optimista, `relatedClaimId`
+  opcional, autorización externa opaca `{reference, reason, evidenceDocumentId}` para aperturas
+  tardías y historial append-only `ClaimTransition` con `externalAuthorization` opcional. La tabla
+  completa de transiciones vive en `ClaimRules`/`CLAIM_TRANSITIONS`: `resolved`/`rejected`/
+  `cancelled` son terminales sin reapertura ni cambios, `closedAt` solo existe en terminales,
+  `approved -> resolved` exige confirmación explícita de ejecución inmediata y `inExecution ->
+  cancelled` exige prueba de que nada irreversible ocurrió y se liberó lo pendiente (si no,
+  compensación auditada). `ClaimCommands` (`openClaim`, `startClaimReview`, `approveClaim`,
+  `rejectClaim`, `cancelClaim`, `addClaimEvidence`, `removeClaimEvidence`) valida la garantía y su
+  cobertura efectiva en `openedAt` con `resolveCoverageState`/hechos/slices, permite apertura
+  tardía solo con autorización y evidencia presente, mantiene válidas las transiciones posteriores
+  al vencimiento, exige `expectedVersion` con conflicto tipado `ClaimVersionConflictError` y claves
+  idempotentes con replay/conflicto/rollback; no crea reservas ni ejecuciones (T10.11/T10.12) ni
+  eventos de outbox de reclamos (T10.14). `ClaimQueries` (`getClaim`, `listClaims` con filtros
+  grantId/status/counterpartyId/openedAt/relatedClaimId y orden estable openedAt+id con límite/offset,
+  `getClaimHistory` combinando transiciones y altas/bajas de evidencia ordenadas) devuelven DTOs
+  planos sin `companyId`.
 - Adaptador en memoria: `InMemoryWarrantyPolicyStore`, fijado a un `CompanyScope`, con transacción
   por copia, transacciones anidadas, rollback ante error, idempotencia local y aislamiento por
   empresa; también implementa `WarrantyGrantStore` para grants y evidencia y expone `inbox` y
   `outbox` con paridad transaccional.
 
 La superficie pública completa se agrega por task según
-[`odd/tasks/warranty.md`](../../odd/tasks/warranty.md); el outbox publishing llega en T10.8, y los
-reclamos, resoluciones, ejecuciones y transferencias en T10.10–T10.14.
+[`odd/tasks/warranty.md`](../../odd/tasks/warranty.md); las resoluciones, ejecuciones y
+transferencias llegan en T10.11–T10.14. La paginación por cursor de `listClaims` y los read models
+sin N+1 quedan como deuda registrada para T10.15.
 
 ## Tests
 

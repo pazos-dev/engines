@@ -1,4 +1,5 @@
 export * from "./assignments/index.js";
+export * from "./claims/index.js";
 export * from "./grants/index.js";
 export * from "./inbox/index.js";
 export * from "./integration/index.js";
