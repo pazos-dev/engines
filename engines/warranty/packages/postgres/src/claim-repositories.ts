@@ -128,7 +128,7 @@ async function findClaimByIdWithClient(
   id: ClaimId,
 ): Promise<WarrantyClaim | null> {
   const result = await client.query<ClaimRow>(
-    `select ${CLAIM_COLUMNS} from warranty.claims where id = $1`,
+    `select ${CLAIM_COLUMNS} from warranty.claims where id = $1 for share`,
     [id.value],
   );
   const row = result.rows[0];
@@ -171,7 +171,8 @@ async function listClaimRows(client: PoolClient, criteria: ClaimListCriteria): P
   }
   const result = await client.query<ClaimRow>(
     `select ${CLAIM_COLUMNS} from warranty.claims${where}
-      order by opened_at asc, id collate "C" asc${pagination}`,
+      order by opened_at asc, id collate "C" asc${pagination}
+      for share`,
     values,
   );
   return result.rows;
