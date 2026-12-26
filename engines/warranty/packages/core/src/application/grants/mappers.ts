@@ -1,6 +1,7 @@
 import { Decimal } from "@pazos-dev/money";
 import { GrantRules } from "../../domain/index.js";
 import type {
+  DerivedGrantState,
   EvidenceReference,
   GrantLifecycle,
   WarrantyGrant,
@@ -112,9 +113,9 @@ export function grantCoverageToDto(
   at: Date,
   slices: readonly GrantInvoiceSliceFact[] = [],
 ): GrantCoverageDto {
-  const state = GrantRules.deriveState(grant, lifecycle, at);
+  const state = resolveCoverageState(grant, lifecycle, at, slices);
   const atMs = at.getTime();
-  const balance = effectiveBalance(grant, slices, atMs);
+  const balance = effectiveBalance(grant, lifecycle, slices, atMs);
   const activations = lifecycle.activations
     .filter((fact) => fact.recordedAt.getTime() <= atMs)
     .toSorted((left, right) => compareFacts(left.recordedAt, left.id, right.recordedAt, right.id))
@@ -160,8 +161,80 @@ export function grantCoverageToDto(
   };
 }
 
+/**
+ * Estado efectivo de cobertura: para garantias con `startsOn: invoice` y slices conocidos al
+ * instante consultado deriva fechas y estado de los bloques individuales de cada factura;
+ * cancelacion, anulacion historica, correcciones y el resto de los casos conservan la vigencia
+ * del ciclo de vida.
+ */
+export function resolveCoverageState(
+  grant: WarrantyGrant,
+  lifecycle: GrantLifecycle,
+  at: Date,
+  slices: readonly GrantInvoiceSliceFact[] = [],
+): DerivedGrantState {
+  const base = GrantRules.deriveState(grant, lifecycle, at);
+  if (grant.startsOn !== "invoice" || slices.length === 0) return base;
+  if (base.status === "cancelled" || grant.historicalState !== undefined) return base;
+  const atMs = at.getTime();
+  const hasEffectiveCorrection = lifecycle.dateCorrections.some(
+    (correction) => correction.recordedAt.getTime() <= atMs,
+  );
+  if (hasEffectiveCorrection) return base;
+  const known = slices.filter((slice) => slice.recordedAt.getTime() <= atMs);
+  if (known.length === 0) return base;
+
+  const term = grant.snapshot.term;
+  let earliestStart: Date | undefined;
+  let latestEnd: Date | undefined;
+  let nextStart: Date | undefined;
+  let active = false;
+  for (const slice of known) {
+    const occurredAt = slice.occurredAt;
+    const endsAt = term.endsAt(occurredAt);
+    if (earliestStart === undefined || occurredAt.getTime() < earliestStart.getTime()) {
+      earliestStart = occurredAt;
+    }
+    if (latestEnd === undefined || endsAt.getTime() > latestEnd.getTime()) {
+      latestEnd = endsAt;
+    }
+    if (occurredAt.getTime() <= atMs && atMs < endsAt.getTime()) {
+      active = true;
+    }
+    if (
+      occurredAt.getTime() > atMs &&
+      (nextStart === undefined || occurredAt.getTime() < nextStart.getTime())
+    ) {
+      nextStart = occurredAt;
+    }
+  }
+  if (earliestStart === undefined || latestEnd === undefined) return base;
+  if (atMs < earliestStart.getTime()) {
+    return {
+      status: "pending",
+      pendingReason: `starts at ${earliestStart.toISOString()}`,
+      startsAt: earliestStart,
+      endsAt: latestEnd,
+    };
+  }
+  if (active) {
+    return { status: "active", startsAt: earliestStart, endsAt: latestEnd };
+  }
+  if (atMs >= latestEnd.getTime()) {
+    return { status: "expired", startsAt: earliestStart, endsAt: latestEnd };
+  }
+  const pendingAt = nextStart ?? earliestStart;
+  return {
+    status: "pending",
+    pendingReason: `starts at ${pendingAt.toISOString()}`,
+    startsAt: earliestStart,
+    endsAt: latestEnd,
+  };
+}
+
 function effectiveBalance(
   grant: WarrantyGrant,
+  lifecycle: GrantLifecycle,
   slices: readonly GrantInvoiceSliceFact[],
   atMs: number,
 ): { readonly granted: string; readonly pending: string; readonly available: string } {
@@ -169,26 +242,61 @@ function effectiveBalance(
   if (grant.startsOn !== "invoice") {
     return { granted, pending: "0", available: granted };
   }
-  const eligible = slices.filter(
-    (slice) => slice.occurredAt.getTime() <= atMs && slice.recordedAt.getTime() <= atMs,
-  );
   const grantedDecimal = Decimal.fromDecimal(granted);
-  let activeDecimal: Decimal;
-  if (grant.subject.kind === "quantity") {
-    activeDecimal = eligible.reduce((total, slice) => {
-      if (slice.quantity === undefined) return total;
-      return total.add(Decimal.fromDecimal(slice.quantity.toDecimal()));
-    }, Decimal.fromDecimal("0"));
-  } else {
-    activeDecimal = eligible.some((slice) => slice.unitId !== undefined)
-      ? grantedDecimal
-      : Decimal.fromDecimal("0");
+  const zero = Decimal.fromDecimal("0");
+  const known = slices.filter((slice) => slice.recordedAt.getTime() <= atMs);
+  const term = grant.snapshot.term;
+  const correction = latestEffectiveCorrection(lifecycle, atMs);
+  const correctedActive =
+    correction === undefined
+      ? undefined
+      : atMs >= correction.newStartsAt.getTime() && atMs < correction.newEndsAt.getTime();
+  if (grant.subject.kind === "unit") {
+    const invoiced = known.filter(
+      (slice) => slice.unitId !== undefined && slice.occurredAt.getTime() <= atMs,
+    );
+    const active =
+      invoiced.length > 0 &&
+      (correctedActive ?? invoiced.some((slice) => atMs < term.endsAt(slice.occurredAt).getTime()));
+    const invoicedDecimal = invoiced.length > 0 ? grantedDecimal : zero;
+    const activeDecimal = active ? grantedDecimal : zero;
+    return {
+      granted,
+      pending: grantedDecimal.subtract(invoicedDecimal).toDecimal(),
+      available: activeDecimal.toDecimal(),
+    };
+  }
+  let invoicedDecimal = zero;
+  let activeDecimal = zero;
+  for (const slice of known) {
+    if (slice.occurredAt.getTime() > atMs) continue;
+    const amount =
+      slice.quantity === undefined ? zero : Decimal.fromDecimal(slice.quantity.toDecimal());
+    invoicedDecimal = invoicedDecimal.add(amount);
+    const active = correctedActive ?? atMs < term.endsAt(slice.occurredAt).getTime();
+    if (active) {
+      activeDecimal = activeDecimal.add(amount);
+    }
   }
   return {
     granted,
-    pending: grantedDecimal.subtract(activeDecimal).toDecimal(),
+    pending: grantedDecimal.subtract(invoicedDecimal).toDecimal(),
     available: activeDecimal.toDecimal(),
   };
+}
+
+function latestEffectiveCorrection(
+  lifecycle: GrantLifecycle,
+  atMs: number,
+): GrantLifecycle["dateCorrections"][number] | undefined {
+  let latest: GrantLifecycle["dateCorrections"][number] | undefined;
+  for (const correction of lifecycle.dateCorrections) {
+    if (correction.recordedAt.getTime() > atMs) continue;
+    if (latest === undefined || correction.recordedAt.getTime() >= latest.recordedAt.getTime()) {
+      latest = correction;
+    }
+  }
+  return latest;
 }
 
 function activationToDto(fact: GrantLifecycle["activations"][number]): GrantActivationDto {

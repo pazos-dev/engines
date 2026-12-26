@@ -244,6 +244,32 @@ T10.8 agrega el outbox transaccional y los eventos versionados de garantías:
   reintentos/tope, requeue, multi-consumidor y resumen del padre, claves de hechos distintos,
   replay sin duplicados, RLS cruzada y visibilidad del coordinador.
 
+T10.9 verifica el readiness de Fase 3 y agrega documentación parcial y baseline de benchmark:
+
+- E2E real PostgreSQL: `packages/postgres/tests/e2e-grant-readiness.test.mjs` cose en una suite serial
+  políticas/asignaciones/snapshots congelados y evidencia, alta billing/manual/custom/import con
+  idempotencia y outbox, slices parciales cantidad/unidad con cobertura `pending`/`available` y eventos
+  por slice, fixtures v1 de Billing en inbox (atomicidad/replay/conflicto/rollback/`companyId`/
+  devoluciones), RLS/sin contexto/coordinador de outbox, claim/lease/ack y anulación de grant, y bordes
+  de calendario (bisiesto/clamp/expiración). Los flujos de Fase 5 quedan listados como brechas fuera de
+  alcance.
+- Documentación parcial: [`docs/readiness.md`](docs/readiness.md) reporta estado T10.1–T10.9, cobertura
+  S8/DW1–DW12 de Fase 3, gates observados, límites (sin reclamos/resoluciones/ejecuciones/transferencias
+  ni WorkOrder; integraciones híbridas por host; contratos de factura/activación explícitos), deuda
+  técnica y handoff a T10.10.
+- Benchmark reproducible: [`bench/`](bench/README.md) es un paquete privado sin dependencias nuevas
+  (`node engines/warranty/bench/src/main.mjs`), con semilla 42, Mulberry32, percentiles exactos por rango
+  más cercano, warmup separado, errores esperados/inesperados, memoria, contención de locks y
+  durabilidad efectiva reportada; levanta un clúster PostgreSQL descartable o usa
+  `WARRANTY_BENCH_DATABASE_URL` con base temporal `warranty_bench_<hex>`, rol de aplicación
+  `NOBYPASSRLS` y migraciones `0001`–`0009`. Escenarios: alta de grants, activación/invoice slices
+  4+6/10, queries de cobertura/listados, inbox consume/replay/conflicto y protocolo de outbox. Resultados
+  observados y regenerados en `bench/results/2026-12-25-b46e6d0.md` (full 10k, concurrencias
+  efectivas verificadas 1/8/16/32, 3 reps, 320 muestras en queries y >=128 en el resto) y
+  `bench/results/2026-12-25-b46e6d0-100k.md` (query-only 100k, 320 muestras), con clúster descartable
+  no durable (`fsync=off`, `synchronous_commit=off`, `full_page_writes=off`, experimental) y dataset
+  1M sin verificar; no se fijan SLO ni presupuestos de producción.
+
 Deuda técnica registrada para T10.15: `getApplicablePolicies` aún resuelve políticas por N+1,
 `listPolicies` no pagina por cursor y los listados de grants/cobertura no tienen aún paginación
 keyset ni read models optimizados (los listados con vigencia cargan hechos de ciclo de vida por
@@ -256,12 +282,12 @@ Billing no emite esos hechos en esta fase.
 
 Los tests del core fijan la superficie de runtime y el comportamiento de los fundamentos, las
 políticas, asignaciones, snapshots, garantías, evidencia, ciclo de vida, cobertura derivada,
-idempotencia local, decoder/mapping de hechos de Billing, inbox, contratos de factura/activación, outbox y eventos versionados de garantías.
+idempotencia local, decoder/mapping de hechos de Billing, inbox, contratos de factura/activación, outbox y eventos versionados de garantías, más el E2E de readiness de Fase 3.
 Los tests de `@pazos-dev/warranty-postgres` corren contra PostgreSQL real (cluster descartable local
 o `WARRANTY_TEST_DATABASE_URL`) con rol de aplicación sin `BYPASSRLS` y cubren migraciones
 up/down/reapply, constraints compuestas y cross-company, RLS sobre conexión reutilizada, rollback
 transaccional, concurrencia de claves idempotentes y de versiones, y paridad con memoria para
-políticas, grants, evidencia, ciclo de vida, inbox y outbox (lease, backoff, requeue y resumen del padre).
+políticas, grants, evidencia, ciclo de vida, inbox, outbox (lease, backoff, requeue y resumen del padre) y E2E de readiness de Fase 3.
 
 ## Paquetes
 
@@ -269,6 +295,7 @@ políticas, grants, evidencia, ciclo de vida, inbox y outbox (lease, backoff, re
 | --- | --- | --- |
 | `@pazos-dev/warranty-core` | `packages/core` | Núcleo embebible: dominio puro y aplicación CQRS, sin framework, I/O ni base de datos |
 | `@pazos-dev/warranty-postgres` | `packages/postgres` | Adaptador PostgreSQL con schema `warranty`, migraciones versionadas, RLS y store de políticas, asignaciones, snapshots, grants, evidencia, ciclo de vida, inbox y outbox |
+| `@pazos-dev/warranty-bench` (privado) | `bench` | Benchmark reproducible de Fase 3 (seed 42, clúster descartable, reportes Markdown) |
 
 `@pazos-dev/warranty-core` depende de `@pazos-dev/money` para cantidades exactas; `@pazos-dev/warranty-postgres`
 depende del core y de `pg`.

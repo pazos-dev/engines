@@ -71,7 +71,10 @@ además el inbox: efecto atómico, replay/conflicto, rollback de pendientes, con
 inmutabilidad, RLS sobre pool reutilizado y paridad con el adaptador en memoria. Los tests de T10.8
 cubren outbox real: atomicidad con el hecho de negocio, claim concurrente con `SKIP LOCKED`, lease
 vencido/intentos, renovación, backoff/tope, requeue manual, multi-consumidor y resumen del padre,
-hechos distintos del mismo documento, replay sin duplicar eventos, RLS cruzada y coordinador. Se rechaza `NODE_ENV=production`
+hechos distintos del mismo documento, replay sin duplicar eventos, RLS cruzada y coordinador. El E2E
+T10.9 `tests/e2e-grant-readiness.test.mjs` valida además los flujos completos de Fase 3 (políticas,
+garantías, factura parcial, inbox, RLS y outbox) contra PostgreSQL real; el baseline reproducible vive
+en `../../bench` y el reporte de readiness en `../../docs/readiness.md`. Se rechaza `NODE_ENV=production`
 y cualquier base que no sea `warranty_test_<hex>`; el adaptador nunca lee `DATABASE_URL`.
 
 Deuda técnica para T10.15: las consultas de aplicabilidad resuelven políticas por N+1, los listados

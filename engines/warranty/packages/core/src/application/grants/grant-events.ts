@@ -107,7 +107,7 @@ export function buildGrantActivatedSliceEvent(
       activationId: activation.id,
       trigger: "invoice",
       startsAt: slice.occurredAt.toISOString(),
-      endsAt: grant.snapshot.term.endsAt(activationStartsAt).toISOString(),
+      endsAt: grant.snapshot.term.endsAt(slice.occurredAt).toISOString(),
       recordedAt: slice.recordedAt.toISOString(),
       factId: slice.factId,
       quantity,

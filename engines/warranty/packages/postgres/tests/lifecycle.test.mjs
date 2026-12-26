@@ -1039,6 +1039,8 @@ test("lifecycle: partial invoice slices accumulate without duplicating grant cov
       recordedAt: "2026-04-06T12:01:00.000Z",
     });
     assert.equal(second.status, "active");
+    assert.equal(second.startsAt, "2026-04-05T12:00:00.000Z");
+    assert.equal(second.endsAt, "2026-05-06T12:00:00.000Z");
     assert.deepEqual(second.balance, {
       granted: "10",
       pending: "0",
@@ -1053,6 +1055,31 @@ test("lifecycle: partial invoice slices accumulate without duplicating grant cov
     });
     assert.equal(afterFirstOnly.balance.available, "4");
     assert.equal(afterFirstOnly.balance.pending, "6");
+    const bothActive = await queries.getCoverage({
+      grantId: grant.id,
+      at: "2026-04-20T00:00:00.000Z",
+    });
+    assert.equal(bothActive.status, "active");
+    assert.equal(bothActive.startsAt, "2026-04-05T12:00:00.000Z");
+    assert.equal(bothActive.endsAt, "2026-05-06T12:00:00.000Z");
+    assert.equal(bothActive.balance.available, "10");
+    assert.equal(bothActive.balance.pending, "0");
+    const afterFirstExpiry = await queries.getCoverage({
+      grantId: grant.id,
+      at: "2026-05-05T12:00:00.000Z",
+    });
+    assert.equal(afterFirstExpiry.status, "active");
+    assert.equal(afterFirstExpiry.startsAt, "2026-04-05T12:00:00.000Z");
+    assert.equal(afterFirstExpiry.endsAt, "2026-05-06T12:00:00.000Z");
+    assert.equal(afterFirstExpiry.balance.available, "6");
+    assert.equal(afterFirstExpiry.balance.pending, "0");
+    const bothExpired = await queries.getCoverage({
+      grantId: grant.id,
+      at: "2026-05-06T12:00:00.000Z",
+    });
+    assert.equal(bothExpired.status, "expired");
+    assert.equal(bothExpired.balance.available, "0");
+    assert.equal(bothExpired.balance.pending, "0");
     const activatedRows = await admin.query(
       `select id, idempotency_key, payload
          from warranty.outbox_message
@@ -1076,7 +1103,7 @@ test("lifecycle: partial invoice slices accumulate without duplicating grant cov
     assert.equal(activatedRows.rows[1].payload.factId, "invoice-pg-2");
     assert.equal(activatedRows.rows[1].payload.quantity, "6");
     assert.equal(activatedRows.rows[1].payload.startsAt, "2026-04-06T12:00:00.000Z");
-    assert.equal(activatedRows.rows[1].payload.endsAt, "2026-05-05T12:00:00.000Z");
+    assert.equal(activatedRows.rows[1].payload.endsAt, "2026-05-06T12:00:00.000Z");
     const conflict = await rejection(
       grants.activateFromInvoiceFact({
         grantId: grant.id,
@@ -1090,6 +1117,114 @@ test("lifecycle: partial invoice slices accumulate without duplicating grant cov
       }),
     );
     assert.equal(conflict.name, "InvalidWarrantyFactError");
+  });
+});
+
+test("lifecycle: cancelled invoice grant rejects new slices without outbox or slice changes and replays processed facts", async () => {
+  await withDatabase(async (admin, app) => {
+    const scope = new CompanyScope("company-a", "actor-1");
+    const store = new PostgresWarrantyPolicyStore(app, scope);
+    const policies = new PolicyCommands(store, { idGenerator: createIds("icp") });
+    const grants = new GrantCommands(store, { idGenerator: createIds("icg"), clock: fixedClock() });
+    const queries = new GrantQueries(store);
+    await policies.createPolicy(policyInput({ id: "invoice-cancel-policy", startsOn: "invoice" }));
+    await policies.createPolicySnapshot({
+      policyId: "invoice-cancel-policy",
+      tracking: "quantity",
+    });
+    await grants.registerGrant({
+      id: "invoice-cancel-grant",
+      direction: "issued",
+      subject: quantitySubject({ quantity: "10" }),
+      counterpartyId: "counterparty-1",
+      snapshot: {
+        source: "policy",
+        policyId: "invoice-cancel-policy",
+        policyVersion: 1,
+        tracking: "quantity",
+      },
+      sourceFact: { ...INVOICE_FACT, factId: "delivery-cancel-pg" },
+      recordedAt: "2026-04-01T10:00:00.000Z",
+    });
+    const firstInput = {
+      grantId: "invoice-cancel-grant",
+      factId: "invoice-cancel-pg-1",
+      sourceDocumentId: "sale-cancel-pg",
+      sourceLineId: "line-pg",
+      occurredAt: "2026-04-05T12:00:00.000Z",
+      slice: { kind: "quantity", sellableId: "sellable-1", quantity: "4" },
+      idempotencyKey: "warranty:invoice:pg-cancel:1",
+      recordedAt: "2026-04-05T12:01:00.000Z",
+    };
+    const first = await grants.activateFromInvoiceFact(firstInput);
+    assert.equal(first.balance.available, "4");
+    const cancelled = await grants.cancelGrant({
+      grantId: "invoice-cancel-grant",
+      actorId: "actor-cancel",
+      reason: "anulacion autorizada",
+      idempotencyKey: "cancel-invoice-pg",
+      recordedAt: "2026-04-05T13:00:00.000Z",
+    });
+    assert.equal(cancelled.status, "cancelled");
+    const countSlices = async () =>
+      (
+        await admin.query(
+          `select count(*)::int as count from warranty.grant_invoice_slices
+            where company_id = 'company-a' and grant_id = 'invoice-cancel-grant'`,
+        )
+      ).rows[0].count;
+    const countActivated = async () =>
+      (
+        await admin.query(
+          `select count(*)::int as count from warranty.outbox_message
+            where company_id = 'company-a' and topic = 'warranty.grant-activated'
+              and aggregate_id = 'invoice-cancel-grant'`,
+        )
+      ).rows[0].count;
+    assert.equal(await countSlices(), 1);
+    assert.equal(await countActivated(), 1);
+    const beforeReject = await queries.getCoverage({
+      grantId: "invoice-cancel-grant",
+      at: "2026-04-06T12:01:00.000Z",
+    });
+    const rejected = await rejection(
+      grants.activateFromInvoiceFact({
+        grantId: "invoice-cancel-grant",
+        factId: "invoice-cancel-pg-2",
+        sourceDocumentId: "sale-cancel-pg",
+        sourceLineId: "line-pg",
+        occurredAt: "2026-04-06T12:00:00.000Z",
+        slice: { kind: "quantity", sellableId: "sellable-1", quantity: "6" },
+        idempotencyKey: "warranty:invoice:pg-cancel:2",
+        recordedAt: "2026-04-06T12:01:00.000Z",
+      }),
+    );
+    assert.equal(rejected.name, "GrantCancelledError");
+    assert.equal(await countSlices(), 1);
+    assert.equal(await countActivated(), 1);
+    const afterReject = await queries.getCoverage({
+      grantId: "invoice-cancel-grant",
+      at: "2026-04-06T12:01:00.000Z",
+    });
+    assert.deepEqual(afterReject, beforeReject);
+    assert.equal(afterReject.status, "cancelled");
+    assert.equal(afterReject.balance.available, "4");
+    assert.equal(afterReject.balance.pending, "6");
+    const replay = await grants.activateFromInvoiceFact({
+      ...firstInput,
+      recordedAt: "2026-04-07T12:01:00.000Z",
+    });
+    assert.deepEqual(replay, first);
+    const sameFact = await grants.activateFromInvoiceFact({
+      ...firstInput,
+      idempotencyKey: "warranty:invoice:pg-cancel:1-natural",
+      recordedAt: "2026-04-08T12:01:00.000Z",
+    });
+    assert.equal(sameFact.status, "cancelled");
+    assert.equal(sameFact.balance.available, "4");
+    assert.equal(sameFact.balance.pending, "6");
+    assert.equal(await countSlices(), 1);
+    assert.equal(await countActivated(), 1);
   });
 });
 

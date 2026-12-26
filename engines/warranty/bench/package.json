@@ -1,0 +1,11 @@
+{
+  "name": "@pazos-dev/warranty-bench",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Benchmark reproducible del motor Warranty: grants, activacion, consultas, inbox de Billing y protocolo outbox sobre PostgreSQL real",
+  "license": "MIT",
+  "scripts": {
+    "bench": "node src/main.mjs"
+  }
+}
