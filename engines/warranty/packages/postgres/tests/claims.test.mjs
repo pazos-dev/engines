@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   ClaimApplicationError,
   ClaimCommands,
+  ClaimId,
   ClaimQueries,
   CompanyScope,
   GrantCommands,
@@ -97,7 +98,7 @@ async function seedGrant(ctx, overrides = {}) {
     id: grantId,
     direction: "issued",
     subject: quantitySubject(overrides.quantity ?? "5"),
-    counterpartyId: "counterparty-grant",
+    counterpartyId: "counterparty-claim",
     snapshot: { source: "policy", policyId, policyVersion: 1, tracking: "quantity" },
     actorId: "actor-grant",
     reason: "Alta manual",
@@ -240,6 +241,12 @@ async function parityScenario(store) {
     counterpartyId: "counterparty-other",
     quantity: "1",
     description: "Otra falla",
+    evidence: [evidenceInput({ documentId: "doc-second-auth" })],
+    externalAuthorization: {
+      reference: "host-auth-second",
+      reason: "Tercero distinto autorizado",
+      evidenceDocumentId: "doc-second-auth",
+    },
     actorId: "actor-open-2",
     openedAt: "2026-03-10T12:00:00.000Z",
     idempotencyKey: "open-second",
@@ -305,6 +312,30 @@ async function parityScenario(store) {
   });
 
   const history = await ctx.claimQueries.getClaimHistory(opened.id);
+  const historySnapshot = await store.claims.readHistory(ClaimId.from(opened.id));
+  const readHistory =
+    historySnapshot === null
+      ? null
+      : {
+          claimId: historySnapshot.claim.id.value,
+          status: historySnapshot.claim.status,
+          version: historySnapshot.claim.version,
+          transitions: historySnapshot.claim.history.map((transition) => ({
+            previousStatus: transition.previousStatus,
+            newStatus: transition.newStatus,
+            at: transition.at.toISOString(),
+            actorId: transition.actorId,
+          })),
+          activeEvidence: historySnapshot.claim.evidence.map((item) => item.documentId),
+          evidenceHistory: historySnapshot.evidenceHistory.map((entry) => ({
+            documentId: entry.evidence.documentId,
+            addedAt: entry.evidence.addedAt.toISOString(),
+            actorId: entry.evidence.actorId,
+            removedAt: entry.removedAt?.toISOString() ?? null,
+            removedActorId: entry.removedActorId ?? null,
+            removalReason: entry.removalReason ?? null,
+          })),
+        };
   return {
     opened,
     openReplay,
@@ -330,6 +361,8 @@ async function parityScenario(store) {
     missing: await ctx.claimQueries.getClaim("missing"),
     history,
     missingHistory: await ctx.claimQueries.getClaimHistory("missing"),
+    readHistory,
+    missingReadHistory: await store.claims.readHistory(ClaimId.from("missing")),
     listAll: await ctx.claimQueries.listClaims(),
     listGrant: await ctx.claimQueries.listClaims({ grantId: grant.id }),
     listStatus: await ctx.claimQueries.listClaims({ status: "rejected" }),
@@ -365,6 +398,13 @@ test("claims repository: Postgres matches memory for lifecycle, evidence, histor
     assert.equal(postgres.expiredAuth.externalAuthorization.reference, "host-auth-1");
     assert.equal(postgres.expiredAuth.openedAt, "2026-03-10T10:00:00.000Z");
     assert.equal(postgres.missingHistory, null);
+    assert.equal(postgres.missingReadHistory, null);
+    assert.deepEqual(postgres.readHistory.activeEvidence, ["doc-claim-2"]);
+    assert.deepEqual(
+      postgres.readHistory.evidenceHistory.map((entry) => entry.documentId),
+      ["doc-claim-1", "doc-claim-2"],
+    );
+    assert.equal(postgres.readHistory.evidenceHistory[0].removedAt, "2026-03-14T10:00:00.000Z");
     assert.deepEqual(
       postgres.history.entries.map((entry) => entry.kind),
       [
@@ -510,7 +550,7 @@ test("claims RLS: isolates companies on a reused pool connection across reads an
       const claimA = await ctxA.claims.openClaim({
         id: "claim-a",
         grantId: grantA.id,
-        counterpartyId: "counterparty-1",
+        counterpartyId: "counterparty-claim",
         quantity: "1",
         description: "Empresa A",
         actorId: "actor-a",
@@ -520,7 +560,7 @@ test("claims RLS: isolates companies on a reused pool connection across reads an
       const claimB = await ctxB.claims.openClaim({
         id: "claim-b",
         grantId: grantB.id,
-        counterpartyId: "counterparty-1",
+        counterpartyId: "counterparty-claim",
         quantity: "1",
         description: "Empresa B",
         actorId: "actor-b",
@@ -561,7 +601,7 @@ test("claims RLS: isolates companies on a reused pool connection across reads an
           ctxA.claims.openClaim({
             id: "claim-cross-grant",
             grantId: grantB.id,
-            counterpartyId: "counterparty-1",
+            counterpartyId: "counterparty-claim",
             quantity: "1",
             description: "Cruzado",
             actorId: "actor-a",
@@ -673,7 +713,7 @@ test("claims constraints: triggers guard immutability, versions, evidence histor
     const claim = await ctxA.claims.openClaim({
       id: "claim-c",
       grantId: grantA.id,
-      counterpartyId: "counterparty-1",
+      counterpartyId: "counterparty-claim",
       quantity: "1",
       description: "Constraint",
       evidence: [evidenceInput()],

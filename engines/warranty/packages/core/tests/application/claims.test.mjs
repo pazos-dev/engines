@@ -4,6 +4,7 @@ import {
   ClaimApplicationError,
   ClaimCommands,
   ClaimError,
+  ClaimId,
   ClaimQueries,
   CompanyScope,
   GrantCommands,
@@ -28,7 +29,17 @@ function fixedClock(iso = "2026-03-10T10:00:00.000Z") {
   return { now: () => new Date(instant.getTime()) };
 }
 
-function setup(companyId = "company-a") {
+function mutableClock(iso = "2026-03-10T10:00:00.000Z") {
+  let current = new Date(iso);
+  return {
+    now: () => new Date(current.getTime()),
+    advanceTo(nextIso) {
+      current = new Date(nextIso);
+    },
+  };
+}
+
+function setup(companyId = "company-a", claimClock = fixedClock()) {
   const scope = new CompanyScope(companyId, "scope-actor");
   const store = new InMemoryWarrantyPolicyStore(scope);
   const policies = new PolicyCommands(store, { idGenerator: createIds("policy") });
@@ -38,7 +49,7 @@ function setup(companyId = "company-a") {
   });
   const claims = new ClaimCommands(store, {
     idGenerator: createIds("claim"),
-    clock: fixedClock(),
+    clock: claimClock,
   });
   return {
     scope,
@@ -83,6 +94,7 @@ async function createActiveGrant(
     policyId = "policy-1",
     tracking = "quantity",
     subject = quantitySubject(),
+    counterpartyId = "counterparty-1",
     startsAt = "2026-03-01T00:00:00.000Z",
     startsOn = "manual",
     recordedAt = "2026-01-01T00:00:00.000Z",
@@ -94,7 +106,7 @@ async function createActiveGrant(
     id,
     direction: "issued",
     subject,
-    counterpartyId: "counterparty-1",
+    counterpartyId,
     snapshot: { source: "policy", policyId, policyVersion: 1, tracking },
     actorId: "actor-grant",
     reason: "Alta manual",
@@ -118,7 +130,7 @@ function evidenceInput(overrides = {}) {
 function openInput(grantId, overrides = {}) {
   return {
     grantId,
-    counterpartyId: "counterparty-claim",
+    counterpartyId: "counterparty-1",
     quantity: "2.50",
     description: "Falla de motor",
     evidence: [evidenceInput()],
@@ -137,7 +149,7 @@ test("openClaim validates active coverage, quantity bounds and returns flat DTOs
 
   assert.equal(claim.id, "claim-1");
   assert.equal(claim.grantId, grant.id);
-  assert.equal(claim.counterpartyId, "counterparty-claim");
+  assert.equal(claim.counterpartyId, "counterparty-1");
   assert.equal(claim.quantity, "2.50");
   assert.equal(claim.description, "Falla de motor");
   assert.equal(claim.status, "open");
@@ -632,6 +644,7 @@ test("claim queries filter with stable order, pagination and full ordered histor
   const secondGrant = await createActiveGrant(ctx, {
     id: "grant-2",
     policyId: "policy-2",
+    counterpartyId: "counterparty-other",
   });
   const a = await ctx.claims.openClaim(
     openInput(firstGrant.id, {
@@ -792,4 +805,337 @@ test("openClaim idempotency covers evidence audit metadata and later grant cance
       }),
     (error) => error instanceof IdempotencyError && error.code === "IDEMPOTENCY_KEY_CONFLICT",
   );
+});
+
+test("openClaim fingerprint uses raw evidence input so omitted dates replay across clock advances", async () => {
+  const clock = mutableClock("2026-03-10T10:00:00.000Z");
+  const ctx = setup("company-a", clock);
+  const grant = await createActiveGrant(ctx);
+  const rawEvidence = {
+    documentId: "doc-raw",
+    kind: "photo",
+    description: "Foto sin fecha",
+  };
+  const input = {
+    id: "claim-raw-clock",
+    grantId: grant.id,
+    counterpartyId: "counterparty-1",
+    quantity: "2.50",
+    description: "Falla de motor",
+    evidence: [rawEvidence],
+    actorId: "actor-open",
+    idempotencyKey: "raw-clock-key",
+  };
+  const first = await ctx.claims.openClaim(input);
+  assert.equal(first.openedAt, "2026-03-10T10:00:00.000Z");
+  assert.equal(first.evidence[0].addedAt, "2026-03-10T10:00:00.000Z");
+  assert.equal(first.evidence[0].actorId, "actor-open");
+
+  clock.advanceTo("2026-03-10T12:30:00.000Z");
+  const replay = await ctx.claims.openClaim(input);
+  assert.deepEqual(replay, first);
+  assert.equal((await ctx.claimQueries.listClaims()).length, 1);
+
+  await assert.rejects(
+    () =>
+      ctx.claims.openClaim({
+        ...input,
+        evidence: [{ ...rawEvidence, addedAt: "2026-03-10T10:00:00.000Z" }],
+      }),
+    (error) => error instanceof IdempotencyError && error.code === "IDEMPOTENCY_KEY_CONFLICT",
+  );
+  await assert.rejects(
+    () =>
+      ctx.claims.openClaim({
+        ...input,
+        evidence: [{ ...rawEvidence, actorId: "other-actor" }],
+      }),
+    (error) => error instanceof IdempotencyError && error.code === "IDEMPOTENCY_KEY_CONFLICT",
+  );
+
+  const invalidKey = "raw-invalid-key";
+  await assert.rejects(
+    () =>
+      ctx.claims.openClaim({
+        ...input,
+        id: "claim-raw-invalid",
+        evidence: [{ ...rawEvidence, addedAt: "not-an-instant" }],
+        idempotencyKey: invalidKey,
+      }),
+    (error) => error instanceof Error && error.name === "InvalidEvidenceAddedAtError",
+  );
+  await assert.rejects(
+    () =>
+      ctx.claims.openClaim({
+        ...input,
+        id: "claim-raw-duplicate",
+        evidence: [rawEvidence, rawEvidence],
+        idempotencyKey: "raw-duplicate-key",
+      }),
+    (error) => error instanceof Error && error.name === "DuplicateClaimEvidenceError",
+  );
+  const recovered = await ctx.claims.openClaim({
+    ...input,
+    id: "claim-raw-invalid",
+    idempotencyKey: invalidKey,
+  });
+  assert.equal(recovered.id, "claim-raw-invalid");
+});
+
+test("openClaim requires a matching grant counterparty unless externally authorized", async () => {
+  const ctx = setup();
+  const grant = await createActiveGrant(ctx);
+  await assert.rejects(
+    () =>
+      ctx.claims.openClaim(
+        openInput(grant.id, {
+          id: "claim-mismatch",
+          counterpartyId: "counterparty-other",
+          idempotencyKey: "mismatch-no-auth",
+        }),
+      ),
+    (error) => {
+      assert.equal(error instanceof ClaimApplicationError, true);
+      assert.equal(error.name, "ClaimCounterpartyMismatchError");
+      assert.match(error.message, /counterparty-other/);
+      assert.match(error.message, /counterparty-1/);
+      assert.match(error.message, new RegExp(grant.id));
+      return true;
+    },
+  );
+  assert.equal(await ctx.claimQueries.getClaim("claim-mismatch"), null);
+
+  const authorized = await ctx.claims.openClaim(
+    openInput(grant.id, {
+      id: "claim-mismatch-auth",
+      counterpartyId: "counterparty-other",
+      externalAuthorization: {
+        reference: "host-auth-mismatch",
+        reason: "Titular distinto autorizado",
+        evidenceDocumentId: "doc-claim-1",
+      },
+      idempotencyKey: "mismatch-auth",
+    }),
+  );
+  assert.equal(authorized.counterpartyId, "counterparty-other");
+  assert.deepEqual(authorized.externalAuthorization, {
+    reference: "host-auth-mismatch",
+    reason: "Titular distinto autorizado",
+    evidenceDocumentId: "doc-claim-1",
+  });
+
+  const matching = await ctx.claims.openClaim(
+    openInput(grant.id, {
+      id: "claim-match",
+      counterpartyId: "counterparty-1",
+      idempotencyKey: "match-no-auth",
+    }),
+  );
+  assert.equal(matching.counterpartyId, "counterparty-1");
+  assert.equal(matching.externalAuthorization, undefined);
+});
+
+test("authorized late claims use historical invoiced coverage across expired invoice blocks", async () => {
+  const ctx = setup();
+  await ctx.policies.createPolicy(
+    policyInput({
+      id: "policy-history",
+      startsOn: "invoice",
+      term: { length: 1, unit: "month" },
+    }),
+  );
+  await ctx.policies.createPolicySnapshot({ policyId: "policy-history", tracking: "quantity" });
+
+  async function invoiceGrantWithSlices({ grantId, factId, slices }) {
+    const grant = await ctx.grants.registerGrant({
+      id: grantId,
+      direction: "issued",
+      subject: quantitySubject("10"),
+      counterpartyId: "counterparty-1",
+      snapshot: {
+        source: "policy",
+        policyId: "policy-history",
+        policyVersion: 1,
+        tracking: "quantity",
+      },
+      sourceFact: {
+        producer: "billing",
+        factKind: "product-delivery",
+        factId,
+        sourceDocumentId: `doc-${factId}`,
+        sourceLineId: `line-${factId}`,
+      },
+      recordedAt: "2026-01-01T00:00:00.000Z",
+    });
+    for (const slice of slices) {
+      await ctx.grants.activateFromInvoiceFact({
+        grantId: grant.id,
+        factId: slice.factId,
+        sourceDocumentId: `doc-${slice.factId}`,
+        sourceLineId: `line-${slice.factId}`,
+        occurredAt: slice.occurredAt,
+        slice: { kind: "quantity", sellableId: "sellable-1", quantity: slice.quantity },
+        idempotencyKey: `activate-${slice.factId}`,
+        recordedAt: slice.recordedAt,
+      });
+    }
+    return grant;
+  }
+
+  const grant = await invoiceGrantWithSlices({
+    grantId: "grant-history",
+    factId: "fact-history",
+    slices: [
+      {
+        factId: "slice-4",
+        quantity: "4",
+        occurredAt: "2026-04-05T00:00:00.000Z",
+        recordedAt: "2026-04-05T01:00:00.000Z",
+      },
+      {
+        factId: "slice-6",
+        quantity: "6",
+        occurredAt: "2026-04-06T00:00:00.000Z",
+        recordedAt: "2026-04-06T01:00:00.000Z",
+      },
+    ],
+  });
+  const authorization = {
+    reference: "host-late-auth",
+    reason: "Apertura tardia autorizada",
+    evidenceDocumentId: "doc-claim-1",
+  };
+  const openedAt = "2026-05-10T10:00:00.000Z";
+  const accepted = await ctx.claims.openClaim(
+    openInput(grant.id, {
+      id: "claim-history-10",
+      quantity: "10",
+      openedAt,
+      externalAuthorization: authorization,
+      idempotencyKey: "history-10",
+    }),
+  );
+  assert.equal(accepted.quantity, "10");
+  await assert.rejects(
+    () =>
+      ctx.claims.openClaim(
+        openInput(grant.id, {
+          id: "claim-history-11",
+          quantity: "11",
+          openedAt,
+          externalAuthorization: authorization,
+          idempotencyKey: "history-11",
+        }),
+      ),
+    (error) =>
+      error instanceof ClaimApplicationError &&
+      error.name === "ClaimInsufficientCoverageError" &&
+      /available coverage 10/.test(error.message),
+  );
+  await assert.rejects(
+    () =>
+      ctx.claims.openClaim(
+        openInput(grant.id, {
+          id: "claim-history-no-auth",
+          quantity: "10",
+          openedAt,
+          idempotencyKey: "history-no-auth",
+        }),
+      ),
+    (error) =>
+      error instanceof ClaimApplicationError &&
+      error.name === "ClaimExternalAuthorizationRequiredError",
+  );
+
+  const partialGrant = await invoiceGrantWithSlices({
+    grantId: "grant-history-partial",
+    factId: "fact-history-partial",
+    slices: [
+      {
+        factId: "slice-partial-4",
+        quantity: "4",
+        occurredAt: "2026-04-05T00:00:00.000Z",
+        recordedAt: "2026-04-05T01:00:00.000Z",
+      },
+    ],
+  });
+  await assert.rejects(
+    () =>
+      ctx.claims.openClaim(
+        openInput(partialGrant.id, {
+          id: "claim-history-partial-5",
+          quantity: "5",
+          openedAt,
+          externalAuthorization: authorization,
+          idempotencyKey: "history-partial-5",
+        }),
+      ),
+    (error) =>
+      error instanceof ClaimApplicationError &&
+      error.name === "ClaimInsufficientCoverageError" &&
+      /available coverage 4/.test(error.message),
+  );
+});
+
+test("getClaimHistory reads claim and full evidence history from one repository snapshot", async () => {
+  const ctx = setup();
+  const grant = await createActiveGrant(ctx);
+  const claim = await ctx.claims.openClaim(openInput(grant.id, { id: "claim-history-snapshot" }));
+  await ctx.claims.addClaimEvidence({
+    claimId: claim.id,
+    expectedVersion: 1,
+    documentId: "doc-claim-2",
+    kind: "photo",
+    addedAt: "2026-03-11T09:00:00.000Z",
+    actorId: "actor-add",
+    idempotencyKey: "add-history-snapshot",
+  });
+  await ctx.claims.removeClaimEvidence({
+    claimId: claim.id,
+    expectedVersion: 2,
+    documentId: "doc-claim-1",
+    actorId: "actor-remove",
+    reason: "Documento incorrecto",
+    removedAt: "2026-03-12T09:00:00.000Z",
+    idempotencyKey: "remove-history-snapshot",
+  });
+  const snapshot = await ctx.store.claims.readHistory(ClaimId.from(claim.id));
+  assert.notEqual(snapshot, null);
+  assert.equal(snapshot.claim.id.value, claim.id);
+  assert.deepEqual(
+    snapshot.claim.evidence.map((item) => item.documentId),
+    ["doc-claim-2"],
+  );
+  assert.deepEqual(
+    snapshot.evidenceHistory.map((entry) => [
+      entry.evidence.documentId,
+      entry.removedAt?.toISOString() ?? null,
+      entry.removedActorId ?? null,
+      entry.removalReason ?? null,
+    ]),
+    [
+      ["doc-claim-1", "2026-03-12T09:00:00.000Z", "actor-remove", "Documento incorrecto"],
+      ["doc-claim-2", null, null, null],
+    ],
+  );
+  assert.equal(await ctx.store.claims.readHistory(ClaimId.from("missing")), null);
+
+  let reads = 0;
+  const snapshotOnlyStore = {
+    scope: ctx.scope,
+    run: async (_scope, work) => work(),
+    claims: {
+      readHistory: async (claimId) => {
+        reads += 1;
+        return claimId.value === claim.id ? snapshot : null;
+      },
+    },
+  };
+  const queries = new ClaimQueries(snapshotOnlyStore);
+  assert.deepEqual(
+    await queries.getClaimHistory(claim.id),
+    await ctx.claimQueries.getClaimHistory(claim.id),
+  );
+  assert.equal(await queries.getClaimHistory("missing"), null);
+  assert.equal(reads, 2);
 });

@@ -27,6 +27,11 @@ export interface ClaimEvidenceHistoryEntry {
   readonly removalReason?: string;
 }
 
+export interface ClaimHistorySnapshot {
+  readonly claim: WarrantyClaim;
+  readonly evidenceHistory: readonly ClaimEvidenceHistoryEntry[];
+}
+
 export type ClaimMutation =
   | {
       readonly kind: "transition";
@@ -58,5 +63,5 @@ export interface ClaimRepository {
     mutation: ClaimMutation,
   ): Promise<WarrantyClaim>;
   list(criteria?: ClaimListCriteria): Promise<readonly WarrantyClaim[]>;
-  listEvidenceHistory(claimId: ClaimId): Promise<readonly ClaimEvidenceHistoryEntry[]>;
+  readHistory(claimId: ClaimId): Promise<ClaimHistorySnapshot | null>;
 }

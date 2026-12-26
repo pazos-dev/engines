@@ -10,8 +10,9 @@ import {
   GrantId,
   WarrantyClaim,
 } from "../../domain/index.js";
+import type { DerivedGrantState, EvidenceKind, WarrantyGrant } from "../../domain/index.js";
 import { grantCoverageToDto, resolveCoverageState } from "../grants/index.js";
-import type { WarrantyGrantStore } from "../grants/index.js";
+import type { GrantInvoiceSliceFact, WarrantyGrantStore } from "../grants/index.js";
 import { IdempotencyError } from "../shared/index.js";
 import type { Clock, IdGenerator } from "../shared/index.js";
 import { canonicalJson, sha256Hex } from "../shared/idempotency/fingerprint.js";
@@ -21,7 +22,6 @@ import type {
   CancelClaimInput,
   ClaimCancellationGuardInput,
   ClaimDto,
-  ClaimEvidenceInput,
   ClaimTransitionCommandInput,
   OpenClaimInput,
   RemoveClaimEvidenceInput,
@@ -63,23 +63,23 @@ export class ClaimCommands {
     const description = ClaimRules.requireDescription(input.description);
     const actorId = ClaimRules.requireActorId(input.actorId);
     const idempotencyKey = requireIdempotencyKey(input.idempotencyKey);
-    const openedAt =
+    const explicitOpenedAt =
       input.openedAt === undefined || input.openedAt === null
-        ? ClaimRules.parseOpenedAt(this.#clock.now())
+        ? undefined
         : ClaimRules.parseOpenedAt(input.openedAt);
     const explicitId = input.id === undefined ? undefined : ClaimId.from(input.id);
     const relatedClaimId =
       input.relatedClaimId === undefined || input.relatedClaimId === null
         ? undefined
         : ClaimId.from(input.relatedClaimId);
-    const evidence = parseEvidenceList(input.evidence, openedAt, actorId);
+    const rawEvidence = parseEvidenceInputList(input.evidence);
     const authorization =
       input.externalAuthorization === undefined || input.externalAuthorization === null
         ? undefined
         : ClaimExternalAuthorization.from(input.externalAuthorization);
     if (
       authorization !== undefined &&
-      !evidence.some((item) => item.documentId === authorization.evidenceDocumentId)
+      !rawEvidence.some((item) => item.documentId === authorization.evidenceDocumentId)
     ) {
       throw ClaimError.authorizationEvidenceNotFound(authorization.evidenceDocumentId);
     }
@@ -90,16 +90,15 @@ export class ClaimCommands {
       quantity: normalizeDecimal(quantity.toDecimal()),
       description,
       actorId,
-      openedAt:
-        input.openedAt === undefined || input.openedAt === null ? null : openedAt.toISOString(),
+      openedAt: explicitOpenedAt?.toISOString() ?? null,
       relatedClaimId: relatedClaimId?.value ?? null,
-      evidence: evidence
+      evidence: rawEvidence
         .map((item) => ({
           documentId: item.documentId,
           kind: item.kind,
           description: item.description ?? null,
-          addedAt: item.addedAt.toISOString(),
-          actorId: item.actorId,
+          addedAt: item.addedAt?.toISOString() ?? null,
+          actorId: item.actorId ?? null,
         }))
         .toSorted((left, right) => compareText(left.documentId, right.documentId)),
       externalAuthorization: authorization?.toJSON() ?? null,
@@ -107,9 +106,18 @@ export class ClaimCommands {
 
     return this.#runIdempotent(OPEN_CLAIM, idempotencyKey, fingerprint, async () => {
       const claimId = explicitId ?? ClaimId.from(this.#idGenerator.newId());
+      const openedAt = explicitOpenedAt ?? ClaimRules.parseOpenedAt(this.#clock.now());
+      const evidence = materializeEvidence(rawEvidence, openedAt, actorId);
       const grant = await this.#store.grants.findById(grantId);
       if (grant === null) {
         throw ClaimApplicationError.grantNotFound(grantId.value);
+      }
+      if (!grant.counterpartyId.equals(counterpartyId) && authorization === undefined) {
+        throw ClaimApplicationError.counterpartyMismatch(
+          grantId.value,
+          grant.counterpartyId.value,
+          counterpartyId.value,
+        );
       }
       const lifecycle = await this.#store.lifecycle.load(grantId);
       const slices = await this.#store.lifecycle.listInvoiceSlices(grantId);
@@ -127,20 +135,18 @@ export class ClaimCommands {
       if (atOpened.status === "expired" && authorization === undefined) {
         throw ClaimApplicationError.externalAuthorizationRequired(grantId.value);
       }
-      const referenceAt =
-        atOpened.status === "expired" &&
-        atOpened.startsAt !== undefined &&
-        atOpened.endsAt !== undefined
-          ? new Date(Math.max(atOpened.startsAt.getTime(), atOpened.endsAt.getTime() - 1))
-          : openedAt;
-      const effectiveCoverage = grantCoverageToDto(grant, lifecycle, referenceAt, slices);
       const requested = Decimal.fromDecimal(quantity.toDecimal());
-      const available = Decimal.fromDecimal(effectiveCoverage.balance.available);
+      const available =
+        atOpened.status === "expired"
+          ? expiredAuthorizedAvailableCoverage(grant, slices, atOpened, openedAt)
+          : Decimal.fromDecimal(
+              grantCoverageToDto(grant, lifecycle, openedAt, slices).balance.available,
+            );
       if (requested.compare(available) > 0) {
         throw ClaimApplicationError.insufficientCoverage(
           grantId.value,
           quantity.toDecimal(),
-          effectiveCoverage.balance.available,
+          available.toDecimal(),
         );
       }
       if (relatedClaimId !== undefined) {
@@ -378,40 +384,104 @@ export class ClaimCommands {
   }
 }
 
-function parseEvidenceList(
-  value: unknown,
-  fallbackAddedAt: Date,
-  fallbackActorId: string,
-): readonly EvidenceReference[] {
+interface RawClaimEvidence {
+  readonly documentId: string;
+  readonly kind: EvidenceKind;
+  readonly description?: string;
+  readonly addedAt?: Date;
+  readonly actorId?: string;
+}
+
+function parseEvidenceInputList(value: unknown): readonly RawClaimEvidence[] {
   if (value === undefined || value === null) {
     return Object.freeze([]);
   }
   if (!Array.isArray(value)) {
     throw ClaimError.invalidEvidence("claim evidence must be a list");
   }
-  const items: EvidenceReference[] = [];
+  const items: RawClaimEvidence[] = [];
   const seen = new Set<string>();
   for (const item of value) {
     if (!isObject(item)) {
       throw ClaimError.invalidEvidence("claim evidence item must be an object");
     }
-    const record = item as unknown as ClaimEvidenceInput;
-    const reference = EvidenceReference.create({
-      documentId: record.documentId,
-      kind: record.kind,
-      description: record.description ?? undefined,
-      addedAt:
-        record.addedAt === undefined || record.addedAt === null ? fallbackAddedAt : record.addedAt,
-      actorId:
-        record.actorId === undefined || record.actorId === null ? fallbackActorId : record.actorId,
-    });
-    if (seen.has(reference.documentId)) {
-      throw ClaimError.duplicateEvidence(reference.documentId);
+    const documentId = EvidenceRules.requireDocumentId(item.documentId);
+    const kind = EvidenceRules.parseKind(item.kind);
+    const description = EvidenceRules.optionalDescription(item.description);
+    const addedAt =
+      item.addedAt === undefined || item.addedAt === null
+        ? undefined
+        : EvidenceRules.parseAddedAt(item.addedAt);
+    const itemActorId =
+      item.actorId === undefined || item.actorId === null
+        ? undefined
+        : EvidenceRules.requireActorId(item.actorId);
+    if (seen.has(documentId)) {
+      throw ClaimError.duplicateEvidence(documentId);
     }
-    seen.add(reference.documentId);
-    items.push(reference);
+    seen.add(documentId);
+    items.push({
+      documentId,
+      kind,
+      ...(description !== undefined ? { description } : {}),
+      ...(addedAt !== undefined ? { addedAt } : {}),
+      ...(itemActorId !== undefined ? { actorId: itemActorId } : {}),
+    });
   }
   return Object.freeze(items);
+}
+
+function materializeEvidence(
+  items: readonly RawClaimEvidence[],
+  openedAt: Date,
+  actorId: string,
+): readonly EvidenceReference[] {
+  return Object.freeze(
+    items.map((item) =>
+      EvidenceReference.create({
+        documentId: item.documentId,
+        kind: item.kind,
+        ...(item.description !== undefined ? { description: item.description } : {}),
+        addedAt: item.addedAt ?? openedAt,
+        actorId: item.actorId ?? actorId,
+      }),
+    ),
+  );
+}
+
+/**
+ * Cobertura historica de un reclamo tardio autorizado: para `startsOn: invoice` suma solo los
+ * slices efectivamente facturados dentro de la vigencia (`occurredAt <= endsAt` efectivo y
+ * `recordedAt <= openedAt`), sin reutilizar solo el bloque activo al vencimiento; una unidad cuenta
+ * 1 si existe algun slice. Las garantias no-invoice usan la cantidad otorgada.
+ */
+function expiredAuthorizedAvailableCoverage(
+  grant: WarrantyGrant,
+  slices: readonly GrantInvoiceSliceFact[],
+  state: DerivedGrantState,
+  openedAt: Date,
+): Decimal {
+  if (grant.startsOn !== "invoice") {
+    return Decimal.fromDecimal(grant.subject.quantity.toDecimal());
+  }
+  const endsAt = state.endsAt;
+  if (endsAt === undefined) {
+    return Decimal.fromDecimal("0");
+  }
+  const openedMs = openedAt.getTime();
+  const endsMs = endsAt.getTime();
+  const historicalSlices = slices.filter(
+    (slice) => slice.recordedAt.getTime() <= openedMs && slice.occurredAt.getTime() <= endsMs,
+  );
+  if (grant.subject.kind === "unit") {
+    return Decimal.fromDecimal(historicalSlices.length > 0 ? "1" : "0");
+  }
+  let total = Decimal.fromDecimal("0");
+  for (const slice of historicalSlices) {
+    if (slice.quantity === undefined) continue;
+    total = total.add(Decimal.fromDecimal(slice.quantity.toDecimal()));
+  }
+  return total;
 }
 
 function parseCancellationGuard(value: unknown): ClaimCancellationGuardInput | undefined {

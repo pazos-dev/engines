@@ -24,7 +24,7 @@ const CLAIM_COLUMNS =
   "c.id, c.grant_id, c.counterparty_id, c.quantity, c.description, c.status, c.actor_id, " +
   "c.opened_at, c.closed_at, c.version, c.related_claim_id, c.authorization_reference, " +
   "c.authorization_reason, c.authorization_evidence_document_id";
-const CLAIM_AGGREGATES =
+const CLAIM_TRANSITIONS_AGGREGATE =
   "coalesce((select jsonb_agg(jsonb_build_object(" +
   "'claim_id', t.claim_id, 'version', t.version, 'previous_status', t.previous_status, " +
   "'new_status', t.new_status, 'recorded_at', to_char(t.recorded_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'), 'actor_id', t.actor_id, " +
@@ -32,17 +32,24 @@ const CLAIM_AGGREGATES =
   "'authorization_reason', t.authorization_reason, " +
   "'authorization_evidence_document_id', t.authorization_evidence_document_id) " +
   "order by t.version) from warranty.claim_transitions t where t.claim_id = c.id), '[]'::jsonb) " +
-  "as transitions_json, " +
-  "coalesce((select jsonb_agg(jsonb_build_object(" +
+  "as transitions_json";
+const EVIDENCE_JSON_FIELDS =
   "'claim_id', e.claim_id, 'document_id', e.document_id, 'kind', e.kind, " +
   "'description', e.description, 'added_at', to_char(e.added_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'), 'actor_id', e.actor_id, " +
   "'removed_at', case when e.removed_at is null then null else to_char(e.removed_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') end, 'removed_actor_id', e.removed_actor_id, " +
-  "'removal_reason', e.removal_reason) order by e.document_id collate \"C\") " +
+  "'removal_reason', e.removal_reason";
+const CLAIM_ACTIVE_EVIDENCE_AGGREGATE =
+  "coalesce((select jsonb_agg(jsonb_build_object(" +
+  EVIDENCE_JSON_FIELDS +
+  ') order by e.document_id collate "C") ' +
   "from warranty.claim_evidence e where e.claim_id = c.id and e.removed_at is null), '[]'::jsonb) " +
   "as evidence_json";
-const EVIDENCE_COLUMNS =
-  "claim_id, document_id, kind, description, added_at, actor_id, removed_at, removed_actor_id, " +
-  "removal_reason";
+const CLAIM_ALL_EVIDENCE_AGGREGATE =
+  "coalesce((select jsonb_agg(jsonb_build_object(" +
+  EVIDENCE_JSON_FIELDS +
+  ') order by e.added_at asc, e.document_id collate "C" asc) ' +
+  "from warranty.claim_evidence e where e.claim_id = c.id), '[]'::jsonb) as all_evidence_json";
+const CLAIM_AGGREGATES = `${CLAIM_TRANSITIONS_AGGREGATE}, ${CLAIM_ACTIVE_EVIDENCE_AGGREGATE}`;
 
 export function createWarrantyClaimRepository(
   session: PgSession,
@@ -118,15 +125,22 @@ export function createWarrantyClaimRepository(
         );
       });
     },
-    async listEvidenceHistory(claimId) {
+    async readHistory(claimId) {
       return session.withCompany(async (client) => {
-        const result = await client.query<ClaimEvidenceRow>(
-          `select ${EVIDENCE_COLUMNS} from warranty.claim_evidence
-            where claim_id = $1
-            order by added_at asc, document_id collate "C" asc`,
+        const result = await client.query<HistoryClaimRow>(
+          `select ${CLAIM_COLUMNS}, ${CLAIM_AGGREGATES}, ${CLAIM_ALL_EVIDENCE_AGGREGATE}
+             from warranty.claims c
+            where c.id = $1`,
           [claimId.value],
         );
-        return result.rows.map((row) => evidenceHistoryFromRow(row));
+        const row = result.rows[0];
+        if (row === undefined) return null;
+        return {
+          claim: claimFromRow(row, row.transitions_json ?? [], row.evidence_json ?? []),
+          evidenceHistory: (row.all_evidence_json ?? []).map((evidenceRow) =>
+            evidenceHistoryFromRow(evidenceRow),
+          ),
+        };
       });
     },
   };
@@ -135,6 +149,10 @@ export function createWarrantyClaimRepository(
 interface AggregatedClaimRow extends ClaimRow {
   readonly transitions_json: readonly ClaimTransitionRow[] | null;
   readonly evidence_json: readonly ClaimEvidenceRow[] | null;
+}
+
+interface HistoryClaimRow extends AggregatedClaimRow {
+  readonly all_evidence_json: readonly ClaimEvidenceRow[] | null;
 }
 
 async function findClaimByIdWithClient(

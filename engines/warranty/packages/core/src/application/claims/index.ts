@@ -24,6 +24,7 @@ export type {
 } from "./dto.js";
 export type {
   ClaimEvidenceHistoryEntry,
+  ClaimHistorySnapshot,
   ClaimListCriteria,
   ClaimMutation,
   ClaimRepository,

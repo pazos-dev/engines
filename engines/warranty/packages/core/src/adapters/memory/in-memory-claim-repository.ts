@@ -73,13 +73,19 @@ export function createMemoryClaimRepository(current: () => MemoryState): ClaimRe
       const start = filtered.slice(offset);
       return criteria.limit === undefined ? start : start.slice(0, criteria.limit);
     },
-    async listEvidenceHistory(claimId) {
+    async readHistory(claimId) {
+      const state = current();
+      const claim = state.claims.get(claimId.value);
+      if (claim === undefined) return null;
       const entries: ClaimEvidenceHistoryEntry[] = [];
-      for (const [key, entry] of current().claimEvidenceHistory) {
+      for (const [key, entry] of state.claimEvidenceHistory) {
         if (claimIdFromEvidenceHistoryKey(key) !== claimId.value) continue;
         entries.push(copyEntry(entry));
       }
-      return entries.toSorted(compareEvidenceHistory);
+      return {
+        claim,
+        evidenceHistory: entries.toSorted(compareEvidenceHistory),
+      };
     },
   };
 }

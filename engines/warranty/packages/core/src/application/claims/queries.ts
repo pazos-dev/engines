@@ -35,11 +35,12 @@ export class ClaimQueries {
   async getClaimHistory(claimIdInput: string): Promise<ClaimHistoryDto | null> {
     const claimId = ClaimId.from(claimIdInput);
     return this.#store.run(this.#store.scope, async () => {
-      const claim = await this.#store.claims.findById(claimId);
-      if (claim === null) {
+      const snapshot = await this.#store.claims.readHistory(claimId);
+      if (snapshot === null) {
         return null;
       }
-      const evidenceHistory = await this.#store.claims.listEvidenceHistory(claimId);
+      const claim = snapshot.claim;
+      const evidenceHistory = snapshot.evidenceHistory;
       const ordered: OrderedEntry[] = [];
       let index = 0;
       for (const transition of claim.history) {

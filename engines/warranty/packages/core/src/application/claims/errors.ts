@@ -56,6 +56,18 @@ export class ClaimApplicationError extends ApplicationError {
     );
   }
 
+  static counterpartyMismatch(
+    grantId: string,
+    expectedCounterpartyId: string,
+    actualCounterpartyId: string,
+  ): ClaimApplicationError {
+    return new ClaimApplicationError(
+      `claim counterparty ${actualCounterpartyId} does not match grant ${grantId} ` +
+        `counterparty ${expectedCounterpartyId}`,
+      "ClaimCounterpartyMismatchError",
+    );
+  }
+
   static externalAuthorizationRequired(grantId: string): ClaimApplicationError {
     return new ClaimApplicationError(
       `grant ${grantId} is expired; opening a late claim requires external authorization`,

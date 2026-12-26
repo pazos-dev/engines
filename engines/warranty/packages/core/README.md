@@ -104,14 +104,18 @@ PostgreSQL en este paquete.
   cancelled` exige prueba de que nada irreversible ocurrió y se liberó lo pendiente (si no,
   compensación auditada). `ClaimCommands` (`openClaim`, `startClaimReview`, `approveClaim`,
   `rejectClaim`, `cancelClaim`, `addClaimEvidence`, `removeClaimEvidence`) valida la garantía y su
-  cobertura efectiva en `openedAt` con `resolveCoverageState`/hechos/slices, permite apertura
-  tardía solo con autorización y evidencia presente, mantiene válidas las transiciones posteriores
-  al vencimiento, exige `expectedVersion` con conflicto tipado `ClaimVersionConflictError` y claves
-  idempotentes con replay/conflicto/rollback; no crea reservas ni ejecuciones (T10.11/T10.12) ni
-  eventos de outbox de reclamos (T10.14). `ClaimQueries` (`getClaim`, `listClaims` con filtros
+  cobertura efectiva en `openedAt` con `resolveCoverageState`/hechos/slices, exige que la contraparte
+  coincida con la de la garantía salvo autorización externa explícita, permite apertura tardía
+  autorizada y usa cobertura histórica facturada dentro de la vigencia efectiva (suma exacta de
+  slices con `occurredAt <= endsAt` y `recordedAt <= openedAt`; en garantías no-invoice, la cantidad
+  otorgada), mantiene válidas las transiciones posteriores al vencimiento, exige `expectedVersion`
+  con conflicto tipado `ClaimVersionConflictError` y claves idempotentes cuyo fingerprint usa la
+  evidencia cruda (metadatos omitidos como `null`) para que los valores por reloj no alteren el
+  replay; no crea reservas ni ejecuciones (T10.11/T10.12) ni eventos de outbox de reclamos (T10.14).
+  `ClaimQueries` (`getClaim`, `listClaims` con filtros
   grantId/status/counterpartyId/openedAt/relatedClaimId y orden estable openedAt+id con límite/offset,
-  `getClaimHistory` combinando transiciones y altas/bajas de evidencia ordenadas) devuelven DTOs
-  planos sin `companyId`.
+  `getClaimHistory` leyendo `ClaimRepository.readHistory` en un único snapshot con transiciones y
+  altas/bajas de evidencia ordenadas) devuelven DTOs planos sin `companyId`.
 - Adaptador en memoria: `InMemoryWarrantyPolicyStore`, fijado a un `CompanyScope`, con transacción
   por copia, transacciones anidadas, rollback ante error, idempotencia local y aislamiento por
   empresa; también implementa `WarrantyGrantStore` para grants y evidencia y expone `inbox` y

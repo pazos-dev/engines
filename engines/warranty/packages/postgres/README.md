@@ -62,7 +62,11 @@ Exporta desde la raíz:
   `claim_evidence` con PK/FK compuestas por empresa (grant y reclamo relacionado), checks de
   cantidad/estado/cierre/autorización/evidencia, triggers de inmutabilidad, versión monotónica y
   transiciones, índices por estado/garantía/contraparte con `opened_at,id`, y RLS forzada con
-  `tenant_isolation`; su `down` elimina solo esas tablas y funciones.
+  `tenant_isolation`; su `down` elimina solo esas tablas y funciones. El repositorio `claims`
+  implementa `readHistory` con una sola sentencia SQL que agrega en JSONB el claim, sus transiciones
+  y toda la evidencia (incluida la retirada) con timestamps UTC `Z`, de modo que READ COMMITTED no
+  mezcla versiones; `claimFromRow` arma el agregado activo y el historial conserva las filas
+  retiradas.
 - **`WarrantyPostgresError`**: errores propios con `name` `InvalidCompanyScopeError`,
   `WarrantyMigrationError` o `InvalidWarrantyRowError` (conserva la causa al traducir).
 - **`CompanyScope`** del core como tipo de ámbito (sin `companyId` en DTOs de negocio).
