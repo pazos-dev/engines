@@ -475,7 +475,7 @@ test("grant events: partial invoice slices emit one deterministic activated even
     activationId,
     trigger: "invoice",
     startsAt: "2026-04-06T12:00:00.000Z",
-    endsAt: "2026-05-05T12:00:00.000Z",
+    endsAt: "2026-05-06T12:00:00.000Z",
     recordedAt: "2026-04-06T12:01:00.000Z",
     factId: "slice-2",
     quantity: "6",
@@ -567,6 +567,20 @@ test("grant events: unit invoice slice reports implicit quantity one and unitId"
     terminated: "0",
     available: "0",
   });
+  const justBeforeExpiry = await queries.getCoverage({
+    grantId: grant.id,
+    at: "2026-06-02T23:59:59.999Z",
+  });
+  assert.equal(justBeforeExpiry.status, "active");
+  assert.equal(justBeforeExpiry.balance.available, "1");
+  assert.equal(justBeforeExpiry.balance.pending, "0");
+  const atExpiry = await queries.getCoverage({
+    grantId: grant.id,
+    at: "2026-06-03T00:00:00.000Z",
+  });
+  assert.equal(atExpiry.status, "expired");
+  assert.equal(atExpiry.balance.available, "0");
+  assert.equal(atExpiry.balance.pending, "0");
 
   const events = ctx.store.outbox
     .listMessages()

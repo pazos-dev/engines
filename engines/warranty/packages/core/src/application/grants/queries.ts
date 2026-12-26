@@ -10,7 +10,7 @@ import {
 import type { Direction, GrantOrigin, WarrantyGrant } from "../../domain/index.js";
 import type { GrantLifecycle } from "../../domain/index.js";
 import { GrantApplicationError } from "./errors.js";
-import { grantCoverageToDto, grantToDto } from "./mappers.js";
+import { grantCoverageToDto, grantToDto, resolveCoverageState } from "./mappers.js";
 import type { GrantListCriteria, WarrantyGrantStore } from "./ports.js";
 import type {
   GetCoverageInput,
@@ -71,11 +71,11 @@ export class GrantQueries {
       const matched: WarrantyGrant[] = [];
       for (const grant of grants) {
         const lifecycle = await this.#store.lifecycle.load(grant.id);
-        if (
-          status !== undefined &&
-          GrantRules.deriveState(grant, lifecycle, at).status !== status
-        ) {
-          continue;
+        if (status !== undefined) {
+          const slices = await this.#store.lifecycle.listInvoiceSlices(grant.id);
+          if (resolveCoverageState(grant, lifecycle, at, slices).status !== status) {
+            continue;
+          }
         }
         matched.push(grant);
       }
@@ -95,13 +95,13 @@ export class GrantQueries {
       const rows: GrantCoverageDto[] = [];
       for (const grant of grants) {
         const lifecycle = await this.#store.lifecycle.load(grant.id);
+        const slices = await this.#store.lifecycle.listInvoiceSlices(grant.id);
         if (
           status !== undefined &&
-          GrantRules.deriveState(grant, lifecycle, at).status !== status
+          resolveCoverageState(grant, lifecycle, at, slices).status !== status
         ) {
           continue;
         }
-        const slices = await this.#store.lifecycle.listInvoiceSlices(grant.id);
         rows.push(grantCoverageToDto(grant, lifecycle, at, slices));
       }
       return rows;
@@ -125,7 +125,8 @@ export class GrantQueries {
       for (const grant of grants) {
         const lifecycle = await this.#store.lifecycle.load(grant.id);
         const deriveAt = at ?? latestLifecycleInstant(grant, lifecycle);
-        const state = GrantRules.deriveState(grant, lifecycle, deriveAt);
+        const slices = await this.#store.lifecycle.listInvoiceSlices(grant.id);
+        const state = resolveCoverageState(grant, lifecycle, deriveAt, slices);
         if (state.status === "cancelled" || state.endsAt === undefined) {
           continue;
         }
@@ -133,7 +134,6 @@ export class GrantQueries {
         if (endsAt < from.getTime() || endsAt > to.getTime()) {
           continue;
         }
-        const slices = await this.#store.lifecycle.listInvoiceSlices(grant.id);
         rows.push(grantCoverageToDto(grant, lifecycle, deriveAt, slices));
       }
       return rows;

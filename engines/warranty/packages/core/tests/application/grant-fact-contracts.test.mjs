@@ -331,6 +331,7 @@ test("invoice fact contract distributes partial quantity slices without duplicat
     recordedAt: "2026-04-05T12:01:00.000Z",
   });
   assert.equal(first.startsAt, "2026-04-05T12:00:00.000Z");
+  assert.equal(first.endsAt, "2026-05-05T12:00:00.000Z");
   assert.equal(first.history.activations.length, 1);
   assert.deepEqual(first.balance, {
     granted: "10",
@@ -352,6 +353,8 @@ test("invoice fact contract distributes partial quantity slices without duplicat
     recordedAt: "2026-04-06T12:01:00.000Z",
   });
   assert.equal(second.status, "active");
+  assert.equal(second.startsAt, "2026-04-05T12:00:00.000Z");
+  assert.equal(second.endsAt, "2026-05-06T12:00:00.000Z");
   assert.deepEqual(second.balance, {
     granted: "10",
     pending: "0",
@@ -360,6 +363,34 @@ test("invoice fact contract distributes partial quantity slices without duplicat
     terminated: "0",
     available: "10",
   });
+
+  const bothActive = await ctx.grantQueries.getCoverage({
+    grantId: "grant-partial-invoice",
+    at: "2026-04-20T00:00:00.000Z",
+  });
+  assert.equal(bothActive.status, "active");
+  assert.equal(bothActive.startsAt, "2026-04-05T12:00:00.000Z");
+  assert.equal(bothActive.endsAt, "2026-05-06T12:00:00.000Z");
+  assert.equal(bothActive.balance.available, "10");
+  assert.equal(bothActive.balance.pending, "0");
+
+  const afterFirstExpiry = await ctx.grantQueries.getCoverage({
+    grantId: "grant-partial-invoice",
+    at: "2026-05-05T12:00:00.000Z",
+  });
+  assert.equal(afterFirstExpiry.status, "active");
+  assert.equal(afterFirstExpiry.startsAt, "2026-04-05T12:00:00.000Z");
+  assert.equal(afterFirstExpiry.endsAt, "2026-05-06T12:00:00.000Z");
+  assert.equal(afterFirstExpiry.balance.available, "6");
+  assert.equal(afterFirstExpiry.balance.pending, "0");
+
+  const bothExpired = await ctx.grantQueries.getCoverage({
+    grantId: "grant-partial-invoice",
+    at: "2026-05-06T12:00:00.000Z",
+  });
+  assert.equal(bothExpired.status, "expired");
+  assert.equal(bothExpired.balance.available, "0");
+  assert.equal(bothExpired.balance.pending, "0");
 
   const afterFirstOnly = await ctx.grantQueries.getCoverage({
     grantId: "grant-partial-invoice",
@@ -424,4 +455,145 @@ test("invoice fact contract distributes partial quantity slices without duplicat
     recordedAt: "2026-04-08T12:01:00.000Z",
   });
   assert.deepEqual(replay, first);
+});
+
+test("invoice fact contract rejects new slices on cancelled or annulled grants while replaying processed facts", async () => {
+  const ctx = setup();
+  const { snapshot } = await createPolicySnapshot(ctx, { startsOn: "invoice" }, "quantity");
+  await ctx.grantCommands.registerGrant(
+    deliveryInput(snapshot, {
+      id: "grant-cancelled-invoice",
+      subject: quantitySubject({ quantity: "10" }),
+      factId: "delivery-cancelled-invoice",
+    }),
+  );
+  const firstFact = {
+    grantId: "grant-cancelled-invoice",
+    factId: "cancelled-invoice-1",
+    sourceDocumentId: "sale-cancelled",
+    sourceLineId: "line-1",
+    occurredAt: "2026-04-05T12:00:00.000Z",
+    slice: { kind: "quantity", sellableId: "sellable-1", quantity: "4" },
+    idempotencyKey: "warranty:invoice:cancelled:1",
+    recordedAt: "2026-04-05T12:01:00.000Z",
+  };
+  const first = await ctx.grantCommands.activateFromInvoiceFact(firstFact);
+  assert.equal(first.balance.available, "4");
+  const cancelled = await ctx.grantCommands.cancelGrant({
+    grantId: "grant-cancelled-invoice",
+    actorId: "actor-cancel",
+    reason: "Anulacion autorizada",
+    idempotencyKey: "cancel-invoice-grant",
+    recordedAt: "2026-04-05T13:00:00.000Z",
+  });
+  assert.equal(cancelled.status, "cancelled");
+  const activatedEvents = () =>
+    ctx.store.outbox
+      .listMessages()
+      .filter(
+        (message) =>
+          message.topic === "warranty.grant-activated" &&
+          message.aggregateId === "grant-cancelled-invoice",
+      );
+  assert.equal(activatedEvents().length, 1);
+  const coverageBefore = await ctx.grantQueries.getCoverage({
+    grantId: "grant-cancelled-invoice",
+    at: "2026-04-06T12:01:00.000Z",
+  });
+
+  await assert.rejects(
+    () =>
+      ctx.grantCommands.activateFromInvoiceFact({
+        ...firstFact,
+        factId: "cancelled-invoice-2",
+        idempotencyKey: "warranty:invoice:cancelled:2",
+        occurredAt: "2026-04-06T12:00:00.000Z",
+        recordedAt: "2026-04-06T12:01:00.000Z",
+        slice: { kind: "quantity", sellableId: "sellable-1", quantity: "6" },
+      }),
+    (error) => error instanceof GrantError && error.name === "GrantCancelledError",
+  );
+  assert.equal(activatedEvents().length, 1);
+  assert.deepEqual(
+    await ctx.grantQueries.getCoverage({
+      grantId: "grant-cancelled-invoice",
+      at: "2026-04-06T12:01:00.000Z",
+    }),
+    coverageBefore,
+  );
+  assert.equal(coverageBefore.status, "cancelled");
+  assert.equal(coverageBefore.balance.available, "4");
+  assert.equal(coverageBefore.balance.pending, "6");
+
+  const replay = await ctx.grantCommands.activateFromInvoiceFact({
+    ...firstFact,
+    recordedAt: "2026-04-07T12:01:00.000Z",
+  });
+  assert.deepEqual(replay, first);
+  const sameFactReplay = await ctx.grantCommands.activateFromInvoiceFact({
+    ...firstFact,
+    idempotencyKey: "warranty:invoice:cancelled:1-natural",
+    recordedAt: "2026-04-08T12:01:00.000Z",
+  });
+  assert.equal(sameFactReplay.status, "cancelled");
+  assert.equal(sameFactReplay.balance.available, "4");
+  assert.equal(sameFactReplay.balance.pending, "6");
+  assert.equal(activatedEvents().length, 1);
+
+  await ctx.grantCommands.importGrant({
+    id: "grant-annulled-invoice",
+    direction: "issued",
+    subject: quantitySubject({ quantity: "10" }),
+    counterpartyId: "counterparty-1",
+    snapshot,
+    actorId: "actor-import",
+    reason: "Historical annulled grant",
+    sourceFact: {
+      producer: "host-import",
+      factKind: "historical-order",
+      factId: "annulled-invoice-grant",
+      sourceDocumentId: "doc-annulled",
+      sourceLineId: "line-1",
+    },
+    recordedAt: "2026-04-01T10:00:00.000Z",
+    occurredAt: "2026-04-01T09:00:00.000Z",
+    historicalState: "annulled",
+    historicalFactVerified: true,
+  });
+  const annulledBefore = await ctx.grantQueries.getCoverage({
+    grantId: "grant-annulled-invoice",
+    at: "2026-04-06T12:01:00.000Z",
+  });
+  assert.equal(annulledBefore.status, "cancelled");
+  await assert.rejects(
+    () =>
+      ctx.grantCommands.activateFromInvoiceFact({
+        grantId: "grant-annulled-invoice",
+        factId: "annulled-invoice-1",
+        sourceDocumentId: "sale-annulled",
+        sourceLineId: "line-1",
+        occurredAt: "2026-04-05T12:00:00.000Z",
+        slice: { kind: "quantity", sellableId: "sellable-1", quantity: "4" },
+        idempotencyKey: "warranty:invoice:annulled:1",
+        recordedAt: "2026-04-05T12:01:00.000Z",
+      }),
+    (error) => error instanceof GrantError && error.name === "GrantCancelledError",
+  );
+  assert.deepEqual(
+    await ctx.grantQueries.getCoverage({
+      grantId: "grant-annulled-invoice",
+      at: "2026-04-06T12:01:00.000Z",
+    }),
+    annulledBefore,
+  );
+  assert.equal(
+    ctx.store.outbox
+      .listMessages()
+      .filter(
+        (message) =>
+          message.topic === "warranty.grant-activated" &&
+          message.aggregateId === "grant-annulled-invoice",
+      ).length,
+    0,
+  );
 });
