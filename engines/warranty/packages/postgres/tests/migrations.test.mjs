@@ -14,6 +14,9 @@ const BUSINESS_TABLES = [
   "policy_snapshots",
   "grants",
   "grant_evidence",
+  "claims",
+  "claim_transitions",
+  "claim_evidence",
   "grant_activations",
   "grant_date_corrections",
   "grant_cancellations",
@@ -31,7 +34,7 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
 
     assert.deepEqual(
       (await runWarrantyMigrations(admin, { appliedBy: "migration-test" })).applied,
-      ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009"],
+      ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009", "0010"],
     );
     assert.deepEqual(
       (await runWarrantyMigrations(admin, { appliedBy: "migration-test" })).applied,
@@ -41,7 +44,7 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
     const ledger = await admin.query(
       "select version, name, checksum, applied_by from warranty.schema_migrations order by version",
     );
-    assert.equal(ledger.rows.length, 9);
+    assert.equal(ledger.rows.length, 10);
     assert.equal(ledger.rows[0].version, "0001");
     assert.equal(ledger.rows[0].name, "init");
     assert.match(ledger.rows[0].checksum, /^[0-9a-f]{64}$/);
@@ -78,6 +81,10 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
     assert.equal(ledger.rows[8].name, "warranty_outbox");
     assert.match(ledger.rows[8].checksum, /^[0-9a-f]{64}$/);
     assert.equal(ledger.rows[8].applied_by, "migration-test");
+    assert.equal(ledger.rows[9].version, "0010");
+    assert.equal(ledger.rows[9].name, "warranty_claims");
+    assert.match(ledger.rows[9].checksum, /^[0-9a-f]{64}$/);
+    assert.equal(ledger.rows[9].applied_by, "migration-test");
 
     const tables = await admin.query(
       `select table_name from information_schema.tables
@@ -254,6 +261,39 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
       byName.get("grant_cancellations_grant_key")?.definition ?? "",
       /UNIQUE \(company_id, grant_id\)/,
     );
+    assert.match(byName.get("claims_pkey")?.definition ?? "", /\(company_id, id\)/);
+    assert.match(
+      byName.get("claims_grant_fk")?.definition ?? "",
+      /FOREIGN KEY \(company_id, grant_id\) REFERENCES warranty\.grants\(company_id, id\)/,
+    );
+    assert.match(
+      byName.get("claims_related_fk")?.definition ?? "",
+      /FOREIGN KEY \(company_id, related_claim_id\) REFERENCES warranty\.claims\(company_id, id\)/,
+    );
+    assert.match(
+      byName.get("claim_transitions_pkey")?.definition ?? "",
+      /\(company_id, claim_id, version\)/,
+    );
+    assert.match(
+      byName.get("claim_transitions_claim_fk")?.definition ?? "",
+      /FOREIGN KEY \(company_id, claim_id\) REFERENCES warranty\.claims\(company_id, id\)/,
+    );
+    assert.match(
+      byName.get("claim_evidence_pkey")?.definition ?? "",
+      /\(company_id, claim_id, document_id\)/,
+    );
+    assert.match(
+      byName.get("claim_evidence_claim_fk")?.definition ?? "",
+      /FOREIGN KEY \(company_id, claim_id\) REFERENCES warranty\.claims\(company_id, id\)/,
+    );
+    assert.match(byName.get("claims_quantity_check")?.definition ?? "", /quantity ~/);
+    assert.match(byName.get("claims_closed_at_check")?.definition ?? "", /closed_at/);
+    assert.match(
+      byName.get("claims_authorization_check")?.definition ?? "",
+      /authorization_reference/,
+    );
+    assert.match(byName.get("claim_evidence_removal_check")?.definition ?? "", /removal_reason/);
+
     const sourceIndex = await admin.query(
       `select indexdef from pg_indexes
         where schemaname = 'warranty' and indexname = 'grants_source_fact_key'`,
@@ -272,7 +312,10 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
           'warranty.grant_activations'::regclass,
           'warranty.grant_date_corrections'::regclass,
           'warranty.grant_cancellations'::regclass,
-          'warranty.inbox_message'::regclass
+          'warranty.inbox_message'::regclass,
+          'warranty.claims'::regclass,
+          'warranty.claim_transitions'::regclass,
+          'warranty.claim_evidence'::regclass
         )
           and not tgisinternal
         order by tgname`,
@@ -280,6 +323,9 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
     assert.deepEqual(
       triggers.rows.map((row) => row.tgname),
       [
+        "claim_evidence_history",
+        "claim_transitions_immutable",
+        "claims_immutable",
         "grant_activations_immutable",
         "grant_cancellations_immutable",
         "grant_date_corrections_immutable",
@@ -336,6 +382,21 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
       ["outbox_delivery_claim_idx"],
     );
 
+    const claimIndexes = await admin.query(
+      `select indexname from pg_indexes
+        where schemaname = 'warranty'
+          and indexname in (
+            'claims_status_opened_idx',
+            'claims_grant_opened_idx',
+            'claims_counterparty_opened_idx'
+          )
+        order by indexname`,
+    );
+    assert.deepEqual(
+      claimIndexes.rows.map((row) => row.indexname),
+      ["claims_counterparty_opened_idx", "claims_grant_opened_idx", "claims_status_opened_idx"],
+    );
+
     const files = loadWarrantyMigrations();
     assert.deepEqual(
       files.map((file) => [file.version, file.name, file.down !== null]),
@@ -349,6 +410,7 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
         ["0007", "warranty_inbox", true],
         ["0008", "grant_invoice_slices", true],
         ["0009", "warranty_outbox", true],
+        ["0010", "warranty_claims", true],
       ],
     );
   } finally {
@@ -380,10 +442,24 @@ test("migrations: down reverts the schema objects safely and up recreates them",
            (company_id, id, grant_id, trigger_kind, starts_at, fact_key, recorded_at)
          values ('company-a', 'act-1', 'kept-grant', 'manual', now(), 'activation-request', now())`,
       );
+      await seed.query(
+        `insert into warranty.claims
+           (company_id, id, grant_id, counterparty_id, quantity, description, status,
+            actor_id, opened_at, version)
+         values ('company-a', 'kept-claim', 'kept-grant', 'counterparty-1', '1', 'semilla',
+                 'open', 'actor-seed', now(), 1)`,
+      );
       await seed.query("commit");
     } finally {
       seed.release();
     }
+    assert.equal(await rollbackLastWarrantyMigration(admin), "0010");
+    for (const table of ["claims", "claim_transitions", "claim_evidence"]) {
+      const dropped = await admin.query(`select to_regclass('warranty.${table}') as name`);
+      assert.equal(dropped.rows[0].name, null, `${table} dropped by 0010 down`);
+    }
+    const keptGrantAfterClaims = await admin.query("select to_regclass('warranty.grants') as name");
+    assert.equal(keptGrantAfterClaims.rows[0].name, "warranty.grants", "grants kept by 0010 down");
     assert.equal(await rollbackLastWarrantyMigration(admin), "0009");
     for (const table of ["outbox_delivery", "outbox_message"]) {
       const dropped = await admin.query(`select to_regclass('warranty.${table}') as name`);
@@ -469,6 +545,7 @@ test("migrations: down reverts the schema objects safely and up recreates them",
       "0007",
       "0008",
       "0009",
+      "0010",
     ]);
     const recreated = await admin.query("select to_regclass('warranty.policies') as name");
     assert.equal(recreated.rows[0].name, "warranty.policies");
@@ -483,6 +560,10 @@ test("migrations: down reverts the schema objects safely and up recreates them",
     );
     assert.equal(recreatedInbox.rows[0].name, "warranty.inbox_message");
     for (const table of ["outbox_message", "outbox_delivery"]) {
+      const recreatedTable = await admin.query(`select to_regclass('warranty.${table}') as name`);
+      assert.equal(recreatedTable.rows[0].name, `warranty.${table}`, `${table} recreated`);
+    }
+    for (const table of ["claims", "claim_transitions", "claim_evidence"]) {
       const recreatedTable = await admin.query(`select to_regclass('warranty.${table}') as name`);
       assert.equal(recreatedTable.rows[0].name, `warranty.${table}`, `${table} recreated`);
     }
@@ -514,13 +595,14 @@ test("migrations: two concurrent runners apply each migration once", async () =>
       "0007",
       "0008",
       "0009",
+      "0010",
     ]);
     const ledger = await admin.query(
       "select version from warranty.schema_migrations order by version",
     );
     assert.deepEqual(
       ledger.rows.map((row) => row.version),
-      ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009"],
+      ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009", "0010"],
     );
   } finally {
     await admin.end();
