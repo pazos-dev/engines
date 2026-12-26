@@ -85,5 +85,5 @@ export function buildSnapshotJson({
 
 export function warmupCount(configured, workers) {
   if (configured === 0) return 0;
-  return Math.max(configured, Math.min(workers, 8));
+  return Math.max(configured, workers);
 }

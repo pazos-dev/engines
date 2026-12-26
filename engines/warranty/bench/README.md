@@ -55,16 +55,22 @@ generado.
 
 ## Perfiles y parámetros
 
-| Perfil | Escenarios | Concurrencias | Datasets | Repeticiones | Seed | Warmups |
-| --- | --- | --- | --- | --- | --- | --- |
-| `quick` | los 5 | `1/8` | `1000` | `1` | `42` | `1` por escenario |
-| `full` | los 5 | `1/8/16/32` | `10000` | `3` | `42` | `4/2/2/4/4` (register/activate/queries/inbox/outbox) |
-| `stress` | los 5 | `16/32` | `100000` | `2` | `42` | `8/4/2/8/8` |
+| Perfil | Escenarios | Concurrencias | Datasets | Repeticiones | Seed | Warmups | Lote outbox |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `quick` | los 5 | `1/8` | `1000` | `1` | `42` | `4/2/2/4/4` (register/activate/queries/inbox/outbox) | `4` |
+| `full` | los 5 | `1/8/16/32` | `10000` | `3` | `42` | `8/4/4/8/8` | `1` |
+| `stress` | los 5 | `16/32` | `100000` | `2` | `42` | `8/4/4/8/8` | `1` |
 
-Iteraciones/unidades por caso en `full`: `register=64`, `activate=32`, `queries=10`, `inbox=48`,
-`outboxGrants=32` (cada grant produce 2 mensajes outbox: `grant-registered` y `grant-activated`).
-`quick` usa `8/4/3/6/6` y `stress` usa `96/48/15/72/48`. `--iterations=N` pisa todos los conteos de
-trabajo y `--warmup=N` pisa todos los warmups.
+Iteraciones/unidades por caso en `full`: `register=128`, `activate=128`, `queries=320`, `inbox=128`,
+`outboxGrants=64` (cada grant produce 2 mensajes outbox: `grant-registered` y `grant-activated`; en
+`requeue` se usan la mitad de grants porque cada mensaje se procesa dos veces y así quedan >=128
+pasadas de mensaje por caso). En `full`, cada caso de `pg-queries` mide 320 llamadas y los demás
+escenarios miden >=128 muestras por caso (`outbox` con lote 1: 128 claims en `done` y 128 pasadas de
+mensaje en `requeue`, más los claims vacíos finales por worker; el reporte muestra la columna
+`muestras`). `quick` usa `16/16/32/16/32` como sanity con menos muestras (no es baseline de p99) y
+`stress` usa `160/128/320/160/64`. `--iterations=N` pisa todos los conteos de
+trabajo y `--warmup=N` pisa todos los warmups; los warmups efectivos por caso son
+`max(configurado, concurrencia)` para cubrir a todos los workers y conexiones del pool.
 
 Los datasets configurables son `10000`, `100000` y `1000000` para `pg-queries`; el reporte declara
 cuáles se ejecutaron y cuáles quedaron en "Sin verificar". `--datasets=10000,100000` y
@@ -76,7 +82,7 @@ cuáles se ejecutaron y cuáles quedaron en "Sin verificar". `--datasets=10000,1
 
 | Flag | Qué hace | Defecto |
 | --- | --- | --- |
-| `--scenarios=a,b` | escenarios a correr | los 5 según perfil |
+| `--scenarios=a,b` | escenarios a correr (sin nombres duplicados; repetir el flag es error) | los 5 según perfil |
 | `--profile=full\|quick\|stress` | perfil de parámetros | `full` |
 | `--datasets=a,b` | tamaños sembrados para `pg-queries` | según perfil |
 | `--concurrencies=a,b` | concurrencias de los escenarios PostgreSQL | `1,8,16,32` en `full` |
@@ -84,7 +90,7 @@ cuáles se ejecutaron y cuáles quedaron en "Sin verificar". `--datasets=10000,1
 | `--seed=N` | semilla PRNG entera sin signo | `42` |
 | `--iterations=N` | pisa las llamadas/unidades por caso de todos los escenarios | según perfil |
 | `--warmup=N` | pisa el warmup de todos los escenarios | según perfil |
-| `--outbox-batch=N` | tamaño de lote de claim de `pg-outbox-protocol` | `8` (`quick` 4) |
+| `--outbox-batch=N` | tamaño de lote de claim de `pg-outbox-protocol` | `1` en `full`/`stress`, `4` en `quick` |
 | `--output=ruta` | ruta del reporte Markdown | `results/<fecha-utc>-<commit>.md` |
 | `--no-write` | no escribe reporte | `false` |
 
@@ -140,15 +146,37 @@ domine la medición. Las lecturas medidas usadas son siempre `GrantQueries` púb
 | `pg-outbox-protocol` | Claim concurrente de eventos de grants (`warranty.grant-registered` y `warranty.grant-activated`) con `renewLease`, `markDone` y camino `markFailed` + `requeue` + re-claim + `markDone`; valida estados padre/hijos y contadores del protocolo. |
 
 Cada caso ejecuta warmup separado antes de la medición; el warmup no entra en percentiles ni ops/s
-medidos. En escenarios con siembra pesada el warmup se acota a `max(configurado, min(workers, 8))`
-para no explotar el tiempo de preparación manteniendo conexiones abiertas.
+medidos. La cantidad de tareas/grants de warmup por caso es `max(configurado, concurrencia)` para
+tener al menos trabajo para todos los workers y calentar todas las conexiones del pool de aplicación.
+Cada escenario pasa la concurrencia solicitada y sus operaciones; el runner crea exactamente
+`min(concurrencia_solicitada, operaciones)` workers y los mantiene tomando trabajo de la cola hasta
+agotarla (en `pg-outbox-protocol` la cola son los mensajes/claim del outbox).
+
+## Concurrencia efectiva y muestras
+
+El runner registra `workers iniciados` y el pico de operaciones simultáneas en vuelo (`conc efectiva`)
+en cada caso. Las tablas y el resumen muestran `conc solicitada` y `conc efectiva/workers` por
+repetición y por caso. Si `conc efectiva` no alcanza la concurrencia solicitada (por ejemplo porque
+las operaciones no alcanzan para crear `min(solicitada, operaciones)` workers, o un worker no llegó a
+operar) el bench lo lista como falla funcional/invariante y termina con código distinto de 0; no
+etiqueta una muestra corta como si hubiera corrido a la concurrencia pedida. En `full`, el diseño de
+workloads garantiza `operaciones >> max(concurrencias)` en los 5 escenarios y `pg-queries` mide 320
+muestras por caso; el tamaño de muestra real se publica en la columna `muestras`.
 
 ## Métricas y reporte
 
 - **Timing exacto**: latencias por llamada con `process.hrtime.bigint()` en ms, ordenadas y tomadas
-  por rango más cercano para p50/p95/p99; sin histogramas ni aproximaciones.
+  por rango más cercano para p50/p95/p99; sin histogramas ni aproximaciones. `full` busca >=320
+  muestras por caso en `pg-queries` y >=128 en los demás escenarios; la columna `muestras` documenta
+  las llamadas medidas reales por caso.
+- **Concurrencia**: `conc solicitada` es la pedida al escenario; `conc efectiva` es el pico de
+  operaciones simultáneas en vuelo registrado durante la medición y `workers` los workers iniciados
+  (`min(solicitada, operaciones)`). Una diferencia se reporta como falla de invariante. Las muestras
+  que agotan la cola (claims vacíos al final de outbox) cuentan como llamadas medidas del caso.
 - **ops/s**: llamadas terminadas divididas por el tiempo medido del caso; el agregado del escenario
-  suma sus casos secuenciales. En outbox cada llamada medida es un claim + procesamiento del lote.
+  suma sus casos secuenciales. En outbox cada llamada medida es un claim + procesamiento del lote;
+  con `--outbox-batch=1` (full/stress) cada claim procesa un mensaje, y `--outbox-batch=N` permite
+  medir lotes agrupados.
 - **Warmup separado**: llamadas, ms y errores de warmup se reportan aparte.
 - **Errores y conflictos**: `errores inesperados` y `conflictos esperados` se cuentan y reportan por
   separado. Solo `pg-inbox-consume/conflict-replay` declara conflictos esperados
@@ -163,8 +191,9 @@ para no explotar el tiempo de preparación manteniendo conexiones abiertas.
   presupuestos ni SLO inventados**; el bench solo termina con código distinto de 0 por errores
   inesperados, conflictos no previstos o fallas de invariantes (conteos, eventos, cobertura),
   nunca por latencia.
-- **Datasets**: el reporte declara datasets ejecutados y no ejecutados; los tamaños no corridos
-  quedan en la sección "Sin verificar".
+- **Datasets**: el reporte declara como ejecutados solo los datasets realmente ejercitados por los
+  escenarios seleccionados (`pg-queries`); si `pg-queries` no está en `--scenarios`, los datasets
+  configurados no cuentan como ejecutados. Los tamaños no corridos quedan en "Sin verificar".
 
 ## Límites
 

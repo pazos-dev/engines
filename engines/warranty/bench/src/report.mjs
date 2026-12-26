@@ -3,6 +3,16 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const RESULTS_DIR = fileURLToPath(new URL("../results/", import.meta.url));
+const KNOWN_DATASETS = [10000, 100000, 1000000];
+
+export function exercisedDatasets(options) {
+  return options.scenarios.includes("pg-queries") ? [...options.datasets] : [];
+}
+
+export function pendingDatasets(options) {
+  const exercised = exercisedDatasets(options);
+  return KNOWN_DATASETS.filter((size) => !exercised.includes(size));
+}
 
 export function medianRange(values) {
   const present = values.filter((value) => typeof value === "number" && Number.isFinite(value));
@@ -78,6 +88,9 @@ const AGGREGATE_KEYS = [
 const CASE_KEYS = [
   "calls",
   "opsPerSecond",
+  "requestedConcurrency",
+  "workersStarted",
+  "effectiveConcurrency",
   "p50",
   "p95",
   "p99",
@@ -110,6 +123,9 @@ export function buildScenarioSummary(scenario, runs) {
       name,
       params: entries[0].params,
       concurrency: entries[0].concurrency,
+      requestedConcurrency: entries[0].requestedConcurrency,
+      workersStarted: entries[0].workersStarted,
+      effectiveConcurrency: entries[0].effectiveConcurrency,
       counters: entries[0].counters,
       warmupErrors: medianRange(entries.map((entry) => entry.warmup.errors)),
       metrics,
@@ -164,17 +180,45 @@ function fmtCounters(counters) {
   return entries.map(([key, value]) => `${key}=${fmtInt(value)}`).join(", ");
 }
 
+function uniqueNumbers(values) {
+  return [...new Set(values.filter((value) => Number.isFinite(value)))].toSorted(
+    (left, right) => left - right,
+  );
+}
+
+function formatConcurrencyList(values) {
+  const unique = uniqueNumbers(values);
+  return unique.length === 0 ? "—" : unique.join("/");
+}
+
+function runRequestedConcurrency(run) {
+  return formatConcurrencyList(
+    run.cases.map((entry) => entry.requestedConcurrency ?? entry.concurrency),
+  );
+}
+
+function runEffectiveWorkers(run) {
+  const effective = formatConcurrencyList(
+    run.cases.map((entry) => entry.effectiveConcurrency ?? entry.concurrency),
+  );
+  const workers = formatConcurrencyList(
+    run.cases.map((entry) => entry.workersStarted ?? entry.concurrency),
+  );
+  return `${effective} / ${workers}`;
+}
+
 function runTableHeader(includeContention) {
   return (
-    "| repetición | llamadas | ops/s | p50 ms | p95 ms | p99 ms | errores inesperados | " +
-    "conflictos esperados | warmup ms | medido ms | total ms | RSS MB | heap MB | maxRSS MB |" +
+    "| repetición | conc solicitada | conc efectiva/workers | llamadas | ops/s | p50 ms | " +
+    "p95 ms | p99 ms | errores inesperados | conflictos esperados | warmup ms | medido ms | " +
+    "total ms | RSS MB | heap MB | maxRSS MB |" +
     (includeContention ? " locks espera/muestras (pico) |" : "")
   );
 }
 
 function runTableRule(includeContention) {
   const base =
-    "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |";
+    "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |";
   return includeContention ? `${base} --- |` : base;
 }
 
@@ -185,7 +229,8 @@ function runTableRow(run, index, includeContention) {
       : `${fmtInt(run.contention.lockWaitSamples)}/${fmtInt(run.contention.samples)} ` +
         `(${fmtInt(run.contention.maxWaitingSessions)})`;
   return (
-    `| ${String(index + 1)} | ${fmtInt(run.calls)} | ${fmtOps(run.opsPerSecond)} | ` +
+    `| ${String(index + 1)} | ${runRequestedConcurrency(run)} | ${runEffectiveWorkers(run)} | ` +
+    `${fmtInt(run.calls)} | ${fmtOps(run.opsPerSecond)} | ` +
     `${fmtMs(run.p50)} | ${fmtMs(run.p95)} | ${fmtMs(run.p99)} | ${fmtInt(run.errors)} | ` +
     `${fmtInt(run.conflicts)} | ${fmtFixed(run.warmup.elapsedMs, 1)} | ` +
     `${fmtFixed(run.measuredMs, 1)} | ${fmtFixed(run.totalMs, 1)} | ` +
@@ -219,6 +264,14 @@ export function appendScenarioSummary(lines, scenario, markdown) {
     `heap ${fmtMrMb(summary.heapBefore)} → ${fmtMrMb(summary.heapAfter)}; ` +
     `maxRSS ${fmtMrMb(summary.maxRss)}.`;
   lines.push(markdown ? `**${line}**` : line);
+  const concurrencyLine = scenario.runs
+    .map(
+      (run, index) =>
+        `r${String(index + 1)} solicitada ${runRequestedConcurrency(run)} → ` +
+        `efectiva/workers ${runEffectiveWorkers(run)}`,
+    )
+    .join("; ");
+  lines.push(`concurrencia por repetición: ${concurrencyLine}.`);
   if (summary.lockSamples !== null) {
     lines.push(
       `contención PostgreSQL (muestreo): locks con espera ${fmtMr(summary.lockWaitSamples, 0)} ` +
@@ -231,9 +284,10 @@ export function appendScenarioSummary(lines, scenario, markdown) {
 
 export function appendCaseTable(lines, scenario, markdown) {
   const header =
-    "| caso | parámetros | ops/s mediana [rango] | p50 ms | p95 ms | p99 ms | " +
-    "errores inesperados | conflictos esperados | contadores |";
-  const rule = "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |";
+    "| caso | parámetros | muestras | conc solicitada | conc efectiva/workers | " +
+    "ops/s mediana [rango] | p50 ms | p95 ms | p99 ms | errores inesperados | " +
+    "conflictos esperados | contadores |";
+  const rule = "| --- | --- | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |";
   if (markdown) {
     lines.push("", "**Casos (mediana y rango entre repeticiones):**", "", header, rule);
   } else {
@@ -243,6 +297,9 @@ export function appendCaseTable(lines, scenario, markdown) {
     const params = JSON.stringify(entry.params);
     lines.push(
       `| ${entry.name} | ${markdown ? "`" + params + "`" : params} | ` +
+        `${fmtMr(entry.metrics.calls, 0)} | ${fmtMr(entry.metrics.requestedConcurrency, 0)} | ` +
+        `${fmtMr(entry.metrics.effectiveConcurrency, 0)}/` +
+        `${fmtMr(entry.metrics.workersStarted, 0)} | ` +
         `${fmtMr(entry.metrics.opsPerSecond, 1)} | ${fmtMr(entry.metrics.p50, 3)} | ` +
         `${fmtMr(entry.metrics.p95, 3)} | ${fmtMr(entry.metrics.p99, 3)} | ` +
         `${fmtMr(entry.metrics.errors, 0)} | ${fmtMr(entry.metrics.conflicts, 0)} | ` +

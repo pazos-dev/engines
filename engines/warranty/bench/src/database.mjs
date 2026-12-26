@@ -14,8 +14,26 @@ const { Pool } = require("pg");
 const HOST = "127.0.0.1";
 const APPLICATION_TABLES_GRANT = "select, insert, update, delete";
 
+function createPool(options) {
+  const pool = new Pool(options);
+  const checkedOut = new WeakSet();
+  const connect = pool.connect.bind(pool);
+  pool.on("error", () => {});
+  pool.connect = (...args) => {
+    if (args.length > 0) return connect(...args);
+    return connect().then((client) => {
+      if (!checkedOut.has(client)) {
+        checkedOut.add(client);
+        client.on("error", () => {});
+      }
+      return client;
+    });
+  };
+  return pool;
+}
+
 export function createAppPool(url, max) {
-  return new Pool({ connectionString: url, max });
+  return createPool({ connectionString: url, max });
 }
 
 export async function openBenchDatabase() {
@@ -29,29 +47,82 @@ export async function openBenchDatabase() {
   return openOnThrowawayCluster();
 }
 
+function addError(errors, error) {
+  if (error !== undefined && error !== null) errors.push(error);
+}
+
+function throwIfErrors(errors, message) {
+  if (errors.length === 1) throw errors[0];
+  if (errors.length > 1) throw new AggregateError(errors, message, { cause: errors[0] });
+}
+
+async function endPool(pool, errors) {
+  try {
+    await pool.end();
+  } catch (error) {
+    addError(errors, error);
+  }
+}
+
+function stopCluster(data, errors) {
+  const stop = spawnSync("pg_ctl", ["-D", data, "-m", "immediate", "-w", "stop"], {
+    encoding: "utf8",
+  });
+  if (stop.error !== undefined) addError(errors, stop.error);
+  else if (stop.status !== 0) {
+    addError(
+      errors,
+      new Error(`pg_ctl stop failed (exit ${String(stop.status)}): ${(stop.stderr ?? "").trim()}`),
+    );
+  }
+}
+
+function removePath(path, errors, options) {
+  try {
+    rmSync(path, options);
+  } catch (error) {
+    addError(errors, error);
+  }
+}
+
 async function openOnExplicitServer(serverUrl) {
   const parsed = validServerUrl(serverUrl, "WARRANTY_BENCH_DATABASE_URL");
-  const adminServer = new Pool({ connectionString: parsed.toString(), max: 2 });
+  const adminServer = createPool({ connectionString: parsed.toString(), max: 2 });
   try {
     await adminServer.query("select 1");
   } catch (error) {
-    await adminServer.end().catch(() => {});
-    throw error;
+    const errors = [error];
+    await endPool(adminServer, errors);
+    throwIfErrors(errors, "explicit bench server failed and admin pool close failed");
   }
+  let provisioned;
   try {
-    const provisioned = await provisionDatabase(adminServer, parsed.toString(), "explicit-server");
-    return {
-      ...provisioned,
-      async dispose() {
-        await provisioned.adminPool.end().catch(() => {});
-        await cleanupDatabase(adminServer, provisioned);
-        await adminServer.end().catch(() => {});
-      },
-    };
+    provisioned = await provisionDatabase(adminServer, parsed.toString(), "explicit-server");
   } catch (error) {
-    await adminServer.end().catch(() => {});
-    throw error;
+    const errors = [error];
+    await endPool(adminServer, errors);
+    throwIfErrors(errors, "explicit bench provisioning failed and admin pool close failed");
   }
+  let disposePromise = null;
+  return {
+    ...provisioned,
+    dispose() {
+      if (disposePromise === null) {
+        disposePromise = (async () => {
+          const errors = [];
+          await endPool(provisioned.adminPool, errors);
+          try {
+            await cleanupDatabase(adminServer, provisioned);
+          } catch (error) {
+            addError(errors, error);
+          }
+          await endPool(adminServer, errors);
+          throwIfErrors(errors, "cleanup explicit warranty bench database failed");
+        })();
+      }
+      return disposePromise;
+    },
+  };
 }
 
 async function openOnThrowawayCluster() {
@@ -75,33 +146,44 @@ async function openOnThrowawayCluster() {
     started = true;
     waitUntilReady(port);
     const serverUrl = `postgres://postgres@${HOST}:${String(port)}/postgres`;
-    adminServer = new Pool({ connectionString: serverUrl, max: 2 });
+    adminServer = createPool({ connectionString: serverUrl, max: 2 });
     const provisioned = await provisionDatabase(adminServer, serverUrl, "throwaway-cluster");
+    let disposePromise = null;
     return {
       ...provisioned,
-      async dispose() {
-        try {
-          await provisioned.adminPool.end().catch(() => {});
-          await cleanupDatabase(adminServer, provisioned);
-        } finally {
-          await adminServer.end().catch(() => {});
-          if (started) {
-            spawnSync("pg_ctl", ["-D", data, "-m", "immediate", "-w", "stop"], {
-              stdio: "ignore",
-            });
-          }
-          rmSync(data, { recursive: true, force: true });
-          rmSync(log, { force: true });
+      dispose() {
+        if (disposePromise === null) {
+          disposePromise = (async () => {
+            const errors = [];
+            await endPool(provisioned.adminPool, errors);
+            try {
+              await cleanupDatabase(adminServer, provisioned);
+            } catch (error) {
+              addError(errors, error);
+            }
+            await endPool(adminServer, errors);
+            if (started) {
+              stopCluster(data, errors);
+              started = false;
+            }
+            removePath(data, errors, { recursive: true, force: true });
+            removePath(log, errors, { force: true });
+            throwIfErrors(errors, "cleanup throwaway warranty bench cluster failed");
+          })();
         }
+        return disposePromise;
       },
     };
   } catch (error) {
-    if (adminServer !== null) await adminServer.end().catch(() => {});
+    const cleanupErrors = [error];
+    if (adminServer !== null) await endPool(adminServer, cleanupErrors);
     if (started) {
-      spawnSync("pg_ctl", ["-D", data, "-m", "immediate", "-w", "stop"], { stdio: "ignore" });
+      stopCluster(data, cleanupErrors);
+      started = false;
     }
-    rmSync(data, { recursive: true, force: true });
-    rmSync(log, { force: true });
+    removePath(data, cleanupErrors, { recursive: true, force: true });
+    removePath(log, cleanupErrors, { force: true });
+    throwIfErrors(cleanupErrors, "throwaway cluster setup failed and cleanup failed");
     throw error;
   }
 }
@@ -116,7 +198,7 @@ async function provisionDatabase(adminServer, serverUrl, source) {
   databaseUrl.pathname = `/${databaseName}`;
 
   await adminServer.query(`create database ${databaseName}`);
-  const adminPool = new Pool({ connectionString: databaseUrl.toString(), max: 4 });
+  const adminPool = createPool({ connectionString: databaseUrl.toString(), max: 4 });
   try {
     const migrationResult = await runWarrantyMigrations(adminPool, {
       appliedBy: "warranty-bench",
@@ -144,21 +226,39 @@ async function provisionDatabase(adminServer, serverUrl, source) {
       migrationsApplied: migrationResult.applied,
     };
   } catch (error) {
-    await adminPool.end().catch(() => {});
-    await cleanupDatabase(adminServer, { databaseName, role });
+    const errors = [error];
+    await endPool(adminPool, errors);
+    try {
+      await cleanupDatabase(adminServer, { databaseName, role });
+    } catch (cleanupError) {
+      addError(errors, cleanupError);
+    }
+    throwIfErrors(errors, "provisioning warranty bench database failed and cleanup failed");
     throw error;
   }
 }
 
 async function cleanupDatabase(adminServer, { databaseName, role }) {
-  await adminServer
-    .query(
+  const errors = [];
+  try {
+    await adminServer.query(
       "select pg_terminate_backend(pid) from pg_stat_activity where datname = $1 and pid <> pg_backend_pid()",
       [databaseName],
-    )
-    .catch(() => {});
-  await adminServer.query(`drop database if exists ${databaseName}`);
-  await adminServer.query(`drop role if exists ${role}`);
+    );
+  } catch (error) {
+    addError(errors, error);
+  }
+  try {
+    await adminServer.query(`drop database if exists ${databaseName}`);
+  } catch (error) {
+    addError(errors, error);
+  }
+  try {
+    await adminServer.query(`drop role if exists ${role}`);
+  } catch (error) {
+    addError(errors, error);
+  }
+  throwIfErrors(errors, `cleanup warranty bench database ${databaseName} failed`);
 }
 
 async function readPgInfo(adminPool, source) {

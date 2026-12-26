@@ -11,20 +11,20 @@ const FULL_PROFILE = {
   runs: 3,
   concurrencies: [1, 8, 16, 32],
   datasets: [10000],
-  outboxBatch: 8,
+  outboxBatch: 1,
   workloads: {
-    register: 64,
-    activate: 32,
-    query: 10,
-    inbox: 48,
-    outboxGrants: 32,
+    register: 128,
+    activate: 128,
+    query: 320,
+    inbox: 128,
+    outboxGrants: 64,
   },
   warmups: {
-    register: 4,
-    activate: 2,
-    query: 2,
-    inbox: 4,
-    outbox: 4,
+    register: 8,
+    activate: 4,
+    query: 4,
+    inbox: 8,
+    outbox: 8,
   },
 };
 
@@ -37,18 +37,18 @@ const PROFILES = {
     datasets: [1000],
     outboxBatch: 4,
     workloads: {
-      register: 8,
-      activate: 4,
-      query: 3,
-      inbox: 6,
-      outboxGrants: 6,
+      register: 16,
+      activate: 16,
+      query: 32,
+      inbox: 16,
+      outboxGrants: 32,
     },
     warmups: {
-      register: 1,
-      activate: 1,
-      query: 1,
-      inbox: 1,
-      outbox: 1,
+      register: 4,
+      activate: 2,
+      query: 2,
+      inbox: 4,
+      outbox: 4,
     },
   },
   stress: {
@@ -56,18 +56,18 @@ const PROFILES = {
     runs: 2,
     concurrencies: [16, 32],
     datasets: [100000],
-    outboxBatch: 8,
+    outboxBatch: 1,
     workloads: {
-      register: 96,
-      activate: 48,
-      query: 15,
-      inbox: 72,
-      outboxGrants: 48,
+      register: 160,
+      activate: 128,
+      query: 320,
+      inbox: 160,
+      outboxGrants: 64,
     },
     warmups: {
       register: 8,
       activate: 4,
-      query: 2,
+      query: 4,
       inbox: 8,
       outbox: 8,
     },
@@ -117,6 +117,9 @@ export function parseArgs(argv) {
         raw.profile = text(name, value);
         break;
       case "scenarios":
+        if (raw.scenarios !== null) {
+          throw new UsageError("--scenarios esta repetido");
+        }
         raw.scenarios = list(name, value, (entry) => entry);
         break;
       case "datasets":
@@ -161,10 +164,15 @@ export function resolveOptions(raw) {
   if (scenarios.length === 0) {
     throw new UsageError(`--scenarios no puede quedar vacio: ${ALL_SCENARIOS.join(",")}`);
   }
+  const seenScenarios = new Set();
   for (const name of scenarios) {
     if (!ALL_SCENARIOS.includes(name)) {
       throw new UsageError(`--scenarios=${name} no existe: ${ALL_SCENARIOS.join(",")}`);
     }
+    if (seenScenarios.has(name)) {
+      throw new UsageError(`--scenarios tiene el escenario duplicado: ${name}`);
+    }
+    seenScenarios.add(name);
   }
   const workloads = {
     register: raw.iterations ?? base.workloads.register,
@@ -215,7 +223,7 @@ Flags:
   --seed=N                  semilla PRNG entera sin signo (42)
   --iterations=N            pisa las llamadas/unidades por caso de todos los escenarios
   --warmup=N                pisa el warmup de todos los escenarios
-  --outbox-batch=N          lote de claim de pg-outbox-protocol (full 8; quick 4)
+  --outbox-batch=N          lote de claim de pg-outbox-protocol (full/stress 1; quick 4)
   --output=ruta             ruta del reporte Markdown (results/<fecha-utc>-<commit>.md)
   --no-write                no escribe reporte Markdown
   --help                    imprime esta ayuda

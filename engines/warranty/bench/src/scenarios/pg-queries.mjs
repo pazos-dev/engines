@@ -3,7 +3,7 @@ import { PostgresWarrantyPolicyStore } from "../../../packages/postgres/dist/ind
 
 import { QUERY_AT_ISO } from "../support/fixtures.mjs";
 import { measureCase } from "../support/case.mjs";
-import { scopeFor, withCompanyTx } from "../support/pg-fixtures.mjs";
+import { scopeFor, warmupCount, withCompanyTx } from "../support/pg-fixtures.mjs";
 import { seedQueryDataset } from "../support/query-seed.mjs";
 
 function querySpecs(queries, feed) {
@@ -92,8 +92,7 @@ export const pgQueries = {
         }
       }
       for (const concurrency of options.concurrencies) {
-        const warmCount =
-          options.warmups.query === 0 ? 0 : Math.max(options.warmups.query, concurrency);
+        const warmCount = warmupCount(options.warmups.query, concurrency);
         for (const spec of specs) {
           const warmupTasks = Array.from({ length: warmCount }, () => async () => {
             await spec.run();

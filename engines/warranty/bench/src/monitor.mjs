@@ -1,7 +1,7 @@
 // Muestreo periodico de espera por locks en PostgreSQL; no mide tiempo acumulado exacto.
 export function createLockMonitor(pool, databaseName, intervalMs = 25) {
   let timer = null;
-  let pending = Promise.resolve();
+  let inFlight = null;
   let stats = emptyStats();
 
   function emptyStats() {
@@ -33,8 +33,11 @@ export function createLockMonitor(pool, databaseName, intervalMs = 25) {
   }
 
   function tick() {
-    pending = pending.then(sample, sample);
-    return pending;
+    if (inFlight !== null) return inFlight;
+    inFlight = sample().finally(() => {
+      inFlight = null;
+    });
+    return inFlight;
   }
 
   return {
@@ -42,7 +45,7 @@ export function createLockMonitor(pool, databaseName, intervalMs = 25) {
       stats = emptyStats();
       if (timer !== null) clearInterval(timer);
       timer = setInterval(() => {
-        void tick();
+        if (inFlight === null) void tick();
       }, intervalMs);
       void tick();
     },
@@ -51,7 +54,7 @@ export function createLockMonitor(pool, databaseName, intervalMs = 25) {
         clearInterval(timer);
         timer = null;
       }
-      await tick();
+      if (inFlight !== null) await inFlight;
       return { ...stats };
     },
   };

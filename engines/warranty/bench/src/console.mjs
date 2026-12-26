@@ -1,4 +1,10 @@
-import { appendCaseTable, appendScenarioSummary, appendScenarioTable, fmtMr } from "./report.mjs";
+import {
+  appendCaseTable,
+  appendScenarioSummary,
+  appendScenarioTable,
+  exercisedDatasets,
+  fmtMr,
+} from "./report.mjs";
 
 export function printConsoleReport({ env, summaries, failures }) {
   console.log(
@@ -18,9 +24,10 @@ export function printConsoleReport({ env, summaries, failures }) {
         `durabilidad=${env.pg.durabilityClass}`,
     );
   }
+  const datasets = exercisedDatasets(env.options);
   console.log(
     `concurrencias=${env.options.concurrencies.join("/")} ` +
-      `datasets=${env.options.datasets.join("/")}`,
+      `datasets=${datasets.length === 0 ? "ninguno (pg-queries no seleccionado)" : datasets.join("/")}`,
   );
   for (const scenario of summaries) {
     console.log("");

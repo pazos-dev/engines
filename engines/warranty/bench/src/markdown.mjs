@@ -1,10 +1,10 @@
-import { appendCaseTable, appendScenarioSummary, appendScenarioTable } from "./report.mjs";
-
-const KNOWN_DATASETS = [10000, 100000, 1000000];
-
-function notRunDatasets(options) {
-  return KNOWN_DATASETS.filter((size) => !options.datasets.includes(size));
-}
+import {
+  appendCaseTable,
+  appendScenarioSummary,
+  appendScenarioTable,
+  exercisedDatasets,
+  pendingDatasets,
+} from "./report.mjs";
 
 function durabilityText(pg) {
   if (pg === null) return "no utilizado en esta corrida";
@@ -21,8 +21,14 @@ function durabilityText(pg) {
 
 function environmentMarkdown(env) {
   const options = env.options;
-  const datasetsRun = options.datasets.join("/");
-  const pendingDatasets = notRunDatasets(options);
+  const datasetsExecuted = exercisedDatasets(options);
+  const pendingDatasetSizes = pendingDatasets(options);
+  const datasetsRun =
+    datasetsExecuted.length === 0
+      ? "ninguno (pg-queries no seleccionado)"
+      : datasetsExecuted.join("/");
+  const pendingDatasetsText =
+    pendingDatasetSizes.length === 0 ? "ninguno" : pendingDatasetSizes.join("/");
   return [
     "## Entorno",
     "",
@@ -38,14 +44,18 @@ function environmentMarkdown(env) {
     `- Perfil: \`${options.profile}\`; repeticiones: ${String(options.runs)}; semilla PRNG: ${String(options.seed)}`,
     `- Escenarios: ${options.scenarios.map((name) => `\`${name}\``).join(", ")}`,
     `- Concurrencias: ${options.concurrencies.join("/")}; datasets ejecutados: ${datasetsRun}` +
-      `; datasets no ejecutados: ${pendingDatasets.length === 0 ? "ninguno" : pendingDatasets.join("/")}`,
-    `- Lote outbox: ${String(options.outboxBatch)}`,
+      `; datasets no ejecutados: ${pendingDatasetsText}`,
+    `- Lote outbox: ${String(options.outboxBatch)} (en full/stress 1 mensaje por claim medido ` +
+      "para obtener muestras por caso >=128; --outbox-batch=N permite agrupar)",
     `- Iteraciones/unidades por caso: register=${String(options.workloads.register)}, ` +
       `activate=${String(options.workloads.activate)}, queries=${String(options.workloads.query)}, ` +
-      `inbox=${String(options.workloads.inbox)}, outboxGrants=${String(options.workloads.outboxGrants)}`,
+      `inbox=${String(options.workloads.inbox)}, outboxGrants=${String(options.workloads.outboxGrants)} ` +
+      `(cada grant produce 2 mensajes outbox; en requeue se usan la mitad de grants porque cada ` +
+      `mensaje se procesa 2 veces)`,
     `- Warmup por caso: register=${String(options.warmups.register)}, ` +
       `activate=${String(options.warmups.activate)}, queries=${String(options.warmups.query)}, ` +
-      `inbox=${String(options.warmups.inbox)}, outbox=${String(options.warmups.outbox)}`,
+      `inbox=${String(options.warmups.inbox)}, outbox=${String(options.warmups.outbox)} ` +
+      "(se escala a max(configurado, concurrencia) por worker)",
     "",
     "## Metodología y límites",
     "",
@@ -54,6 +64,15 @@ function environmentMarkdown(env) {
     "- Cada caso ejecuta el warmup por separado y luego llama a la API pública de core/postgres; las " +
       "latencias son muestras exactas de `process.hrtime.bigint()` ordenadas y los percentiles son rango " +
       "más cercano. No se aproximan con histogramas.",
+    "- Cada caso reporta `muestras` (llamadas medidas) y `conc efectiva/workers`: el runner crea " +
+      "exactamente `min(concurrencia solicitada, operaciones)` workers y registra el pico de operaciones " +
+      "simultáneas en vuelo. Si la concurrencia efectiva no alcanza la solicitada o los workers iniciados, " +
+      "se reporta como falla funcional/invariante; no se etiqueta como esa concurrencia. `full` apunta a " +
+      ">=320 muestras por caso en `pg-queries` y >=128 en los demás escenarios; `quick` es sanity con menos " +
+      "muestras y `stress` usa los conteos declarados arriba.",
+    "- El warmup separado se escala a `max(configurado, concurrencia)` para cubrir a todos los workers y " +
+      "conexiones del pool; no entra en percentiles ni ops/s medidos. Las muestras que agotan la cola " +
+      "(claims vacíos de outbox) se cuentan como llamadas medidas del caso y se reflejan en `muestras`.",
     `- Se reportan ${String(options.runs)} repeticiones con mediana y rango; no se fijan umbrales ni SLO. ` +
       "El bench solo falla ante errores inesperados, conflictos no previstos o fallas de invariantes, nunca " +
       "por latencia. Los conflictos esperados se cuentan por separado.",
@@ -101,13 +120,16 @@ export function buildMarkdownReport({ env, summaries, failures }) {
   } else {
     lines.push("## Fallas funcionales o de invariantes", "", "Ninguna en la corrida medida.", "");
   }
-  const pendingDatasets = notRunDatasets(env.options);
+  const pendingDatasetSizes = pendingDatasets(env.options);
+  const datasetsNote = env.options.scenarios.includes("pg-queries")
+    ? " (configurables con `--datasets`)."
+    : " (`pg-queries` no seleccionado; `--datasets` solo aplica a ese escenario).";
   lines.push(
     "## Sin verificar",
     "",
     `- Datasets no ejecutados en esta corrida: ${
-      pendingDatasets.length === 0 ? "ninguno" : pendingDatasets.join(", ")
-    } (configurables con \`--datasets\`).`,
+      pendingDatasetSizes.length === 0 ? "ninguno" : pendingDatasetSizes.join(", ")
+    }${datasetsNote}`,
     "- Tamaños, concurrencias o repeticiones no listados arriba.",
     "- Cursor/paginación de listados y optimización N+1 de cobertura/listados (deuda registrada para T10.15).",
     "- Fase 5: reclamos, resoluciones, ejecuciones, transferencias y WorkOrder.",

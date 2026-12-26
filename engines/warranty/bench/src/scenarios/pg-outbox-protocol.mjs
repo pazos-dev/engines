@@ -242,11 +242,14 @@ export const pgOutboxProtocol = {
   async run({ options, runIndex, pool, monitor }) {
     const cases = [];
     const sanityFailures = [];
-    const grants = options.workloads.outboxGrants;
+    const configuredGrants = options.workloads.outboxGrants;
     for (const kind of ["done", "requeue"]) {
+      const grants =
+        kind === "requeue" ? Math.max(1, Math.floor(configuredGrants / 2)) : configuredGrants;
       for (const workers of options.concurrencies) {
         const base = `outbox-${kind}-r${String(runIndex + 1)}-w${String(workers)}`;
         const warmCount = warmupCount(options.warmups.outbox, workers);
+        const warmMessages = warmCount * 2;
         let warmupWorker = null;
         if (warmCount > 0) {
           const warmPrefix = `${base}-warm`;
@@ -270,12 +273,15 @@ export const pgOutboxProtocol = {
           batchSize: options.outboxBatch,
           requeue: kind === "requeue",
         });
+        const messages = grants * 2;
+        const messagePasses = kind === "requeue" ? messages * 2 : messages;
         const raw = await measureCase({
           name: `workers=${String(workers)}/${kind === "done" ? "claim-renew-done" : "claim-fail-requeue-done"}`,
           params: {
             workers,
             grants,
-            messages: grants * 2,
+            messages,
+            messagePasses,
             batchSize: options.outboxBatch,
             protocol:
               kind === "done"
@@ -283,9 +289,11 @@ export const pgOutboxProtocol = {
                 : "claim/renewLease/markFailed/requeue/claim/markDone",
           },
           concurrency: workers,
+          operations: messagePasses,
           monitor,
           worker,
           warmupWorker,
+          warmupOperations: kind === "requeue" ? warmMessages * 2 : warmMessages,
         });
         sanityFailures.push(
           ...(await sanityCheck(pool, prepared.scope.companyId, grants, raw.counters, kind)),

@@ -43,12 +43,18 @@ export function warmupSummary(raw) {
   };
 }
 
-export async function runWorkers({ concurrency, worker, conflictNames = [] }) {
-  const workerCount = Math.max(1, concurrency);
+export async function runWorkers({ concurrency, worker, conflictNames = [], operations = null }) {
+  const requested = Math.max(1, concurrency);
+  const workerCount =
+    operations === null || operations === undefined
+      ? requested
+      : Math.max(1, Math.min(requested, operations));
   const samplesMs = [];
   let errors = 0;
   let conflicts = 0;
   let firstError = null;
+  let activeOperations = 0;
+  let peakActiveOperations = 0;
   const reasons = {};
   const counters = {};
   const count = (name, amount = 1) => {
@@ -71,15 +77,21 @@ export async function runWorkers({ concurrency, worker, conflictNames = [] }) {
     }
   };
   const measure = async (fn) => {
-    const started = process.hrtime.bigint();
+    activeOperations += 1;
+    if (activeOperations > peakActiveOperations) peakActiveOperations = activeOperations;
     try {
-      const value = await fn();
-      samplesMs.push(Number(process.hrtime.bigint() - started) / 1e6);
-      return { ok: true, value };
-    } catch (error) {
-      samplesMs.push(Number(process.hrtime.bigint() - started) / 1e6);
-      classify(error);
-      return { ok: false, error };
+      const started = process.hrtime.bigint();
+      try {
+        const value = await fn();
+        samplesMs.push(Number(process.hrtime.bigint() - started) / 1e6);
+        return { ok: true, value };
+      } catch (error) {
+        samplesMs.push(Number(process.hrtime.bigint() - started) / 1e6);
+        classify(error);
+        return { ok: false, error };
+      }
+    } finally {
+      activeOperations -= 1;
     }
   };
 
@@ -90,6 +102,10 @@ export async function runWorkers({ concurrency, worker, conflictNames = [] }) {
   const elapsedMs = Number(process.hrtime.bigint() - started) / 1e6;
   return {
     concurrency: workerCount,
+    requestedConcurrency: requested,
+    operations,
+    workersStarted: workerCount,
+    effectiveConcurrency: peakActiveOperations,
     samplesMs,
     elapsedMs,
     errors,
@@ -104,6 +120,10 @@ export async function runTasks({ concurrency, tasks, conflictNames = [] }) {
   if (!Array.isArray(tasks) || tasks.length === 0) {
     return {
       concurrency: 0,
+      requestedConcurrency: Math.max(1, concurrency),
+      operations: 0,
+      workersStarted: 0,
+      effectiveConcurrency: 0,
       samplesMs: [],
       elapsedMs: 0,
       errors: 0,
@@ -114,9 +134,9 @@ export async function runTasks({ concurrency, tasks, conflictNames = [] }) {
     };
   }
   let next = 0;
-  const actual = Math.max(1, Math.min(concurrency, tasks.length));
   return runWorkers({
-    concurrency: actual,
+    concurrency,
+    operations: tasks.length,
     conflictNames,
     worker: async ({ measure }) => {
       for (;;) {
@@ -157,6 +177,10 @@ export function finalizeCase(raw) {
     name: raw.name,
     params: raw.params ?? {},
     concurrency: raw.concurrency,
+    requestedConcurrency: raw.requestedConcurrency ?? raw.concurrency,
+    operations: raw.operations ?? null,
+    workersStarted: raw.workersStarted ?? raw.concurrency,
+    effectiveConcurrency: raw.effectiveConcurrency ?? raw.concurrency,
     calls: stats.calls,
     elapsedMs: raw.elapsedMs,
     opsPerSecond: stats.opsPerSecond,
