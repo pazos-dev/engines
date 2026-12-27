@@ -132,6 +132,13 @@ export class GrantError extends DomainError {
     );
   }
 
+  static irreversibleExecutions(grantId: string): GrantError {
+    return new GrantError(
+      `grant ${grantId} has confirmed irreversible coverage executions and cannot be cancelled`,
+      "GrantCancellationBlockedByExecutionsError",
+    );
+  }
+
   static redundantDateCorrection(
     message = "grant date correction does not change the effective dates",
   ): GrantError {

@@ -7,6 +7,7 @@ export type {
   CancelClaimInput,
   ClaimCancellationGuardInput,
   ClaimDto,
+  ClaimExecutionDto,
   ClaimEvidenceDto,
   ClaimEvidenceInput,
   ClaimExternalAuthorizationDto,
@@ -18,13 +19,17 @@ export type {
   ClaimHistoryTransitionEntryDto,
   ClaimResolutionDto,
   ClaimTransitionCommandInput,
+  ConfirmExecutionInput,
   ClaimTransitionDto,
+  ExecutionReferenceDto,
+  ExecutionReferenceInput,
   ListClaimsFilter,
   OpenClaimInput,
   RemoveClaimEvidenceInput,
   ResolutionLineDto,
   ResolutionLineInput,
   ReviseResolutionInput,
+  StartExecutionInput,
 } from "./dto.js";
 export type {
   ClaimEvidenceHistoryEntry,
@@ -33,5 +38,6 @@ export type {
   ClaimMutation,
   ClaimRepository,
   ClaimSnapshot,
+  ReservationFinalization,
   ReservationRelease,
 } from "./ports.js";

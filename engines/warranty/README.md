@@ -272,6 +272,43 @@ T10.9 verifica el readiness de Fase 3 y agrega documentación parcial y baseline
   no durable (`fsync=off`, `synchronous_commit=off`, `full_page_writes=off`, experimental) y dataset
   1M sin verificar; no se fijan SLO ni presupuestos de producción.
 
+T10.12 agrega confirmación de ejecuciones parciales:
+
+- Dominio y aplicación: `WarrantyExecution`/`ExecutionReference` inmutables con referencia opaca
+  `{source,resourceType,resourceId}` validada por contrato de tipo de línea: `repair` exige
+  `workorder`/`work-order` (orden técnica), `refund` exige `billing`/`refund-confirmation`
+  (confirmación comercial) y `other` exige `host`/`evidence` (evidencia explícita); `reject` no
+  ejecuta y `replacement` queda diferido con `ClaimReplacementDeferredError` (T10.13). Los
+  contratos se exportan como `EXECUTION_REFERENCE_CONTRACTS`/`executionReferenceContractFor` sin
+  importar WorkOrder ni Billing. Cantidad exacta, fechas efectiva/registro con instante efectivo
+  `max(occurredAt, recordedAt)` y efecto `preserve|terminate`; `ClaimCommands.startExecution` y
+  `confirmExecution` con idempotencia, versión esperada, referencia de negocio única (sin doble
+  ejecución por fuente), ejecuciones parciales acumuladas por línea y transición automática
+  `approved→inExecution` o `approved→resolved` inmediata / `inExecution→resolved` solo al completar
+  todas las líneas efectivas (líneas `reject` decididas no requieren ejecución).
+- Reservas y balance: ejecuciones `preserve` reducen la reserva pendiente y conservan cobertura;
+  `terminate` consume la reserva y acumulan `balance.terminated`, con estado explícito `terminated`
+  cuando toda la cobertura queda terminada (distinto de anulada/reemplazada); `available =
+  base - reserved - terminated` exacto y `getCoverage`/`listCoverage` cargan ejecuciones. La
+  capacidad al comprometer cobertura separa la elegibilidad histórica del reclamo al abrirse
+  (bruta de terminaciones posteriores) y resta las terminaciones globales efectivas en `at` más
+  las reservas pendientes de otros reclamos, sin doble contar lo ya ejecutado; las reservas
+  descuentan ejecuciones por `claimId`/`lineId` estable entre revisiones con `effectiveAt >
+  createdAt` y `effectiveAt <= at`, y se liquidan en `max(reservation.createdAt, max effectiveAt)`
+  de todas las ejecuciones de la línea (incluidas las ocurridas fuera de orden). La revisión
+  conserva el piso de cantidades ya registradas, calcula lo pendiente/ejecutado solo con
+  ejecuciones efectivas al instante de revisión y mantiene reservas pendientes aunque resuelva el
+  reclamo, hasta que la ejecución futura sea efectiva; cancelación en `inExecution` bloquea
+  efectos irreversibles y exige guarda de nada irreversible para preservar; `cancelGrant` bloquea
+  reservas activas y ejecuciones irreversibles.
+- Persistencia PostgreSQL: migración forward `0012_claim_executions.{up,down}.sql` con
+  `warranty.claim_executions` (PK/FK compuestas al reclamo con su grant y a la línea de resolución,
+  referencia opaca única por empresa/fuente/recurso, kind limitado a `repair|refund|other` con
+  matriz de efectos y contrato de referencia por kind, trigger de línea que exige kind/effect
+  coincidentes con la resolución, trigger de inmutabilidad, índices y RLS forzada) y liquidación de
+  reservas `released`/`consumed` en la misma UoW; `down` elimina solo lo agregado por 0012. Sin
+  eventos outbox de reclamo/ejecución (T10.14).
+
 Deuda técnica registrada para T10.15: `getApplicablePolicies` aún resuelve políticas por N+1,
 `listPolicies` no pagina por cursor y los listados de grants/cobertura no tienen aún paginación
 keyset ni read models optimizados (los listados con vigencia cargan hechos de ciclo de vida por
@@ -304,7 +341,7 @@ positivo. La migracion forward `0011_claim_resolutions` persiste el puntero, rev
 reservas con RLS forzada, constraints, triggers de inmutabilidad/transicion y unicidad parcial de
 reserva activa.
 
-**No hay todavía** ejecuciones ni transferencias de cobertura; esos contratos se implementan y
+Las ejecuciones parciales (T10.12) se documentan en el bloque siguiente; **no hay todavía** transferencias de cobertura; esos contratos se implementan y
 documentan en las tasks siguientes (T10.12–T10.16). El contrato de factura/activación es una
 entrada del host: Billing no emite esos hechos en esta fase.
 

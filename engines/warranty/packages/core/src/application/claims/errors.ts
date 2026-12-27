@@ -124,4 +124,99 @@ export class ClaimApplicationError extends ApplicationError {
       "ClaimReservationConflictError",
     );
   }
+
+  static executionNotAllowed(claimId: string, status: string): ClaimApplicationError {
+    return new ClaimApplicationError(
+      `claim ${claimId} in status ${status} cannot confirm executions`,
+      "ClaimExecutionNotAllowedError",
+    );
+  }
+
+  static executionLineNotFound(
+    claimId: string,
+    lineId: string,
+    revision: number,
+  ): ClaimApplicationError {
+    return new ClaimApplicationError(
+      `claim ${claimId} resolution revision ${revision} has no line ${lineId}`,
+      "ClaimExecutionLineNotFoundError",
+    );
+  }
+
+  static rejectExecutionNotAllowed(claimId: string, lineId: string): ClaimApplicationError {
+    return new ClaimApplicationError(
+      `claim ${claimId} line ${lineId} is rejected and has no execution`,
+      "ClaimExecutionRejectLineError",
+    );
+  }
+
+  static replacementDeferred(claimId: string, lineId: string): ClaimApplicationError {
+    return new ClaimApplicationError(
+      `claim ${claimId} line ${lineId} is a replacement and requires confirmReplacement`,
+      "ClaimReplacementDeferredError",
+    );
+  }
+
+  static executionOverQuantity(
+    claimId: string,
+    lineId: string,
+    requested: string,
+    approved: string,
+  ): ClaimApplicationError {
+    return new ClaimApplicationError(
+      `claim ${claimId} line ${lineId} execution quantity ${requested} exceeds approved quantity ${approved}`,
+      "ClaimExecutionOverQuantityError",
+    );
+  }
+
+  static executionUnitQuantity(claimId: string, lineId: string): ClaimApplicationError {
+    return new ClaimApplicationError(
+      `claim ${claimId} line ${lineId} is a unit subject and requires quantity 1`,
+      "ClaimExecutionUnitQuantityError",
+    );
+  }
+
+  static irreversibleExecutions(claimId: string): ClaimApplicationError {
+    return new ClaimApplicationError(
+      `claim ${claimId} has irreversible confirmed executions and cannot be cancelled`,
+      "ClaimIrreversibleExecutionError",
+    );
+  }
+
+  static executedLineMissing(claimId: string, lineId: string): ClaimApplicationError {
+    return new ClaimApplicationError(
+      `claim ${claimId} cannot remove line ${lineId} because it has confirmed executions`,
+      "ClaimExecutedLineMissingError",
+    );
+  }
+
+  static executedLineChanged(claimId: string, lineId: string): ClaimApplicationError {
+    return new ClaimApplicationError(
+      `claim ${claimId} cannot change kind or effect of executed line ${lineId}`,
+      "ClaimExecutedLineChangedError",
+    );
+  }
+
+  static executedQuantityReduced(
+    claimId: string,
+    lineId: string,
+    executed: string,
+    requested: string,
+  ): ClaimApplicationError {
+    return new ClaimApplicationError(
+      `claim ${claimId} line ${lineId} quantity ${requested} is lower than executed quantity ${executed}`,
+      "ClaimExecutedQuantityReducedError",
+    );
+  }
+
+  static executionReservationNotFound(
+    claimId: string,
+    revision: number,
+    lineId: string,
+  ): ClaimApplicationError {
+    return new ClaimApplicationError(
+      `claim ${claimId} revision ${revision} line ${lineId} has no active reservation to finalize`,
+      "ClaimExecutionReservationNotFoundError",
+    );
+  }
 }

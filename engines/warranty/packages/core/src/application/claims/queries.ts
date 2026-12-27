@@ -3,12 +3,19 @@ import type { WarrantyGrantStore } from "../grants/index.js";
 import { ClaimApplicationError } from "./errors.js";
 import type {
   ClaimDto,
+  ClaimExecutionDto,
   ClaimHistoryDto,
   ClaimHistoryEntryDto,
   ClaimResolutionDto,
   ListClaimsFilter,
 } from "./dto.js";
-import { claimToDto, evidenceToDto, resolutionToDto, transitionToDto } from "./mappers.js";
+import {
+  claimToDto,
+  evidenceToDto,
+  executionToDto,
+  resolutionToDto,
+  transitionToDto,
+} from "./mappers.js";
 import type { ClaimListCriteria } from "./ports.js";
 
 /** Consultas de reclamos: ficha plana, filtros estables e historial de transiciones y evidencia. */
@@ -54,6 +61,14 @@ export class ClaimQueries {
     return this.#store.run(this.#store.scope, async () => {
       const revisions = await this.#store.claims.listResolutionRevisions(claimId);
       return revisions.map(resolutionToDto);
+    });
+  }
+
+  async getClaimExecutions(claimIdInput: string): Promise<readonly ClaimExecutionDto[]> {
+    const claimId = ClaimId.from(claimIdInput);
+    return this.#store.run(this.#store.scope, async () => {
+      const executions = await this.#store.claims.listExecutionsByClaim(claimId);
+      return executions.map(executionToDto);
     });
   }
 

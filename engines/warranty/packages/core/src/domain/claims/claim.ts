@@ -215,11 +215,36 @@ export class WarrantyClaim {
       throw ClaimError.invalidClaim("claim resolution options must be an object");
     }
     this.assertMutable();
-    if (this.status !== "open" && this.status !== "inReview" && this.status !== "approved") {
+    if (
+      this.status !== "open" &&
+      this.status !== "inReview" &&
+      this.status !== "approved" &&
+      this.status !== "inExecution"
+    ) {
       throw ClaimError.invalidClaim(`claim resolution cannot be revised in status ${this.status}`);
     }
     ClaimRules.requireActorId(options.actorId);
     ClaimRules.parseTransitionAt(options.at);
+    return this.rebuild({ version: this.version + 1 });
+  }
+
+  recordExecution(options: {
+    readonly actorId: unknown;
+    readonly at: unknown;
+    readonly reason?: unknown;
+  }): WarrantyClaim {
+    if (!isObject(options)) {
+      throw ClaimError.invalidClaim("claim execution options must be an object");
+    }
+    this.assertMutable();
+    if (this.status !== "inExecution") {
+      throw ClaimError.invalidClaim(`claim execution cannot be recorded in status ${this.status}`);
+    }
+    ClaimRules.requireActorId(options.actorId);
+    ClaimRules.parseTransitionAt(options.at);
+    if (options.reason !== undefined && options.reason !== null) {
+      ClaimRules.requireReason(options.reason);
+    }
     return this.rebuild({ version: this.version + 1 });
   }
 

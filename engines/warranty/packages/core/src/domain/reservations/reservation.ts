@@ -10,6 +10,7 @@ export interface CoverageReservationProps {
   readonly revision: unknown;
   readonly lineId: unknown;
   readonly quantity: unknown;
+  readonly executedBaseline?: unknown;
   readonly status?: unknown;
   readonly createdAt: unknown;
   readonly releasedAt?: unknown;
@@ -28,6 +29,7 @@ export class CoverageReservation {
   readonly revision: number;
   readonly lineId: string;
   readonly quantity: Quantity;
+  readonly executedBaseline: string;
   readonly status: ReservationStatus;
   readonly #createdAt: Date;
   readonly #releasedAt: Date | undefined;
@@ -40,6 +42,7 @@ export class CoverageReservation {
     readonly revision: number;
     readonly lineId: string;
     readonly quantity: Quantity;
+    readonly executedBaseline: string;
     readonly status: ReservationStatus;
     readonly createdAt: Date;
     readonly releasedAt: Date | undefined;
@@ -51,6 +54,7 @@ export class CoverageReservation {
     this.revision = args.revision;
     this.lineId = args.lineId;
     this.quantity = args.quantity;
+    this.executedBaseline = args.executedBaseline;
     this.status = args.status;
     this.#createdAt = args.createdAt;
     this.#releasedAt = args.releasedAt;
@@ -72,6 +76,7 @@ export class CoverageReservation {
     const revision = CoverageReservationRules.requireRevision(props.revision);
     const lineId = CoverageReservationRules.requireLineId(props.lineId);
     const quantity = CoverageReservationRules.requireQuantity(props.quantity);
+    const executedBaseline = CoverageReservationRules.parseExecutedBaseline(props.executedBaseline);
     const status =
       props.status === undefined || props.status === null
         ? "active"
@@ -110,6 +115,7 @@ export class CoverageReservation {
       revision,
       lineId,
       quantity,
+      executedBaseline,
       status,
       createdAt,
       releasedAt,
@@ -138,8 +144,23 @@ export class CoverageReservation {
   }
 
   release(actorIdInput: unknown, reasonInput: unknown, atInput: unknown): CoverageReservation {
+    return this.finalize("released", actorIdInput, reasonInput, atInput);
+  }
+
+  consume(actorIdInput: unknown, reasonInput: unknown, atInput: unknown): CoverageReservation {
+    return this.finalize("consumed", actorIdInput, reasonInput, atInput);
+  }
+
+  private finalize(
+    status: "released" | "consumed",
+    actorIdInput: unknown,
+    reasonInput: unknown,
+    atInput: unknown,
+  ): CoverageReservation {
     if (this.status !== "active") {
-      throw CoverageError.releaseNotAllowed(this.status);
+      throw status === "released"
+        ? CoverageError.releaseNotAllowed(this.status)
+        : CoverageError.consumeNotAllowed(this.status);
     }
     const actorId = CoverageReservationRules.requireActorId(actorIdInput);
     const reason = CoverageReservationRules.requireReason(reasonInput);
@@ -158,7 +179,8 @@ export class CoverageReservation {
       revision: this.revision,
       lineId: this.lineId,
       quantity: this.quantity,
-      status: "released",
+      executedBaseline: this.executedBaseline,
+      status,
       createdAt: this.#createdAt,
       releasedAt,
       releasedActorId: actorId,
@@ -174,6 +196,7 @@ export class CoverageReservation {
       this.revision === other.revision &&
       this.lineId === other.lineId &&
       this.quantity.equals(other.quantity) &&
+      this.executedBaseline === other.executedBaseline &&
       this.status === other.status &&
       this.#createdAt.getTime() === other.#createdAt.getTime() &&
       (this.#releasedAt?.getTime() ?? null) === (other.#releasedAt?.getTime() ?? null) &&

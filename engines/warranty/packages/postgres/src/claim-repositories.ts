@@ -1,6 +1,7 @@
 import {
   ClaimApplicationError,
   ClaimError,
+  ExecutionError,
   ResolutionError,
   type ClaimExternalAuthorization,
   type ClaimId,
@@ -12,6 +13,7 @@ import {
   type ClaimTransition,
   type CoverageReservation,
   type WarrantyClaim,
+  type WarrantyExecution,
 } from "@pazos-dev/warranty-core";
 import type { PoolClient } from "pg";
 
@@ -33,6 +35,7 @@ import {
   type ClaimResolutionRow,
   type CoverageReservationRow,
 } from "./resolution-rows.js";
+import { EXECUTION_COLUMNS, executionFromRow, type ClaimExecutionRow } from "./execution-rows.js";
 
 const CLAIM_COLUMNS =
   "c.id, c.grant_id, c.counterparty_id, c.quantity, c.description, c.status, c.actor_id, " +
@@ -294,6 +297,42 @@ export function createWarrantyClaimRepository(
         return resolutionsFromRows(result.rows);
       });
     },
+    async finalizeReservation(claimId, revision, lineId, outcome, release) {
+      return session.withCompany(async (client) => {
+        const current = await client.query<CoverageReservationRow>(
+          `select ${RESERVATION_COLUMNS} from warranty.grant_coverage_reservations
+            where company_id = $1 and claim_id = $2 and revision = $3 and line_id = $4
+            for update`,
+          [companyId, claimId.value, revision, lineId],
+        );
+        const row = current.rows[0];
+        if (row === undefined) return null;
+        const reservation = reservationFromRow(row);
+        const next =
+          outcome === "consumed"
+            ? reservation.consume(release.actorId, release.reason, release.at)
+            : reservation.release(release.actorId, release.reason, release.at);
+        const updated = await client.query<CoverageReservationRow>(
+          `update warranty.grant_coverage_reservations
+              set status = $5, released_at = $6, released_actor_id = $7, release_reason = $8
+            where company_id = $1 and claim_id = $2 and revision = $3 and line_id = $4
+              and status = 'active'
+            returning ${RESERVATION_COLUMNS}`,
+          [
+            companyId,
+            claimId.value,
+            revision,
+            lineId,
+            next.status,
+            release.at.toISOString(),
+            release.actorId,
+            release.reason,
+          ],
+        );
+        const updatedRow = updated.rows[0];
+        return updatedRow === undefined ? null : reservationFromRow(updatedRow);
+      });
+    },
     async releaseActiveReservations(claimId, release) {
       return session.withCompany(async (client) => {
         const active = await client.query<CoverageReservationRow>(
@@ -358,9 +397,9 @@ export function createWarrantyClaimRepository(
           try {
             await client.query(
               `insert into warranty.grant_coverage_reservations
-                 (company_id, grant_id, claim_id, revision, line_id, quantity, status, created_at,
-                  released_at, released_actor_id, release_reason)
-               values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+                 (company_id, grant_id, claim_id, revision, line_id, quantity, executed_baseline,
+                  status, created_at, released_at, released_actor_id, release_reason)
+               values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
               [
                 companyId,
                 reservation.grantId.value,
@@ -368,6 +407,7 @@ export function createWarrantyClaimRepository(
                 reservation.revision,
                 reservation.lineId,
                 reservation.quantity.toDecimal(),
+                reservation.executedBaseline,
                 reservation.status,
                 reservation.createdAt.toISOString(),
                 reservation.releasedAt?.toISOString() ?? null,
@@ -379,6 +419,44 @@ export function createWarrantyClaimRepository(
             throw translateReservationInsert(error, reservation);
           }
         }
+      });
+    },
+    async insertExecution(execution) {
+      await session.withCompany(async (client) => {
+        try {
+          await client.query(
+            `insert into warranty.claim_executions
+               (company_id, id, grant_id, claim_id, revision, line_id, kind, effect, quantity,
+                reference_source, reference_resource_type, reference_resource_id, occurred_at,
+                recorded_at, actor_id, process)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+            executionInsertValues(companyId, execution),
+          );
+        } catch (error) {
+          throw translateExecutionInsert(error, execution);
+        }
+      });
+    },
+    async listExecutionsByClaim(claimId) {
+      return session.withCompany(async (client) => {
+        const result = await client.query<ClaimExecutionRow>(
+          `select ${EXECUTION_COLUMNS} from warranty.claim_executions
+            where company_id = $1 and claim_id = $2
+            order by recorded_at asc, id collate "C" asc`,
+          [companyId, claimId.value],
+        );
+        return result.rows.map(executionFromRow);
+      });
+    },
+    async listExecutionsByGrant(grantId) {
+      return session.withCompany(async (client) => {
+        const result = await client.query<ClaimExecutionRow>(
+          `select ${EXECUTION_COLUMNS} from warranty.claim_executions
+            where company_id = $1 and grant_id = $2
+            order by recorded_at asc, id collate "C" asc`,
+          [companyId, grantId.value],
+        );
+        return result.rows.map(executionFromRow);
       });
     },
   };
@@ -592,7 +670,7 @@ async function applyMutation(
     }
     return;
   }
-  if (mutation.kind === "resolutionRevised") {
+  if (mutation.kind === "resolutionRevised" || mutation.kind === "executionRecorded") {
     return;
   }
   const written = await client.query(
@@ -684,6 +762,49 @@ function translateResolutionPointer(error: unknown, claimId: string, revision: n
   if (code === "23503" && constraint === "claim_resolutions_revision_fk") {
     return ResolutionError.invalidRevision(
       `claim ${claimId} has no resolution revision ${revision}`,
+    );
+  }
+  return error;
+}
+
+function executionInsertValues(companyId: string, execution: WarrantyExecution): unknown[] {
+  return [
+    companyId,
+    execution.id,
+    execution.grantId.value,
+    execution.claimId.value,
+    execution.revision,
+    execution.lineId,
+    execution.kind,
+    execution.effect,
+    execution.quantity.toDecimal(),
+    execution.reference.source,
+    execution.reference.resourceType,
+    execution.reference.resourceId,
+    execution.occurredAt.toISOString(),
+    execution.recordedAt.toISOString(),
+    execution.actorId ?? null,
+    execution.process ?? null,
+  ];
+}
+
+function translateExecutionInsert(error: unknown, execution: WarrantyExecution): unknown {
+  const { code, constraint } = sqlError(error);
+  if (code === "23505" && constraint === "claim_executions_pkey") {
+    return ExecutionError.duplicateId(execution.id);
+  }
+  if (code === "23505" && constraint === "claim_executions_reference_key") {
+    return ExecutionError.referenceConflict(execution.reference.toJSON());
+  }
+  if (code === "23503" && constraint === "claim_executions_claim_fk") {
+    return ClaimApplicationError.claimNotFound(execution.claimId.value);
+  }
+  if (code === "23503" && constraint === "claim_executions_grant_fk") {
+    return ClaimApplicationError.grantNotFound(execution.grantId.value);
+  }
+  if (code === "23503" && constraint === "claim_executions_line_fk") {
+    return ResolutionError.invalidLine(
+      `execution line ${execution.lineId} was not found in the claim resolution revision`,
     );
   }
   return error;

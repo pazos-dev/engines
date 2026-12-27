@@ -1166,17 +1166,18 @@ test("unit claims can only be approved with a single quantity-one effective line
   assert.equal(rejected.status, "rejected");
 });
 
-test("reviseResolution rejects claims in non-editable statuses such as inExecution", async () => {
+test("reviseResolution rejects terminal claims such as cancelled", async () => {
   const ctx = setup();
   const claim = WarrantyClaim.create({
-    id: ClaimId.from("claim-in-execution"),
+    id: ClaimId.from("claim-cancelled-terminal"),
     grantId: GrantId.from("grant-missing"),
     counterpartyId: CounterpartyId.from("counterparty-1"),
     quantity: Quantity.fromDecimal("1"),
-    description: "En ejecucion",
-    status: "inExecution",
+    description: "Cancelado",
+    status: "cancelled",
     actorId: "actor-open",
     openedAt: "2026-03-10T10:00:00.000Z",
+    closedAt: "2026-03-11T10:00:00.000Z",
     version: 1,
     history: [],
   });
@@ -1186,7 +1187,7 @@ test("reviseResolution rejects claims in non-editable statuses such as inExecuti
   const rejected = await rejection(
     ctx.claims.reviseResolution(
       reviseInput(claim.id.value, 1, [line("repair", "1")], {
-        idempotencyKey: "resolution-in-execution",
+        idempotencyKey: "resolution-terminal-cancelled",
       }),
     ),
   );

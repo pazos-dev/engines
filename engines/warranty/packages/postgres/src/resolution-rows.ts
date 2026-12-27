@@ -31,6 +31,7 @@ export interface CoverageReservationRow {
   readonly revision: number;
   readonly line_id: string;
   readonly quantity: string;
+  readonly executed_baseline: string;
   readonly status: string;
   readonly created_at: Date | string;
   readonly released_at: Date | string | null;
@@ -39,8 +40,8 @@ export interface CoverageReservationRow {
 }
 
 export const RESERVATION_COLUMNS =
-  "grant_id, claim_id, revision, line_id, quantity, status, created_at, released_at, " +
-  "released_actor_id, release_reason";
+  "grant_id, claim_id, revision, line_id, quantity, executed_baseline, status, created_at, " +
+  "released_at, released_actor_id, release_reason";
 
 export const RESOLUTION_ROW_COLUMNS =
   "r.claim_id, r.revision, r.actor_id, r.reason, r.recorded_at, c.quantity as claim_quantity, " +
@@ -115,6 +116,7 @@ export function reservationFromRow(row: CoverageReservationRow): CoverageReserva
       revision: row.revision,
       lineId: row.line_id,
       quantity: Quantity.fromDecimal(row.quantity),
+      executedBaseline: row.executed_baseline,
       status: row.status,
       createdAt: row.created_at,
       ...(row.released_at !== null ? { releasedAt: row.released_at } : {}),

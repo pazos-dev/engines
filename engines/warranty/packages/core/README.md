@@ -165,3 +165,18 @@ El hub del motor, el reporte de readiness de Fase 3
 ([`docs/readiness.md`](../../docs/readiness.md)), el E2E real PostgreSQL del adaptador y el baseline de
 benchmark ([`bench/`](../../bench/README.md)) están documentados en el
 [README de Warranty](../../README.md).
+
+- Ejecuciones parciales (T10.12): `WarrantyExecution` inmutable con `ExecutionReference` opaca y
+  contrato por kind exportado (`EXECUTION_REFERENCE_CONTRACTS`): `repair` usa
+  `workorder`/`work-order`, `refund` usa `billing`/`refund-confirmation` y `other` usa
+  `host`/`evidence`; una referencia de otro kind o fuente falla con
+  `ExecutionReferenceContractError`. `startExecution`/`confirmExecution` son idempotentes, con
+  confirmación parcial por línea, cantidad exacta, referencias de negocio únicas, efectos
+  `preserve`/`terminate` sobre reservas, instante efectivo `max(occurredAt, recordedAt)`, liquidación
+  de reservas hasta el máximo efectivo de todas las ejecuciones de la línea, progresión
+  `approved→inExecution→resolved` (o resolución inmediata) solo al completar líneas efectivas,
+  revisión tras ejecuciones conservando ejecutadas y calculando pendientes con ejecuciones
+  efectivas al instante de revisión (mantiene reservas por ejecuciones futuras aunque resuelva),
+  capacidad que resta terminaciones globales al compromiso sin doble contar lo ejecutado, guardas
+  de cancelación y consulta `getClaimExecutions`; `replacement` diferido a T10.13 y eventos de
+  reclamo a T10.14.

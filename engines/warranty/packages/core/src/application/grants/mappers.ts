@@ -5,6 +5,7 @@ import type {
   DerivedGrantState,
   EvidenceReference,
   GrantLifecycle,
+  WarrantyExecution,
   WarrantyGrant,
   WarrantyPolicySnapshot,
   WarrantySubject,
@@ -21,6 +22,11 @@ import type {
   GrantSubjectDto,
 } from "./dto.js";
 import type { GrantInvoiceSliceFact } from "./ports.js";
+import {
+  subtractDecimalFloorZero,
+  sumOutstandingReservationsAt,
+  sumTerminatedForGrantAt,
+} from "./coverage-balance.js";
 
 export function grantToDto(grant: WarrantyGrant): GrantDto {
   return {
@@ -114,12 +120,18 @@ export function grantCoverageToDto(
   at: Date,
   slices: readonly GrantInvoiceSliceFact[] = [],
   reservations: readonly CoverageReservation[] = [],
+  executions: readonly WarrantyExecution[] = [],
 ): GrantCoverageDto {
-  const state = resolveCoverageState(grant, lifecycle, at, slices);
+  const state = resolveCoverageState(grant, lifecycle, at, slices, executions);
   const atMs = at.getTime();
   const balance = effectiveBalance(grant, lifecycle, slices, atMs);
-  const reserved = sumReservationsActiveAt(reservations, at);
-  const available = subtractFloorZero(balance.available, reserved);
+  const reserved = sumOutstandingReservationsAt(reservations, executions, at);
+  const terminated = sumTerminatedForGrantAt(grant.id, executions, at);
+  const available = subtractDecimalFloorZero(
+    Decimal.fromDecimal(balance.available),
+    reserved,
+    terminated,
+  );
   const activations = lifecycle.activations
     .filter((fact) => fact.recordedAt.getTime() <= atMs)
     .toSorted((left, right) => compareFacts(left.recordedAt, left.id, right.recordedAt, right.id))
@@ -150,7 +162,7 @@ export function grantCoverageToDto(
       pending: balance.pending,
       reserved: reserved.toDecimal(),
       transferred: "0",
-      terminated: "0",
+      terminated: terminated.toDecimal(),
       available: available.toDecimal(),
     },
     ...(state.cancelledAt !== undefined ? { cancelledAt: state.cancelledAt.toISOString() } : {}),
@@ -176,6 +188,25 @@ export function resolveCoverageState(
   lifecycle: GrantLifecycle,
   at: Date,
   slices: readonly GrantInvoiceSliceFact[] = [],
+  executions: readonly WarrantyExecution[] = [],
+): DerivedGrantState {
+  const base = deriveBaseCoverageState(grant, lifecycle, at, slices);
+  if (executions.length === 0 || base.status !== "active") return base;
+  const atMs = at.getTime();
+  const activeCoverage = Decimal.fromDecimal(
+    effectiveBalance(grant, lifecycle, slices, atMs).available,
+  );
+  if (activeCoverage.compare(Decimal.fromDecimal("0")) <= 0) return base;
+  const terminated = sumTerminatedForGrantAt(grant.id, executions, at);
+  if (terminated.compare(activeCoverage) < 0) return base;
+  return { ...base, status: "terminated" };
+}
+
+function deriveBaseCoverageState(
+  grant: WarrantyGrant,
+  lifecycle: GrantLifecycle,
+  at: Date,
+  slices: readonly GrantInvoiceSliceFact[],
 ): DerivedGrantState {
   const base = GrantRules.deriveState(grant, lifecycle, at);
   if (grant.startsOn !== "invoice" || slices.length === 0) return base;
@@ -287,21 +318,6 @@ function effectiveBalance(
     pending: grantedDecimal.subtract(invoicedDecimal).toDecimal(),
     available: activeDecimal.toDecimal(),
   };
-}
-
-function sumReservationsActiveAt(reservations: readonly CoverageReservation[], at: Date): Decimal {
-  let total = Decimal.fromDecimal("0");
-  for (const reservation of reservations) {
-    if (!reservation.isActiveAt(at)) continue;
-    total = total.add(Decimal.fromDecimal(reservation.quantity.toDecimal()));
-  }
-  return total;
-}
-
-function subtractFloorZero(base: string, reserved: Decimal): Decimal {
-  const difference = Decimal.fromDecimal(base).subtract(reserved);
-  const zero = Decimal.fromDecimal("0");
-  return difference.compare(zero) < 0 ? zero : difference;
 }
 
 function latestEffectiveCorrection(
