@@ -32,5 +32,6 @@ export type {
   ClaimListCriteria,
   ClaimMutation,
   ClaimRepository,
+  ClaimSnapshot,
   ReservationRelease,
 } from "./ports.js";

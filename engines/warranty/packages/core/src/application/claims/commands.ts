@@ -39,6 +39,7 @@ import type {
   ReviseResolutionInput,
 } from "./dto.js";
 import { claimToDto, resolutionToDto } from "./mappers.js";
+import { sumCapacityReservations, subtractFloorZero } from "./reservation-capacity.js";
 
 export interface ClaimCommandsOptions {
   readonly idGenerator: IdGenerator;
@@ -152,13 +153,18 @@ export class ClaimCommands {
         if (atOpened.status === "expired" && authorization === undefined) {
           throw ClaimApplicationError.externalAuthorizationRequired(grantId.value);
         }
+        const reservations = await this.#store.claims.listReservationsByGrant(grantId);
         const requested = Decimal.fromDecimal(quantity.toDecimal());
-        const available =
+        const anchored =
           atOpened.status === "expired"
             ? expiredAuthorizedAvailableCoverage(grant, slices, atOpened, openedAt)
             : Decimal.fromDecimal(
                 grantCoverageToDto(grant, lifecycle, openedAt, slices).balance.available,
               );
+        const available = subtractFloorZero(
+          anchored,
+          sumCapacityReservations(reservations, openedAt),
+        );
         if (requested.compare(available) > 0) {
           throw ClaimApplicationError.insufficientCoverage(
             grantId.value,
@@ -753,45 +759,6 @@ function anchoredEntitlement(
   return Decimal.fromDecimal(
     grantCoverageToDto(grant, lifecycle, claim.openedAt, slices).balance.available,
   );
-}
-
-/**
- * Compromiso de cobertura desde `at`: cuenta reservas activas en el instante por su intervalo
- * efectivo y, de forma conservadora, reservas creadas despues de `at` que no fueron liberadas en o
- * antes de `at` (una reserva nueva aprobada en `at` sigue vigente y puede solaparlas).
- */
-function sumCapacityReservations(
-  reservations: readonly CoverageReservation[],
-  at: Date,
-  excludeClaimId?: ClaimId,
-): Decimal {
-  const atMs = at.getTime();
-  let total = Decimal.fromDecimal("0");
-  for (const reservation of reservations) {
-    if (excludeClaimId !== undefined && reservation.claimId.equals(excludeClaimId)) continue;
-    if (!reservationCountsForCapacityAt(reservation, at, atMs)) continue;
-    total = total.add(Decimal.fromDecimal(reservation.quantity.toDecimal()));
-  }
-  return total;
-}
-
-function reservationCountsForCapacityAt(
-  reservation: CoverageReservation,
-  at: Date,
-  atMs: number,
-): boolean {
-  if (reservation.isActiveAt(at)) return true;
-  const releasedAt = reservation.releasedAt;
-  return (
-    reservation.createdAt.getTime() > atMs &&
-    (releasedAt === undefined || releasedAt.getTime() > atMs)
-  );
-}
-
-function subtractFloorZero(anchored: Decimal, other: Decimal): Decimal {
-  const difference = anchored.subtract(other);
-  const zero = Decimal.fromDecimal("0");
-  return difference.compare(zero) < 0 ? zero : difference;
 }
 
 function requireTransition(updated: WarrantyClaim) {

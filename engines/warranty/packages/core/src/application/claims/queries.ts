@@ -22,10 +22,9 @@ export class ClaimQueries {
   async getClaim(claimIdInput: string): Promise<ClaimDto | null> {
     const claimId = ClaimId.from(claimIdInput);
     return this.#store.run(this.#store.scope, async () => {
-      const claim = await this.#store.claims.findById(claimId);
-      if (claim === null) return null;
-      const revision = await this.#store.claims.currentResolutionRevision(claimId);
-      return claimToDto(claim, revision ?? undefined);
+      const snapshot = await this.#store.claims.findByIdWithResolution(claimId);
+      if (snapshot === null) return null;
+      return claimToDto(snapshot.claim, snapshot.currentResolution?.revision);
     });
   }
 
@@ -35,13 +34,10 @@ export class ClaimQueries {
     }
     const criteria = toCriteria(filter);
     return this.#store.run(this.#store.scope, async () => {
-      const claims = await this.#store.claims.list(criteria);
-      const rows: ClaimDto[] = [];
-      for (const claim of claims) {
-        const revision = await this.#store.claims.currentResolutionRevision(claim.id);
-        rows.push(claimToDto(claim, revision ?? undefined));
-      }
-      return rows;
+      const snapshots = await this.#store.claims.listWithResolution(criteria);
+      return snapshots.map((snapshot) =>
+        claimToDto(snapshot.claim, snapshot.currentResolution?.revision),
+      );
     });
   }
 

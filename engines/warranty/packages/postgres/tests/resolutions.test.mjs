@@ -416,6 +416,14 @@ async function capacityHistoryScenario(store) {
   await ctx.claims.reviseResolution(
     reviseInput(first.id, 2, [line("repair", "3")], { idempotencyKey: "res-cap-a-v1" }),
   );
+  const second = await openReviewed(ctx, grant.id, "3", "claim-cap-b", "open-cap-b");
+  await ctx.claims.reviseResolution(
+    reviseInput(second.id, 2, [line("repair", "3")], { idempotencyKey: "res-cap-b-v1" }),
+  );
+  const third = await openReviewed(ctx, grant.id, "2", "claim-cap-c", "open-cap-c");
+  await ctx.claims.reviseResolution(
+    reviseInput(third.id, 2, [line("repair", "2")], { idempotencyKey: "res-cap-c-v1" }),
+  );
   await ctx.claims.approveClaim({
     claimId: first.id,
     expectedVersion: 3,
@@ -474,10 +482,6 @@ async function capacityHistoryScenario(store) {
     idempotencyKey: "cancel-cap-a",
   });
 
-  const second = await openReviewed(ctx, grant.id, "3", "claim-cap-b", "open-cap-b");
-  await ctx.claims.reviseResolution(
-    reviseInput(second.id, 2, [line("repair", "3")], { idempotencyKey: "res-cap-b-v1" }),
-  );
   const backdatedRejected = await rejection(
     ctx.claims.approveClaim({
       claimId: second.id,
@@ -489,10 +493,6 @@ async function capacityHistoryScenario(store) {
   );
   const backdatedAfter = await snapshot(second.id);
 
-  const third = await openReviewed(ctx, grant.id, "2", "claim-cap-c", "open-cap-c");
-  await ctx.claims.reviseResolution(
-    reviseInput(third.id, 2, [line("repair", "2")], { idempotencyKey: "res-cap-c-v1" }),
-  );
   await ctx.claims.approveClaim({
     claimId: third.id,
     expectedVersion: 3,
@@ -898,6 +898,10 @@ test("resolutions constraints: immutability, checks, pointers, RLS and cross-com
         policyId: "policy-cb",
         grantId: "grant-cb",
       });
+      const grantA2 = await seedGrant(ctxA, {
+        policyId: "policy-ca2",
+        grantId: "grant-ca2",
+      });
       const claimA = await openReviewed(ctxA, grantA.id, "3", "claim-ca", "open-ca");
       await ctxA.claims.reviseResolution(
         reviseInput(claimA.id, 2, [line("repair", "3")], { idempotencyKey: "res-ca-v1" }),
@@ -1020,43 +1024,74 @@ test("resolutions constraints: immutability, checks, pointers, RLS and cross-com
 
         await expectSqlError(
           `insert into warranty.claim_resolution_revisions
-             (company_id, claim_id, revision, actor_id, reason, recorded_at)
-           values ('company-a', $1, 1, 'actor', 'reason', now())`,
+             (company_id, claim_id, revision, line_count, actor_id, reason, recorded_at)
+           values ('company-a', $1, 1, 1, 'actor', 'reason', now())`,
           [claimA.id],
           (error) => error.code === "23505",
         );
         await expectSqlError(
+          `insert into warranty.claim_resolution_revisions
+             (company_id, claim_id, revision, line_count, actor_id, reason, recorded_at)
+           values ('company-a', $1, 2, 0, 'actor', 'reason', now())`,
+          [claimA.id],
+          (error) =>
+            error.code === "23514" &&
+            error.constraint === "claim_resolution_revisions_line_count_check",
+        );
+        await expectSqlError(
           `insert into warranty.claim_resolution_lines
              (company_id, claim_id, revision, line_id, kind, quantity, effect, description)
-           values ('company-a', $1, 1, '9', 'unknown', '1', 'preserve', null)`,
+           values ('company-a', $1, 1, 'extra', 'repair', '1', 'preserve', null)`,
+          [claimA.id],
+          (error) =>
+            error.code === "55000" && /immutable|complete|lines/i.test(error.message ?? ""),
+        );
+        await expectSqlError(
+          `insert into warranty.grant_coverage_reservations
+             (company_id, grant_id, claim_id, revision, line_id, quantity, status, created_at)
+           values ('company-a', $1, $2, 1, '1', '1', 'active', now())`,
+          [grantA2.id, claimC.id],
+          (error) =>
+            error.code === "23503" && error.constraint === "grant_coverage_reservations_claim_fk",
+        );
+        await client.query(
+          `insert into warranty.claim_resolution_revisions
+             (company_id, claim_id, revision, line_count, actor_id, reason, recorded_at)
+           values ('company-a', $1, 2, 10, 'actor', 'reason', now())`,
+          [claimA.id],
+        );
+        await expectSqlError(
+          `insert into warranty.claim_resolution_lines
+             (company_id, claim_id, revision, line_id, kind, quantity, effect, description)
+           values ('company-a', $1, 2, '9', 'unknown', '1', 'preserve', null)`,
           [claimA.id],
           (error) => error.code === "23514",
         );
         await expectSqlError(
           `insert into warranty.claim_resolution_lines
              (company_id, claim_id, revision, line_id, kind, quantity, effect, description)
-           values ('company-a', $1, 1, '9', 'repair', '1', 'transfer', null)`,
+           values ('company-a', $1, 2, '9', 'repair', '1', 'transfer', null)`,
           [claimA.id],
           (error) => error.code === "23514",
         );
         await expectSqlError(
           `insert into warranty.claim_resolution_lines
              (company_id, claim_id, revision, line_id, kind, quantity, effect, description)
-           values ('company-a', $1, 1, '9', 'repair', '0', 'preserve', null)`,
+           values ('company-a', $1, 2, '9', 'repair', '0', 'preserve', null)`,
           [claimA.id],
           (error) => error.code === "23514",
         );
         await expectSqlError(
           `insert into warranty.claim_resolution_lines
              (company_id, claim_id, revision, line_id, kind, quantity, effect, description)
-           values ('company-a', $1, 1, '9', 'reject', '1', 'preserve', null)`,
+           values ('company-a', $1, 2, '9', 'reject', '1', 'preserve', null)`,
           [claimA.id],
           (error) => error.code === "23514",
         );
         await expectSqlError(
           `insert into warranty.claim_resolution_lines
              (company_id, claim_id, revision, line_id, kind, quantity, effect, description)
-           values ('company-a', $1, 1, '9', 'other', '1', 'preserve', null)`,
+           values ('company-a', $1, 2, '9', 'other', '1', 'preserve', null)`,
           [claimA.id],
           (error) => error.code === "23514",
         );
@@ -1093,8 +1128,8 @@ test("resolutions constraints: immutability, checks, pointers, RLS and cross-com
         await assert.rejects(
           probe.query(
             `insert into warranty.claim_resolution_revisions
-               (company_id, claim_id, revision, actor_id, reason, recorded_at)
-             values ('company-a', $1, 1, 'actor', 'reason', now())`,
+               (company_id, claim_id, revision, line_count, actor_id, reason, recorded_at)
+             values ('company-a', $1, 1, 1, 'actor', 'reason', now())`,
             [claimA.id],
           ),
           (error) => {
@@ -1114,8 +1149,8 @@ test("resolutions constraints: immutability, checks, pointers, RLS and cross-com
         await assert.rejects(
           cross.query(
             `insert into warranty.claim_resolution_revisions
-               (company_id, claim_id, revision, actor_id, reason, recorded_at)
-             values ('company-b', $1, 1, 'actor', 'reason', now())`,
+               (company_id, claim_id, revision, line_count, actor_id, reason, recorded_at)
+             values ('company-b', $1, 1, 1, 'actor', 'reason', now())`,
             [claimA.id],
           ),
           (error) => {
@@ -1150,4 +1185,448 @@ test("resolutions constraints: immutability, checks, pointers, RLS and cross-com
     },
     { max: 1 },
   );
+});
+
+function countingPool(pool, statements) {
+  const wrapped = new WeakSet();
+  return {
+    async connect() {
+      const client = await pool.connect();
+      if (!wrapped.has(client)) {
+        wrapped.add(client);
+        const originalQuery = client.query.bind(client);
+        client.query = (...args) => {
+          const sql = typeof args[0] === "string" ? args[0] : args[0]?.text;
+          if (typeof sql === "string") statements.push(sql.trim().toLowerCase());
+          return originalQuery(...args);
+        };
+      }
+      return client;
+    },
+  };
+}
+
+test("resolutions repository: cancelGrant blocks reservations, rolls back rejection and succeeds after release", async () => {
+  await withDatabase(async (admin, app) => {
+    const scope = new CompanyScope("company-a", "actor-1");
+    const store = new PostgresWarrantyPolicyStore(app, scope);
+    const ctx = commandsFor(store);
+    const grant = await seedGrant(ctx, {
+      grantId: "grant-cancel-reservations-pg",
+      policyId: "policy-cancel-reservations-pg",
+    });
+    const claim = await openReviewed(
+      ctx,
+      grant.id,
+      "4",
+      "claim-cancel-reservations-pg",
+      "open-cancel-reservations-pg",
+    );
+    await ctx.claims.reviseResolution(
+      reviseInput(claim.id, 2, [line("repair", "4")], {
+        recordedAt: "2026-03-11T10:00:00.000Z",
+        idempotencyKey: "res-cancel-reservations-pg",
+      }),
+    );
+    await ctx.claims.approveClaim({
+      claimId: claim.id,
+      expectedVersion: 3,
+      actorId: "actor-approve",
+      at: "2026-03-13T10:00:00.000Z",
+      idempotencyKey: "approve-cancel-reservations-pg",
+    });
+
+    const blocked = await rejection(
+      ctx.grants.cancelGrant({
+        grantId: grant.id,
+        actorId: "actor-cancel-grant",
+        reason: "Anulacion",
+        idempotencyKey: "cancel-grant-pg-after-release",
+        recordedAt: "2026-03-14T10:00:00.000Z",
+      }),
+    );
+    assert.equal(blocked.name, "GrantCancellationBlockedByReservationsError");
+    const stillActive = await ctx.grantQueries.getCoverage({
+      grantId: grant.id,
+      at: "2026-03-14T10:00:00.000Z",
+    });
+    assert.equal(stillActive.status, "active");
+    assert.equal(stillActive.history.cancellation, undefined);
+    const countsBefore = await admin.query(
+      `select
+         (select count(*)::int from warranty.grant_cancellations where grant_id = $1) as cancellations,
+         (select count(*)::int from warranty.outbox_message
+           where aggregate_id = $1 and topic = 'warranty.grant-cancelled') as events`,
+      [grant.id],
+    );
+    assert.deepEqual(countsBefore.rows[0], { cancellations: 0, events: 0 });
+
+    await ctx.claims.cancelClaim({
+      claimId: claim.id,
+      expectedVersion: 4,
+      actorId: "actor-cancel-claim",
+      reason: "Desistimiento",
+      at: "2026-03-15T10:00:00.000Z",
+      idempotencyKey: "cancel-claim-reservations-pg",
+    });
+    const cancelled = await ctx.grants.cancelGrant({
+      grantId: grant.id,
+      actorId: "actor-cancel-grant",
+      reason: "Anulacion",
+      idempotencyKey: "cancel-grant-pg-after-release",
+      recordedAt: "2026-03-15T10:00:00.000Z",
+    });
+    assert.equal(cancelled.status, "cancelled");
+    const countsAfter = await admin.query(
+      `select
+         (select count(*)::int from warranty.grant_cancellations where grant_id = $1) as cancellations,
+         (select count(*)::int from warranty.outbox_message
+           where aggregate_id = $1 and topic = 'warranty.grant-cancelled') as events`,
+      [grant.id],
+    );
+    assert.deepEqual(countsAfter.rows[0], { cancellations: 1, events: 1 });
+  });
+});
+
+test("resolutions repository: concurrent cancelGrant and approve serialize on the grant lock", async () => {
+  await withDatabase(async (admin, app) => {
+    const scope = new CompanyScope("company-a", "actor-1");
+    const store = new PostgresWarrantyPolicyStore(app, scope);
+    const ctx = commandsFor(store);
+    const grant = await seedGrant(ctx, {
+      grantId: "grant-cancel-race-pg",
+      policyId: "policy-cancel-race-pg",
+    });
+    const claim = await openReviewed(
+      ctx,
+      grant.id,
+      "3",
+      "claim-cancel-race-pg",
+      "open-cancel-race-pg",
+    );
+    await ctx.claims.reviseResolution(
+      reviseInput(claim.id, 2, [line("repair", "3")], {
+        recordedAt: "2026-03-11T10:00:00.000Z",
+        idempotencyKey: "res-cancel-race-pg",
+      }),
+    );
+    const results = await Promise.allSettled([
+      ctx.claims.approveClaim({
+        claimId: claim.id,
+        expectedVersion: 3,
+        actorId: "actor-approve",
+        at: "2026-03-12T10:00:00.000Z",
+        idempotencyKey: "approve-cancel-race-pg",
+      }),
+      ctx.grants.cancelGrant({
+        grantId: grant.id,
+        actorId: "actor-cancel-grant",
+        reason: "Anulacion",
+        idempotencyKey: "cancel-cancel-race-pg",
+        recordedAt: "2026-03-12T10:00:00.000Z",
+      }),
+    ]);
+    const fulfilled = results.filter((result) => result.status === "fulfilled");
+    const rejected = results.filter((result) => result.status === "rejected");
+    assert.equal(fulfilled.length, 1);
+    assert.equal(rejected.length, 1);
+    assert.equal(rejected[0].reason instanceof Error, true);
+    const stored = await ctx.claimQueries.getClaim(claim.id);
+    const coverage = await ctx.grantQueries.getCoverage({
+      grantId: grant.id,
+      at: "2026-03-12T10:00:00.000Z",
+    });
+    const events = await admin.query(
+      `select count(*)::int as count from warranty.outbox_message
+        where aggregate_id = $1 and topic = 'warranty.grant-cancelled'`,
+      [grant.id],
+    );
+    if (stored.status === "approved") {
+      assert.equal(rejected[0].reason.name, "GrantCancellationBlockedByReservationsError");
+      assert.equal(coverage.status, "active");
+      assert.equal(coverage.balance.reserved, "3");
+      assert.equal(events.rows[0].count, 0);
+      const active = await store.claims.listActiveReservationsByClaim(ClaimId.from(claim.id));
+      assert.equal(active.length, 1);
+    } else {
+      assert.equal(stored.status, "inReview");
+      assert.equal(rejected[0].reason.name, "ClaimGrantCancelledError");
+      assert.equal(coverage.status, "cancelled");
+      assert.equal(coverage.balance.reserved, "0");
+      assert.equal(events.rows[0].count, 1);
+      assert.deepEqual(
+        await store.claims.listActiveReservationsByClaim(ClaimId.from(claim.id)),
+        [],
+      );
+    }
+  });
+});
+
+test("resolutions repository: openClaim subtracts reservations for active and late invoice grants", async () => {
+  await withDatabase(async (_admin, app) => {
+    const scope = new CompanyScope("company-a", "actor-1");
+    const store = new PostgresWarrantyPolicyStore(app, scope);
+    const ctx = commandsFor(store);
+    const grant = await seedGrant(ctx, {
+      grantId: "grant-open-capacity-pg",
+      policyId: "policy-open-capacity-pg",
+    });
+    const first = await openReviewed(
+      ctx,
+      grant.id,
+      "3",
+      "claim-open-capacity-pg",
+      "open-open-capacity-pg",
+    );
+    await ctx.claims.reviseResolution(
+      reviseInput(first.id, 2, [line("repair", "3")], {
+        recordedAt: "2026-03-11T10:00:00.000Z",
+        idempotencyKey: "res-open-capacity-pg",
+      }),
+    );
+    await ctx.claims.approveClaim({
+      claimId: first.id,
+      expectedVersion: 3,
+      actorId: "actor-approve",
+      at: "2026-03-12T10:00:00.000Z",
+      idempotencyKey: "approve-open-capacity-pg",
+    });
+    const rejected = await rejection(
+      ctx.claims.openClaim({
+        id: "claim-open-capacity-over-pg",
+        grantId: grant.id,
+        counterpartyId: "counterparty-resolution",
+        quantity: "3",
+        description: "Falla de motor",
+        actorId: "actor-open",
+        openedAt: "2026-03-13T10:00:00.000Z",
+        idempotencyKey: "open-over-capacity-pg",
+      }),
+    );
+    assert.equal(rejected.name, "ClaimInsufficientCoverageError");
+    assert.equal(
+      rejected.message,
+      `claim quantity 3 exceeds available coverage 2 for grant ${grant.id}`,
+    );
+    const accepted = await ctx.claims.openClaim({
+      id: "claim-open-capacity-fit-pg",
+      grantId: grant.id,
+      counterpartyId: "counterparty-resolution",
+      quantity: "2",
+      description: "Falla de motor",
+      actorId: "actor-open",
+      openedAt: "2026-03-13T10:00:00.000Z",
+      idempotencyKey: "open-fit-capacity-pg",
+    });
+    assert.equal(accepted.status, "open");
+    assert.equal((await store.claims.listReservationsByGrant(GrantId.from(grant.id))).length, 1);
+
+    await ctx.policies.createPolicy(
+      policyInput({
+        id: "policy-open-late-pg",
+        startsOn: "invoice",
+        term: { length: 1, unit: "month" },
+      }),
+    );
+    await ctx.policies.createPolicySnapshot({
+      policyId: "policy-open-late-pg",
+      tracking: "quantity",
+    });
+    const lateGrant = await ctx.grants.registerGrant({
+      id: "grant-open-late-pg",
+      direction: "issued",
+      subject: quantitySubject("10"),
+      counterpartyId: "counterparty-resolution",
+      snapshot: {
+        source: "policy",
+        policyId: "policy-open-late-pg",
+        policyVersion: 1,
+        tracking: "quantity",
+      },
+      sourceFact: {
+        producer: "billing",
+        factKind: "product-delivery",
+        factId: "fact-open-late-pg",
+        sourceDocumentId: "doc-open-late-pg",
+        sourceLineId: "line-open-late-pg",
+      },
+      recordedAt: "2026-01-01T00:00:00.000Z",
+    });
+    for (const slice of [
+      {
+        factId: "slice-open-late-pg-4",
+        quantity: "4",
+        occurredAt: "2026-04-05T00:00:00.000Z",
+        recordedAt: "2026-04-05T01:00:00.000Z",
+      },
+      {
+        factId: "slice-open-late-pg-6",
+        quantity: "6",
+        occurredAt: "2026-04-06T00:00:00.000Z",
+        recordedAt: "2026-04-06T01:00:00.000Z",
+      },
+    ]) {
+      await ctx.grants.activateFromInvoiceFact({
+        grantId: lateGrant.id,
+        factId: slice.factId,
+        sourceDocumentId: `doc-${slice.factId}`,
+        sourceLineId: `line-${slice.factId}`,
+        occurredAt: slice.occurredAt,
+        slice: { kind: "quantity", sellableId: "sellable-1", quantity: slice.quantity },
+        idempotencyKey: `activate-${slice.factId}`,
+        recordedAt: slice.recordedAt,
+      });
+    }
+    const authorization = {
+      reference: "host-open-late-pg-auth",
+      reason: "Apertura tardia autorizada",
+      evidenceDocumentId: "doc-open-late-pg-auth",
+    };
+    const lateFirst = await ctx.claims.openClaim({
+      id: "claim-open-late-first-pg",
+      grantId: lateGrant.id,
+      counterpartyId: "counterparty-resolution",
+      quantity: "6",
+      description: "Tardia",
+      evidence: [
+        {
+          documentId: "doc-open-late-pg-auth",
+          kind: "purchase-proof",
+          addedAt: "2026-05-10T09:00:00.000Z",
+          actorId: "actor-open",
+        },
+      ],
+      externalAuthorization: authorization,
+      actorId: "actor-open",
+      openedAt: "2026-05-10T10:00:00.000Z",
+      idempotencyKey: "open-late-first-pg",
+    });
+    await ctx.claims.startClaimReview({
+      claimId: lateFirst.id,
+      expectedVersion: 1,
+      actorId: "actor-review",
+      idempotencyKey: "review-late-first-pg",
+    });
+    await ctx.claims.reviseResolution(
+      reviseInput(lateFirst.id, 2, [line("repair", "6")], {
+        recordedAt: "2026-05-10T12:00:00.000Z",
+        idempotencyKey: "res-late-first-pg",
+      }),
+    );
+    await ctx.claims.approveClaim({
+      claimId: lateFirst.id,
+      expectedVersion: 3,
+      actorId: "actor-approve",
+      at: "2026-05-11T10:00:00.000Z",
+      idempotencyKey: "approve-late-first-pg",
+    });
+    const lateRejected = await rejection(
+      ctx.claims.openClaim({
+        id: "claim-open-late-over-pg",
+        grantId: lateGrant.id,
+        counterpartyId: "counterparty-resolution",
+        quantity: "5",
+        description: "Tardia",
+        evidence: [
+          {
+            documentId: "doc-open-late-pg-auth",
+            kind: "purchase-proof",
+            addedAt: "2026-05-12T09:00:00.000Z",
+            actorId: "actor-open",
+          },
+        ],
+        externalAuthorization: authorization,
+        actorId: "actor-open",
+        openedAt: "2026-05-12T10:00:00.000Z",
+        idempotencyKey: "open-late-over-pg",
+      }),
+    );
+    assert.equal(lateRejected.name, "ClaimInsufficientCoverageError");
+    assert.equal(
+      lateRejected.message,
+      `claim quantity 5 exceeds available coverage 4 for grant ${lateGrant.id}`,
+    );
+    const lateAccepted = await ctx.claims.openClaim({
+      id: "claim-open-late-fit-pg",
+      grantId: lateGrant.id,
+      counterpartyId: "counterparty-resolution",
+      quantity: "4",
+      description: "Tardia",
+      evidence: [
+        {
+          documentId: "doc-open-late-pg-auth",
+          kind: "purchase-proof",
+          addedAt: "2026-05-12T09:00:00.000Z",
+          actorId: "actor-open",
+        },
+      ],
+      externalAuthorization: authorization,
+      actorId: "actor-open",
+      openedAt: "2026-05-12T10:00:00.000Z",
+      idempotencyKey: "open-late-fit-pg",
+    });
+    assert.equal(lateAccepted.status, "open");
+    const lateActive = await store.claims.listActiveReservationsByGrant(GrantId.from(lateGrant.id));
+    assert.equal(lateActive.length, 1);
+    assert.equal(lateActive[0].quantity.toDecimal(), "6");
+  });
+});
+
+test("resolutions repository: claim queries read claim and resolution snapshot in one SQL statement", async () => {
+  await withDatabase(async (_admin, app) => {
+    const scope = new CompanyScope("company-a", "actor-1");
+    const store = new PostgresWarrantyPolicyStore(app, scope);
+    const ctx = commandsFor(store);
+    const grant = await seedGrant(ctx, {
+      grantId: "grant-query-snapshot-pg",
+      policyId: "policy-query-snapshot-pg",
+    });
+    const claim = await openReviewed(
+      ctx,
+      grant.id,
+      "3",
+      "claim-query-snapshot-pg",
+      "open-query-snapshot-pg",
+    );
+    await ctx.claims.reviseResolution(
+      reviseInput(
+        claim.id,
+        2,
+        [line("repair", "1"), line("reject", "2", { description: "Sin cobertura" })],
+        { idempotencyKey: "res-query-snapshot-pg" },
+      ),
+    );
+    const snapshot = await store.claims.findByIdWithResolution(ClaimId.from(claim.id));
+    assert.equal(snapshot.claim.version, 3);
+    assert.equal(snapshot.currentResolution.revision, 1);
+    assert.equal(snapshot.currentResolution.lines.length, 2);
+    const snapshots = await store.claims.listWithResolution({ grantId: GrantId.from(grant.id) });
+    assert.equal(snapshots.length, 1);
+    assert.equal(snapshots[0].currentResolution.revision, 1);
+
+    const statements = [];
+    const countedStore = new PostgresWarrantyPolicyStore(countingPool(app, statements), scope);
+    const countedQueries = new ClaimQueries(countedStore);
+    const dataSelects = () =>
+      statements.filter((sql) => sql.startsWith("select") && !sql.includes("set_config"));
+    statements.length = 0;
+    const fetched = await countedQueries.getClaim(claim.id);
+    assert.equal(fetched.version, 3);
+    assert.equal(fetched.currentResolutionRevision, 1);
+    const getSelects = dataSelects();
+    assert.equal(getSelects.length, 1);
+    assert.match(getSelects[0], /claim_resolutions/);
+    assert.match(getSelects[0], /claim_resolution_lines/);
+    assert.match(getSelects[0], /jsonb_agg/);
+
+    statements.length = 0;
+    const listed = await countedQueries.listClaims({ grantId: grant.id });
+    assert.equal(listed.length, 1);
+    assert.equal(listed[0].version, 3);
+    assert.equal(listed[0].currentResolutionRevision, 1);
+    const listSelects = dataSelects();
+    assert.equal(listSelects.length, 1);
+    assert.match(listSelects[0], /claim_resolutions/);
+    assert.match(listSelects[0], /claim_resolution_lines/);
+  });
 });

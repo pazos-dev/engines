@@ -125,6 +125,13 @@ export class GrantError extends DomainError {
     return new GrantError(message, "GrantAlreadyCancelledError");
   }
 
+  static activeReservations(grantId: string): GrantError {
+    return new GrantError(
+      `grant ${grantId} has active or committed coverage reservations and cannot be cancelled`,
+      "GrantCancellationBlockedByReservationsError",
+    );
+  }
+
   static redundantDateCorrection(
     message = "grant date correction does not change the effective dates",
   ): GrantError {

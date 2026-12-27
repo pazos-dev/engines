@@ -4,10 +4,14 @@
 -- inmutables y la suma de lineas se valida en el dominio contra la cantidad reclamada. Las
 -- reservas guardan historia (active -> released/consumed) con auditoria de liberacion y una
 -- reserva activa unica por linea de revision. No se eliminan filas de resolucion ni reservas.
+alter table warranty.claims
+  add constraint claims_company_id_id_grant_id_key unique (company_id, id, grant_id);
+
 create table warranty.claim_resolution_revisions (
   company_id text not null,
   claim_id text not null,
   revision integer not null check (revision >= 1),
+  line_count integer not null check (line_count >= 1),
   actor_id text not null,
   reason text not null,
   recorded_at timestamptz not null,
@@ -82,6 +86,38 @@ create trigger claim_resolution_lines_immutable
   before update or delete on warranty.claim_resolution_lines
   for each row execute function warranty.reject_claim_resolution_mutation();
 
+create function warranty.enforce_claim_resolution_line_limit() returns trigger
+language plpgsql as $$
+declare
+  expected_count integer;
+  existing_count integer;
+begin
+  select line_count into expected_count
+    from warranty.claim_resolution_revisions
+   where company_id = new.company_id
+     and claim_id = new.claim_id
+     and revision = new.revision
+   for update;
+  if not found then
+    return new;
+  end if;
+  select count(*) into existing_count
+    from warranty.claim_resolution_lines
+   where company_id = new.company_id
+     and claim_id = new.claim_id
+     and revision = new.revision;
+  if existing_count >= expected_count then
+    raise exception 'claim resolution revision lines are immutable and complete'
+      using errcode = '55000';
+  end if;
+  return new;
+end;
+$$;
+
+create trigger claim_resolution_lines_limit
+  before insert on warranty.claim_resolution_lines
+  for each row execute function warranty.enforce_claim_resolution_line_limit();
+
 create function warranty.enforce_claim_resolution_pointer() returns trigger
 language plpgsql as $$
 begin
@@ -142,8 +178,9 @@ create table warranty.grant_coverage_reservations (
   ),
   constraint grant_coverage_reservations_grant_fk foreign key (company_id, grant_id)
     references warranty.grants (company_id, id),
-  constraint grant_coverage_reservations_claim_fk foreign key (company_id, claim_id)
-    references warranty.claims (company_id, id),
+  constraint grant_coverage_reservations_claim_fk
+    foreign key (company_id, claim_id, grant_id)
+    references warranty.claims (company_id, id, grant_id),
   constraint grant_coverage_reservations_line_fk
     foreign key (company_id, claim_id, revision, line_id)
     references warranty.claim_resolution_lines (company_id, claim_id, revision, line_id)

@@ -20,6 +20,7 @@ import type {
 } from "./dto.js";
 import { buildGrantActivatedEvent, buildGrantCancelledEvent } from "./grant-events.js";
 import { grantCoverageToDto } from "./mappers.js";
+import { hasCommittedReservationAt } from "../claims/reservation-capacity.js";
 import { canonicalJson, sha256Hex } from "../shared/idempotency/fingerprint.js";
 import { IdempotencyError } from "../shared/index.js";
 import type { Clock, IdGenerator } from "../shared/index.js";
@@ -345,6 +346,9 @@ export async function runCancelGrant(
     const reservations = await store.claims.listReservationsByGrant(grantId);
     if (lifecycle.cancellation !== null || grant.historicalState === "annulled") {
       throw GrantError.alreadyCancelled();
+    }
+    if (hasCommittedReservationAt(reservations, recordedAt)) {
+      throw GrantError.activeReservations(grantId.value);
     }
     const cancellation = GrantCancellation.create({
       id: options.idGenerator.newId(),

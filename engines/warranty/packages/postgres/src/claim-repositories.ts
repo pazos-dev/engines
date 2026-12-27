@@ -7,6 +7,8 @@ import {
   type ClaimListCriteria,
   type ClaimMutation,
   type ClaimRepository,
+  type ClaimResolution,
+  type ClaimSnapshot,
   type ClaimTransition,
   type CoverageReservation,
   type WarrantyClaim,
@@ -62,6 +64,23 @@ const CLAIM_ALL_EVIDENCE_AGGREGATE =
   ') order by e.added_at asc, e.document_id collate "C" asc) ' +
   "from warranty.claim_evidence e where e.claim_id = c.id), '[]'::jsonb) as all_evidence_json";
 const CLAIM_AGGREGATES = `${CLAIM_TRANSITIONS_AGGREGATE}, ${CLAIM_ACTIVE_EVIDENCE_AGGREGATE}`;
+const CLAIM_CURRENT_RESOLUTION_AGGREGATE =
+  "coalesce((select jsonb_build_object(" +
+  "'claim_id', r.claim_id, 'revision', r.revision, 'actor_id', r.actor_id, " +
+  "'reason', r.reason, 'recorded_at', to_char(r.recorded_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'), " +
+  "'claim_quantity', c.quantity, 'grant_subject_kind', g.subject_kind, " +
+  "'lines', coalesce((select jsonb_agg(jsonb_build_object(" +
+  "'line_id', l.line_id, 'kind', l.kind, 'quantity', l.quantity, 'effect', l.effect, " +
+  "'description', l.description, 'notes', l.notes) " +
+  'order by l.line_id collate "C") ' +
+  "from warranty.claim_resolution_lines l " +
+  "where l.company_id = r.company_id and l.claim_id = r.claim_id and l.revision = r.revision), '[]'::jsonb)) " +
+  "from warranty.claim_resolutions p " +
+  "join warranty.claim_resolution_revisions r " +
+  "on r.company_id = p.company_id and r.claim_id = p.claim_id and r.revision = p.current_revision " +
+  "join warranty.grants g on g.company_id = c.company_id and g.id = c.grant_id " +
+  "where p.company_id = c.company_id and p.claim_id = c.id), null) as current_resolution_json";
+const CLAIM_SNAPSHOT_AGGREGATES = `${CLAIM_AGGREGATES}, ${CLAIM_CURRENT_RESOLUTION_AGGREGATE}`;
 
 export function createWarrantyClaimRepository(
   session: PgSession,
@@ -94,6 +113,12 @@ export function createWarrantyClaimRepository(
     },
     async findById(id) {
       return session.withCompany(async (client) => findClaimByIdWithClient(client, id));
+    },
+    async findByIdWithResolution(id) {
+      return session.withCompany(async (client) => {
+        const snapshot = await findClaimSnapshotByIdWithClient(client, id);
+        return snapshot;
+      });
     },
     async update(claim, expectedVersion, mutation) {
       return session.withCompany(async (client) => {
@@ -131,10 +156,20 @@ export function createWarrantyClaimRepository(
     },
     async list(criteria = {}) {
       return session.withCompany(async (client) => {
-        const result = await listClaimRows(client, criteria);
+        const result = await listClaimRows<AggregatedClaimRow>(client, criteria, CLAIM_AGGREGATES);
         return result.map((row) =>
           claimFromRow(row, row.transitions_json ?? [], row.evidence_json ?? []),
         );
+      });
+    },
+    async listWithResolution(criteria = {}) {
+      return session.withCompany(async (client) => {
+        const result = await listClaimRows<ClaimSnapshotRow>(
+          client,
+          criteria,
+          CLAIM_SNAPSHOT_AGGREGATES,
+        );
+        return result.map(claimSnapshotFromRow);
       });
     },
     async readHistory(claimId) {
@@ -160,12 +195,13 @@ export function createWarrantyClaimRepository(
         try {
           await client.query(
             `insert into warranty.claim_resolution_revisions
-               (company_id, claim_id, revision, actor_id, reason, recorded_at)
-             values ($1, $2, $3, $4, $5, $6)`,
+               (company_id, claim_id, revision, line_count, actor_id, reason, recorded_at)
+             values ($1, $2, $3, $4, $5, $6, $7)`,
             [
               companyId,
               revision.claimId.value,
               revision.revision,
+              revision.lines.length,
               revision.actorId,
               revision.reason,
               revision.recordedAt.toISOString(),
@@ -357,6 +393,30 @@ interface HistoryClaimRow extends AggregatedClaimRow {
   readonly all_evidence_json: readonly ClaimEvidenceRow[] | null;
 }
 
+interface CurrentResolutionLineJson {
+  readonly line_id: string;
+  readonly kind: string;
+  readonly quantity: string;
+  readonly effect: string;
+  readonly description: string | null;
+  readonly notes: string | null;
+}
+
+interface CurrentResolutionJson {
+  readonly claim_id: string;
+  readonly revision: number;
+  readonly actor_id: string;
+  readonly reason: string;
+  readonly recorded_at: string;
+  readonly claim_quantity: string;
+  readonly grant_subject_kind: string;
+  readonly lines: readonly CurrentResolutionLineJson[];
+}
+
+interface ClaimSnapshotRow extends AggregatedClaimRow {
+  readonly current_resolution_json: CurrentResolutionJson | null;
+}
+
 async function findClaimByIdWithClient(
   client: PoolClient,
   id: ClaimId,
@@ -372,10 +432,54 @@ async function findClaimByIdWithClient(
   return claimFromRow(row, row.transitions_json ?? [], row.evidence_json ?? []);
 }
 
-async function listClaimRows(
+async function findClaimSnapshotByIdWithClient(
+  client: PoolClient,
+  id: ClaimId,
+): Promise<ClaimSnapshot | null> {
+  const result = await client.query<ClaimSnapshotRow>(
+    `select ${CLAIM_COLUMNS}, ${CLAIM_SNAPSHOT_AGGREGATES}
+       from warranty.claims c
+      where c.id = $1`,
+    [id.value],
+  );
+  const row = result.rows[0];
+  if (row === undefined) return null;
+  return claimSnapshotFromRow(row);
+}
+
+function claimSnapshotFromRow(row: ClaimSnapshotRow): ClaimSnapshot {
+  return {
+    claim: claimFromRow(row, row.transitions_json ?? [], row.evidence_json ?? []),
+    currentResolution: resolutionFromJson(row.current_resolution_json),
+  };
+}
+
+function resolutionFromJson(value: CurrentResolutionJson | null): ClaimResolution | null {
+  if (value === null) return null;
+  return resolutionFromRows(
+    value.lines.map((line) => ({
+      claim_id: value.claim_id,
+      revision: value.revision,
+      actor_id: value.actor_id,
+      reason: value.reason,
+      recorded_at: value.recorded_at,
+      claim_quantity: value.claim_quantity,
+      grant_subject_kind: value.grant_subject_kind,
+      line_id: line.line_id,
+      kind: line.kind,
+      quantity: line.quantity,
+      effect: line.effect,
+      description: line.description,
+      notes: line.notes,
+    })),
+  );
+}
+
+async function listClaimRows<T extends AggregatedClaimRow>(
   client: PoolClient,
   criteria: ClaimListCriteria,
-): Promise<AggregatedClaimRow[]> {
+  aggregates: string,
+): Promise<T[]> {
   const conditions: string[] = [];
   const values: unknown[] = [];
   const add = (sql: string, value: unknown): void => {
@@ -406,8 +510,8 @@ async function listClaimRows(
     values.push(criteria.offset);
     pagination += ` offset $${values.length}`;
   }
-  const result = await client.query<AggregatedClaimRow>(
-    `select ${CLAIM_COLUMNS}, ${CLAIM_AGGREGATES}
+  const result = await client.query<T>(
+    `select ${CLAIM_COLUMNS}, ${aggregates}
        from warranty.claims c${where}
       order by c.opened_at asc, c.id collate "C" asc${pagination}`,
     values,

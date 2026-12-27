@@ -34,6 +34,11 @@ export interface ClaimHistorySnapshot {
   readonly evidenceHistory: readonly ClaimEvidenceHistoryEntry[];
 }
 
+export interface ClaimSnapshot {
+  readonly claim: WarrantyClaim;
+  readonly currentResolution: ClaimResolution | null;
+}
+
 export type ClaimMutation =
   | {
       readonly kind: "transition";
@@ -69,12 +74,14 @@ export interface ReservationRelease {
 export interface ClaimRepository {
   insert(claim: WarrantyClaim): Promise<void>;
   findById(id: ClaimId): Promise<WarrantyClaim | null>;
+  findByIdWithResolution(id: ClaimId): Promise<ClaimSnapshot | null>;
   update(
     claim: WarrantyClaim,
     expectedVersion: number,
     mutation: ClaimMutation,
   ): Promise<WarrantyClaim>;
   list(criteria?: ClaimListCriteria): Promise<readonly WarrantyClaim[]>;
+  listWithResolution(criteria?: ClaimListCriteria): Promise<readonly ClaimSnapshot[]>;
   readHistory(claimId: ClaimId): Promise<ClaimHistorySnapshot | null>;
   insertResolutionRevision(revision: ClaimResolution): Promise<void>;
   updateCurrentResolution(claimId: ClaimId, revision: number): Promise<void>;
