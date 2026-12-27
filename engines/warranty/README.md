@@ -309,6 +309,34 @@ T10.12 agrega confirmación de ejecuciones parciales:
   reservas `released`/`consumed` en la misma UoW; `down` elimina solo lo agregado por 0012. Sin
   eventos outbox de reclamo/ejecución (T10.14).
 
+T10.13 agrega transferencia de cobertura por reemplazo:
+
+- Dominio/aplicación: `CoverageTransfer` y `ReplacementProvenance` inmutables; `confirmReplacement`
+  (mantiene `confirmExecution` rechazando líneas replacement) exige línea `replacement`/`transfer`
+  vigente, referencia opaca `host/replacement-delivery`, cantidad parcial/total exacta y sujeto
+  sucesor explícito con el mismo tracking (puede cambiar sellable o unidad). Crea la garantía
+  sucesora con origen `replacement`, snapshot congelado copiado íntegro, dirección/contraparte
+  originales y procedencia (`previousGrantId`, `claimId`, revisión, línea, ejecución, transferencia,
+  referencia); valida cadena sin ciclos/ancestros. Continuidad según `replacementPolicy` congelada:
+  `remaining` conserva `endsAt` original (si la entrega llega vencida el sucesor nace con
+  `endsAt <= startsAt` y estado `expired`, sin período negativo ni extensión), `restart` reinicia
+  término desde la entrega real y `manual` exige fechas explícitas + actor/motivo. La garantía
+  original no se muta/anula/borra: `balance.transferred` suma ejecuciones `transfer` efectivas,
+  `available = max(0, base - reserved - transferred - terminated)` y el estado derivado pasa a
+  `replaced` cuando toda la cobertura fue transferida (parcial permanece activa con saldo);
+  dirección opuesta intacta. Liquidación de reserva `consumed` al completar línea y progresión del
+  reclamo a `resolved` como en T10.12. La transacción encola `warranty.grant-registered` del sucesor
+  y el nuevo `warranty.coverage-transferred` (`payloadVersion: 1`, claves determinísticas); eventos
+  de reclamo/ejecución siguen en T10.14. Idempotencia, replay/conflicto, rollback y concurrencia
+  por versión/locks; consultas de transferencias y procedencia en DTO.
+- Persistencia PostgreSQL: migración forward `0014_replacement_coverage.{up,down}.sql` habilita
+  ejecuciones `replacement/transfer` con contrato de referencia, agrega
+  `warranty.claim_coverage_transfers` (PK/FK compuestas, unicidad por ejecución/sucesora/referencia,
+  trigger de inmutabilidad, índices y RLS forzada) y `replacement_provenance` JSONB en grants con
+  check de forma, origen y guarda de ciclos; `down` restaura constraints/triggers de 0013 y elimina
+  solo lo agregado por 0014. Tests reales cubren paridad memoria/Postgres, concurrencia, cadena,
+  continuidad, constraints, RLS y migración up/down.
+
 Deuda técnica registrada para T10.15: `getApplicablePolicies` aún resuelve políticas por N+1,
 `listPolicies` no pagina por cursor y los listados de grants/cobertura no tienen aún paginación
 keyset ni read models optimizados (los listados con vigencia cargan hechos de ciclo de vida por

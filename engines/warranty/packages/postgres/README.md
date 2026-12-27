@@ -109,6 +109,12 @@ el mismo kind y effect que la ejecución. El repositorio liquida reservas `relea
 misma UoW y los tests reales cubren paridad, carreras de versión/fuente/capacidad, out-of-order,
 constraints, RLS y down de 0012.
 
+La migración forward `0014_replacement_coverage` habilita ejecuciones replacement/transfer,
+crea `warranty.claim_coverage_transfers` con FKs/únicos/inmutabilidad/RLS y añade
+`replacement_provenance` a grants con guarda de ciclos; su down restaura 0013 y elimina solo lo
+agregado por 0014. Los tests reales cubren transferencias totales/parciales, cadena, continuidad,
+concurrencia, constraints, RLS, outbox y migración.
+
 Deuda técnica para T10.15: las consultas de aplicabilidad resuelven políticas por N+1, los listados
 de políticas y grants no paginan por cursor y las consultas de cobertura/listados con vigencia
 derivada cargan hechos de ciclo de vida por grant (N+1); pasarán a SQL con JOIN/proyección DTO y

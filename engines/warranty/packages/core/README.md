@@ -180,3 +180,10 @@ benchmark ([`bench/`](../../bench/README.md)) están documentados en el
   capacidad que resta terminaciones globales al compromiso sin doble contar lo ejecutado, guardas
   de cancelación y consulta `getClaimExecutions`; `replacement` diferido a T10.13 y eventos de
   reclamo a T10.14.
+
+- Transferencia por reemplazo (T10.13): `CoverageTransfer`, `ReplacementProvenance`,
+  `confirmReplacement` parcial/total con referencia opaca `host/replacement-delivery`, sucesor
+  `replacement` con snapshot congelado copiado, continuidad `remaining`/`restart`/`manual`,
+  original intacto con `transferred` incremental y estado `replaced` al transferir toda la cobertura,
+  guardas de cadena/ciclo, liquidación de reserva y eventos `grant-registered` +
+  `coverage-transferred` en la misma UoW; sin eventos de reclamo/ejecución (T10.14).
