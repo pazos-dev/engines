@@ -729,3 +729,601 @@ test("executions constraints: immutability, checks, composite FKs, RLS and cross
     { max: 1 },
   );
 });
+
+async function settlementParityScenario(store) {
+  const ctx = commandsFor(store);
+  const grant = await seedGrant(ctx, {
+    policyId: "policy-settle-preserve",
+    grantId: "grant-settle-preserve",
+  });
+  const second = await openReviewed(ctx, grant.id, "3", "claim-settle-preserve-second");
+  await ctx.claims.reviseResolution(
+    reviseInput(second.id, 2, [line("repair", "3")], {
+      idempotencyKey: "res-settle-preserve-second",
+    }),
+  );
+  const claim = await openReviewed(ctx, grant.id, "3", "claim-settle-preserve");
+  await ctx.claims.reviseResolution(
+    reviseInput(claim.id, 2, [line("repair", "3")], {
+      idempotencyKey: "res-settle-preserve",
+    }),
+  );
+  await ctx.claims.approveClaim({
+    claimId: claim.id,
+    expectedVersion: 3,
+    actorId: "actor-approve",
+    at: "2026-03-12T10:00:00.000Z",
+    idempotencyKey: "approve-settle-preserve",
+  });
+  const confirmed = await ctx.claims.confirmExecution(
+    executionInput(claim.id, "1", "3", {
+      expectedVersion: 4,
+      occurredAt: "2026-03-15T10:00:00.000Z",
+      recordedAt: "2026-03-13T10:05:00.000Z",
+      idempotencyKey: "exec-settle-preserve",
+      reference: {
+        source: "work-order",
+        resourceType: "workOrder",
+        resourceId: "wo-settle-preserve",
+      },
+    }),
+  );
+  const gapBalance = (
+    await ctx.grantQueries.getCoverage({ grantId: grant.id, at: "2026-03-14T10:00:00.000Z" })
+  ).balance;
+  const openOver = await rejection(
+    ctx.claims.openClaim({
+      id: "claim-settle-preserve-over",
+      grantId: grant.id,
+      counterpartyId: "counterparty-exec",
+      quantity: "3",
+      description: "Falla de motor",
+      actorId: "actor-open",
+      openedAt: "2026-03-14T11:00:00.000Z",
+      idempotencyKey: "open-settle-preserve-over",
+    }),
+  );
+  const approveOver = await rejection(
+    ctx.claims.approveClaim({
+      claimId: second.id,
+      expectedVersion: 3,
+      actorId: "actor-approve",
+      at: "2026-03-14T12:00:00.000Z",
+      idempotencyKey: "approve-settle-preserve-second-over",
+    }),
+  );
+  const secondAfterGap = await ctx.claimQueries.getClaim(second.id);
+  const settledBalance = (
+    await ctx.grantQueries.getCoverage({ grantId: grant.id, at: "2026-03-15T10:00:00.000Z" })
+  ).balance;
+  const preserveReservations = (await store.claims.listReservationsByGrant(GrantId.from(grant.id)))
+    .filter((item) => item.claimId.value === claim.id)
+    .map(reservationView);
+  const approvedSecond = await ctx.claims.approveClaim({
+    claimId: second.id,
+    expectedVersion: 3,
+    actorId: "actor-approve",
+    at: "2026-03-15T10:01:00.000Z",
+    idempotencyKey: "approve-settle-preserve-second-ok",
+  });
+
+  const terminateGrant = await seedGrant(ctx, {
+    policyId: "policy-settle-terminate",
+    grantId: "grant-settle-terminate",
+  });
+  const terminateSecond = await openReviewed(
+    ctx,
+    terminateGrant.id,
+    "3",
+    "claim-settle-terminate-second",
+  );
+  await ctx.claims.reviseResolution(
+    reviseInput(terminateSecond.id, 2, [line("repair", "3")], {
+      idempotencyKey: "res-settle-terminate-second",
+    }),
+  );
+  const terminateClaim = await openReviewed(ctx, terminateGrant.id, "3", "claim-settle-terminate");
+  await ctx.claims.reviseResolution(
+    reviseInput(terminateClaim.id, 2, [line("refund", "3", { effect: "terminate" })], {
+      idempotencyKey: "res-settle-terminate",
+    }),
+  );
+  await ctx.claims.approveClaim({
+    claimId: terminateClaim.id,
+    expectedVersion: 3,
+    actorId: "actor-approve",
+    at: "2026-03-12T10:00:00.000Z",
+    idempotencyKey: "approve-settle-terminate",
+  });
+  const terminateConfirmed = await ctx.claims.confirmExecution(
+    executionInput(terminateClaim.id, "1", "3", {
+      expectedVersion: 4,
+      occurredAt: "2026-03-15T10:00:00.000Z",
+      recordedAt: "2026-03-13T10:05:00.000Z",
+      idempotencyKey: "exec-settle-terminate",
+      reference: {
+        source: "billing",
+        resourceType: "refund",
+        resourceId: "refund-settle-terminate",
+      },
+    }),
+  );
+  const terminateGap = (
+    await ctx.grantQueries.getCoverage({
+      grantId: terminateGrant.id,
+      at: "2026-03-14T10:00:00.000Z",
+    })
+  ).balance;
+  const terminateOpenOver = await rejection(
+    ctx.claims.openClaim({
+      id: "claim-settle-terminate-over",
+      grantId: terminateGrant.id,
+      counterpartyId: "counterparty-exec",
+      quantity: "3",
+      description: "Falla de motor",
+      actorId: "actor-open",
+      openedAt: "2026-03-14T11:00:00.000Z",
+      idempotencyKey: "open-settle-terminate-over",
+    }),
+  );
+  const terminateApproveOver = await rejection(
+    ctx.claims.approveClaim({
+      claimId: terminateSecond.id,
+      expectedVersion: 3,
+      actorId: "actor-approve",
+      at: "2026-03-14T12:00:00.000Z",
+      idempotencyKey: "approve-settle-terminate-second-over",
+    }),
+  );
+  const terminateSecondAfterGap = await ctx.claimQueries.getClaim(terminateSecond.id);
+  const terminateSettled = (
+    await ctx.grantQueries.getCoverage({
+      grantId: terminateGrant.id,
+      at: "2026-03-15T10:00:00.000Z",
+    })
+  ).balance;
+  const terminateReservations = (
+    await store.claims.listReservationsByGrant(GrantId.from(terminateGrant.id))
+  )
+    .filter((item) => item.claimId.value === terminateClaim.id)
+    .map(reservationView);
+
+  return {
+    confirmed,
+    gapBalance,
+    openOver,
+    approveOver,
+    secondAfterGap,
+    settledBalance,
+    preserveReservations,
+    approvedSecond,
+    terminateConfirmed,
+    terminateGap,
+    terminateOpenOver,
+    terminateApproveOver,
+    terminateSecondAfterGap,
+    terminateSettled,
+    terminateReservations,
+  };
+}
+
+test("executions repository: future settlement timestamps match memory and preserve reservation capacity", async () => {
+  const memory = await settlementParityScenario(
+    new InMemoryWarrantyPolicyStore(new CompanyScope("company-a", "actor-1")),
+  );
+  await withDatabase(async (admin, app) => {
+    const postgres = await settlementParityScenario(
+      new PostgresWarrantyPolicyStore(app, new CompanyScope("company-a", "actor-1")),
+    );
+    assert.deepEqual(postgres, memory);
+    assert.equal(postgres.confirmed.status, "resolved");
+    assert.equal(postgres.confirmed.closedAt, "2026-03-13T10:05:00.000Z");
+    assert.deepEqual(postgres.gapBalance, {
+      granted: "5",
+      pending: "0",
+      reserved: "3",
+      transferred: "0",
+      terminated: "0",
+      available: "2",
+    });
+    assert.equal(postgres.openOver.name, "ClaimInsufficientCoverageError");
+    assert.equal(
+      postgres.openOver.message,
+      "claim quantity 3 exceeds available coverage 2 for grant grant-settle-preserve",
+    );
+    assert.equal(postgres.approveOver.name, "ClaimInsufficientCoverageError");
+    assert.equal(postgres.secondAfterGap.status, "inReview");
+    assert.equal(postgres.settledBalance.reserved, "0");
+    assert.equal(postgres.settledBalance.available, "5");
+    assert.equal(postgres.preserveReservations.length, 1);
+    assert.equal(postgres.preserveReservations[0].status, "released");
+    assert.equal(postgres.preserveReservations[0].releasedAt, "2026-03-15T10:00:00.000Z");
+    assert.ok(
+      postgres.preserveReservations[0].releasedAt >= postgres.preserveReservations[0].createdAt,
+    );
+    assert.equal(postgres.approvedSecond.status, "approved");
+
+    assert.equal(postgres.terminateConfirmed.status, "resolved");
+    assert.equal(postgres.terminateConfirmed.closedAt, "2026-03-13T10:05:00.000Z");
+    assert.deepEqual(postgres.terminateGap, {
+      granted: "5",
+      pending: "0",
+      reserved: "3",
+      transferred: "0",
+      terminated: "0",
+      available: "2",
+    });
+    assert.equal(postgres.terminateOpenOver.name, "ClaimInsufficientCoverageError");
+    assert.equal(postgres.terminateApproveOver.name, "ClaimInsufficientCoverageError");
+    assert.equal(postgres.terminateSecondAfterGap.status, "inReview");
+    assert.deepEqual(postgres.terminateSettled, {
+      granted: "5",
+      pending: "0",
+      reserved: "0",
+      transferred: "0",
+      terminated: "3",
+      available: "2",
+    });
+    assert.equal(postgres.terminateReservations.length, 1);
+    assert.equal(postgres.terminateReservations[0].status, "consumed");
+    assert.equal(postgres.terminateReservations[0].releasedAt, "2026-03-15T10:00:00.000Z");
+    assert.ok(
+      postgres.terminateReservations[0].releasedAt >= postgres.terminateReservations[0].createdAt,
+    );
+    const violated = await admin.query(
+      `select count(*)::int as count from warranty.grant_coverage_reservations
+        where released_at is not null and released_at < created_at`,
+    );
+    assert.equal(violated.rows[0].count, 0);
+  });
+});
+
+async function revisionCompletionParityScenario(store) {
+  const ctx = commandsFor(store);
+  const grant = await seedGrant(ctx, {
+    policyId: "policy-revise-complete",
+    grantId: "grant-revise-complete",
+  });
+  const claim = await openReviewed(ctx, grant.id, "3", "claim-revise-complete");
+  await ctx.claims.reviseResolution(
+    reviseInput(
+      claim.id,
+      2,
+      [
+        line("refund", "2", { lineId: "1", effect: "terminate" }),
+        line("repair", "1", { lineId: "2" }),
+      ],
+      { idempotencyKey: "res-revise-complete-v1" },
+    ),
+  );
+  await ctx.claims.approveClaim({
+    claimId: claim.id,
+    expectedVersion: 3,
+    actorId: "actor-approve",
+    at: "2026-03-12T10:00:00.000Z",
+    idempotencyKey: "approve-revise-complete",
+  });
+  const partial = await ctx.claims.confirmExecution(
+    executionInput(claim.id, "1", "2", {
+      expectedVersion: 4,
+      occurredAt: "2026-03-13T10:00:00.000Z",
+      recordedAt: "2026-03-13T10:05:00.000Z",
+      idempotencyKey: "exec-revise-complete-line1",
+      reference: {
+        source: "billing",
+        resourceType: "refund",
+        resourceId: "refund-revise-complete",
+      },
+    }),
+  );
+  const before = (
+    await ctx.grantQueries.getCoverage({ grantId: grant.id, at: "2026-03-14T09:00:00.000Z" })
+  ).balance;
+  const revised = await ctx.claims.reviseResolution(
+    reviseInput(
+      claim.id,
+      5,
+      [
+        line("refund", "2", { lineId: "1", effect: "terminate" }),
+        line("reject", "1", { lineId: "2", description: "Pendiente rechazado" }),
+      ],
+      {
+        recordedAt: "2026-03-14T10:00:00.000Z",
+        reason: "Rechazar pendiente",
+        idempotencyKey: "res-revise-complete-v2",
+      },
+    ),
+  );
+  const after = await ctx.claimQueries.getClaim(claim.id);
+  const reservations = (await store.claims.listReservationsByGrant(GrantId.from(grant.id)))
+    .filter((item) => item.claimId.value === claim.id)
+    .map(reservationView);
+  const active = (await store.claims.listActiveReservationsByClaim(ClaimId.from(claim.id))).map(
+    reservationView,
+  );
+  const balanceAfter = (
+    await ctx.grantQueries.getCoverage({ grantId: grant.id, at: "2026-03-14T10:05:00.000Z" })
+  ).balance;
+  const notStuck = await rejection(
+    ctx.claims.confirmExecution(
+      executionInput(claim.id, "2", "1", {
+        expectedVersion: 6,
+        occurredAt: "2026-03-14T11:00:00.000Z",
+        recordedAt: "2026-03-14T11:05:00.000Z",
+        idempotencyKey: "exec-revise-complete-after",
+        reference: {
+          source: "work-order",
+          resourceType: "workOrder",
+          resourceId: "wo-revise-complete-after",
+        },
+      }),
+    ),
+  );
+
+  const pendingGrant = await seedGrant(ctx, {
+    policyId: "policy-revise-pending",
+    grantId: "grant-revise-pending",
+  });
+  const pendingClaim = await openReviewed(ctx, pendingGrant.id, "4", "claim-revise-pending");
+  await ctx.claims.reviseResolution(
+    reviseInput(
+      pendingClaim.id,
+      2,
+      [
+        line("refund", "2", { lineId: "1", effect: "terminate" }),
+        line("repair", "2", { lineId: "2" }),
+      ],
+      { idempotencyKey: "res-revise-pending-v1" },
+    ),
+  );
+  await ctx.claims.approveClaim({
+    claimId: pendingClaim.id,
+    expectedVersion: 3,
+    actorId: "actor-approve",
+    at: "2026-03-12T10:00:00.000Z",
+    idempotencyKey: "approve-revise-pending",
+  });
+  await ctx.claims.confirmExecution(
+    executionInput(pendingClaim.id, "1", "2", {
+      expectedVersion: 4,
+      occurredAt: "2026-03-13T10:00:00.000Z",
+      recordedAt: "2026-03-13T10:05:00.000Z",
+      idempotencyKey: "exec-revise-pending-line1",
+      reference: {
+        source: "billing",
+        resourceType: "refund",
+        resourceId: "refund-revise-pending",
+      },
+    }),
+  );
+  const pendingRevised = await ctx.claims.reviseResolution(
+    reviseInput(
+      pendingClaim.id,
+      5,
+      [
+        line("refund", "2", { lineId: "1", effect: "terminate" }),
+        line("repair", "1", { lineId: "2" }),
+        line("reject", "1", { lineId: "3", description: "Ajuste rechazado" }),
+      ],
+      {
+        recordedAt: "2026-03-15T10:00:00.000Z",
+        reason: "Reducir pendiente",
+        idempotencyKey: "res-revise-pending-v2",
+      },
+    ),
+  );
+  const pendingAfter = await ctx.claimQueries.getClaim(pendingClaim.id);
+  const pendingReservations = (
+    await store.claims.listReservationsByGrant(GrantId.from(pendingGrant.id))
+  )
+    .filter((item) => item.claimId.value === pendingClaim.id)
+    .map(reservationView);
+  const pendingActive = (
+    await store.claims.listActiveReservationsByClaim(ClaimId.from(pendingClaim.id))
+  ).map(reservationView);
+  const pendingBalance = (
+    await ctx.grantQueries.getCoverage({
+      grantId: pendingGrant.id,
+      at: "2026-03-15T10:05:00.000Z",
+    })
+  ).balance;
+  const pendingCompleted = await ctx.claims.confirmExecution(
+    executionInput(pendingClaim.id, "2", "1", {
+      expectedVersion: 6,
+      occurredAt: "2026-03-16T10:00:00.000Z",
+      recordedAt: "2026-03-16T10:05:00.000Z",
+      idempotencyKey: "exec-revise-pending-line2",
+      reference: {
+        source: "work-order",
+        resourceType: "workOrder",
+        resourceId: "wo-revise-pending-line2",
+      },
+    }),
+  );
+  const pendingFinalBalance = (
+    await ctx.grantQueries.getCoverage({
+      grantId: pendingGrant.id,
+      at: "2026-03-16T10:05:00.000Z",
+    })
+  ).balance;
+
+  return {
+    partial,
+    before,
+    revised,
+    after,
+    reservations,
+    active,
+    balanceAfter,
+    notStuck,
+    pendingRevised,
+    pendingAfter,
+    pendingReservations,
+    pendingActive,
+    pendingBalance,
+    pendingCompleted,
+    pendingFinalBalance,
+  };
+}
+
+test("executions repository: revision completion and pending reservations match memory", async () => {
+  const memory = await revisionCompletionParityScenario(
+    new InMemoryWarrantyPolicyStore(new CompanyScope("company-a", "actor-1")),
+  );
+  await withDatabase(async (_admin, app) => {
+    const postgres = await revisionCompletionParityScenario(
+      new PostgresWarrantyPolicyStore(app, new CompanyScope("company-a", "actor-1")),
+    );
+    assert.deepEqual(postgres, memory);
+    assert.equal(postgres.partial.status, "inExecution");
+    assert.equal(postgres.revised.revision, 2);
+    assert.equal(postgres.after.status, "resolved");
+    assert.equal(postgres.after.version, 6);
+    assert.equal(postgres.after.closedAt, "2026-03-14T10:00:00.000Z");
+    assert.equal(postgres.after.currentResolutionRevision, 2);
+    assert.equal(postgres.after.history.length, 4);
+    assert.deepEqual(postgres.after.history.at(-1), {
+      previousStatus: "inExecution",
+      newStatus: "resolved",
+      at: "2026-03-14T10:00:00.000Z",
+      actorId: "actor-resolution",
+      reason: "Rechazar pendiente",
+    });
+    assert.deepEqual(
+      postgres.reservations.map((item) => [item.revision, item.lineId, item.quantity, item.status]),
+      [
+        [1, "1", "2", "consumed"],
+        [1, "2", "1", "released"],
+      ],
+    );
+    assert.deepEqual(postgres.active, []);
+    assert.equal(postgres.balanceAfter.terminated, "2");
+    assert.equal(postgres.balanceAfter.reserved, "0");
+    assert.equal(postgres.balanceAfter.available, "3");
+    assert.equal(postgres.notStuck.name, "ClaimExecutionNotAllowedError");
+
+    assert.equal(postgres.pendingRevised.revision, 2);
+    assert.equal(postgres.pendingAfter.status, "inExecution");
+    assert.equal(postgres.pendingAfter.version, 6);
+    assert.equal(postgres.pendingAfter.closedAt, undefined);
+    assert.equal(postgres.pendingAfter.history.length, 3);
+    assert.equal(postgres.pendingAfter.currentResolutionRevision, 2);
+    assert.deepEqual(
+      postgres.pendingReservations.map((item) => [
+        item.revision,
+        item.lineId,
+        item.quantity,
+        item.status,
+      ]),
+      [
+        [1, "1", "2", "consumed"],
+        [1, "2", "2", "released"],
+        [2, "2", "1", "active"],
+      ],
+    );
+    assert.equal(postgres.pendingActive.length, 1);
+    assert.equal(postgres.pendingActive[0].revision, 2);
+    assert.equal(postgres.pendingActive[0].lineId, "2");
+    assert.equal(postgres.pendingActive[0].quantity, "1");
+    assert.equal(postgres.pendingBalance.terminated, "2");
+    assert.equal(postgres.pendingBalance.reserved, "1");
+    assert.equal(postgres.pendingBalance.available, "2");
+    assert.equal(postgres.pendingCompleted.status, "resolved");
+    assert.equal(postgres.pendingCompleted.version, 7);
+    assert.equal(postgres.pendingFinalBalance.terminated, "2");
+    assert.equal(postgres.pendingFinalBalance.reserved, "0");
+    assert.equal(postgres.pendingFinalBalance.available, "3");
+  });
+});
+
+test("executions repository: concurrent revision completion on inExecution resolves once", async () => {
+  await withDatabase(async (_admin, app) => {
+    const store = new PostgresWarrantyPolicyStore(app, new CompanyScope("company-a", "actor-1"));
+    const ctx = commandsFor(store);
+    const grant = await seedGrant(ctx, {
+      policyId: "policy-revise-race",
+      grantId: "grant-revise-race",
+    });
+    const claim = await openReviewed(ctx, grant.id, "3", "claim-revise-race");
+    await ctx.claims.reviseResolution(
+      reviseInput(
+        claim.id,
+        2,
+        [
+          line("refund", "2", { lineId: "1", effect: "terminate" }),
+          line("repair", "1", { lineId: "2" }),
+        ],
+        { idempotencyKey: "res-revise-race-v1" },
+      ),
+    );
+    await ctx.claims.approveClaim({
+      claimId: claim.id,
+      expectedVersion: 3,
+      actorId: "actor-approve",
+      at: "2026-03-12T10:00:00.000Z",
+      idempotencyKey: "approve-revise-race",
+    });
+    await ctx.claims.confirmExecution(
+      executionInput(claim.id, "1", "2", {
+        expectedVersion: 4,
+        occurredAt: "2026-03-13T10:00:00.000Z",
+        recordedAt: "2026-03-13T10:05:00.000Z",
+        idempotencyKey: "exec-revise-race-line1",
+        reference: {
+          source: "billing",
+          resourceType: "refund",
+          resourceId: "refund-revise-race",
+        },
+      }),
+    );
+    const lines = [
+      line("refund", "2", { lineId: "1", effect: "terminate" }),
+      line("reject", "1", { lineId: "2", description: "Pendiente rechazado" }),
+    ];
+    const results = await Promise.allSettled([
+      ctx.claims.reviseResolution(
+        reviseInput(claim.id, 5, lines, {
+          recordedAt: "2026-03-14T10:00:00.000Z",
+          reason: "Cerrar A",
+          idempotencyKey: "res-revise-race-a",
+        }),
+      ),
+      ctx.claims.reviseResolution(
+        reviseInput(claim.id, 5, lines, {
+          recordedAt: "2026-03-14T10:00:00.000Z",
+          reason: "Cerrar B",
+          idempotencyKey: "res-revise-race-b",
+        }),
+      ),
+    ]);
+    const fulfilled = results.filter((result) => result.status === "fulfilled");
+    const rejected = results.filter((result) => result.status === "rejected");
+    assert.equal(fulfilled.length, 1);
+    assert.equal(rejected.length, 1);
+    assert.equal(rejected[0].reason instanceof ClaimApplicationError, true);
+    assert.equal(rejected[0].reason.name, "ClaimVersionConflictError");
+    const stored = await ctx.claimQueries.getClaim(claim.id);
+    assert.equal(stored.status, "resolved");
+    assert.equal(stored.version, 6);
+    assert.equal(stored.closedAt, "2026-03-14T10:00:00.000Z");
+    assert.equal(stored.currentResolutionRevision, 2);
+    assert.equal(stored.history.length, 4);
+    assert.equal(stored.history.at(-1).newStatus, "resolved");
+    assert.equal((await ctx.claimQueries.listResolutionRevisions(claim.id)).length, 2);
+    assert.deepEqual(await store.claims.listActiveReservationsByClaim(ClaimId.from(claim.id)), []);
+    const reservations = await store.claims.listReservationsByGrant(GrantId.from(grant.id));
+    assert.deepEqual(
+      reservations.map((item) => [item.revision, item.lineId, item.status]),
+      [
+        [1, "1", "consumed"],
+        [1, "2", "released"],
+      ],
+    );
+    const balance = (
+      await ctx.grantQueries.getCoverage({ grantId: grant.id, at: "2026-03-14T10:05:00.000Z" })
+    ).balance;
+    assert.equal(balance.terminated, "2");
+    assert.equal(balance.reserved, "0");
+    assert.equal(balance.available, "3");
+  });
+});

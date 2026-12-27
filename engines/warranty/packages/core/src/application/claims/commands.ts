@@ -339,6 +339,9 @@ export class ClaimCommands {
         });
         await this.#store.claims.insertExecution(execution);
         if (requestedTotal.compare(approvedQuantity) >= 0) {
+          // La reserva sigue activa hasta que la ejecucion cuenta para cobertura (ocurrio y se
+          // registro); el reclamo conserva recordedAt como instante de confirmacion.
+          const settlementAt = new Date(Math.max(occurredAt.getTime(), recordedAt.getTime()));
           const finalized = await this.#store.claims.finalizeReservation(
             claimId,
             resolution.revision,
@@ -347,7 +350,7 @@ export class ClaimCommands {
             {
               actorId,
               reason: `execution ${execution.id} completed line ${lineId}`,
-              at: recordedAt,
+              at: settlementAt,
             },
           );
           if (finalized === null) {
@@ -457,26 +460,38 @@ export class ClaimCommands {
           throw ClaimApplicationError.effectiveLineRequired(claimId.value);
         }
         assertExecutedLinesPreserved(claimId, revision, executions, executedByLine);
+        const pendingByLine = pendingQuantitiesByLine(revision, executedByLine);
+        const effectiveLines = revision.lines.filter((item) => !item.isReject);
+        const resolvesOnRevision =
+          current.status === "inExecution" &&
+          effectiveLines.length > 0 &&
+          effectiveLines.every((item) => !pendingByLine.has(item.lineId));
         if (reserving) {
           await this.#assertReservationFits(
             current,
             grant,
-            pendingReservationQuantity(revision, executedByLine),
+            sumPendingQuantities(pendingByLine),
             recordedAt,
           );
-        }
-        if (reserving) {
           await this.#store.claims.releaseActiveReservations(claimId, {
             actorId,
             reason,
             at: recordedAt,
           });
         }
-        const updated = current.recordResolution({ actorId, at: recordedAt });
-        await this.#store.claims.update(updated, expectedVersion, { kind: "resolutionRevised" });
+        if (resolvesOnRevision) {
+          const updated = current.resolve({ actorId, at: recordedAt, reason });
+          await this.#store.claims.update(updated, expectedVersion, {
+            kind: "transition",
+            transition: requireTransition(updated),
+          });
+        } else {
+          const updated = current.recordResolution({ actorId, at: recordedAt });
+          await this.#store.claims.update(updated, expectedVersion, { kind: "resolutionRevised" });
+        }
         await this.#store.claims.insertResolutionRevision(revision);
         await this.#store.claims.updateCurrentResolution(claimId, revision.revision);
-        if (reserving) {
+        if (reserving && !resolvesOnRevision) {
           await this.#store.claims.insertReservations(
             buildReservations(current, revision, recordedAt, executedByLine),
           );
@@ -997,19 +1012,27 @@ function assertExecutedLinesPreserved(
   }
 }
 
-function pendingReservationQuantity(
+function pendingQuantitiesByLine(
   resolution: ClaimResolution,
   executedByLine: ReadonlyMap<string, Decimal>,
-): Decimal {
+): ReadonlyMap<string, Decimal> {
   const zero = Decimal.fromDecimal("0");
-  let total = zero;
+  const pending = new Map<string, Decimal>();
   for (const line of resolution.lines) {
     if (line.isReject) continue;
     const executed = executedByLine.get(line.lineId) ?? zero;
-    const pending = Decimal.fromDecimal(line.quantity.toDecimal()).subtract(executed);
-    if (pending.compare(zero) > 0) {
-      total = total.add(pending);
+    const remaining = Decimal.fromDecimal(line.quantity.toDecimal()).subtract(executed);
+    if (remaining.compare(zero) > 0) {
+      pending.set(line.lineId, remaining);
     }
+  }
+  return pending;
+}
+
+function sumPendingQuantities(pendingByLine: ReadonlyMap<string, Decimal>): Decimal {
+  let total = Decimal.fromDecimal("0");
+  for (const pending of pendingByLine.values()) {
+    total = total.add(pending);
   }
   return total;
 }
@@ -1018,15 +1041,13 @@ function buildReservations(
   claim: WarrantyClaim,
   resolution: ClaimResolution,
   createdAt: Date,
-  executedByLine: ReadonlyMap<string, Decimal> = new Map(),
+  executedByLine: ReadonlyMap<string, Decimal> = new Map<string, Decimal>(),
 ): readonly CoverageReservation[] {
-  const zero = Decimal.fromDecimal("0");
+  const pendingByLine = pendingQuantitiesByLine(resolution, executedByLine);
   const reservations: CoverageReservation[] = [];
   for (const line of resolution.lines) {
-    if (line.isReject) continue;
-    const executed = executedByLine.get(line.lineId) ?? zero;
-    const pending = Decimal.fromDecimal(line.quantity.toDecimal()).subtract(executed);
-    if (pending.compare(zero) <= 0) continue;
+    const pending = pendingByLine.get(line.lineId);
+    if (pending === undefined) continue;
     reservations.push(
       CoverageReservation.create({
         grantId: claim.grantId,
