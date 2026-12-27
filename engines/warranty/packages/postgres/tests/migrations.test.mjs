@@ -594,6 +594,7 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
     assert.match(transferGuard.rows[0].definition, /replacementPolicy/);
     assert.match(transferGuard.rows[0].definition, /exceeds source grant coverage/);
     assert.match(transferGuard.rows[0].definition, /successor_starts_at/);
+    assert.match(transferGuard.rows[0].definition, /for update/i);
 
     const lifecycleIndexes = await admin.query(
       `select indexname from pg_indexes

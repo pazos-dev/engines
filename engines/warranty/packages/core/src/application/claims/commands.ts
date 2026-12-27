@@ -1667,7 +1667,9 @@ function requireTransition(updated: WarrantyClaim) {
  * Cobertura historica bruta de un reclamo tardio autorizado: para `startsOn: invoice` suma solo los
  * slices efectivamente facturados dentro de la vigencia (`occurredAt <= endsAt` efectivo y
  * `recordedAt <= openedAt`), sin reutilizar solo el bloque activo al vencimiento; una unidad cuenta
- * 1 si existe algun slice. Las garantias no-invoice usan la cantidad otorgada. No descuenta
+ * 1 si existe algun slice. Las garantias no-invoice usan la cantidad otorgada. Una sucesora por
+ * reemplazo solo conserva la cantidad otorgada si su ventana de continuidad fue valida y no vacia;
+ * una ventana vacia o invalida (`endsAt <= startsAt`) no otorga cobertura historica. No descuenta
  * terminaciones: quien compara capacidad resta las terminaciones globales efectivas al compromiso.
  */
 function expiredAuthorizedGrossCoverage(
@@ -1676,7 +1678,15 @@ function expiredAuthorizedGrossCoverage(
   state: DerivedGrantState,
   openedAt: Date,
 ): Decimal {
-  if (grant.startsOn !== "invoice" || grant.origin === "replacement") {
+  if (grant.origin === "replacement") {
+    const startsAt = grant.startsAt;
+    const endsAt = grant.endsAt;
+    if (startsAt === undefined || endsAt === undefined || endsAt.getTime() <= startsAt.getTime()) {
+      return Decimal.fromDecimal("0");
+    }
+    return Decimal.fromDecimal(grant.subject.quantity.toDecimal());
+  }
+  if (grant.startsOn !== "invoice") {
     return Decimal.fromDecimal(grant.subject.quantity.toDecimal());
   }
   const endsAt = state.endsAt;

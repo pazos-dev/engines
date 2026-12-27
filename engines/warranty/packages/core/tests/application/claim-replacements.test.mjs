@@ -2201,3 +2201,226 @@ test("replacement effective instant prevents overlap across delayed histories an
   assert.equal(manualAfter.status, "active");
   assert.equal(manualAfter.balance.available, "1");
 });
+
+test("expired replacement successors with empty continuity windows reject authorized late claims while valid expired windows remain claimable", async () => {
+  const ctx = setup();
+  const source = await createActiveGrant(ctx, {
+    id: "grant-empty-window-source",
+    policyId: "policy-empty-window",
+    subject: quantitySubject("2"),
+    replacementPolicy: "remaining",
+  });
+  const sourceClaim = await prepareReplacementClaim(ctx, source.id, "2", "claim-empty-window");
+  const emptyReplacement = await ctx.claims.confirmReplacement(
+    replacementInput(sourceClaim.id, "2", {
+      successorGrantId: "successor-empty-window",
+      executionId: "exec-empty-window",
+      transferId: "transfer-empty-window",
+      occurredAt: "2026-04-05T10:00:00.000Z",
+      recordedAt: "2026-04-06T10:05:00.000Z",
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "rd-empty-window",
+      },
+    }),
+  );
+  assert.equal(emptyReplacement.successorGrant.startsAt, "2026-04-06T10:05:00.000Z");
+  assert.equal(emptyReplacement.successorGrant.endsAt, "2026-04-01T00:00:00.000Z");
+  assert.ok(
+    Date.parse(emptyReplacement.successorGrant.startsAt) >=
+      Date.parse(emptyReplacement.successorGrant.endsAt),
+  );
+  const emptyCoverage = await ctx.grantQueries.getCoverage({
+    grantId: "successor-empty-window",
+    at: "2026-04-07T00:00:00.000Z",
+  });
+  assert.equal(emptyCoverage.status, "expired");
+  assert.deepEqual(emptyCoverage.balance, {
+    granted: "2",
+    pending: "0",
+    reserved: "0",
+    transferred: "0",
+    terminated: "0",
+    available: "0",
+  });
+  const emptyOpenBase = {
+    grantId: "successor-empty-window",
+    counterpartyId: "counterparty-1",
+    description: "Falla tardia",
+    actorId: "actor-open",
+    openedAt: "2026-04-07T00:00:00.000Z",
+  };
+  const withoutAuthorization = await rejection(
+    ctx.claims.openClaim({
+      ...emptyOpenBase,
+      id: "claim-empty-no-auth",
+      quantity: "1",
+      idempotencyKey: "open-empty-no-auth",
+    }),
+  );
+  assert.equal(withoutAuthorization.name, "ClaimExternalAuthorizationRequiredError");
+  const emptyEvidence = [
+    {
+      documentId: "doc-empty-window",
+      kind: "purchase-proof",
+      addedAt: "2026-04-06T00:00:00.000Z",
+      actorId: "actor-open",
+    },
+  ];
+  const emptyAuthorization = {
+    reference: "auth-empty-window",
+    reason: "Apertura tardia",
+    evidenceDocumentId: "doc-empty-window",
+  };
+  const insufficient = await rejection(
+    ctx.claims.openClaim({
+      ...emptyOpenBase,
+      id: "claim-empty-authorized",
+      quantity: "1",
+      evidence: emptyEvidence,
+      externalAuthorization: emptyAuthorization,
+      idempotencyKey: "open-empty-authorized",
+    }),
+  );
+  assert.equal(insufficient.name, "ClaimInsufficientCoverageError");
+  assert.match(insufficient.message, /available coverage 0/);
+  assert.equal(await ctx.claimQueries.getClaim("claim-empty-authorized"), null);
+  assert.deepEqual(await ctx.claimQueries.listClaims({ grantId: "successor-empty-window" }), []);
+  assert.equal((await ctx.grantQueries.listGrants({ origin: "replacement" })).length, 1);
+  assert.deepEqual(
+    await ctx.grantQueries.getCoverage({
+      grantId: "successor-empty-window",
+      at: "2026-04-07T00:00:00.000Z",
+    }),
+    emptyCoverage,
+  );
+
+  const validSource = await createActiveGrant(ctx, {
+    id: "grant-valid-window-source",
+    policyId: "policy-valid-window",
+    subject: quantitySubject("2"),
+    replacementPolicy: "remaining",
+  });
+  const validClaim = await prepareReplacementClaim(ctx, validSource.id, "2", "claim-valid-window");
+  const validReplacement = await ctx.claims.confirmReplacement(
+    replacementInput(validClaim.id, "2", {
+      successorGrantId: "successor-valid-window",
+      executionId: "exec-valid-window",
+      transferId: "transfer-valid-window",
+      occurredAt: "2026-03-13T10:00:00.000Z",
+      recordedAt: "2026-03-13T10:05:00.000Z",
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "rd-valid-window",
+      },
+      idempotencyKey: "replace-valid-window",
+    }),
+  );
+  assert.ok(
+    Date.parse(validReplacement.successorGrant.endsAt) >
+      Date.parse(validReplacement.successorGrant.startsAt),
+  );
+  const validExpired = await ctx.grantQueries.getCoverage({
+    grantId: "successor-valid-window",
+    at: "2026-04-10T00:00:00.000Z",
+  });
+  assert.equal(validExpired.status, "expired");
+  assert.equal(validExpired.balance.available, "0");
+  const validLate = await ctx.claims.openClaim({
+    id: "claim-valid-late",
+    grantId: "successor-valid-window",
+    counterpartyId: "counterparty-1",
+    quantity: "2",
+    description: "Falla tardia autorizada",
+    actorId: "actor-open",
+    openedAt: "2026-04-10T00:00:00.000Z",
+    evidence: [
+      {
+        documentId: "doc-valid-window",
+        kind: "purchase-proof",
+        addedAt: "2026-04-09T00:00:00.000Z",
+        actorId: "actor-open",
+      },
+    ],
+    externalAuthorization: {
+      reference: "auth-valid-window",
+      reason: "Apertura tardia",
+      evidenceDocumentId: "doc-valid-window",
+    },
+    idempotencyKey: "open-valid-late",
+  });
+  assert.equal(validLate.id, "claim-valid-late");
+  assert.equal(validLate.quantity, "2");
+  assert.equal(validLate.status, "open");
+});
+
+test("expired unit replacement successors with empty continuity windows reject authorized late claims", async () => {
+  const ctx = setup();
+  const source = await createActiveGrant(ctx, {
+    id: "grant-unit-empty-source",
+    policyId: "policy-unit-empty",
+    tracking: "unit",
+    subject: unitSubject("unit-source"),
+    replacementPolicy: "remaining",
+  });
+  const claim = await prepareReplacementClaim(ctx, source.id, "1", "claim-unit-empty");
+  const replacement = await ctx.claims.confirmReplacement(
+    replacementInput(claim.id, "1", {
+      successorGrantId: "successor-unit-empty",
+      executionId: "exec-unit-empty",
+      transferId: "transfer-unit-empty",
+      successorSubject: {
+        kind: "unit",
+        sellableId: "sellable-2",
+        unitId: "unit-replacement",
+        physicalReferences: [],
+      },
+      occurredAt: "2026-04-05T10:00:00.000Z",
+      recordedAt: "2026-04-06T10:05:00.000Z",
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "rd-unit-empty",
+      },
+    }),
+  );
+  assert.equal(replacement.successorGrant.startsAt, "2026-04-06T10:05:00.000Z");
+  assert.equal(replacement.successorGrant.endsAt, "2026-04-01T00:00:00.000Z");
+  const expired = await ctx.grantQueries.getCoverage({
+    grantId: "successor-unit-empty",
+    at: "2026-04-07T00:00:00.000Z",
+  });
+  assert.equal(expired.status, "expired");
+  assert.equal(expired.balance.available, "0");
+  const outcome = await rejection(
+    ctx.claims.openClaim({
+      id: "claim-unit-empty-authorized",
+      grantId: "successor-unit-empty",
+      counterpartyId: "counterparty-1",
+      quantity: "1",
+      description: "Falla unitaria tardia",
+      actorId: "actor-open",
+      openedAt: "2026-04-07T00:00:00.000Z",
+      evidence: [
+        {
+          documentId: "doc-unit-empty",
+          kind: "purchase-proof",
+          addedAt: "2026-04-06T00:00:00.000Z",
+          actorId: "actor-open",
+        },
+      ],
+      externalAuthorization: {
+        reference: "auth-unit-empty",
+        reason: "Apertura tardia",
+        evidenceDocumentId: "doc-unit-empty",
+      },
+      idempotencyKey: "open-unit-empty-authorized",
+    }),
+  );
+  assert.equal(outcome.name, "ClaimInsufficientCoverageError");
+  assert.match(outcome.message, /available coverage 0/);
+  assert.equal(await ctx.claimQueries.getClaim("claim-unit-empty-authorized"), null);
+  assert.equal((await ctx.claimQueries.listClaims({ grantId: "successor-unit-empty" })).length, 0);
+});

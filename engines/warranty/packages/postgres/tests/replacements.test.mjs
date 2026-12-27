@@ -2415,3 +2415,359 @@ test("replacements: PostgreSQL rejects invalid raw transfer insertions for subje
     assert.deepEqual(persisted.rows[0], { transfers: 0, executions: 0 });
   });
 });
+
+test("replacements: PostgreSQL rejects authorized late claims on empty-window expired successors and keeps valid expired windows claimable", async () => {
+  await withDatabase(async (admin, app) => {
+    const company = "company-expired-window";
+    const scope = new CompanyScope(company, "scope-actor");
+    const store = new PostgresWarrantyPolicyStore(app, scope);
+    const ctx = commandsFor(store, "e");
+
+    const source = await seedGrant(ctx, {
+      id: "e-source",
+      policyId: "e-policy",
+      quantity: "2",
+    });
+    const sourceClaim = await seedApprovedReplacement(ctx, source.id, "2", "e-claim");
+    const emptyReplacement = await ctx.claims.confirmReplacement({
+      claimId: sourceClaim.id,
+      expectedVersion: 4,
+      lineId: "1",
+      quantity: "2",
+      occurredAt: "2026-04-05T10:00:00.000Z",
+      recordedAt: "2026-04-06T10:05:00.000Z",
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "e-rd-empty-window",
+      },
+      successorSubject: {
+        kind: "quantity",
+        sellableId: "sellable-2",
+        quantity: "2",
+        physicalReferences: [],
+      },
+      successorGrantId: "e-empty-successor",
+      executionId: "e-empty-exec",
+      transferId: "e-empty-transfer",
+      actorId: "actor-exec",
+      idempotencyKey: "e-replace-empty",
+    });
+    assert.equal(emptyReplacement.successorGrant.startsAt, "2026-04-06T10:05:00.000Z");
+    assert.equal(emptyReplacement.successorGrant.endsAt, "2026-04-01T00:00:00.000Z");
+    assert.ok(
+      Date.parse(emptyReplacement.successorGrant.startsAt) >=
+        Date.parse(emptyReplacement.successorGrant.endsAt),
+    );
+    const emptyCoverage = await ctx.grantQueries.getCoverage({
+      grantId: "e-empty-successor",
+      at: "2026-04-07T00:00:00.000Z",
+    });
+    assert.equal(emptyCoverage.status, "expired");
+    assert.deepEqual(emptyCoverage.balance, {
+      granted: "2",
+      pending: "0",
+      reserved: "0",
+      transferred: "0",
+      terminated: "0",
+      available: "0",
+    });
+    const mutationCounts = async () => {
+      const result = await admin.query(
+        `select
+           (select count(*)::int from warranty.claims
+             where company_id = $1 and grant_id = $2) as claims,
+           (select count(*)::int from warranty.grants
+             where company_id = $1 and origin = 'replacement') as successors,
+           (select count(*)::int from warranty.claim_coverage_transfers
+             where company_id = $1) as transfers`,
+        [company, "e-empty-successor"],
+      );
+      return result.rows[0];
+    };
+    const before = await mutationCounts();
+    const emptyOpenBase = {
+      grantId: "e-empty-successor",
+      counterpartyId: "counterparty-1",
+      description: "Falla tardia",
+      actorId: "actor-open",
+      openedAt: "2026-04-07T00:00:00.000Z",
+    };
+    const withoutAuthorization = await rejection(
+      ctx.claims.openClaim({
+        ...emptyOpenBase,
+        id: "e-empty-no-auth",
+        quantity: "1",
+        idempotencyKey: "e-open-empty-no-auth",
+      }),
+    );
+    assert.equal(withoutAuthorization.name, "ClaimExternalAuthorizationRequiredError");
+    const emptyEvidence = [
+      {
+        documentId: "e-doc-empty-window",
+        kind: "purchase-proof",
+        addedAt: "2026-04-06T00:00:00.000Z",
+        actorId: "actor-open",
+      },
+    ];
+    const emptyAuthorization = {
+      reference: "e-auth-empty-window",
+      reason: "Apertura tardia",
+      evidenceDocumentId: "e-doc-empty-window",
+    };
+    const insufficient = await rejection(
+      ctx.claims.openClaim({
+        ...emptyOpenBase,
+        id: "e-empty-authorized",
+        quantity: "1",
+        evidence: emptyEvidence,
+        externalAuthorization: emptyAuthorization,
+        idempotencyKey: "e-open-empty-authorized",
+      }),
+    );
+    assert.equal(insufficient.name, "ClaimInsufficientCoverageError");
+    assert.match(insufficient.message, /available coverage 0/);
+    assert.equal(await ctx.claimQueries.getClaim("e-empty-authorized"), null);
+    assert.deepEqual(await mutationCounts(), before);
+    assert.deepEqual(
+      await ctx.grantQueries.getCoverage({
+        grantId: "e-empty-successor",
+        at: "2026-04-07T00:00:00.000Z",
+      }),
+      emptyCoverage,
+    );
+
+    const validSource = await seedGrant(ctx, {
+      id: "e-valid-source",
+      policyId: "e-valid-policy",
+      quantity: "2",
+    });
+    const validClaim = await seedApprovedReplacement(ctx, validSource.id, "2", "e-valid-claim");
+    const validReplacement = await ctx.claims.confirmReplacement({
+      claimId: validClaim.id,
+      expectedVersion: 4,
+      lineId: "1",
+      quantity: "2",
+      occurredAt: "2026-03-13T10:00:00.000Z",
+      recordedAt: "2026-03-13T10:05:00.000Z",
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "e-rd-valid-window",
+      },
+      successorSubject: {
+        kind: "quantity",
+        sellableId: "sellable-2",
+        quantity: "2",
+        physicalReferences: [],
+      },
+      successorGrantId: "e-valid-successor",
+      executionId: "e-valid-exec",
+      transferId: "e-valid-transfer",
+      actorId: "actor-exec",
+      idempotencyKey: "e-replace-valid",
+    });
+    assert.ok(
+      Date.parse(validReplacement.successorGrant.endsAt) >
+        Date.parse(validReplacement.successorGrant.startsAt),
+    );
+    const validExpired = await ctx.grantQueries.getCoverage({
+      grantId: "e-valid-successor",
+      at: "2026-04-10T00:00:00.000Z",
+    });
+    assert.equal(validExpired.status, "expired");
+    assert.equal(validExpired.balance.available, "0");
+    const validLate = await ctx.claims.openClaim({
+      id: "e-valid-late",
+      grantId: "e-valid-successor",
+      counterpartyId: "counterparty-1",
+      quantity: "2",
+      description: "Falla tardia autorizada",
+      actorId: "actor-open",
+      openedAt: "2026-04-10T00:00:00.000Z",
+      evidence: [
+        {
+          documentId: "e-doc-valid-window",
+          kind: "purchase-proof",
+          addedAt: "2026-04-09T00:00:00.000Z",
+          actorId: "actor-open",
+        },
+      ],
+      externalAuthorization: {
+        reference: "e-auth-valid-window",
+        reason: "Apertura tardia",
+        evidenceDocumentId: "e-doc-valid-window",
+      },
+      idempotencyKey: "e-open-valid-late",
+    });
+    assert.equal(validLate.id, "e-valid-late");
+    assert.equal(validLate.quantity, "2");
+    assert.equal(validLate.status, "open");
+  });
+});
+
+test("replacements: PostgreSQL serializes concurrent raw transfer insertions on the source grant lock", async () => {
+  await withDatabase(async (admin, app) => {
+    const company = "company-raw-race";
+    const scope = new CompanyScope(company, "scope-actor");
+    const store = new PostgresWarrantyPolicyStore(app, scope);
+    const ctx = commandsFor(store, "r");
+    const source = await seedGrant(ctx, {
+      id: "r-grant",
+      policyId: "r-policy",
+      quantity: "2",
+    });
+    await seedApprovedReplacement(ctx, source.id, "2", "r-claim");
+    const occurredAt = "2026-03-13T10:00:00.000Z";
+    const recordedAt = "2026-03-13T10:05:00.000Z";
+    const startsAt = "2026-03-13T10:05:00.000Z";
+    const endsAt = "2026-04-01T00:00:00.000Z";
+    const setup = await app.connect();
+    try {
+      await setup.query("begin");
+      await setup.query("select set_config('app.company_id', $1, true)", [company]);
+      for (const side of ["a", "b"]) {
+        const successorId = `r-successor-${side}`;
+        const executionId = `r-exec-${side}`;
+        const transferId = `r-transfer-${side}`;
+        const referenceId = `r-rd-${side}`;
+        const provenance = {
+          previousGrantId: source.id,
+          claimId: "r-claim",
+          resolutionRevision: 1,
+          lineId: "1",
+          executionId,
+          transferId,
+          reference: {
+            source: "host",
+            resourceType: "replacement-delivery",
+            resourceId: referenceId,
+          },
+        };
+        await setup.query(
+          `insert into warranty.grants
+             (company_id, id, direction, subject_kind, sellable_id, unit_id, quantity,
+              physical_references, counterparty_id, snapshot, origin, starts_on, recorded_at,
+              occurred_at, starts_at, ends_at, actor_id, reason, replacement_provenance)
+           select company_id, $1, direction, subject_kind, sellable_id, unit_id, $2,
+                  physical_references, counterparty_id, snapshot, 'replacement', starts_on,
+                  $3, $4, $5, $6, actor_id, reason, $7::jsonb
+             from warranty.grants
+            where company_id = $8 and id = $9`,
+          [
+            successorId,
+            "2",
+            recordedAt,
+            occurredAt,
+            startsAt,
+            endsAt,
+            JSON.stringify(provenance),
+            company,
+            source.id,
+          ],
+        );
+        await setup.query(
+          `insert into warranty.claim_executions
+             (company_id, id, grant_id, claim_id, revision, line_id, kind, effect, quantity,
+              reference_source, reference_resource_type, reference_resource_id, occurred_at,
+              recorded_at, actor_id)
+           values ($1, $2, $3, $4, 1, '1', 'replacement', 'transfer', $5, 'host',
+                   'replacement-delivery', $6, $7, $8, 'actor-exec')`,
+          [company, executionId, source.id, "r-claim", "2", referenceId, occurredAt, recordedAt],
+        );
+      }
+      await setup.query("commit");
+    } catch (error) {
+      await setup.query("rollback").catch(() => {});
+      throw error;
+    } finally {
+      setup.release();
+    }
+
+    const transferInsert = (successorId, executionId, transferId, referenceId) => [
+      `insert into warranty.claim_coverage_transfers
+         (company_id, id, source_grant_id, successor_grant_id, claim_id, revision, line_id,
+          execution_id, quantity, occurred_at, recorded_at, continuity_policy,
+          successor_starts_at, successor_ends_at, actor_id, reason, reference_source,
+          reference_resource_type, reference_resource_id)
+       values ($1, $2, $3, $4, $5, 1, '1', $6, '2', $7, $8, 'remaining', $9, $10,
+               'actor-exec', null, 'host', 'replacement-delivery', $11)`,
+      [
+        company,
+        transferId,
+        source.id,
+        successorId,
+        "r-claim",
+        executionId,
+        occurredAt,
+        recordedAt,
+        startsAt,
+        endsAt,
+        referenceId,
+      ],
+    ];
+    const left = await app.connect();
+    const right = await app.connect();
+    let leftCommitted = false;
+    try {
+      await left.query("begin");
+      await left.query("select set_config('app.company_id', $1, true)", [company]);
+      await right.query("begin");
+      await right.query("select set_config('app.company_id', $1, true)", [company]);
+      const [leftSql, leftParams] = transferInsert(
+        "r-successor-a",
+        "r-exec-a",
+        "r-transfer-a",
+        "r-rd-a",
+      );
+      await left.query(leftSql, leftParams);
+      let rightOutcome = null;
+      const [rightSql, rightParams] = transferInsert(
+        "r-successor-b",
+        "r-exec-b",
+        "r-transfer-b",
+        "r-rd-b",
+      );
+      const rightPending = right.query(rightSql, rightParams).then(
+        () => {
+          rightOutcome = { ok: true };
+          return rightOutcome;
+        },
+        (error) => {
+          rightOutcome = { ok: false, error };
+          return rightOutcome;
+        },
+      );
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      assert.equal(
+        rightOutcome,
+        null,
+        "the second raw transfer insert must wait for the source grant row lock",
+      );
+      await left.query("commit");
+      leftCommitted = true;
+      await rightPending;
+      assert.equal(rightOutcome?.ok, false);
+      assert.equal(rightOutcome.error.code, "23514");
+      assert.match(rightOutcome.error.message, /exceeds source grant coverage/i);
+    } finally {
+      if (!leftCommitted) {
+        await left.query("rollback").catch(() => {});
+      }
+      await right.query("rollback").catch(() => {});
+      left.release();
+      right.release();
+    }
+
+    const rows = await admin.query(
+      `select id from warranty.claim_coverage_transfers
+        where company_id = $1 and source_grant_id = $2
+        order by id collate "C"`,
+      [company, source.id],
+    );
+    assert.deepEqual(
+      rows.rows.map((row) => row.id),
+      ["r-transfer-a"],
+    );
+  });
+});

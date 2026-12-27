@@ -371,6 +371,11 @@ begin
     raise exception 'coverage transfer successor grant provenance does not match transfer'
       using errcode = '23514';
   end if;
+  perform 1
+    from warranty.grants
+   where company_id = new.company_id
+     and id = new.source_grant_id
+     for update;
   select coalesce(sum(t.quantity::numeric), 0)
     into already_transferred
     from warranty.claim_coverage_transfers t
