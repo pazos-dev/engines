@@ -85,4 +85,43 @@ export class ClaimApplicationError extends ApplicationError {
       "ClaimInsufficientCoverageError",
     );
   }
+
+  static resolutionRequired(claimId: string): ClaimApplicationError {
+    return new ClaimApplicationError(
+      `claim ${claimId} requires a current resolution`,
+      "ClaimResolutionRequiredError",
+    );
+  }
+
+  static resolutionAllRejectRequired(claimId: string): ClaimApplicationError {
+    return new ClaimApplicationError(
+      `claim ${claimId} can only be rejected when all resolution lines are reject`,
+      "ClaimResolutionAllRejectRequiredError",
+    );
+  }
+
+  static effectiveLineRequired(claimId: string): ClaimApplicationError {
+    return new ClaimApplicationError(
+      `claim ${claimId} requires a resolution with at least one effective line`,
+      "ClaimEffectiveLineRequiredError",
+    );
+  }
+
+  static resolutionNotAllowed(claimId: string, status: string): ClaimApplicationError {
+    return new ClaimApplicationError(
+      `claim ${claimId} in status ${status} cannot revise its resolution`,
+      "ClaimResolutionNotAllowedError",
+    );
+  }
+
+  static reservationConflict(
+    claimId: string,
+    revision: number,
+    lineId: string,
+  ): ClaimApplicationError {
+    return new ClaimApplicationError(
+      `claim ${claimId} revision ${revision} line ${lineId} already has a reservation`,
+      "ClaimReservationConflictError",
+    );
+  }
 }

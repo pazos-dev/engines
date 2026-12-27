@@ -2,6 +2,8 @@ import type { ClaimEvidenceHistoryEntry } from "../../application/claims/ports.j
 import type { GrantInvoiceSliceFact } from "../../application/grants/ports.js";
 import type { OutboxPayload } from "../../application/shared/index.js";
 import type {
+  ClaimResolution,
+  CoverageReservation,
   EvidenceReference,
   GrantActivationFact,
   GrantCancellation,
@@ -67,6 +69,9 @@ export interface MemoryState {
   readonly grants: Map<string, WarrantyGrant>;
   readonly claims: Map<string, WarrantyClaim>;
   readonly claimEvidenceHistory: Map<string, ClaimEvidenceHistoryEntry>;
+  readonly claimResolutionRevisions: Map<string, readonly ClaimResolution[]>;
+  readonly claimResolutionCurrent: Map<string, number>;
+  readonly grantCoverageReservations: Map<string, CoverageReservation>;
   readonly grantFingerprints: Map<string, string>;
   readonly grantEvidenceHistory: Map<string, GrantEvidenceHistoryEntry>;
   readonly grantActivations: Map<string, readonly GrantActivationFact[]>;
@@ -87,6 +92,9 @@ export function emptyState(): MemoryState {
     grants: new Map(),
     claims: new Map(),
     claimEvidenceHistory: new Map(),
+    claimResolutionRevisions: new Map(),
+    claimResolutionCurrent: new Map(),
+    grantCoverageReservations: new Map(),
     grantFingerprints: new Map(),
     grantEvidenceHistory: new Map(),
     grantActivations: new Map(),
@@ -129,6 +137,14 @@ export function cloneState(state: MemoryState): MemoryState {
   for (const [key, delivery] of state.outboxDeliveries) {
     outboxDeliveries.set(key, cloneOutboxDelivery(delivery));
   }
+  const claimResolutionRevisions = new Map<string, readonly ClaimResolution[]>();
+  for (const [claimId, revisions] of state.claimResolutionRevisions) {
+    claimResolutionRevisions.set(claimId, [...revisions]);
+  }
+  const grantCoverageReservations = new Map<string, CoverageReservation>();
+  for (const [key, reservation] of state.grantCoverageReservations) {
+    grantCoverageReservations.set(key, reservation);
+  }
   return {
     policies: new Map(state.policies),
     assignments: new Map(state.assignments),
@@ -136,6 +152,9 @@ export function cloneState(state: MemoryState): MemoryState {
     grants: new Map(state.grants),
     claims: new Map(state.claims),
     claimEvidenceHistory,
+    claimResolutionRevisions,
+    claimResolutionCurrent: new Map(state.claimResolutionCurrent),
+    grantCoverageReservations,
     grantFingerprints: new Map(state.grantFingerprints),
     grantEvidenceHistory: new Map(state.grantEvidenceHistory),
     grantActivations,
@@ -207,4 +226,8 @@ export function inboxMessageKey(producer: string, consumer: string, messageId: s
 
 export function outboxDeliveryKey(messageId: string, consumer: string): string {
   return JSON.stringify([messageId, consumer]);
+}
+
+export function coverageReservationKey(claimId: string, revision: number, lineId: string): string {
+  return JSON.stringify([claimId, revision, lineId]);
 }

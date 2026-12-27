@@ -1,8 +1,10 @@
 import type {
   ClaimId,
+  ClaimResolution,
   ClaimStatus,
   ClaimTransition,
   CounterpartyId,
+  CoverageReservation,
   EvidenceReference,
   GrantId,
   WarrantyClaim,
@@ -47,12 +49,22 @@ export type ClaimMutation =
       readonly removedAt: Date;
       readonly actorId: string;
       readonly reason: string;
+    }
+  | {
+      readonly kind: "resolutionRevised";
     };
+
+export interface ReservationRelease {
+  readonly actorId: string;
+  readonly reason: string;
+  readonly at: Date;
+}
 
 /**
  * Puerto de reclamos de la empresa del ambito.
  * `update` es condicional por version y persiste atomico el estado, la transicion y la evidencia
  * en la misma unidad de trabajo; una version obsoleta falla con ClaimVersionConflictError.
+ * Las revisiones de resolucion son inmutables y las reservas de cobertura conservan su historia.
  */
 export interface ClaimRepository {
   insert(claim: WarrantyClaim): Promise<void>;
@@ -64,4 +76,17 @@ export interface ClaimRepository {
   ): Promise<WarrantyClaim>;
   list(criteria?: ClaimListCriteria): Promise<readonly WarrantyClaim[]>;
   readHistory(claimId: ClaimId): Promise<ClaimHistorySnapshot | null>;
+  insertResolutionRevision(revision: ClaimResolution): Promise<void>;
+  updateCurrentResolution(claimId: ClaimId, revision: number): Promise<void>;
+  currentResolutionRevision(claimId: ClaimId): Promise<number | null>;
+  findCurrentResolution(claimId: ClaimId): Promise<ClaimResolution | null>;
+  listResolutionRevisions(claimId: ClaimId): Promise<readonly ClaimResolution[]>;
+  releaseActiveReservations(
+    claimId: ClaimId,
+    release: ReservationRelease,
+  ): Promise<readonly CoverageReservation[]>;
+  listActiveReservationsByGrant(grantId: GrantId): Promise<readonly CoverageReservation[]>;
+  listActiveReservationsByClaim(claimId: ClaimId): Promise<readonly CoverageReservation[]>;
+  listReservationsByGrant(grantId: GrantId): Promise<readonly CoverageReservation[]>;
+  insertReservations(reservations: readonly CoverageReservation[]): Promise<void>;
 }

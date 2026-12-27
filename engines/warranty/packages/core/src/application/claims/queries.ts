@@ -1,8 +1,14 @@
 import { ClaimId, ClaimRules, CounterpartyId, GrantId } from "../../domain/index.js";
 import type { WarrantyGrantStore } from "../grants/index.js";
 import { ClaimApplicationError } from "./errors.js";
-import type { ClaimDto, ClaimHistoryDto, ClaimHistoryEntryDto, ListClaimsFilter } from "./dto.js";
-import { claimToDto, evidenceToDto, transitionToDto } from "./mappers.js";
+import type {
+  ClaimDto,
+  ClaimHistoryDto,
+  ClaimHistoryEntryDto,
+  ClaimResolutionDto,
+  ListClaimsFilter,
+} from "./dto.js";
+import { claimToDto, evidenceToDto, resolutionToDto, transitionToDto } from "./mappers.js";
 import type { ClaimListCriteria } from "./ports.js";
 
 /** Consultas de reclamos: ficha plana, filtros estables e historial de transiciones y evidencia. */
@@ -17,7 +23,9 @@ export class ClaimQueries {
     const claimId = ClaimId.from(claimIdInput);
     return this.#store.run(this.#store.scope, async () => {
       const claim = await this.#store.claims.findById(claimId);
-      return claim === null ? null : claimToDto(claim);
+      if (claim === null) return null;
+      const revision = await this.#store.claims.currentResolutionRevision(claimId);
+      return claimToDto(claim, revision ?? undefined);
     });
   }
 
@@ -28,7 +36,28 @@ export class ClaimQueries {
     const criteria = toCriteria(filter);
     return this.#store.run(this.#store.scope, async () => {
       const claims = await this.#store.claims.list(criteria);
-      return claims.map((claim) => claimToDto(claim));
+      const rows: ClaimDto[] = [];
+      for (const claim of claims) {
+        const revision = await this.#store.claims.currentResolutionRevision(claim.id);
+        rows.push(claimToDto(claim, revision ?? undefined));
+      }
+      return rows;
+    });
+  }
+
+  async getResolution(claimIdInput: string): Promise<ClaimResolutionDto | null> {
+    const claimId = ClaimId.from(claimIdInput);
+    return this.#store.run(this.#store.scope, async () => {
+      const resolution = await this.#store.claims.findCurrentResolution(claimId);
+      return resolution === null ? null : resolutionToDto(resolution);
+    });
+  }
+
+  async listResolutionRevisions(claimIdInput: string): Promise<readonly ClaimResolutionDto[]> {
+    const claimId = ClaimId.from(claimIdInput);
+    return this.#store.run(this.#store.scope, async () => {
+      const revisions = await this.#store.claims.listResolutionRevisions(claimId);
+      return revisions.map(resolutionToDto);
     });
   }
 

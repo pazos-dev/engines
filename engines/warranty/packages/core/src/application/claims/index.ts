@@ -16,11 +16,15 @@ export type {
   ClaimHistoryEvidenceAddedEntryDto,
   ClaimHistoryEvidenceRemovedEntryDto,
   ClaimHistoryTransitionEntryDto,
+  ClaimResolutionDto,
   ClaimTransitionCommandInput,
   ClaimTransitionDto,
   ListClaimsFilter,
   OpenClaimInput,
   RemoveClaimEvidenceInput,
+  ResolutionLineDto,
+  ResolutionLineInput,
+  ReviseResolutionInput,
 } from "./dto.js";
 export type {
   ClaimEvidenceHistoryEntry,
@@ -28,4 +32,5 @@ export type {
   ClaimListCriteria,
   ClaimMutation,
   ClaimRepository,
+  ReservationRelease,
 } from "./ports.js";

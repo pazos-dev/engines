@@ -1,0 +1,105 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  ClaimId,
+  CoverageError,
+  CoverageReservation,
+  DomainError,
+  GrantId,
+  Quantity,
+  RESERVATION_STATUSES,
+} from "../../../dist/index.js";
+
+function reservationInput(overrides = {}) {
+  return {
+    grantId: GrantId.from("grant-1"),
+    claimId: ClaimId.from("claim-1"),
+    revision: 1,
+    lineId: "line-1",
+    quantity: Quantity.fromDecimal("1.50"),
+    status: "active",
+    createdAt: "2026-03-12T10:00:00.000Z",
+    ...overrides,
+  };
+}
+
+test("CoverageReservation validates active/released state, audit and release transitions", () => {
+  assert.deepEqual(RESERVATION_STATUSES, ["active", "released", "consumed"]);
+
+  const active = CoverageReservation.create(reservationInput());
+  assert.equal(active.grantId.value, "grant-1");
+  assert.equal(active.claimId.value, "claim-1");
+  assert.equal(active.revision, 1);
+  assert.equal(active.lineId, "line-1");
+  assert.equal(active.quantity.toDecimal(), "1.50");
+  assert.equal(active.status, "active");
+  assert.equal(active.createdAt.toISOString(), "2026-03-12T10:00:00.000Z");
+  assert.equal(active.releasedAt, undefined);
+  assert.equal(active.releasedActorId, undefined);
+  assert.equal(active.releaseReason, undefined);
+  assert.equal(Object.isFrozen(active), true);
+
+  // Intervalo activo: createdAt <= at y (releasedAt nulo o releasedAt > at).
+  assert.equal(active.isActiveAt(new Date("2026-03-12T09:59:59.999Z")), false);
+  assert.equal(active.isActiveAt(new Date("2026-03-12T10:00:00.000Z")), true);
+  assert.equal(active.isActiveAt(new Date("2026-03-13T10:00:00.000Z")), true);
+
+  const released = active.release("actor-cancel", "Desistimiento", "2026-03-13T10:00:00.000Z");
+  assert.equal(released.status, "released");
+  assert.equal(released.releasedAt.toISOString(), "2026-03-13T10:00:00.000Z");
+  assert.equal(released.releasedActorId, "actor-cancel");
+  assert.equal(released.releaseReason, "Desistimiento");
+  assert.equal(active.status, "active");
+  assert.equal(released.isActiveAt(new Date("2026-03-13T09:59:59.999Z")), true);
+  assert.equal(released.isActiveAt(new Date("2026-03-13T10:00:00.000Z")), false);
+  assert.equal(released.isActiveAt(new Date("2026-03-14T10:00:00.000Z")), false);
+
+  assert.throws(
+    () => released.release("actor", "again", "2026-03-14T10:00:00.000Z"),
+    (error) =>
+      error instanceof DomainError &&
+      error instanceof CoverageError &&
+      error.name === "CoverageReservationReleaseNotAllowedError",
+  );
+
+  const consumed = CoverageReservation.create(
+    reservationInput({
+      status: "consumed",
+      releasedAt: "2026-03-13T10:00:00.000Z",
+      releasedActorId: "actor",
+      releaseReason: "Consumida",
+    }),
+  );
+  assert.equal(consumed.status, "consumed");
+
+  for (const [overrides, name] of [
+    [{ grantId: "grant-1" }, "InvalidCoverageReservationGrantIdError"],
+    [{ claimId: "claim-1" }, "InvalidCoverageReservationClaimIdError"],
+    [{ revision: 0 }, "InvalidCoverageReservationRevisionError"],
+    [{ lineId: " " }, "InvalidCoverageReservationLineIdError"],
+    [{ quantity: "0" }, "InvalidCoverageReservationQuantityError"],
+    [{ status: "unknown" }, "InvalidCoverageReservationStatusError"],
+    [{ createdAt: "bad" }, "InvalidCoverageReservationCreatedAtError"],
+    [{ releasedAt: "2026-03-13T10:00:00.000Z" }, "InvalidCoverageReservationAuditError"],
+    [
+      {
+        status: "released",
+        releasedAt: "2026-03-13T10:00:00.000Z",
+        releasedActorId: " ",
+        releaseReason: "x",
+      },
+      "InvalidCoverageReservationActorIdError",
+    ],
+    [
+      { status: "released", releasedAt: "2026-03-13T10:00:00.000Z", releasedActorId: "a" },
+      "InvalidCoverageReservationAuditError",
+    ],
+  ]) {
+    assert.throws(
+      () => CoverageReservation.create(reservationInput(overrides)),
+      (error) =>
+        error instanceof DomainError && error instanceof CoverageError && error.name === name,
+      name,
+    );
+  }
+});
