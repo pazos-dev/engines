@@ -268,7 +268,7 @@ test("confirmReplacement fully transfers coverage, creates successor and emits b
     physicalReferences: [],
   });
   assert.deepEqual(result.successorGrant.snapshot, grant.snapshot);
-  assert.equal(result.successorGrant.startsAt, "2026-03-13T10:00:00.000Z");
+  assert.equal(result.successorGrant.startsAt, "2026-03-13T10:05:00.000Z");
   assert.equal(result.successorGrant.endsAt, "2026-04-01T00:00:00.000Z");
   assert.deepEqual(result.successorGrant.replacementProvenance, {
     previousGrantId: grant.id,
@@ -296,7 +296,7 @@ test("confirmReplacement fully transfers coverage, creates successor and emits b
     occurredAt: "2026-03-13T10:00:00.000Z",
     recordedAt: "2026-03-13T10:05:00.000Z",
     continuityPolicy: "remaining",
-    successorStartsAt: "2026-03-13T10:00:00.000Z",
+    successorStartsAt: "2026-03-13T10:05:00.000Z",
     successorEndsAt: "2026-04-01T00:00:00.000Z",
     actorId: "actor-exec",
     reference: {
@@ -358,7 +358,7 @@ test("confirmReplacement fully transfers coverage, creates successor and emits b
     occurredAt: "2026-03-13T10:00:00.000Z",
     recordedAt: "2026-03-13T10:05:00.000Z",
     continuityPolicy: "remaining",
-    startsAt: "2026-03-13T10:00:00.000Z",
+    startsAt: "2026-03-13T10:05:00.000Z",
     endsAt: "2026-04-01T00:00:00.000Z",
     reference: {
       source: "host",
@@ -607,7 +607,7 @@ test("remaining, restart and manual continuities follow the frozen replacement p
       },
     }),
   );
-  assert.equal(expiredResult.successorGrant.startsAt, "2026-04-05T10:00:00.000Z");
+  assert.equal(expiredResult.successorGrant.startsAt, "2026-04-06T10:05:00.000Z");
   assert.equal(expiredResult.successorGrant.endsAt, "2026-04-01T00:00:00.000Z");
   const expiredCoverage = await ctx.grantQueries.getCoverage({
     grantId: expiredResult.successorGrant.id,
@@ -637,8 +637,8 @@ test("remaining, restart and manual continuities follow the frozen replacement p
       },
     }),
   );
-  assert.equal(restartResult.successorGrant.startsAt, "2026-04-05T10:00:00.000Z");
-  assert.equal(restartResult.successorGrant.endsAt, "2026-05-05T10:00:00.000Z");
+  assert.equal(restartResult.successorGrant.startsAt, "2026-04-06T10:05:00.000Z");
+  assert.equal(restartResult.successorGrant.endsAt, "2026-05-06T10:05:00.000Z");
   assert.equal(
     (
       await ctx.grantQueries.getCoverage({
@@ -1330,4 +1330,874 @@ test("manual continuity persists explicit audit identity, validates required fie
   assert.equal(fallback.successorGrant.reason, "Top level manual reason");
   assert.equal(fallback.transfer.actorId, "actor-exec");
   assert.equal(fallback.transfer.reason, "Top level manual reason");
+});
+
+test("transferred coverage blocks excess openings and approvals and cancel releases only pending reservation", async () => {
+  const ctx = setup();
+  const grant = await createActiveGrant(ctx, {
+    id: "grant-transfer-cap",
+    policyId: "policy-transfer-cap",
+    subject: quantitySubject("5"),
+  });
+  await openReviewed(ctx, grant.id, "3", "claim-cap-pre", {
+    openedAt: "2026-03-10T10:00:00.000Z",
+  });
+  const transferClaim = await prepareReplacementClaim(ctx, grant.id, "3", "claim-cap-transfer");
+  await ctx.claims.confirmReplacement(
+    replacementInput(transferClaim.id, "3", {
+      successorGrantId: "successor-cap-transfer",
+      executionId: "exec-cap-transfer",
+      transferId: "transfer-cap-transfer",
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "rd-cap-transfer",
+      },
+      idempotencyKey: "replace-cap-transfer",
+    }),
+  );
+  const rejectedOpen = await rejection(
+    ctx.claims.openClaim({
+      id: "claim-cap-too-big",
+      grantId: grant.id,
+      counterpartyId: "counterparty-1",
+      quantity: "3",
+      description: "Falla de motor",
+      actorId: "actor-open",
+      openedAt: "2026-03-13T11:00:00.000Z",
+      idempotencyKey: "open-cap-too-big",
+    }),
+  );
+  assert.equal(rejectedOpen.name, "ClaimInsufficientCoverageError");
+  assert.match(rejectedOpen.message, /available coverage 2/);
+  const openedTwo = await ctx.claims.openClaim({
+    id: "claim-cap-two",
+    grantId: grant.id,
+    counterpartyId: "counterparty-1",
+    quantity: "2",
+    description: "Falla de motor",
+    actorId: "actor-open",
+    openedAt: "2026-03-13T11:00:00.000Z",
+    idempotencyKey: "open-cap-two",
+  });
+  assert.equal(openedTwo.id, "claim-cap-two");
+
+  await ctx.claims.reviseResolution({
+    claimId: "claim-cap-pre",
+    expectedVersion: 2,
+    actorId: "actor-resolution",
+    reason: "Reemplazo aprobado",
+    lines: [line("replacement", "3")],
+    recordedAt: "2026-03-13T11:10:00.000Z",
+    idempotencyKey: "res-cap-pre",
+  });
+  const rejectedApprove = await rejection(
+    ctx.claims.approveClaim({
+      claimId: "claim-cap-pre",
+      expectedVersion: 3,
+      actorId: "actor-approve",
+      at: "2026-03-13T11:15:00.000Z",
+      idempotencyKey: "approve-cap-pre",
+    }),
+  );
+  assert.equal(rejectedApprove.name, "ClaimInsufficientCoverageError");
+  assert.match(rejectedApprove.message, /available coverage 2/);
+  await ctx.claims.reviseResolution({
+    claimId: "claim-cap-pre",
+    expectedVersion: 3,
+    actorId: "actor-resolution",
+    reason: "Ajuste a cobertura disponible",
+    lines: [
+      line("replacement", "2", { lineId: "1" }),
+      line("reject", "1", { lineId: "2", description: "No cubierto" }),
+    ],
+    recordedAt: "2026-03-13T11:20:00.000Z",
+    idempotencyKey: "res-cap-pre-2",
+  });
+  const approved = await ctx.claims.approveClaim({
+    claimId: "claim-cap-pre",
+    expectedVersion: 4,
+    actorId: "actor-approve",
+    at: "2026-03-13T11:25:00.000Z",
+    idempotencyKey: "approve-cap-pre-ok",
+  });
+  assert.equal(approved.status, "approved");
+  const committed = await ctx.grantQueries.getCoverage({
+    grantId: grant.id,
+    at: "2026-03-13T12:00:00.000Z",
+  });
+  assert.deepEqual(committed.balance, {
+    granted: "5",
+    pending: "0",
+    reserved: "2",
+    transferred: "3",
+    terminated: "0",
+    available: "0",
+  });
+  await ctx.claims.cancelClaim({
+    claimId: "claim-cap-pre",
+    expectedVersion: 5,
+    actorId: "actor-cancel",
+    reason: "Reclamo cancelado",
+    at: "2026-03-13T12:10:00.000Z",
+    idempotencyKey: "cancel-cap-pre",
+  });
+  const released = await ctx.grantQueries.getCoverage({
+    grantId: grant.id,
+    at: "2026-03-13T12:15:00.000Z",
+  });
+  assert.equal(released.balance.transferred, "3");
+  assert.equal(released.balance.reserved, "0");
+  assert.equal(released.balance.available, "2");
+});
+
+test("transferred coverage rejects over-capacity resolution revisions and allows fitting ones", async () => {
+  const ctx = setup();
+  const grant = await createActiveGrant(ctx, {
+    id: "grant-transfer-revision",
+    policyId: "policy-transfer-revision",
+    subject: quantitySubject("5"),
+  });
+  await openReviewed(ctx, grant.id, "5", "claim-rev-base", {
+    openedAt: "2026-03-10T10:00:00.000Z",
+  });
+  await ctx.claims.reviseResolution({
+    claimId: "claim-rev-base",
+    expectedVersion: 2,
+    actorId: "actor-resolution",
+    reason: "Parcial con rechazo",
+    lines: [
+      line("replacement", "2", { lineId: "1" }),
+      line("reject", "3", { lineId: "2", description: "Rechazado" }),
+    ],
+    recordedAt: "2026-03-11T10:00:00.000Z",
+    idempotencyKey: "res-rev-base-1",
+  });
+  await ctx.claims.approveClaim({
+    claimId: "claim-rev-base",
+    expectedVersion: 3,
+    actorId: "actor-approve",
+    at: "2026-03-12T10:00:00.000Z",
+    idempotencyKey: "approve-rev-base",
+  });
+  const transferClaim = await prepareReplacementClaim(ctx, grant.id, "3", "claim-rev-transfer");
+  await ctx.claims.confirmReplacement(
+    replacementInput(transferClaim.id, "3", {
+      successorGrantId: "successor-rev-transfer",
+      executionId: "exec-rev-transfer",
+      transferId: "transfer-rev-transfer",
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "rd-rev-transfer",
+      },
+      idempotencyKey: "replace-rev-transfer",
+    }),
+  );
+  const rejectedRevision = await rejection(
+    ctx.claims.reviseResolution({
+      claimId: "claim-rev-base",
+      expectedVersion: 4,
+      actorId: "actor-resolution",
+      reason: "Excede saldo",
+      lines: [
+        line("replacement", "3", { lineId: "1" }),
+        line("reject", "2", { lineId: "2", description: "Rechazado" }),
+      ],
+      recordedAt: "2026-03-14T10:00:00.000Z",
+      idempotencyKey: "res-rev-base-too-big",
+    }),
+  );
+  assert.equal(rejectedRevision.name, "ClaimInsufficientCoverageError");
+  assert.match(rejectedRevision.message, /available coverage 2/);
+  const stillApproved = await ctx.claimQueries.getClaim("claim-rev-base");
+  assert.equal(stillApproved.version, 4);
+  assert.equal((await ctx.claimQueries.getResolution("claim-rev-base")).revision, 1);
+  await ctx.claims.reviseResolution({
+    claimId: "claim-rev-base",
+    expectedVersion: 4,
+    actorId: "actor-resolution",
+    reason: "Ajusta pendiente",
+    lines: [
+      line("replacement", "2", { lineId: "1" }),
+      line("reject", "3", { lineId: "2", description: "Rechazado" }),
+    ],
+    recordedAt: "2026-03-14T10:10:00.000Z",
+    idempotencyKey: "res-rev-base-fit",
+  });
+  const coverage = await ctx.grantQueries.getCoverage({
+    grantId: grant.id,
+    at: "2026-03-14T11:00:00.000Z",
+  });
+  assert.equal(coverage.balance.transferred, "3");
+  assert.equal(coverage.balance.reserved, "2");
+  assert.equal(coverage.balance.available, "0");
+});
+
+test("partial preserve, terminate and transfer mixes keep exact balances", async () => {
+  const ctx = setup();
+  const grant = await createActiveGrant(ctx, {
+    id: "grant-transfer-mix",
+    policyId: "policy-transfer-mix",
+    subject: quantitySubject("5"),
+  });
+  const transferClaim = await prepareReplacementClaim(ctx, grant.id, "2", "claim-mix-transfer");
+  await ctx.claims.confirmReplacement(
+    replacementInput(transferClaim.id, "2", {
+      successorGrantId: "successor-mix-transfer",
+      executionId: "exec-mix-transfer",
+      transferId: "transfer-mix-transfer",
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "rd-mix-transfer",
+      },
+      idempotencyKey: "replace-mix-transfer",
+    }),
+  );
+  const terminateClaim = await prepareReplacementClaim(ctx, grant.id, "1", "claim-mix-terminate", {
+    lines: [line("refund", "1", { effect: "terminate" })],
+  });
+  await ctx.claims.confirmExecution({
+    claimId: terminateClaim.id,
+    expectedVersion: 4,
+    lineId: "1",
+    quantity: "1",
+    occurredAt: "2026-03-13T11:00:00.000Z",
+    recordedAt: "2026-03-13T11:05:00.000Z",
+    reference: {
+      source: "billing",
+      resourceType: "refund-confirmation",
+      resourceId: "refund-mix-terminate",
+    },
+    actorId: "actor-exec",
+    idempotencyKey: "exec-mix-terminate",
+  });
+  const repairClaim = await prepareReplacementClaim(ctx, grant.id, "1", "claim-mix-repair", {
+    lines: [line("repair", "1")],
+  });
+  const beforeRepair = await ctx.grantQueries.getCoverage({
+    grantId: grant.id,
+    at: "2026-03-13T12:00:00.000Z",
+  });
+  assert.equal(beforeRepair.balance.reserved, "1");
+  assert.equal(beforeRepair.balance.available, "1");
+  await ctx.claims.confirmExecution({
+    claimId: repairClaim.id,
+    expectedVersion: 4,
+    lineId: "1",
+    quantity: "1",
+    occurredAt: "2026-03-13T12:10:00.000Z",
+    recordedAt: "2026-03-13T12:15:00.000Z",
+    reference: {
+      source: "workorder",
+      resourceType: "work-order",
+      resourceId: "wo-mix-repair",
+    },
+    actorId: "actor-exec",
+    idempotencyKey: "exec-mix-repair",
+  });
+  const mixed = await ctx.grantQueries.getCoverage({
+    grantId: grant.id,
+    at: "2026-03-13T13:00:00.000Z",
+  });
+  assert.deepEqual(mixed.balance, {
+    granted: "5",
+    pending: "0",
+    reserved: "0",
+    transferred: "2",
+    terminated: "1",
+    available: "2",
+  });
+  const rejectedOpen = await rejection(
+    ctx.claims.openClaim({
+      id: "claim-mix-too-big",
+      grantId: grant.id,
+      counterpartyId: "counterparty-1",
+      quantity: "3",
+      description: "Falla de motor",
+      actorId: "actor-open",
+      openedAt: "2026-03-13T13:10:00.000Z",
+      idempotencyKey: "open-mix-too-big",
+    }),
+  );
+  assert.equal(rejectedOpen.name, "ClaimInsufficientCoverageError");
+  assert.match(rejectedOpen.message, /available coverage 2/);
+});
+
+test("late authorized claims use gross historical coverage minus effective transfers", async () => {
+  const ctx = setup();
+  const grant = await createActiveGrant(ctx, {
+    id: "grant-late-transfer",
+    policyId: "policy-late-transfer",
+    subject: quantitySubject("5"),
+  });
+  const transferClaim = await prepareReplacementClaim(ctx, grant.id, "3", "claim-late-transfer");
+  await ctx.claims.confirmReplacement(
+    replacementInput(transferClaim.id, "3", {
+      successorGrantId: "successor-late-transfer",
+      executionId: "exec-late-transfer",
+      transferId: "transfer-late-transfer",
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "rd-late-transfer",
+      },
+      idempotencyKey: "replace-late-transfer",
+    }),
+  );
+  const lateBase = {
+    grantId: grant.id,
+    counterpartyId: "counterparty-1",
+    description: "Tardia autorizada",
+    actorId: "actor-open",
+    openedAt: "2026-04-10T10:00:00.000Z",
+    evidence: [
+      {
+        documentId: "doc-late-transfer",
+        kind: "purchase-proof",
+        addedAt: "2026-04-10T09:00:00.000Z",
+        actorId: "actor-open",
+      },
+    ],
+    externalAuthorization: {
+      reference: "auth-late-transfer",
+      reason: "Apertura tardia",
+      evidenceDocumentId: "doc-late-transfer",
+    },
+  };
+  const rejected = await rejection(
+    ctx.claims.openClaim({
+      ...lateBase,
+      id: "claim-late-transfer-too-big",
+      quantity: "3",
+      idempotencyKey: "open-late-transfer-3",
+    }),
+  );
+  assert.equal(rejected.name, "ClaimInsufficientCoverageError");
+  assert.match(rejected.message, /available coverage 2/);
+  const opened = await ctx.claims.openClaim({
+    ...lateBase,
+    id: "claim-late-transfer-ok",
+    quantity: "2",
+    idempotencyKey: "open-late-transfer-2",
+  });
+  await ctx.claims.startClaimReview({
+    claimId: opened.id,
+    expectedVersion: 1,
+    actorId: "actor-review",
+    at: "2026-04-10T11:00:00.000Z",
+    idempotencyKey: "review-late-transfer",
+  });
+  await ctx.claims.reviseResolution({
+    claimId: opened.id,
+    expectedVersion: 2,
+    actorId: "actor-resolution",
+    reason: "Reemplazo tardio",
+    lines: [line("replacement", "2")],
+    recordedAt: "2026-04-11T10:00:00.000Z",
+    idempotencyKey: "res-late-transfer",
+  });
+  const approved = await ctx.claims.approveClaim({
+    claimId: opened.id,
+    expectedVersion: 3,
+    actorId: "actor-approve",
+    at: "2026-04-12T10:00:00.000Z",
+    idempotencyKey: "approve-late-transfer",
+  });
+  assert.equal(approved.status, "approved");
+});
+
+test("second replacement cannot exceed the remaining source balance", async () => {
+  const ctx = setup();
+  const grant = await createActiveGrant(ctx, {
+    id: "grant-second-replacement",
+    policyId: "policy-second-replacement",
+    subject: quantitySubject("5"),
+  });
+  const firstClaim = await prepareReplacementClaim(ctx, grant.id, "3", "claim-second-first");
+  await ctx.claims.confirmReplacement(
+    replacementInput(firstClaim.id, "3", {
+      successorGrantId: "successor-second-first",
+      executionId: "exec-second-first",
+      transferId: "transfer-second-first",
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "rd-second-first",
+      },
+      idempotencyKey: "replace-second-first",
+    }),
+  );
+  const secondClaim = await prepareReplacementClaim(ctx, grant.id, "2", "claim-second-second");
+  const partial = await ctx.claims.confirmReplacement(
+    replacementInput(secondClaim.id, "1", {
+      occurredAt: "2026-03-14T10:00:00.000Z",
+      recordedAt: "2026-03-14T10:05:00.000Z",
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "rd-second-partial-1",
+      },
+      successorGrantId: "successor-second-partial-1",
+      executionId: "exec-second-partial-1",
+      transferId: "transfer-second-partial-1",
+      idempotencyKey: "replace-second-partial-1",
+    }),
+  );
+  assert.equal(partial.sourceBalance.transferred, "4");
+  assert.equal(partial.sourceBalance.reserved, "1");
+  assert.equal(partial.sourceBalance.available, "0");
+  const full = await ctx.claims.confirmReplacement(
+    replacementInput(secondClaim.id, "1", {
+      expectedVersion: 5,
+      occurredAt: "2026-03-14T11:00:00.000Z",
+      recordedAt: "2026-03-14T11:05:00.000Z",
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "rd-second-partial-2",
+      },
+      successorGrantId: "successor-second-partial-2",
+      executionId: "exec-second-partial-2",
+      transferId: "transfer-second-partial-2",
+      idempotencyKey: "replace-second-partial-2",
+    }),
+  );
+  assert.deepEqual(full.sourceBalance, {
+    granted: "5",
+    pending: "0",
+    reserved: "0",
+    transferred: "5",
+    terminated: "0",
+    available: "0",
+  });
+  const rejected = await rejection(
+    ctx.claims.openClaim({
+      id: "claim-second-third",
+      grantId: grant.id,
+      counterpartyId: "counterparty-1",
+      quantity: "1",
+      description: "Falla de motor",
+      actorId: "actor-open",
+      openedAt: "2026-03-14T12:00:00.000Z",
+      idempotencyKey: "open-second-third",
+    }),
+  );
+  assert.equal(rejected.name, "ClaimInsufficientCoverageError");
+  assert.match(rejected.message, /available coverage 0/);
+});
+
+test("replacement successor inherits coverage from continuity even when snapshot startsOn invoice", async () => {
+  const ctx = setup();
+  async function createInvoiceGrant({
+    id,
+    policyId,
+    quantity,
+    sliceQuantity,
+    replacementPolicy = "remaining",
+  }) {
+    await ctx.policies.createPolicy(
+      policyInput({
+        id: policyId,
+        startsOn: "invoice",
+        replacementPolicy,
+        term: { length: 1, unit: "month" },
+      }),
+    );
+    await ctx.policies.createPolicySnapshot({ policyId, tracking: "quantity" });
+    const grant = await ctx.grants.registerGrant({
+      id,
+      direction: "issued",
+      subject: quantitySubject(quantity),
+      counterpartyId: "counterparty-1",
+      snapshot: { source: "policy", policyId, policyVersion: 1, tracking: "quantity" },
+      sourceFact: {
+        producer: "billing",
+        factKind: "product-delivery",
+        factId: `fact-${id}`,
+        sourceDocumentId: `doc-${id}`,
+        sourceLineId: `line-${id}`,
+      },
+      recordedAt: "2026-01-01T00:00:00.000Z",
+    });
+    await ctx.grants.activateFromInvoiceFact({
+      grantId: grant.id,
+      factId: `slice-${id}`,
+      sourceDocumentId: `doc-${id}`,
+      sourceLineId: `line-${id}`,
+      occurredAt: "2026-03-01T00:00:00.000Z",
+      slice: { kind: "quantity", sellableId: "sellable-1", quantity: sliceQuantity },
+      idempotencyKey: `activate-${id}`,
+      recordedAt: "2026-03-01T01:00:00.000Z",
+    });
+    return grant;
+  }
+
+  const source = await createInvoiceGrant({
+    id: "grant-invoice-source",
+    policyId: "policy-invoice-source",
+    quantity: "5",
+    sliceQuantity: "5",
+  });
+  const claim = await prepareReplacementClaim(ctx, source.id, "3", "claim-invoice-source", {
+    openedAt: "2026-03-10T10:00:00.000Z",
+    reviewAt: "2026-03-11T09:00:00.000Z",
+    approveAt: "2026-03-12T10:00:00.000Z",
+  });
+  const replaced = await ctx.claims.confirmReplacement(
+    replacementInput(claim.id, "3", {
+      occurredAt: "2026-03-13T10:00:00.000Z",
+      recordedAt: "2026-03-13T10:05:00.000Z",
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "rd-invoice-source",
+      },
+      successorGrantId: "successor-invoice-1",
+      executionId: "exec-invoice-1",
+      transferId: "transfer-invoice-1",
+      idempotencyKey: "replace-invoice-1",
+    }),
+  );
+  assert.equal(replaced.successorGrant.snapshot.startsOn, "invoice");
+  assert.equal(replaced.successorGrant.startsAt, "2026-03-13T10:05:00.000Z");
+  assert.equal(replaced.successorGrant.endsAt, "2026-04-01T00:00:00.000Z");
+  const successorCoverage = await ctx.grantQueries.getCoverage({
+    grantId: "successor-invoice-1",
+    at: "2026-03-14T00:00:00.000Z",
+  });
+  assert.equal(successorCoverage.status, "active");
+  assert.deepEqual(successorCoverage.balance, {
+    granted: "3",
+    pending: "0",
+    reserved: "0",
+    transferred: "0",
+    terminated: "0",
+    available: "3",
+  });
+
+  const chainClaim = await prepareReplacementClaim(
+    ctx,
+    "successor-invoice-1",
+    "2",
+    "claim-invoice-chain",
+    {
+      openedAt: "2026-03-14T10:00:00.000Z",
+      reviewAt: "2026-03-14T11:00:00.000Z",
+      approveAt: "2026-03-15T10:00:00.000Z",
+    },
+  );
+  await ctx.claims.confirmReplacement(
+    replacementInput(chainClaim.id, "2", {
+      occurredAt: "2026-03-15T10:00:00.000Z",
+      recordedAt: "2026-03-15T10:05:00.000Z",
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "rd-invoice-chain",
+      },
+      successorSubject: quantitySubject("2", "sellable-2"),
+      successorGrantId: "successor-invoice-2",
+      executionId: "exec-invoice-2",
+      transferId: "transfer-invoice-2",
+      idempotencyKey: "replace-invoice-chain",
+    }),
+  );
+  const firstAfterChain = await ctx.grantQueries.getCoverage({
+    grantId: "successor-invoice-1",
+    at: "2026-03-16T00:00:00.000Z",
+  });
+  assert.equal(firstAfterChain.status, "active");
+  assert.equal(firstAfterChain.balance.transferred, "2");
+  assert.equal(firstAfterChain.balance.available, "1");
+  const secondAfterChain = await ctx.grantQueries.getCoverage({
+    grantId: "successor-invoice-2",
+    at: "2026-03-16T00:00:00.000Z",
+  });
+  assert.equal(secondAfterChain.status, "active");
+  assert.deepEqual(secondAfterChain.balance, {
+    granted: "2",
+    pending: "0",
+    reserved: "0",
+    transferred: "0",
+    terminated: "0",
+    available: "2",
+  });
+
+  const expiredSource = await createInvoiceGrant({
+    id: "grant-invoice-expired",
+    policyId: "policy-invoice-expired",
+    quantity: "2",
+    sliceQuantity: "2",
+  });
+  const expiredClaim = await prepareReplacementClaim(
+    ctx,
+    expiredSource.id,
+    "2",
+    "claim-invoice-expired",
+    {
+      openedAt: "2026-03-10T10:00:00.000Z",
+      reviewAt: "2026-03-11T09:00:00.000Z",
+      approveAt: "2026-03-12T10:00:00.000Z",
+    },
+  );
+  const expiredReplaced = await ctx.claims.confirmReplacement(
+    replacementInput(expiredClaim.id, "2", {
+      occurredAt: "2026-04-05T10:00:00.000Z",
+      recordedAt: "2026-04-06T10:05:00.000Z",
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "rd-invoice-expired",
+      },
+      successorGrantId: "successor-invoice-expired",
+      executionId: "exec-invoice-expired",
+      transferId: "transfer-invoice-expired",
+      idempotencyKey: "replace-invoice-expired",
+    }),
+  );
+  assert.equal(expiredReplaced.successorGrant.startsAt, "2026-04-06T10:05:00.000Z");
+  assert.equal(expiredReplaced.successorGrant.endsAt, "2026-04-01T00:00:00.000Z");
+  const expiredCoverage = await ctx.grantQueries.getCoverage({
+    grantId: "successor-invoice-expired",
+    at: "2026-04-07T00:00:00.000Z",
+  });
+  assert.equal(expiredCoverage.status, "expired");
+  assert.deepEqual(expiredCoverage.balance, {
+    granted: "2",
+    pending: "0",
+    reserved: "0",
+    transferred: "0",
+    terminated: "0",
+    available: "0",
+  });
+  const expiredOpen = await rejection(
+    ctx.claims.openClaim({
+      id: "claim-invoice-expired-child",
+      grantId: "successor-invoice-expired",
+      counterpartyId: "counterparty-1",
+      quantity: "1",
+      description: "Falla de motor",
+      actorId: "actor-open",
+      openedAt: "2026-04-07T00:00:00.000Z",
+      idempotencyKey: "open-invoice-expired-child",
+    }),
+  );
+  assert.equal(expiredOpen.name, "ClaimExternalAuthorizationRequiredError");
+});
+
+test("replacement effective instant prevents overlap across delayed histories and continuities", async () => {
+  const ctx = setup();
+  const grant = await createActiveGrant(ctx, {
+    id: "grant-delayed",
+    policyId: "policy-delayed",
+    subject: quantitySubject("5"),
+  });
+  const claim = await prepareReplacementClaim(ctx, grant.id, "3", "claim-delayed");
+  const replaced = await ctx.claims.confirmReplacement(
+    replacementInput(claim.id, "3", {
+      occurredAt: "2026-03-10T10:00:00.000Z",
+      recordedAt: "2026-03-15T10:05:00.000Z",
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "rd-delayed",
+      },
+      successorGrantId: "successor-delayed",
+      executionId: "exec-delayed",
+      transferId: "transfer-delayed",
+      idempotencyKey: "replace-delayed",
+    }),
+  );
+  assert.equal(replaced.transfer.successorStartsAt, "2026-03-15T10:05:00.000Z");
+  assert.equal(replaced.successorGrant.startsAt, "2026-03-15T10:05:00.000Z");
+  assert.equal(replaced.successorGrant.endsAt, "2026-04-01T00:00:00.000Z");
+  const sourceBefore = await ctx.grantQueries.getCoverage({
+    grantId: grant.id,
+    at: "2026-03-12T00:00:00.000Z",
+  });
+  assert.equal(sourceBefore.status, "active");
+  assert.deepEqual(sourceBefore.balance, {
+    granted: "5",
+    pending: "0",
+    reserved: "0",
+    transferred: "0",
+    terminated: "0",
+    available: "5",
+  });
+  const successorBefore = await ctx.grantQueries.getCoverage({
+    grantId: "successor-delayed",
+    at: "2026-03-12T00:00:00.000Z",
+  });
+  assert.equal(successorBefore.status, "pending");
+  assert.equal(successorBefore.startsAt, "2026-03-15T10:05:00.000Z");
+  assert.deepEqual(successorBefore.balance, {
+    granted: "3",
+    pending: "0",
+    reserved: "0",
+    transferred: "0",
+    terminated: "0",
+    available: "0",
+  });
+  const rejectedBefore = await rejection(
+    ctx.claims.openClaim({
+      id: "claim-successor-delayed-before",
+      grantId: "successor-delayed",
+      counterpartyId: "counterparty-1",
+      quantity: "1",
+      description: "Falla de motor",
+      actorId: "actor-open",
+      openedAt: "2026-03-12T00:00:00.000Z",
+      idempotencyKey: "open-successor-delayed-before",
+    }),
+  );
+  assert.equal(rejectedBefore.name, "ClaimGrantNotActiveError");
+  assert.match(rejectedBefore.message, /pending|starts at/i);
+  const sourceAfter = await ctx.grantQueries.getCoverage({
+    grantId: grant.id,
+    at: "2026-03-16T00:00:00.000Z",
+  });
+  assert.equal(sourceAfter.balance.transferred, "3");
+  assert.equal(sourceAfter.balance.available, "2");
+  const successorAfter = await ctx.grantQueries.getCoverage({
+    grantId: "successor-delayed",
+    at: "2026-03-16T00:00:00.000Z",
+  });
+  assert.equal(successorAfter.status, "active");
+  assert.equal(successorAfter.balance.available, "3");
+  const openedAfter = await ctx.claims.openClaim({
+    id: "claim-successor-delayed-after",
+    grantId: "successor-delayed",
+    counterpartyId: "counterparty-1",
+    quantity: "3",
+    description: "Falla de motor",
+    actorId: "actor-open",
+    openedAt: "2026-03-16T00:00:00.000Z",
+    idempotencyKey: "open-successor-delayed-after",
+  });
+  assert.equal(openedAfter.id, "claim-successor-delayed-after");
+
+  const restartGrant = await createActiveGrant(ctx, {
+    id: "grant-delayed-restart",
+    policyId: "policy-delayed-restart",
+    subject: quantitySubject("1"),
+    replacementPolicy: "restart",
+  });
+  const restartClaim = await prepareReplacementClaim(
+    ctx,
+    restartGrant.id,
+    "1",
+    "claim-delayed-restart",
+  );
+  const restartResult = await ctx.claims.confirmReplacement(
+    replacementInput(restartClaim.id, "1", {
+      occurredAt: "2026-03-10T10:00:00.000Z",
+      recordedAt: "2026-03-15T10:05:00.000Z",
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "rd-delayed-restart",
+      },
+      successorGrantId: "successor-delayed-restart",
+      executionId: "exec-delayed-restart",
+      transferId: "transfer-delayed-restart",
+      idempotencyKey: "replace-delayed-restart",
+    }),
+  );
+  assert.equal(restartResult.successorGrant.startsAt, "2026-03-15T10:05:00.000Z");
+  assert.equal(restartResult.successorGrant.endsAt, "2026-04-15T10:05:00.000Z");
+  const restartBefore = await ctx.grantQueries.getCoverage({
+    grantId: "successor-delayed-restart",
+    at: "2026-03-12T00:00:00.000Z",
+  });
+  assert.equal(restartBefore.status, "pending");
+  assert.equal(restartBefore.balance.available, "0");
+  const restartAfter = await ctx.grantQueries.getCoverage({
+    grantId: "successor-delayed-restart",
+    at: "2026-03-16T00:00:00.000Z",
+  });
+  assert.equal(restartAfter.status, "active");
+  assert.equal(restartAfter.balance.available, "1");
+
+  const manualGrant = await createActiveGrant(ctx, {
+    id: "grant-delayed-manual",
+    policyId: "policy-delayed-manual",
+    subject: quantitySubject("1"),
+    replacementPolicy: "manual",
+  });
+  const manualClaim = await prepareReplacementClaim(
+    ctx,
+    manualGrant.id,
+    "1",
+    "claim-delayed-manual",
+  );
+  const manualEarly = await rejection(
+    ctx.claims.confirmReplacement(
+      replacementInput(manualClaim.id, "1", {
+        occurredAt: "2026-03-10T10:00:00.000Z",
+        recordedAt: "2026-03-15T10:05:00.000Z",
+        reference: {
+          source: "host",
+          resourceType: "replacement-delivery",
+          resourceId: "rd-delayed-manual-early",
+        },
+        continuity: {
+          startsAt: "2026-03-14T00:00:00.000Z",
+          endsAt: "2026-04-20T00:00:00.000Z",
+          actorId: "actor-manual-delayed",
+          reason: "Manual delayed",
+        },
+        idempotencyKey: "replace-delayed-manual-early",
+      }),
+    ),
+  );
+  assert.equal(manualEarly.name, "CoverageTransferInvalidPeriodError");
+  assert.equal((await ctx.claimQueries.getClaim(manualClaim.id)).version, 4);
+  assert.deepEqual(await ctx.claimQueries.getClaimExecutions(manualClaim.id), []);
+  assert.deepEqual(await ctx.claimQueries.listCoverageTransfersByClaim(manualClaim.id), []);
+  assert.equal(await ctx.grantQueries.getGrant("successor-delayed-manual-early"), null);
+  const manualResult = await ctx.claims.confirmReplacement(
+    replacementInput(manualClaim.id, "1", {
+      occurredAt: "2026-03-10T10:00:00.000Z",
+      recordedAt: "2026-03-15T10:05:00.000Z",
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "rd-delayed-manual",
+      },
+      continuity: {
+        startsAt: "2026-03-16T00:00:00.000Z",
+        endsAt: "2026-04-20T00:00:00.000Z",
+        actorId: "actor-manual-delayed",
+        reason: "Manual delayed",
+      },
+      successorGrantId: "successor-delayed-manual",
+      executionId: "exec-delayed-manual",
+      transferId: "transfer-delayed-manual",
+      idempotencyKey: "replace-delayed-manual",
+    }),
+  );
+  assert.equal(manualResult.successorGrant.startsAt, "2026-03-16T00:00:00.000Z");
+  assert.equal(manualResult.successorGrant.endsAt, "2026-04-20T00:00:00.000Z");
+  assert.equal(manualResult.transfer.actorId, "actor-manual-delayed");
+  assert.equal(manualResult.transfer.reason, "Manual delayed");
+  const manualBetweenSource = await ctx.grantQueries.getCoverage({
+    grantId: manualGrant.id,
+    at: "2026-03-15T12:00:00.000Z",
+  });
+  assert.equal(manualBetweenSource.balance.transferred, "1");
+  assert.equal(manualBetweenSource.balance.available, "0");
+  const manualBetweenSuccessor = await ctx.grantQueries.getCoverage({
+    grantId: "successor-delayed-manual",
+    at: "2026-03-15T12:00:00.000Z",
+  });
+  assert.equal(manualBetweenSuccessor.status, "pending");
+  assert.equal(manualBetweenSuccessor.balance.available, "0");
+  const manualAfter = await ctx.grantQueries.getCoverage({
+    grantId: "successor-delayed-manual",
+    at: "2026-03-16T00:00:00.000Z",
+  });
+  assert.equal(manualAfter.status, "active");
+  assert.equal(manualAfter.balance.available, "1");
 });

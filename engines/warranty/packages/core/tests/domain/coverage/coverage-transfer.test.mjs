@@ -21,7 +21,7 @@ function transferInput(overrides = {}) {
     occurredAt: new Date("2026-03-13T10:00:00.000Z"),
     recordedAt: new Date("2026-03-13T10:05:00.000Z"),
     continuityPolicy: "remaining",
-    successorStartsAt: new Date("2026-03-13T10:00:00.000Z"),
+    successorStartsAt: new Date("2026-03-13T10:05:00.000Z"),
     successorEndsAt: new Date("2026-04-01T00:00:00.000Z"),
     actorId: "actor-1",
     reason: "Replacement",
@@ -55,15 +55,12 @@ test("CoverageTransfer validates positive exact quantity, continuity policy, dat
   assert.equal(transfer.effectiveAt.toISOString(), "2026-03-13T10:05:00.000Z");
   assert.equal(Object.isFrozen(transfer), true);
   assert.equal(Object.isFrozen(transfer.reference), true);
-  assert.equal(
-    CoverageTransfer.rehydrate(transferInput()).equals(transfer),
-    true,
-  );
+  assert.equal(CoverageTransfer.rehydrate(transferInput()).equals(transfer), true);
 
   const remainingExpired = CoverageTransfer.create(
     transferInput({
       occurredAt: new Date("2026-04-05T10:00:00.000Z"),
-      successorStartsAt: new Date("2026-04-05T10:00:00.000Z"),
+      successorStartsAt: new Date("2026-04-05T10:05:00.000Z"),
       successorEndsAt: new Date("2026-04-01T00:00:00.000Z"),
       recordedAt: new Date("2026-04-05T10:05:00.000Z"),
     }),
@@ -132,6 +129,48 @@ test("CoverageTransfer validates positive exact quantity, continuity policy, dat
   assert.equal(CoverageTransferError.invalidQuantity() instanceof CoverageTransferError, true);
 });
 
+test("CoverageTransfer anchors remaining/restart starts and manual lower bound at the effective instant", () => {
+  const effective = new Date("2026-03-13T10:05:00.000Z");
+  const remaining = CoverageTransfer.create(transferInput({ successorStartsAt: effective }));
+  assert.equal(remaining.successorStartsAt.toISOString(), effective.toISOString());
+  assert.equal(
+    rejection(() =>
+      CoverageTransfer.create(
+        transferInput({ successorStartsAt: new Date("2026-03-13T10:00:00.000Z") }),
+      ),
+    ).name,
+    "CoverageTransferInvalidPeriodError",
+  );
+  const restart = CoverageTransfer.create(
+    transferInput({
+      continuityPolicy: "restart",
+      successorStartsAt: effective,
+      successorEndsAt: new Date("2026-04-13T10:05:00.000Z"),
+    }),
+  );
+  assert.equal(restart.successorStartsAt.toISOString(), effective.toISOString());
+  assert.equal(
+    rejection(() =>
+      CoverageTransfer.create(
+        transferInput({
+          continuityPolicy: "manual",
+          successorStartsAt: new Date("2026-03-13T10:00:00.000Z"),
+          successorEndsAt: new Date("2026-04-13T10:05:00.000Z"),
+        }),
+      ),
+    ).name,
+    "CoverageTransferInvalidPeriodError",
+  );
+  const manualAtEffective = CoverageTransfer.create(
+    transferInput({
+      continuityPolicy: "manual",
+      successorStartsAt: effective,
+      successorEndsAt: new Date("2026-04-13T10:05:00.000Z"),
+    }),
+  );
+  assert.equal(manualAtEffective.continuityPolicy, "manual");
+});
+
 test("ReplacementProvenance freezes prior grant, claim, revision, line, execution, transfer and reference", () => {
   const provenance = ReplacementProvenance.create({
     previousGrantId: "grant-source",
@@ -168,10 +207,7 @@ test("ReplacementProvenance freezes prior grant, claim, revision, line, executio
       resourceId: "rd-1",
     },
   });
-  assert.equal(
-    ReplacementProvenance.fromJSON(provenance.toJSON()).equals(provenance),
-    true,
-  );
+  assert.equal(ReplacementProvenance.fromJSON(provenance.toJSON()).equals(provenance), true);
   assert.throws(
     () =>
       ReplacementProvenance.create({

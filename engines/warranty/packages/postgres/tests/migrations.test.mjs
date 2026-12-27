@@ -516,6 +516,10 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
       /successor_ends_at/,
     );
     assert.match(
+      byName.get("claim_coverage_transfers_period_check")?.definition ?? "",
+      /greatest\(occurred_at, recorded_at\)/i,
+    );
+    assert.match(
       byName.get("claim_coverage_transfers_reference_contract_check")?.definition ?? "",
       /replacement-delivery/,
     );
@@ -583,6 +587,13 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
     );
     assert.match(reservationGuard.rows[0].definition, /executed_baseline/);
     assert.match(reservationGuard.rows[0].definition, /released_at < old\.created_at/);
+    const transferGuard = await admin.query(
+      "select pg_get_functiondef('warranty.enforce_claim_coverage_transfer_consistency()'::regprocedure) as definition",
+    );
+    assert.match(transferGuard.rows[0].definition, /subject_kind/);
+    assert.match(transferGuard.rows[0].definition, /replacementPolicy/);
+    assert.match(transferGuard.rows[0].definition, /exceeds source grant coverage/);
+    assert.match(transferGuard.rows[0].definition, /successor_starts_at/);
 
     const lifecycleIndexes = await admin.query(
       `select indexname from pg_indexes

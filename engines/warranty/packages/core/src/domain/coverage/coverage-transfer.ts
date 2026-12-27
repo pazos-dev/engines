@@ -105,12 +105,8 @@ export class CoverageTransfer {
     const quantity = CoverageTransferRules.requireQuantity(props.quantity);
     const occurredAt = CoverageTransferRules.parseOccurredAt(props.occurredAt);
     const recordedAt = CoverageTransferRules.parseRecordedAt(props.recordedAt);
-    const continuityPolicy = CoverageTransferRules.parseContinuityPolicy(
-      props.continuityPolicy,
-    );
-    const successorStartsAt = CoverageTransferRules.parseSuccessorStartsAt(
-      props.successorStartsAt,
-    );
+    const continuityPolicy = CoverageTransferRules.parseContinuityPolicy(props.continuityPolicy);
+    const successorStartsAt = CoverageTransferRules.parseSuccessorStartsAt(props.successorStartsAt);
     const successorEndsAt = CoverageTransferRules.parseSuccessorEndsAt(props.successorEndsAt);
     const actorId = CoverageTransferRules.requireActorId(props.actorId);
     const reason = CoverageTransferRules.optionalReason(props.reason);
@@ -119,6 +115,7 @@ export class CoverageTransfer {
     validateContinuity({
       continuityPolicy,
       occurredAt,
+      recordedAt,
       successorStartsAt,
       successorEndsAt,
       reason,
@@ -194,6 +191,7 @@ export class CoverageTransfer {
 function validateContinuity(args: {
   readonly continuityPolicy: ReplacementPolicy;
   readonly occurredAt: Date;
+  readonly recordedAt: Date;
   readonly successorStartsAt: Date;
   readonly successorEndsAt: Date;
   readonly reason: string | undefined;
@@ -201,17 +199,25 @@ function validateContinuity(args: {
   const startsMs = args.successorStartsAt.getTime();
   const endsMs = args.successorEndsAt.getTime();
   const occurredMs = args.occurredAt.getTime();
+  const effectiveMs = Math.max(occurredMs, args.recordedAt.getTime());
   if (args.continuityPolicy === "remaining") {
-    if (startsMs !== occurredMs) {
+    if (startsMs !== effectiveMs) {
       throw CoverageTransferError.invalidPeriod(
-        "remaining continuity starts the successor at the delivery instant",
+        "remaining continuity starts the successor at the effective transfer instant",
       );
     }
     return;
   }
-  if (args.continuityPolicy === "restart" && startsMs !== occurredMs) {
+  if (args.continuityPolicy === "restart") {
+    if (startsMs !== effectiveMs) {
+      throw CoverageTransferError.invalidPeriod(
+        "restart continuity starts the successor at the effective transfer instant",
+      );
+    }
+  }
+  if (startsMs < effectiveMs) {
     throw CoverageTransferError.invalidPeriod(
-      "restart continuity starts the successor at the delivery instant",
+      "replacement successor cannot start before the effective transfer instant",
     );
   }
   if (endsMs <= startsMs) {

@@ -219,14 +219,16 @@ create table warranty.claim_coverage_transfers (
     continuity_policy in ('remaining', 'restart', 'manual')
   ),
   constraint claim_coverage_transfers_period_check check (
-    (continuity_policy = 'remaining' and successor_starts_at = occurred_at)
+    (continuity_policy = 'remaining'
+      and successor_starts_at = greatest(occurred_at, recorded_at))
     or (
       continuity_policy = 'restart'
-      and successor_starts_at = occurred_at
+      and successor_starts_at = greatest(occurred_at, recorded_at)
       and successor_ends_at > successor_starts_at
     )
     or (
       continuity_policy = 'manual'
+      and successor_starts_at >= greatest(occurred_at, recorded_at)
       and successor_ends_at > successor_starts_at
       and reason is not null
       and btrim(reason) <> ''
@@ -290,12 +292,13 @@ declare
   execution_row record;
   line_row record;
   provenance jsonb;
+  already_transferred numeric;
 begin
   if new.company_id is distinct from current_setting('app.company_id', true) then
     raise exception 'new row violates row-level security policy for table "claim_coverage_transfers"'
       using errcode = '42501';
   end if;
-  select direction, counterparty_id, snapshot
+  select direction, counterparty_id, subject_kind, quantity, snapshot
     into source_row
     from warranty.grants
    where company_id = new.company_id and id = new.source_grant_id;
@@ -303,7 +306,8 @@ begin
     raise exception 'coverage transfer source grant does not exist' using errcode = '23503';
   end if;
 
-  select direction, counterparty_id, snapshot, origin, replacement_provenance
+  select direction, counterparty_id, subject_kind, quantity, snapshot, origin,
+         replacement_provenance, starts_at, ends_at
     into successor_row
     from warranty.grants
    where company_id = new.company_id and id = new.successor_grant_id;
@@ -320,9 +324,36 @@ begin
   end if;
   if successor_row.direction <> source_row.direction
      or successor_row.counterparty_id <> source_row.counterparty_id
+     or successor_row.subject_kind <> source_row.subject_kind
      or successor_row.snapshot is distinct from source_row.snapshot
   then
-    raise exception 'coverage transfer successor grant must copy source snapshot, direction and counterparty'
+    raise exception 'coverage transfer successor grant must copy source snapshot, tracking, direction and counterparty'
+      using errcode = '23514';
+  end if;
+  if coalesce(successor_row.snapshot->>'replacementPolicy', '') <> new.continuity_policy then
+    raise exception 'coverage transfer successor snapshot continuity policy must match transfer'
+      using errcode = '23514';
+  end if;
+  if successor_row.starts_at is distinct from new.successor_starts_at
+     or successor_row.ends_at is distinct from new.successor_ends_at
+  then
+    raise exception 'coverage transfer successor grant dates must match transfer'
+      using errcode = '23514';
+  end if;
+  if source_row.subject_kind = 'unit' and new.quantity::numeric <> 1 then
+    raise exception 'coverage transfer unit source requires quantity 1' using errcode = '23514';
+  end if;
+  if new.quantity::numeric > source_row.quantity::numeric then
+    raise exception 'coverage transfer quantity exceeds source grant coverage'
+      using errcode = '23514';
+  end if;
+  if successor_row.subject_kind = 'unit' then
+    if new.quantity::numeric <> 1 then
+      raise exception 'coverage transfer successor subject quantity must equal transferred quantity'
+        using errcode = '23514';
+    end if;
+  elsif successor_row.quantity::numeric <> new.quantity::numeric then
+    raise exception 'coverage transfer successor subject quantity must equal transferred quantity'
       using errcode = '23514';
   end if;
   provenance := successor_row.replacement_provenance;
@@ -338,6 +369,16 @@ begin
      or provenance->'reference'->>'resourceId' is distinct from new.reference_resource_id
   then
     raise exception 'coverage transfer successor grant provenance does not match transfer'
+      using errcode = '23514';
+  end if;
+  select coalesce(sum(t.quantity::numeric), 0)
+    into already_transferred
+    from warranty.claim_coverage_transfers t
+   where t.company_id = new.company_id
+     and t.source_grant_id = new.source_grant_id
+     and t.id <> new.id;
+  if already_transferred + new.quantity::numeric > source_row.quantity::numeric then
+    raise exception 'coverage transfer quantity exceeds source grant coverage'
       using errcode = '23514';
   end if;
 

@@ -143,6 +143,99 @@ async function seedApprovedTerminate(ctx, grantId, quantity, claimId) {
   });
 }
 
+async function seedApprovedClaimAt(
+  ctx,
+  {
+    grantId,
+    quantity,
+    claimId,
+    openedAt,
+    reviewAt,
+    recordedAt,
+    approveAt,
+    line = { kind: "replacement", quantity },
+    externalAuthorization,
+    evidence,
+  },
+) {
+  const opened = await ctx.claims.openClaim({
+    id: claimId,
+    grantId,
+    counterpartyId: "counterparty-1",
+    quantity,
+    description: "Falla de motor",
+    actorId: "actor-open",
+    openedAt,
+    idempotencyKey: `open-${claimId}`,
+    ...(externalAuthorization !== undefined ? { externalAuthorization } : {}),
+    ...(evidence !== undefined ? { evidence } : {}),
+  });
+  await ctx.claims.startClaimReview({
+    claimId: opened.id,
+    expectedVersion: 1,
+    actorId: "actor-review",
+    at: reviewAt,
+    idempotencyKey: `review-${claimId}`,
+  });
+  await ctx.claims.reviseResolution({
+    claimId: opened.id,
+    expectedVersion: 2,
+    actorId: "actor-resolution",
+    reason: "Reemplazo aprobado",
+    lines: [line],
+    recordedAt,
+    idempotencyKey: `res-${claimId}`,
+  });
+  return ctx.claims.approveClaim({
+    claimId: opened.id,
+    expectedVersion: 3,
+    actorId: "actor-approve",
+    at: approveAt,
+    idempotencyKey: `approve-${claimId}`,
+  });
+}
+
+async function seedInvoiceGrant(
+  ctx,
+  { id, policyId, quantity, sliceQuantity, replacementPolicy = "remaining" },
+) {
+  await ctx.policies.createPolicy(
+    policyInput({
+      id: policyId,
+      startsOn: "invoice",
+      replacementPolicy,
+      term: { length: 1, unit: "month" },
+    }),
+  );
+  await ctx.policies.createPolicySnapshot({ policyId, tracking: "quantity" });
+  const grant = await ctx.grants.registerGrant({
+    id,
+    direction: "issued",
+    subject: quantitySubject(quantity),
+    counterpartyId: "counterparty-1",
+    snapshot: { source: "policy", policyId, policyVersion: 1, tracking: "quantity" },
+    sourceFact: {
+      producer: "billing",
+      factKind: "product-delivery",
+      factId: `fact-${id}`,
+      sourceDocumentId: `doc-${id}`,
+      sourceLineId: `line-${id}`,
+    },
+    recordedAt: "2026-01-01T00:00:00.000Z",
+  });
+  await ctx.grants.activateFromInvoiceFact({
+    grantId: grant.id,
+    factId: `slice-${id}`,
+    sourceDocumentId: `doc-${id}`,
+    sourceLineId: `line-${id}`,
+    occurredAt: "2026-03-01T00:00:00.000Z",
+    slice: { kind: "quantity", sellableId: "sellable-1", quantity: sliceQuantity },
+    idempotencyKey: `activate-${id}`,
+    recordedAt: "2026-03-01T01:00:00.000Z",
+  });
+  return grant;
+}
+
 async function parityScenario(store, prefix) {
   const ctx = commandsFor(store, prefix);
   const grant = await seedGrant(ctx);
@@ -301,7 +394,7 @@ test("replacements: PostgreSQL persists provenance, transfer rows and both outbo
       occurredAt: "2026-03-13T10:00:00.000Z",
       recordedAt: "2026-03-13T10:05:00.000Z",
       continuityPolicy: "remaining",
-      startsAt: "2026-03-13T10:00:00.000Z",
+      startsAt: "2026-03-13T10:05:00.000Z",
       endsAt: "2026-04-01T00:00:00.000Z",
       reference: {
         source: "host",
@@ -383,7 +476,7 @@ test("replacements: PostgreSQL guards transfer uniqueness, provenance shape, imm
             reference_source, reference_resource_type, reference_resource_id)
          values ('company-a', 'g-transfer', 'g-grant', 'g-successor', 'g-claim', 1, '1',
                  'g-exec', '2', '2026-03-13T10:00:00.000Z', '2026-03-13T10:05:00.000Z',
-                 'remaining', '2026-03-13T10:00:00.000Z', '2026-04-01T00:00:00.000Z',
+                 'remaining', '2026-03-13T10:05:00.000Z', '2026-04-01T00:00:00.000Z',
                  'actor-exec', null, 'host', 'replacement-delivery', 'g-rd-1')`,
         [],
         (error) => error.code === "23505",
@@ -396,7 +489,7 @@ test("replacements: PostgreSQL guards transfer uniqueness, provenance shape, imm
             reference_source, reference_resource_type, reference_resource_id)
          values ('company-a', 'bad-transfer', 'g-grant', 'g-successor', 'g-claim', 1, '1',
                  'g-exec', '2', '2026-03-13T10:00:00.000Z', '2026-03-13T10:05:00.000Z',
-                 'remaining', '2026-03-13T10:00:00.000Z', '2026-04-01T00:00:00.000Z',
+                 'remaining', '2026-03-13T10:05:00.000Z', '2026-04-01T00:00:00.000Z',
                  'actor-exec', null, 'host', 'replacement-delivery', 'g-rd-1')`,
         [],
         (error) => error.code === "23514" && /provenance/i.test(error.message),
@@ -490,7 +583,7 @@ test("replacements: PostgreSQL guards transfer uniqueness, provenance shape, imm
               reference_source, reference_resource_type, reference_resource_id)
            values ('company-a', 'forged-transfer', 'g-grant', 'g-successor', 'g-claim', 1, '1',
                    'g-exec', '2', '2026-03-13T10:00:00.000Z', '2026-03-13T10:05:00.000Z',
-                   'remaining', '2026-03-13T10:00:00.000Z', '2026-04-01T00:00:00.000Z',
+                   'remaining', '2026-03-13T10:05:00.000Z', '2026-04-01T00:00:00.000Z',
                    'actor-exec', null, 'host', 'replacement-delivery', 'g-rd-1')`,
         ),
         (error) => error.code === "42501",
@@ -1178,5 +1271,1147 @@ test("replacements: PostgreSQL rejects continuity overrides for remaining/restar
       ["company-overrides", "x-manual-key"],
     );
     assert.equal(manualIdem.rows[0].count, 1);
+  });
+});
+
+test("replacements: PostgreSQL enforces transferred capacity, successor invoice coverage and delayed effective histories", async () => {
+  await withDatabase(async (admin, app) => {
+    const scope = new CompanyScope("company-review-fixes", "scope-actor");
+    const store = new PostgresWarrantyPolicyStore(app, scope);
+    const ctx = commandsFor(store, "f");
+
+    const invoiceSource = await seedInvoiceGrant(ctx, {
+      id: "f-inv-source",
+      policyId: "f-inv-policy",
+      quantity: "5",
+      sliceQuantity: "5",
+    });
+    const invoiceClaim = await seedApprovedClaimAt(ctx, {
+      grantId: invoiceSource.id,
+      quantity: "3",
+      claimId: "f-inv-claim",
+      openedAt: "2026-03-10T10:00:00.000Z",
+      reviewAt: "2026-03-11T09:00:00.000Z",
+      recordedAt: "2026-03-11T10:00:00.000Z",
+      approveAt: "2026-03-12T10:00:00.000Z",
+    });
+    const invoiceReplaced = await ctx.claims.confirmReplacement({
+      claimId: invoiceClaim.id,
+      expectedVersion: 4,
+      lineId: "1",
+      quantity: "3",
+      occurredAt: "2026-03-13T10:00:00.000Z",
+      recordedAt: "2026-03-13T10:05:00.000Z",
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "f-rd-inv-source",
+      },
+      successorSubject: {
+        kind: "quantity",
+        sellableId: "sellable-2",
+        quantity: "3",
+        physicalReferences: [],
+      },
+      successorGrantId: "f-inv-successor1",
+      executionId: "f-inv-exec1",
+      transferId: "f-inv-transfer1",
+      actorId: "actor-exec",
+      idempotencyKey: "f-replace-inv-1",
+    });
+    assert.equal(invoiceReplaced.successorGrant.snapshot.startsOn, "invoice");
+    assert.equal(invoiceReplaced.successorGrant.startsAt, "2026-03-13T10:05:00.000Z");
+    assert.equal(invoiceReplaced.successorGrant.endsAt, "2026-04-01T00:00:00.000Z");
+    const invoiceSuccessorCoverage = await ctx.grantQueries.getCoverage({
+      grantId: "f-inv-successor1",
+      at: "2026-03-14T00:00:00.000Z",
+    });
+    assert.equal(invoiceSuccessorCoverage.status, "active");
+    assert.deepEqual(invoiceSuccessorCoverage.balance, {
+      granted: "3",
+      pending: "0",
+      reserved: "0",
+      transferred: "0",
+      terminated: "0",
+      available: "3",
+    });
+    const invoiceChainClaim = await seedApprovedClaimAt(ctx, {
+      grantId: "f-inv-successor1",
+      quantity: "2",
+      claimId: "f-inv-chain",
+      openedAt: "2026-03-14T10:00:00.000Z",
+      reviewAt: "2026-03-14T11:00:00.000Z",
+      recordedAt: "2026-03-14T12:00:00.000Z",
+      approveAt: "2026-03-15T10:00:00.000Z",
+    });
+    await ctx.claims.confirmReplacement({
+      claimId: invoiceChainClaim.id,
+      expectedVersion: 4,
+      lineId: "1",
+      quantity: "2",
+      occurredAt: "2026-03-15T10:00:00.000Z",
+      recordedAt: "2026-03-15T10:05:00.000Z",
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "f-rd-inv-chain",
+      },
+      successorSubject: {
+        kind: "quantity",
+        sellableId: "sellable-2",
+        quantity: "2",
+        physicalReferences: [],
+      },
+      successorGrantId: "f-inv-successor2",
+      executionId: "f-inv-exec2",
+      transferId: "f-inv-transfer2",
+      actorId: "actor-exec",
+      idempotencyKey: "f-replace-inv-2",
+    });
+    const chainSourceCoverage = await ctx.grantQueries.getCoverage({
+      grantId: "f-inv-successor1",
+      at: "2026-03-16T00:00:00.000Z",
+    });
+    assert.equal(chainSourceCoverage.status, "active");
+    assert.equal(chainSourceCoverage.balance.transferred, "2");
+    assert.equal(chainSourceCoverage.balance.available, "1");
+    const chainSuccessorCoverage = await ctx.grantQueries.getCoverage({
+      grantId: "f-inv-successor2",
+      at: "2026-03-16T00:00:00.000Z",
+    });
+    assert.equal(chainSuccessorCoverage.status, "active");
+    assert.deepEqual(chainSuccessorCoverage.balance, {
+      granted: "2",
+      pending: "0",
+      reserved: "0",
+      transferred: "0",
+      terminated: "0",
+      available: "2",
+    });
+
+    const expiredInvoiceSource = await seedInvoiceGrant(ctx, {
+      id: "f-inv-exp-source",
+      policyId: "f-inv-exp-policy",
+      quantity: "2",
+      sliceQuantity: "2",
+    });
+    const expiredInvoiceClaim = await seedApprovedClaimAt(ctx, {
+      grantId: expiredInvoiceSource.id,
+      quantity: "2",
+      claimId: "f-inv-exp-claim",
+      openedAt: "2026-03-10T10:00:00.000Z",
+      reviewAt: "2026-03-11T09:00:00.000Z",
+      recordedAt: "2026-03-11T10:00:00.000Z",
+      approveAt: "2026-03-12T10:00:00.000Z",
+    });
+    const expiredInvoiceReplaced = await ctx.claims.confirmReplacement({
+      claimId: expiredInvoiceClaim.id,
+      expectedVersion: 4,
+      lineId: "1",
+      quantity: "2",
+      occurredAt: "2026-04-05T10:00:00.000Z",
+      recordedAt: "2026-04-06T10:05:00.000Z",
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "f-rd-inv-exp",
+      },
+      successorSubject: {
+        kind: "quantity",
+        sellableId: "sellable-2",
+        quantity: "2",
+        physicalReferences: [],
+      },
+      successorGrantId: "f-inv-exp-successor",
+      executionId: "f-inv-exp-exec",
+      transferId: "f-inv-exp-transfer",
+      actorId: "actor-exec",
+      idempotencyKey: "f-replace-inv-exp",
+    });
+    assert.equal(expiredInvoiceReplaced.successorGrant.startsAt, "2026-04-06T10:05:00.000Z");
+    assert.equal(expiredInvoiceReplaced.successorGrant.endsAt, "2026-04-01T00:00:00.000Z");
+    const expiredInvoiceCoverage = await ctx.grantQueries.getCoverage({
+      grantId: "f-inv-exp-successor",
+      at: "2026-04-07T00:00:00.000Z",
+    });
+    assert.equal(expiredInvoiceCoverage.status, "expired");
+    assert.deepEqual(expiredInvoiceCoverage.balance, {
+      granted: "2",
+      pending: "0",
+      reserved: "0",
+      transferred: "0",
+      terminated: "0",
+      available: "0",
+    });
+    const expiredInvoiceOpen = await rejection(
+      ctx.claims.openClaim({
+        id: "f-inv-exp-child",
+        grantId: "f-inv-exp-successor",
+        counterpartyId: "counterparty-1",
+        quantity: "1",
+        description: "Falla de motor",
+        actorId: "actor-open",
+        openedAt: "2026-04-07T00:00:00.000Z",
+        idempotencyKey: "open-f-inv-exp-child",
+      }),
+    );
+    assert.equal(expiredInvoiceOpen.name, "ClaimExternalAuthorizationRequiredError");
+
+    const capacityGrant = await seedGrant(ctx, {
+      id: "f-cap-grant",
+      policyId: "f-cap-policy",
+      quantity: "5",
+    });
+    const preClaim = await ctx.claims.openClaim({
+      id: "f-cap-pre",
+      grantId: capacityGrant.id,
+      counterpartyId: "counterparty-1",
+      quantity: "3",
+      description: "Falla de motor",
+      actorId: "actor-open",
+      openedAt: "2026-03-10T10:00:00.000Z",
+      idempotencyKey: "open-f-cap-pre",
+    });
+    await ctx.claims.startClaimReview({
+      claimId: preClaim.id,
+      expectedVersion: 1,
+      actorId: "actor-review",
+      at: "2026-03-11T09:00:00.000Z",
+      idempotencyKey: "review-f-cap-pre",
+    });
+    const capacityTransferClaim = await seedApprovedReplacement(
+      ctx,
+      capacityGrant.id,
+      "3",
+      "f-cap-transfer",
+    );
+    await ctx.claims.confirmReplacement({
+      claimId: capacityTransferClaim.id,
+      expectedVersion: 4,
+      lineId: "1",
+      quantity: "3",
+      occurredAt: "2026-03-13T10:00:00.000Z",
+      recordedAt: "2026-03-13T10:05:00.000Z",
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "f-rd-cap-transfer",
+      },
+      successorSubject: {
+        kind: "quantity",
+        sellableId: "sellable-2",
+        quantity: "3",
+        physicalReferences: [],
+      },
+      successorGrantId: "f-cap-successor",
+      executionId: "f-cap-exec",
+      transferId: "f-cap-transfer-tx",
+      actorId: "actor-exec",
+      idempotencyKey: "f-replace-cap-transfer",
+    });
+    const rejectedOpen = await rejection(
+      ctx.claims.openClaim({
+        id: "f-cap-too-big",
+        grantId: capacityGrant.id,
+        counterpartyId: "counterparty-1",
+        quantity: "3",
+        description: "Falla de motor",
+        actorId: "actor-open",
+        openedAt: "2026-03-13T11:00:00.000Z",
+        idempotencyKey: "open-f-cap-too-big",
+      }),
+    );
+    assert.equal(rejectedOpen.name, "ClaimInsufficientCoverageError");
+    assert.match(rejectedOpen.message, /available coverage 2/);
+    const openedTwo = await ctx.claims.openClaim({
+      id: "f-cap-two",
+      grantId: capacityGrant.id,
+      counterpartyId: "counterparty-1",
+      quantity: "2",
+      description: "Falla de motor",
+      actorId: "actor-open",
+      openedAt: "2026-03-13T11:00:00.000Z",
+      idempotencyKey: "open-f-cap-two",
+    });
+    assert.equal(openedTwo.id, "f-cap-two");
+    await ctx.claims.reviseResolution({
+      claimId: "f-cap-pre",
+      expectedVersion: 2,
+      actorId: "actor-resolution",
+      reason: "Reemplazo aprobado",
+      lines: [{ kind: "replacement", quantity: "3" }],
+      recordedAt: "2026-03-13T11:10:00.000Z",
+      idempotencyKey: "res-f-cap-pre",
+    });
+    const rejectedApprove = await rejection(
+      ctx.claims.approveClaim({
+        claimId: "f-cap-pre",
+        expectedVersion: 3,
+        actorId: "actor-approve",
+        at: "2026-03-13T11:15:00.000Z",
+        idempotencyKey: "approve-f-cap-pre",
+      }),
+    );
+    assert.equal(rejectedApprove.name, "ClaimInsufficientCoverageError");
+    assert.match(rejectedApprove.message, /available coverage 2/);
+    await ctx.claims.reviseResolution({
+      claimId: "f-cap-pre",
+      expectedVersion: 3,
+      actorId: "actor-resolution",
+      reason: "Ajuste a cobertura disponible",
+      lines: [
+        { lineId: "1", kind: "replacement", quantity: "2" },
+        { lineId: "2", kind: "reject", quantity: "1", description: "No cubierto" },
+      ],
+      recordedAt: "2026-03-13T11:20:00.000Z",
+      idempotencyKey: "res-f-cap-pre-2",
+    });
+    const approvedPre = await ctx.claims.approveClaim({
+      claimId: "f-cap-pre",
+      expectedVersion: 4,
+      actorId: "actor-approve",
+      at: "2026-03-13T11:25:00.000Z",
+      idempotencyKey: "approve-f-cap-pre-ok",
+    });
+    assert.equal(approvedPre.status, "approved");
+    const committedCoverage = await ctx.grantQueries.getCoverage({
+      grantId: capacityGrant.id,
+      at: "2026-03-13T12:00:00.000Z",
+    });
+    assert.deepEqual(committedCoverage.balance, {
+      granted: "5",
+      pending: "0",
+      reserved: "2",
+      transferred: "3",
+      terminated: "0",
+      available: "0",
+    });
+    await ctx.claims.cancelClaim({
+      claimId: "f-cap-pre",
+      expectedVersion: 5,
+      actorId: "actor-cancel",
+      reason: "Reclamo cancelado",
+      at: "2026-03-13T12:10:00.000Z",
+      idempotencyKey: "cancel-f-cap-pre",
+    });
+    const releasedCoverage = await ctx.grantQueries.getCoverage({
+      grantId: capacityGrant.id,
+      at: "2026-03-13T12:15:00.000Z",
+    });
+    assert.equal(releasedCoverage.balance.transferred, "3");
+    assert.equal(releasedCoverage.balance.reserved, "0");
+    assert.equal(releasedCoverage.balance.available, "2");
+
+    const revisionGrant = await seedGrant(ctx, {
+      id: "f-rev-grant",
+      policyId: "f-rev-policy",
+      quantity: "5",
+    });
+    const revisionBase = await ctx.claims.openClaim({
+      id: "f-rev-base",
+      grantId: revisionGrant.id,
+      counterpartyId: "counterparty-1",
+      quantity: "5",
+      description: "Falla de motor",
+      actorId: "actor-open",
+      openedAt: "2026-03-10T10:00:00.000Z",
+      idempotencyKey: "open-f-rev-base",
+    });
+    await ctx.claims.startClaimReview({
+      claimId: revisionBase.id,
+      expectedVersion: 1,
+      actorId: "actor-review",
+      at: "2026-03-11T09:00:00.000Z",
+      idempotencyKey: "review-f-rev-base",
+    });
+    await ctx.claims.reviseResolution({
+      claimId: "f-rev-base",
+      expectedVersion: 2,
+      actorId: "actor-resolution",
+      reason: "Parcial con rechazo",
+      lines: [
+        { lineId: "1", kind: "replacement", quantity: "2" },
+        { lineId: "2", kind: "reject", quantity: "3", description: "Rechazado" },
+      ],
+      recordedAt: "2026-03-11T10:00:00.000Z",
+      idempotencyKey: "res-f-rev-base-1",
+    });
+    await ctx.claims.approveClaim({
+      claimId: "f-rev-base",
+      expectedVersion: 3,
+      actorId: "actor-approve",
+      at: "2026-03-12T10:00:00.000Z",
+      idempotencyKey: "approve-f-rev-base",
+    });
+    const revisionTransferClaim = await seedApprovedReplacement(
+      ctx,
+      revisionGrant.id,
+      "3",
+      "f-rev-transfer",
+    );
+    await ctx.claims.confirmReplacement({
+      claimId: revisionTransferClaim.id,
+      expectedVersion: 4,
+      lineId: "1",
+      quantity: "3",
+      occurredAt: "2026-03-13T10:00:00.000Z",
+      recordedAt: "2026-03-13T10:05:00.000Z",
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "f-rd-rev-transfer",
+      },
+      successorSubject: {
+        kind: "quantity",
+        sellableId: "sellable-2",
+        quantity: "3",
+        physicalReferences: [],
+      },
+      successorGrantId: "f-rev-successor",
+      executionId: "f-rev-exec",
+      transferId: "f-rev-transfer-tx",
+      actorId: "actor-exec",
+      idempotencyKey: "f-replace-rev-transfer",
+    });
+    const rejectedRevision = await rejection(
+      ctx.claims.reviseResolution({
+        claimId: "f-rev-base",
+        expectedVersion: 4,
+        actorId: "actor-resolution",
+        reason: "Excede saldo",
+        lines: [
+          { lineId: "1", kind: "replacement", quantity: "3" },
+          { lineId: "2", kind: "reject", quantity: "2", description: "Rechazado" },
+        ],
+        recordedAt: "2026-03-14T10:00:00.000Z",
+        idempotencyKey: "res-f-rev-base-too-big",
+      }),
+    );
+    assert.equal(rejectedRevision.name, "ClaimInsufficientCoverageError");
+    assert.match(rejectedRevision.message, /available coverage 2/);
+    assert.equal((await ctx.claimQueries.getResolution("f-rev-base")).revision, 1);
+    await ctx.claims.reviseResolution({
+      claimId: "f-rev-base",
+      expectedVersion: 4,
+      actorId: "actor-resolution",
+      reason: "Ajusta pendiente",
+      lines: [
+        { lineId: "1", kind: "replacement", quantity: "2" },
+        { lineId: "2", kind: "reject", quantity: "3", description: "Rechazado" },
+      ],
+      recordedAt: "2026-03-14T10:10:00.000Z",
+      idempotencyKey: "res-f-rev-base-fit",
+    });
+    const revisionCoverage = await ctx.grantQueries.getCoverage({
+      grantId: revisionGrant.id,
+      at: "2026-03-14T11:00:00.000Z",
+    });
+    assert.equal(revisionCoverage.balance.transferred, "3");
+    assert.equal(revisionCoverage.balance.reserved, "2");
+    assert.equal(revisionCoverage.balance.available, "0");
+
+    const mixGrant = await seedGrant(ctx, {
+      id: "f-mix-grant",
+      policyId: "f-mix-policy",
+      quantity: "5",
+    });
+    const mixTransferClaim = await seedApprovedReplacement(ctx, mixGrant.id, "2", "f-mix-transfer");
+    await ctx.claims.confirmReplacement({
+      claimId: mixTransferClaim.id,
+      expectedVersion: 4,
+      lineId: "1",
+      quantity: "2",
+      occurredAt: "2026-03-13T10:00:00.000Z",
+      recordedAt: "2026-03-13T10:05:00.000Z",
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "f-rd-mix-transfer",
+      },
+      successorSubject: {
+        kind: "quantity",
+        sellableId: "sellable-2",
+        quantity: "2",
+        physicalReferences: [],
+      },
+      successorGrantId: "f-mix-successor",
+      executionId: "f-mix-exec-transfer",
+      transferId: "f-mix-transfer-tx",
+      actorId: "actor-exec",
+      idempotencyKey: "f-replace-mix-transfer",
+    });
+    const mixTerminateClaim = await seedApprovedClaim(ctx, mixGrant.id, "1", "f-mix-terminate", {
+      kind: "refund",
+      quantity: "1",
+      effect: "terminate",
+    });
+    await ctx.claims.confirmExecution({
+      claimId: mixTerminateClaim.id,
+      expectedVersion: 4,
+      lineId: "1",
+      quantity: "1",
+      occurredAt: "2026-03-13T11:00:00.000Z",
+      recordedAt: "2026-03-13T11:05:00.000Z",
+      reference: {
+        source: "billing",
+        resourceType: "refund-confirmation",
+        resourceId: "f-refund-mix-terminate",
+      },
+      actorId: "actor-exec",
+      idempotencyKey: "f-exec-mix-terminate",
+    });
+    const mixRepairClaim = await seedApprovedClaim(ctx, mixGrant.id, "1", "f-mix-repair", {
+      kind: "repair",
+      quantity: "1",
+    });
+    await ctx.claims.confirmExecution({
+      claimId: mixRepairClaim.id,
+      expectedVersion: 4,
+      lineId: "1",
+      quantity: "1",
+      occurredAt: "2026-03-13T12:10:00.000Z",
+      recordedAt: "2026-03-13T12:15:00.000Z",
+      reference: {
+        source: "workorder",
+        resourceType: "work-order",
+        resourceId: "f-wo-mix-repair",
+      },
+      actorId: "actor-exec",
+      idempotencyKey: "f-exec-mix-repair",
+    });
+    const mixCoverage = await ctx.grantQueries.getCoverage({
+      grantId: mixGrant.id,
+      at: "2026-03-13T13:00:00.000Z",
+    });
+    assert.deepEqual(mixCoverage.balance, {
+      granted: "5",
+      pending: "0",
+      reserved: "0",
+      transferred: "2",
+      terminated: "1",
+      available: "2",
+    });
+    const mixRejected = await rejection(
+      ctx.claims.openClaim({
+        id: "f-mix-too-big",
+        grantId: mixGrant.id,
+        counterpartyId: "counterparty-1",
+        quantity: "3",
+        description: "Falla de motor",
+        actorId: "actor-open",
+        openedAt: "2026-03-13T13:10:00.000Z",
+        idempotencyKey: "open-f-mix-too-big",
+      }),
+    );
+    assert.equal(mixRejected.name, "ClaimInsufficientCoverageError");
+    assert.match(mixRejected.message, /available coverage 2/);
+
+    const lateGrant = await seedGrant(ctx, {
+      id: "f-late-grant",
+      policyId: "f-late-policy",
+      quantity: "5",
+    });
+    const lateTransferClaim = await seedApprovedReplacement(
+      ctx,
+      lateGrant.id,
+      "3",
+      "f-late-transfer",
+    );
+    await ctx.claims.confirmReplacement({
+      claimId: lateTransferClaim.id,
+      expectedVersion: 4,
+      lineId: "1",
+      quantity: "3",
+      occurredAt: "2026-03-13T10:00:00.000Z",
+      recordedAt: "2026-03-13T10:05:00.000Z",
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "f-rd-late-transfer",
+      },
+      successorSubject: {
+        kind: "quantity",
+        sellableId: "sellable-2",
+        quantity: "3",
+        physicalReferences: [],
+      },
+      successorGrantId: "f-late-successor",
+      executionId: "f-late-exec-transfer",
+      transferId: "f-late-transfer-tx",
+      actorId: "actor-exec",
+      idempotencyKey: "f-replace-late-transfer",
+    });
+    const lateAuthorization = {
+      reference: "f-auth-late",
+      reason: "Apertura tardia",
+      evidenceDocumentId: "f-doc-late-transfer",
+    };
+    const lateEvidence = [
+      {
+        documentId: "f-doc-late-transfer",
+        kind: "purchase-proof",
+        addedAt: "2026-04-10T09:00:00.000Z",
+        actorId: "actor-open",
+      },
+    ];
+    const lateRejected = await rejection(
+      ctx.claims.openClaim({
+        id: "f-late-too-big",
+        grantId: lateGrant.id,
+        counterpartyId: "counterparty-1",
+        quantity: "3",
+        description: "Falla de motor",
+        actorId: "actor-open",
+        openedAt: "2026-04-10T10:00:00.000Z",
+        evidence: lateEvidence,
+        externalAuthorization: lateAuthorization,
+        idempotencyKey: "open-f-late-too-big",
+      }),
+    );
+    assert.equal(lateRejected.name, "ClaimInsufficientCoverageError");
+    assert.match(lateRejected.message, /available coverage 2/);
+    const lateApproved = await seedApprovedClaimAt(ctx, {
+      grantId: lateGrant.id,
+      quantity: "2",
+      claimId: "f-late-ok",
+      openedAt: "2026-04-10T10:00:00.000Z",
+      reviewAt: "2026-04-10T11:00:00.000Z",
+      recordedAt: "2026-04-11T10:00:00.000Z",
+      approveAt: "2026-04-12T10:00:00.000Z",
+      evidence: lateEvidence,
+      externalAuthorization: lateAuthorization,
+    });
+    assert.equal(lateApproved.status, "approved");
+
+    const secondGrant = await seedGrant(ctx, {
+      id: "f-second-grant",
+      policyId: "f-second-policy",
+      quantity: "5",
+    });
+    const secondFirstClaim = await seedApprovedReplacement(
+      ctx,
+      secondGrant.id,
+      "3",
+      "f-second-first",
+    );
+    await ctx.claims.confirmReplacement({
+      claimId: secondFirstClaim.id,
+      expectedVersion: 4,
+      lineId: "1",
+      quantity: "3",
+      occurredAt: "2026-03-13T10:00:00.000Z",
+      recordedAt: "2026-03-13T10:05:00.000Z",
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "f-rd-second-first",
+      },
+      successorSubject: {
+        kind: "quantity",
+        sellableId: "sellable-2",
+        quantity: "3",
+        physicalReferences: [],
+      },
+      successorGrantId: "f-second-successor1",
+      executionId: "f-second-exec1",
+      transferId: "f-second-transfer1",
+      actorId: "actor-exec",
+      idempotencyKey: "f-replace-second-first",
+    });
+    const secondSecondClaim = await seedApprovedReplacement(
+      ctx,
+      secondGrant.id,
+      "2",
+      "f-second-second",
+    );
+    const secondPartial = await ctx.claims.confirmReplacement({
+      claimId: secondSecondClaim.id,
+      expectedVersion: 4,
+      lineId: "1",
+      quantity: "1",
+      occurredAt: "2026-03-14T10:00:00.000Z",
+      recordedAt: "2026-03-14T10:05:00.000Z",
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "f-rd-second-partial1",
+      },
+      successorSubject: {
+        kind: "quantity",
+        sellableId: "sellable-2",
+        quantity: "1",
+        physicalReferences: [],
+      },
+      successorGrantId: "f-second-successor2",
+      executionId: "f-second-exec2",
+      transferId: "f-second-transfer2",
+      actorId: "actor-exec",
+      idempotencyKey: "f-replace-second-partial1",
+    });
+    assert.equal(secondPartial.sourceBalance.transferred, "4");
+    assert.equal(secondPartial.sourceBalance.reserved, "1");
+    assert.equal(secondPartial.sourceBalance.available, "0");
+    const secondFull = await ctx.claims.confirmReplacement({
+      claimId: secondSecondClaim.id,
+      expectedVersion: 5,
+      lineId: "1",
+      quantity: "1",
+      occurredAt: "2026-03-14T11:00:00.000Z",
+      recordedAt: "2026-03-14T11:05:00.000Z",
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "f-rd-second-partial2",
+      },
+      successorSubject: {
+        kind: "quantity",
+        sellableId: "sellable-2",
+        quantity: "1",
+        physicalReferences: [],
+      },
+      successorGrantId: "f-second-successor3",
+      executionId: "f-second-exec3",
+      transferId: "f-second-transfer3",
+      actorId: "actor-exec",
+      idempotencyKey: "f-replace-second-partial2",
+    });
+    assert.deepEqual(secondFull.sourceBalance, {
+      granted: "5",
+      pending: "0",
+      reserved: "0",
+      transferred: "5",
+      terminated: "0",
+      available: "0",
+    });
+    const secondRejected = await rejection(
+      ctx.claims.openClaim({
+        id: "f-second-third",
+        grantId: secondGrant.id,
+        counterpartyId: "counterparty-1",
+        quantity: "1",
+        description: "Falla de motor",
+        actorId: "actor-open",
+        openedAt: "2026-03-14T12:00:00.000Z",
+        idempotencyKey: "open-f-second-third",
+      }),
+    );
+    assert.equal(secondRejected.name, "ClaimInsufficientCoverageError");
+    assert.match(secondRejected.message, /available coverage 0/);
+
+    const delayedGrant = await seedGrant(ctx, {
+      id: "f-delay-grant",
+      policyId: "f-delay-policy",
+      quantity: "4",
+    });
+    const delayedClaim = await seedApprovedReplacement(ctx, delayedGrant.id, "2", "f-delay-claim");
+    const delayedResult = await ctx.claims.confirmReplacement({
+      claimId: delayedClaim.id,
+      expectedVersion: 4,
+      lineId: "1",
+      quantity: "2",
+      occurredAt: "2026-03-10T10:00:00.000Z",
+      recordedAt: "2026-03-15T10:05:00.000Z",
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "f-rd-delay",
+      },
+      successorSubject: {
+        kind: "quantity",
+        sellableId: "sellable-2",
+        quantity: "2",
+        physicalReferences: [],
+      },
+      successorGrantId: "f-delay-successor",
+      executionId: "f-delay-exec",
+      transferId: "f-delay-transfer",
+      actorId: "actor-exec",
+      idempotencyKey: "f-replace-delay",
+    });
+    assert.equal(delayedResult.transfer.successorStartsAt, "2026-03-15T10:05:00.000Z");
+    assert.equal(delayedResult.successorGrant.startsAt, "2026-03-15T10:05:00.000Z");
+    const delayedSourceBefore = await ctx.grantQueries.getCoverage({
+      grantId: delayedGrant.id,
+      at: "2026-03-12T00:00:00.000Z",
+    });
+    assert.equal(delayedSourceBefore.status, "active");
+    assert.deepEqual(delayedSourceBefore.balance, {
+      granted: "4",
+      pending: "0",
+      reserved: "0",
+      transferred: "0",
+      terminated: "0",
+      available: "4",
+    });
+    const delayedSuccessorBefore = await ctx.grantQueries.getCoverage({
+      grantId: "f-delay-successor",
+      at: "2026-03-12T00:00:00.000Z",
+    });
+    assert.equal(delayedSuccessorBefore.status, "pending");
+    assert.equal(delayedSuccessorBefore.startsAt, "2026-03-15T10:05:00.000Z");
+    assert.equal(delayedSuccessorBefore.balance.available, "0");
+    const delayedRejected = await rejection(
+      ctx.claims.openClaim({
+        id: "f-delay-successor-before",
+        grantId: "f-delay-successor",
+        counterpartyId: "counterparty-1",
+        quantity: "1",
+        description: "Falla de motor",
+        actorId: "actor-open",
+        openedAt: "2026-03-12T00:00:00.000Z",
+        idempotencyKey: "open-f-delay-successor-before",
+      }),
+    );
+    assert.equal(delayedRejected.name, "ClaimGrantNotActiveError");
+    const delayedSourceAfter = await ctx.grantQueries.getCoverage({
+      grantId: delayedGrant.id,
+      at: "2026-03-16T00:00:00.000Z",
+    });
+    assert.equal(delayedSourceAfter.balance.transferred, "2");
+    assert.equal(delayedSourceAfter.balance.available, "2");
+    const delayedSuccessorAfter = await ctx.grantQueries.getCoverage({
+      grantId: "f-delay-successor",
+      at: "2026-03-16T00:00:00.000Z",
+    });
+    assert.equal(delayedSuccessorAfter.status, "active");
+    assert.equal(delayedSuccessorAfter.balance.available, "2");
+    const delayedOpened = await ctx.claims.openClaim({
+      id: "f-delay-successor-after",
+      grantId: "f-delay-successor",
+      counterpartyId: "counterparty-1",
+      quantity: "2",
+      description: "Falla de motor",
+      actorId: "actor-open",
+      openedAt: "2026-03-16T00:00:00.000Z",
+      idempotencyKey: "open-f-delay-successor-after",
+    });
+    assert.equal(delayedOpened.id, "f-delay-successor-after");
+
+    const restartGrant = await seedGrant(ctx, {
+      id: "f-delay-restart-grant",
+      policyId: "f-delay-restart-policy",
+      quantity: "1",
+      replacementPolicy: "restart",
+    });
+    const restartClaim = await seedApprovedReplacement(
+      ctx,
+      restartGrant.id,
+      "1",
+      "f-delay-restart-claim",
+    );
+    const restartResult = await ctx.claims.confirmReplacement({
+      claimId: restartClaim.id,
+      expectedVersion: 4,
+      lineId: "1",
+      quantity: "1",
+      occurredAt: "2026-03-10T10:00:00.000Z",
+      recordedAt: "2026-03-15T10:05:00.000Z",
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "f-rd-delay-restart",
+      },
+      successorSubject: {
+        kind: "quantity",
+        sellableId: "sellable-2",
+        quantity: "1",
+        physicalReferences: [],
+      },
+      successorGrantId: "f-delay-restart-successor",
+      executionId: "f-delay-restart-exec",
+      transferId: "f-delay-restart-transfer",
+      actorId: "actor-exec",
+      idempotencyKey: "f-replace-delay-restart",
+    });
+    assert.equal(restartResult.successorGrant.startsAt, "2026-03-15T10:05:00.000Z");
+    assert.equal(restartResult.successorGrant.endsAt, "2026-04-15T10:05:00.000Z");
+    const restartBefore = await ctx.grantQueries.getCoverage({
+      grantId: "f-delay-restart-successor",
+      at: "2026-03-12T00:00:00.000Z",
+    });
+    assert.equal(restartBefore.status, "pending");
+    assert.equal(restartBefore.balance.available, "0");
+    const restartAfter = await ctx.grantQueries.getCoverage({
+      grantId: "f-delay-restart-successor",
+      at: "2026-03-16T00:00:00.000Z",
+    });
+    assert.equal(restartAfter.status, "active");
+    assert.equal(restartAfter.balance.available, "1");
+
+    const manualGrant = await seedGrant(ctx, {
+      id: "f-delay-manual-grant",
+      policyId: "f-delay-manual-policy",
+      quantity: "1",
+      replacementPolicy: "manual",
+    });
+    const manualClaim = await seedApprovedReplacement(
+      ctx,
+      manualGrant.id,
+      "1",
+      "f-delay-manual-claim",
+    );
+    const manualEarly = await rejection(
+      ctx.claims.confirmReplacement({
+        claimId: manualClaim.id,
+        expectedVersion: 4,
+        lineId: "1",
+        quantity: "1",
+        occurredAt: "2026-03-10T10:00:00.000Z",
+        recordedAt: "2026-03-15T10:05:00.000Z",
+        reference: {
+          source: "host",
+          resourceType: "replacement-delivery",
+          resourceId: "f-rd-delay-manual-early",
+        },
+        successorSubject: {
+          kind: "quantity",
+          sellableId: "sellable-2",
+          quantity: "1",
+          physicalReferences: [],
+        },
+        continuity: {
+          startsAt: "2026-03-14T00:00:00.000Z",
+          endsAt: "2026-04-20T00:00:00.000Z",
+          actorId: "actor-manual-delayed",
+          reason: "Manual delayed",
+        },
+        actorId: "actor-exec",
+        idempotencyKey: "f-replace-delay-manual-early",
+      }),
+    );
+    assert.equal(manualEarly.name, "CoverageTransferInvalidPeriodError");
+    assert.equal((await ctx.claimQueries.getClaim(manualClaim.id)).version, 4);
+    assert.deepEqual(await ctx.claimQueries.getClaimExecutions(manualClaim.id), []);
+    assert.deepEqual(await ctx.claimQueries.listCoverageTransfersByClaim(manualClaim.id), []);
+    assert.equal(await ctx.grantQueries.getGrant("f-delay-manual-successor"), null);
+    const manualResult = await ctx.claims.confirmReplacement({
+      claimId: manualClaim.id,
+      expectedVersion: 4,
+      lineId: "1",
+      quantity: "1",
+      occurredAt: "2026-03-10T10:00:00.000Z",
+      recordedAt: "2026-03-15T10:05:00.000Z",
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "f-rd-delay-manual",
+      },
+      successorSubject: {
+        kind: "quantity",
+        sellableId: "sellable-2",
+        quantity: "1",
+        physicalReferences: [],
+      },
+      successorGrantId: "f-delay-manual-successor",
+      executionId: "f-delay-manual-exec",
+      transferId: "f-delay-manual-transfer",
+      continuity: {
+        startsAt: "2026-03-16T00:00:00.000Z",
+        endsAt: "2026-04-20T00:00:00.000Z",
+        actorId: "actor-manual-delayed",
+        reason: "Manual delayed",
+      },
+      actorId: "actor-exec",
+      idempotencyKey: "f-replace-delay-manual",
+    });
+    assert.equal(manualResult.successorGrant.startsAt, "2026-03-16T00:00:00.000Z");
+    assert.equal(manualResult.successorGrant.endsAt, "2026-04-20T00:00:00.000Z");
+    assert.equal(manualResult.transfer.actorId, "actor-manual-delayed");
+    assert.equal(manualResult.transfer.reason, "Manual delayed");
+    const manualBetweenSource = await ctx.grantQueries.getCoverage({
+      grantId: manualGrant.id,
+      at: "2026-03-15T12:00:00.000Z",
+    });
+    assert.equal(manualBetweenSource.balance.transferred, "1");
+    assert.equal(manualBetweenSource.balance.available, "0");
+    const manualBetweenSuccessor = await ctx.grantQueries.getCoverage({
+      grantId: "f-delay-manual-successor",
+      at: "2026-03-15T12:00:00.000Z",
+    });
+    assert.equal(manualBetweenSuccessor.status, "pending");
+    assert.equal(manualBetweenSuccessor.balance.available, "0");
+    const manualAfter = await ctx.grantQueries.getCoverage({
+      grantId: "f-delay-manual-successor",
+      at: "2026-03-16T00:00:00.000Z",
+    });
+    assert.equal(manualAfter.status, "active");
+    assert.equal(manualAfter.balance.available, "1");
+
+    const coverageRows = await admin.query(
+      `select id from warranty.grants
+        where company_id = $1 and origin = 'replacement'
+        order by id collate "C"`,
+      ["company-review-fixes"],
+    );
+    assert.equal(coverageRows.rows.length >= 5, true);
+  });
+});
+
+test("replacements: PostgreSQL rejects invalid raw transfer insertions for subject, dates, continuity, provenance and over-transfer", async () => {
+  await withDatabase(async (admin, app) => {
+    const scope = new CompanyScope("company-invalid-transfer", "scope-actor");
+    const store = new PostgresWarrantyPolicyStore(app, scope);
+    const ctx = commandsFor(store, "i");
+    const grant = await seedGrant(ctx, {
+      id: "i-grant",
+      policyId: "i-policy",
+      quantity: "5",
+    });
+    await seedApprovedReplacement(ctx, grant.id, "5", "i-claim");
+    const company = "company-invalid-transfer";
+    const sourceId = grant.id;
+    const occurredAt = "2026-03-13T10:00:00.000Z";
+    const recordedAt = "2026-03-13T10:05:00.000Z";
+    const effectiveAt = "2026-03-13T10:05:00.000Z";
+    const endsAt = "2026-04-01T00:00:00.000Z";
+
+    const client = await app.connect();
+    try {
+      await client.query("begin");
+      await client.query("select set_config('app.company_id', $1, true)", [company]);
+      const invalidCases = [
+        {
+          name: "qty",
+          successorQuantity: "1",
+          transferQuantity: "2",
+          pattern: /subject quantity/i,
+        },
+        {
+          name: "date",
+          successorQuantity: "2",
+          transferQuantity: "2",
+          successorEndsAt: "2026-04-02T00:00:00.000Z",
+          pattern: /dates/i,
+        },
+        {
+          name: "continuity",
+          successorQuantity: "2",
+          transferQuantity: "2",
+          continuityPolicy: "restart",
+          pattern: /continuity/i,
+        },
+        {
+          name: "provenance",
+          successorQuantity: "2",
+          transferQuantity: "2",
+          provenanceTransferId: "i-other-transfer",
+          pattern: /provenance/i,
+        },
+        {
+          name: "overtransfer",
+          successorQuantity: "6",
+          transferQuantity: "6",
+          pattern: /exceeds source grant coverage/i,
+        },
+      ];
+      for (const item of invalidCases) {
+        const successorId = `i-successor-${item.name}`;
+        const executionId = `i-exec-${item.name}`;
+        const transferId = `i-transfer-${item.name}`;
+        const referenceId = `i-rd-${item.name}`;
+        const successorStartsAt = item.successorStartsAt ?? effectiveAt;
+        const successorEndsAt = item.successorEndsAt ?? endsAt;
+        const transferStartsAt = item.transferStartsAt ?? effectiveAt;
+        const transferEndsAt = item.transferEndsAt ?? endsAt;
+        const provenance = {
+          previousGrantId: sourceId,
+          claimId: "i-claim",
+          resolutionRevision: 1,
+          lineId: "1",
+          executionId,
+          transferId: item.provenanceTransferId ?? transferId,
+          reference: {
+            source: "host",
+            resourceType: "replacement-delivery",
+            resourceId: referenceId,
+          },
+        };
+        await client.query("savepoint invalid_transfer_case");
+        try {
+          await client.query(
+            `insert into warranty.grants
+               (company_id, id, direction, subject_kind, sellable_id, unit_id, quantity,
+                physical_references, counterparty_id, snapshot, origin, starts_on, recorded_at,
+                occurred_at, starts_at, ends_at, actor_id, reason, replacement_provenance)
+             select company_id, $1, direction, subject_kind, sellable_id, unit_id, $2,
+                    physical_references, counterparty_id, snapshot, 'replacement', starts_on,
+                    $3, $4, $5, $6, actor_id, reason, $7::jsonb
+               from warranty.grants
+              where company_id = $8 and id = $9`,
+            [
+              successorId,
+              item.successorQuantity,
+              recordedAt,
+              occurredAt,
+              successorStartsAt,
+              successorEndsAt,
+              JSON.stringify(provenance),
+              company,
+              sourceId,
+            ],
+          );
+          await client.query(
+            `insert into warranty.claim_executions
+               (company_id, id, grant_id, claim_id, revision, line_id, kind, effect, quantity,
+                reference_source, reference_resource_type, reference_resource_id, occurred_at,
+                recorded_at, actor_id)
+             values ($1, $2, $3, $4, 1, '1', 'replacement', 'transfer', $5, 'host',
+                     'replacement-delivery', $6, $7, $8, 'actor-exec')`,
+            [
+              company,
+              executionId,
+              sourceId,
+              "i-claim",
+              item.transferQuantity,
+              referenceId,
+              occurredAt,
+              recordedAt,
+            ],
+          );
+          await assert.rejects(
+            client.query(
+              `insert into warranty.claim_coverage_transfers
+                 (company_id, id, source_grant_id, successor_grant_id, claim_id, revision,
+                  line_id, execution_id, quantity, occurred_at, recorded_at, continuity_policy,
+                  successor_starts_at, successor_ends_at, actor_id, reason, reference_source,
+                  reference_resource_type, reference_resource_id)
+               values ($1, $2, $3, $4, $5, 1, '1', $6, $7, $8, $9, $10, $11, $12,
+                       'actor-exec', null, 'host', 'replacement-delivery', $13)`,
+              [
+                company,
+                transferId,
+                sourceId,
+                successorId,
+                "i-claim",
+                executionId,
+                item.transferQuantity,
+                occurredAt,
+                recordedAt,
+                item.continuityPolicy ?? "remaining",
+                transferStartsAt,
+                transferEndsAt,
+                referenceId,
+              ],
+            ),
+            (error) => error.code === "23514" && item.pattern.test(error.message),
+            item.name,
+          );
+        } finally {
+          await client.query("rollback to savepoint invalid_transfer_case");
+        }
+      }
+      await client.query("rollback");
+    } finally {
+      client.release();
+    }
+    const persisted = await admin.query(
+      `select
+         (select count(*)::int from warranty.claim_coverage_transfers where company_id = $1)
+           as transfers,
+         (select count(*)::int from warranty.claim_executions where company_id = $1)
+           as executions`,
+      [company],
+    );
+    assert.deepEqual(persisted.rows[0], { transfers: 0, executions: 0 });
   });
 });

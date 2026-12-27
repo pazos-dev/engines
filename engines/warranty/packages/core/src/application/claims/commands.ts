@@ -40,7 +40,9 @@ import type { GrantInvoiceSliceFact, WarrantyGrantStore } from "../grants/index.
 import {
   executionKnownAt,
   outstandingReservationQuantityAt,
+  sumOutstandingReservationsAt,
   sumTerminatedForGrantAt,
+  sumTransferredForGrantAt,
 } from "../grants/coverage-balance.js";
 import { IdempotencyError } from "../shared/index.js";
 import type { Clock, IdGenerator } from "../shared/index.js";
@@ -194,7 +196,10 @@ export class ClaimCommands {
                 grantCoverageToDto(grant, lifecycle, openedAt, slices, [], []).balance.available,
               );
         const available = subtractFloorZero(
-          subtractFloorZero(anchored, sumTerminatedForGrantAt(grant.id, executions, openedAt)),
+          subtractFloorZero(
+            subtractFloorZero(anchored, sumTerminatedForGrantAt(grant.id, executions, openedAt)),
+            sumTransferredForGrantAt(grant.id, executions, openedAt),
+          ),
           sumOtherCommittedOutstandingReservationsAt(reservations, openedAt, undefined, executions),
         );
         if (requested.compare(available) > 0) {
@@ -568,7 +573,7 @@ export class ClaimCommands {
         const sourceState = resolveCoverageState(
           grant,
           lifecycle,
-          recordedAt,
+          effectiveAt,
           slices,
           executionsByGrant,
         );
@@ -585,7 +590,7 @@ export class ClaimCommands {
           claimId: claimId.value,
           grant,
           policy: grant.snapshot.replacementPolicy,
-          occurredAt,
+          effectiveAt,
           sourceEndsAt: sourceState.endsAt ?? grant.endsAt,
           continuity,
           actorId,
@@ -612,11 +617,55 @@ export class ClaimCommands {
           executionsByClaim,
           new Date(horizonMs),
         );
-        if (Decimal.fromDecimal(quantity.toDecimal()).compare(outstandingBefore) > 0) {
+        const requestedQuantity = Decimal.fromDecimal(quantity.toDecimal());
+        if (requestedQuantity.compare(outstandingBefore) > 0) {
           throw ClaimApplicationError.insufficientCoverage(
             grant.id.value,
             quantity.toDecimal(),
             outstandingBefore.toDecimal(),
+          );
+        }
+        const sourceBase = anchoredEntitlement(grant, lifecycle, slices, current);
+        const transferredBefore = sumTransferredForGrantAt(
+          grant.id,
+          executionsByGrant,
+          effectiveAt,
+        );
+        const terminatedAt = sumTerminatedForGrantAt(grant.id, executionsByGrant, effectiveAt);
+        const reservationsByGrant = await this.#store.claims.listReservationsByGrant(
+          current.grantId,
+        );
+        const reservationsExcludingLine = reservationsByGrant.filter(
+          (item) =>
+            !(
+              item.claimId.equals(current.id) &&
+              item.revision === resolution.revision &&
+              item.lineId === lineId
+            ),
+        );
+        const otherCommitted = sumOutstandingReservationsAt(
+          reservationsExcludingLine,
+          executionsByGrant,
+          effectiveAt,
+        );
+        const remainingForLine = subtractFloorZero(
+          subtractFloorZero(subtractFloorZero(sourceBase, transferredBefore), terminatedAt),
+          otherCommitted,
+        );
+        const totalReservations = sumOutstandingReservationsAt(
+          reservationsByGrant,
+          executionsByGrant,
+          effectiveAt,
+        );
+        const totalCommitted = transferredBefore.add(terminatedAt).add(totalReservations);
+        if (
+          requestedQuantity.compare(remainingForLine) > 0 ||
+          totalCommitted.compare(sourceBase) > 0
+        ) {
+          throw ClaimApplicationError.insufficientCoverage(
+            grant.id.value,
+            quantity.toDecimal(),
+            remainingForLine.toDecimal(),
           );
         }
         const successorGrantId =
@@ -1175,7 +1224,10 @@ export class ClaimCommands {
       executions,
     );
     const available = subtractFloorZero(
-      subtractFloorZero(anchored, sumTerminatedForGrantAt(grant.id, executions, at)),
+      subtractFloorZero(
+        subtractFloorZero(anchored, sumTerminatedForGrantAt(grant.id, executions, at)),
+        sumTransferredForGrantAt(grant.id, executions, at),
+      ),
       otherReserved,
     );
     if (requested.compare(available) > 0) {
@@ -1624,7 +1676,7 @@ function expiredAuthorizedGrossCoverage(
   state: DerivedGrantState,
   openedAt: Date,
 ): Decimal {
-  if (grant.startsOn !== "invoice") {
+  if (grant.startsOn !== "invoice" || grant.origin === "replacement") {
     return Decimal.fromDecimal(grant.subject.quantity.toDecimal());
   }
   const endsAt = state.endsAt;
@@ -1826,13 +1878,13 @@ function planReplacementContinuity(args: {
   readonly claimId: string;
   readonly grant: WarrantyGrant;
   readonly policy: WarrantyGrant["snapshot"]["replacementPolicy"];
-  readonly occurredAt: Date;
+  readonly effectiveAt: Date;
   readonly sourceEndsAt: Date | undefined;
   readonly continuity: ParsedReplacementContinuity;
   readonly actorId: string;
   readonly reason: string | undefined;
 }): ReplacementContinuityPlan {
-  const { grant, policy, occurredAt, continuity } = args;
+  const { grant, policy, effectiveAt, continuity } = args;
   if (policy !== "manual") {
     const overrides = suppliedContinuityOverrides(continuity);
     if (overrides.length > 0) {
@@ -1851,16 +1903,18 @@ function planReplacementContinuity(args: {
       );
     }
     return {
-      startsAt: occurredAt,
+      startsAt: effectiveAt,
       endsAt: args.sourceEndsAt,
       actorId: args.actorId,
       ...(args.reason !== undefined ? { reason: args.reason } : {}),
     };
   }
   if (policy === "restart") {
+    // El reinicio se cuenta desde la fecha efectiva de entrega (max occurredAt/recordedAt),
+    // el mismo instante en que la transferencia reduce la cobertura original.
     return {
-      startsAt: occurredAt,
-      endsAt: grant.snapshot.term.endsAt(occurredAt),
+      startsAt: effectiveAt,
+      endsAt: grant.snapshot.term.endsAt(effectiveAt),
       actorId: args.actorId,
       ...(args.reason !== undefined ? { reason: args.reason } : {}),
     };

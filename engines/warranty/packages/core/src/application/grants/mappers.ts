@@ -239,7 +239,9 @@ function deriveBaseCoverageState(
   slices: readonly GrantInvoiceSliceFact[],
 ): DerivedGrantState {
   const base = GrantRules.deriveState(grant, lifecycle, at);
-  if (grant.startsOn !== "invoice" || slices.length === 0) return base;
+  if (grant.origin === "replacement" || grant.startsOn !== "invoice" || slices.length === 0) {
+    return base;
+  }
   if (base.status === "cancelled" || grant.historicalState !== undefined) return base;
   const atMs = at.getTime();
   const hasEffectiveCorrection = lifecycle.dateCorrections.some(
@@ -304,6 +306,16 @@ function effectiveBalance(
   atMs: number,
 ): { readonly granted: string; readonly pending: string; readonly available: string } {
   const granted = grant.subject.quantity.toDecimal();
+  if (grant.origin === "replacement") {
+    const startsAt = grant.startsAt;
+    const endsAt = grant.endsAt;
+    const active =
+      startsAt !== undefined &&
+      endsAt !== undefined &&
+      atMs >= startsAt.getTime() &&
+      atMs < endsAt.getTime();
+    return { granted, pending: "0", available: active ? granted : "0" };
+  }
   if (grant.startsOn !== "invoice") {
     return { granted, pending: "0", available: granted };
   }
