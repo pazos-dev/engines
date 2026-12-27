@@ -320,11 +320,15 @@ T10.13 agrega transferencia de cobertura por reemplazo:
   referencia); valida cadena sin ciclos/ancestros. Continuidad según `replacementPolicy` congelada:
   `remaining` conserva `endsAt` original (si la entrega llega vencida el sucesor nace con
   `endsAt <= startsAt` y estado `expired`, sin período negativo ni extensión), `restart` reinicia
-  término desde la entrega real y `manual` exige fechas explícitas + actor/motivo. La garantía
+  término desde la entrega real y `manual` exige fechas explícitas + actor/motivo. Para `remaining`
+  y `restart` los overrides de continuidad (`startsAt`/`endsAt`/`term`/actor/motivo de continuidad)
+  se rechazan con `ClaimReplacementContinuityOverrideNotAllowedError`; en `manual` el actor/motivo
+  de continuidad queda persistido en la transferencia y en la garantía sucesora. La garantía
   original no se muta/anula/borra: `balance.transferred` suma ejecuciones `transfer` efectivas,
   `available = max(0, base - reserved - transferred - terminated)` y el estado derivado pasa a
-  `replaced` cuando toda la cobertura fue transferida (parcial permanece activa con saldo);
-  dirección opuesta intacta. Liquidación de reserva `consumed` al completar línea y progresión del
+  terminal `replaced` si hay transferencias y `transferred + terminated >= cobertura activa`, o a
+  `terminated` si solo hay terminaciones que agotan la cobertura (parcial permanece activa con
+  saldo); dirección opuesta intacta. Liquidación de reserva `consumed` al completar línea y progresión del
   reclamo a `resolved` como en T10.12. La transacción encola `warranty.grant-registered` del sucesor
   y el nuevo `warranty.coverage-transferred` (`payloadVersion: 1`, claves determinísticas); eventos
   de reclamo/ejecución siguen en T10.14. Idempotencia, replay/conflicto, rollback y concurrencia

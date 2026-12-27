@@ -183,7 +183,10 @@ benchmark ([`bench/`](../../bench/README.md)) están documentados en el
 
 - Transferencia por reemplazo (T10.13): `CoverageTransfer`, `ReplacementProvenance`,
   `confirmReplacement` parcial/total con referencia opaca `host/replacement-delivery`, sucesor
-  `replacement` con snapshot congelado copiado, continuidad `remaining`/`restart`/`manual`,
-  original intacto con `transferred` incremental y estado `replaced` al transferir toda la cobertura,
-  guardas de cadena/ciclo, liquidación de reserva y eventos `grant-registered` +
-  `coverage-transferred` en la misma UoW; sin eventos de reclamo/ejecución (T10.14).
+  `replacement` con snapshot congelado copiado, continuidad `remaining`/`restart`/`manual` (los
+  overrides de continuidad en `remaining`/`restart` se rechazan con
+  `ClaimReplacementContinuityOverrideNotAllowedError`; en `manual` el actor/motivo explícito queda en
+  la transferencia y el sucesor), original intacto con `transferred` incremental y estado terminal
+  `replaced`/`terminated` cuando `transferred + terminated` agota la cobertura activa, guardas de
+  cadena/ciclo, liquidación de reserva y eventos `grant-registered` + `coverage-transferred` en la
+  misma UoW; sin eventos de reclamo/ejecución (T10.14).
