@@ -183,10 +183,16 @@ benchmark ([`bench/`](../../bench/README.md)) están documentados en el
 
 - Transferencia por reemplazo (T10.13): `CoverageTransfer`, `ReplacementProvenance`,
   `confirmReplacement` parcial/total con referencia opaca `host/replacement-delivery`, sucesor
-  `replacement` con snapshot congelado copiado, continuidad `remaining`/`restart`/`manual` (los
-  overrides de continuidad en `remaining`/`restart` se rechazan con
-  `ClaimReplacementContinuityOverrideNotAllowedError`; en `manual` el actor/motivo explícito queda en
-  la transferencia y el sucesor), original intacto con `transferred` incremental y estado terminal
-  `replaced`/`terminated` cuando `transferred + terminated` agota la cobertura activa, guardas de
-  cadena/ciclo, liquidación de reserva y eventos `grant-registered` + `coverage-transferred` en la
-  misma UoW; sin eventos de reclamo/ejecución (T10.14).
+  `replacement` con snapshot congelado copiado, continuidad `remaining`/`restart`/`manual` anclada
+  en `effectiveAt = max(occurredAt, recordedAt)` (la reducción original y la vigencia de la sucesora
+  cambian en ese mismo instante; `restart` cuenta su término desde `effectiveAt`; `manual` exige
+  `startsAt >= effectiveAt`; los overrides de continuidad en `remaining`/`restart` se rechazan con
+  `ClaimReplacementContinuityOverrideNotAllowedError`; en `manual` el actor/motivo explícito queda
+  en la transferencia y el sucesor), sucesoras `startsOn: invoice` con cobertura derivada de la
+  ventana de continuidad (sin slices, `pending = 0`, disponible total dentro de la ventana), original
+  intacto con `transferred` incremental y estado terminal `replaced`/`terminated` cuando
+  `transferred + terminated` agota la cobertura activa, capacidad de apertura/aprobación/revisión y
+  reclamos tardíos descontando transferencias efectivas (sin doble contar reservas ejecutadas),
+  revalidación de saldo fuente en `confirmReplacement`, guardas de cadena/ciclo, liquidación de
+  reserva y eventos `grant-registered` + `coverage-transferred` en la misma UoW; sin eventos de
+  reclamo/ejecución (T10.14).

@@ -111,9 +111,15 @@ constraints, RLS y down de 0012.
 
 La migración forward `0014_replacement_coverage` habilita ejecuciones replacement/transfer,
 crea `warranty.claim_coverage_transfers` con FKs/únicos/inmutabilidad/RLS y añade
-`replacement_provenance` a grants con guarda de ciclos; su down restaura 0013 y elimina solo lo
+`replacement_provenance` a grants con guarda de ciclos; su check de período ancla `remaining` y
+`restart` en `greatest(occurred_at, recorded_at)` y `manual` exige `successor_starts_at >=` ese
+instante. El trigger de consistencia de la transferencia valida además cantidad de sujeto de la
+sucesora contra la transferencia (unidad = 1), fechas `starts_at`/`ends_at`, política de
+continuidad del snapshot, tracking/dirección/contraparte, procedencia completa y que la cantidad no
+exceda la cobertura fuente ni el acumulado transferido. Su down restaura 0013 y elimina solo lo
 agregado por 0014. Los tests reales cubren transferencias totales/parciales, cadena, continuidad,
-concurrencia, constraints, RLS, outbox y migración.
+capacidad y saldo transferido, cobertura derivada de sucesoras invoice, historial temporal,
+concurrencia, constraints e inserciones SQL inválidas, RLS, outbox y migración.
 
 Deuda técnica para T10.15: las consultas de aplicabilidad resuelven políticas por N+1, los listados
 de políticas y grants no paginan por cursor y las consultas de cobertura/listados con vigencia
