@@ -100,6 +100,11 @@ garantías, factura parcial, inbox, RLS y outbox) contra PostgreSQL real; el bas
 en `../../bench` y el reporte de readiness en `../../docs/readiness.md`. Se rechaza `NODE_ENV=production`
 y cualquier base que no sea `warranty_test_<hex>`; el adaptador nunca lee `DATABASE_URL`.
 
+La migración forward `0012_claim_executions` agrega `warranty.claim_executions` con referencias
+opacas únicas, FKs compuestas, inmutabilidad y RLS forzada; el repositorio liquida reservas
+`released`/`consumed` en la misma UoW y los tests reales cubren paridad, carreras de versión/fuente,
+constraints, RLS y down de 0012.
+
 Deuda técnica para T10.15: las consultas de aplicabilidad resuelven políticas por N+1, los listados
 de políticas y grants no paginan por cursor y las consultas de cobertura/listados con vigencia
 derivada cargan hechos de ciclo de vida por grant (N+1); pasarán a SQL con JOIN/proyección DTO y
