@@ -275,9 +275,13 @@ T10.9 verifica el readiness de Fase 3 y agrega documentación parcial y baseline
 T10.12 agrega confirmación de ejecuciones parciales:
 
 - Dominio y aplicación: `WarrantyExecution`/`ExecutionReference` inmutables con referencia opaca
-  `{source,resourceType,resourceId}` (host valida WorkOrder/Billing/Documents), cantidad exacta,
-  fechas efectiva/registro y efecto `preserve|terminate`; `reject` no ejecuta y `replacement` queda
-  diferido con `ClaimReplacementDeferredError` (T10.13). `ClaimCommands.startExecution` y
+  `{source,resourceType,resourceId}` validada por contrato de tipo de línea: `repair` exige
+  `workorder`/`work-order` (orden técnica), `refund` exige `billing`/`refund-confirmation`
+  (confirmación comercial) y `other` exige `host`/`evidence` (evidencia explícita); `reject` no
+  ejecuta y `replacement` queda diferido con `ClaimReplacementDeferredError` (T10.13). Los
+  contratos se exportan como `EXECUTION_REFERENCE_CONTRACTS`/`executionReferenceContractFor` sin
+  importar WorkOrder ni Billing. Cantidad exacta, fechas efectiva/registro con instante efectivo
+  `max(occurredAt, recordedAt)` y efecto `preserve|terminate`; `ClaimCommands.startExecution` y
   `confirmExecution` con idempotencia, versión esperada, referencia de negocio única (sin doble
   ejecución por fuente), ejecuciones parciales acumuladas por línea y transición automática
   `approved→inExecution` o `approved→resolved` inmediata / `inExecution→resolved` solo al completar
@@ -285,16 +289,25 @@ T10.12 agrega confirmación de ejecuciones parciales:
 - Reservas y balance: ejecuciones `preserve` reducen la reserva pendiente y conservan cobertura;
   `terminate` consume la reserva y acumulan `balance.terminated`, con estado explícito `terminated`
   cuando toda la cobertura queda terminada (distinto de anulada/reemplazada); `available =
-  base - reserved - terminated` exacto y `getCoverage`/`listCoverage` cargan ejecuciones. Revisión
-  posterior conserva ejecuciones e historial, exige línea estable con cantidad >= ejecutada y
-  reserva solo lo pendiente; cancelación en `inExecution` bloquea efectos irreversibles y exige
-  guarda de nada irreversible para preservar; `cancelGrant` bloquea reservas activas y ejecuciones
-  irreversibles.
+  base - reserved - terminated` exacto y `getCoverage`/`listCoverage` cargan ejecuciones. La
+  capacidad al comprometer cobertura separa la elegibilidad histórica del reclamo al abrirse
+  (bruta de terminaciones posteriores) y resta las terminaciones globales efectivas en `at` más
+  las reservas pendientes de otros reclamos, sin doble contar lo ya ejecutado; las reservas
+  descuentan ejecuciones por `claimId`/`lineId` estable entre revisiones con `effectiveAt >
+  createdAt` y `effectiveAt <= at`, y se liquidan en `max(reservation.createdAt, max effectiveAt)`
+  de todas las ejecuciones de la línea (incluidas las ocurridas fuera de orden). La revisión
+  conserva el piso de cantidades ya registradas, calcula lo pendiente/ejecutado solo con
+  ejecuciones efectivas al instante de revisión y mantiene reservas pendientes aunque resuelva el
+  reclamo, hasta que la ejecución futura sea efectiva; cancelación en `inExecution` bloquea
+  efectos irreversibles y exige guarda de nada irreversible para preservar; `cancelGrant` bloquea
+  reservas activas y ejecuciones irreversibles.
 - Persistencia PostgreSQL: migración forward `0012_claim_executions.{up,down}.sql` con
   `warranty.claim_executions` (PK/FK compuestas al reclamo con su grant y a la línea de resolución,
-  referencia opaca única por empresa/fuente/recurso, checks de cantidad/efecto, trigger de
-  inmutabilidad, índices y RLS forzada) y liquidación de reservas `released`/`consumed` en la misma
-  UoW; `down` elimina solo lo agregado por 0012. Sin eventos outbox de reclamo/ejecución (T10.14).
+  referencia opaca única por empresa/fuente/recurso, kind limitado a `repair|refund|other` con
+  matriz de efectos y contrato de referencia por kind, trigger de línea que exige kind/effect
+  coincidentes con la resolución, trigger de inmutabilidad, índices y RLS forzada) y liquidación de
+  reservas `released`/`consumed` en la misma UoW; `down` elimina solo lo agregado por 0012. Sin
+  eventos outbox de reclamo/ejecución (T10.14).
 
 Deuda técnica registrada para T10.15: `getApplicablePolicies` aún resuelve políticas por N+1,
 `listPolicies` no pagina por cursor y los listados de grants/cobertura no tienen aún paginación
