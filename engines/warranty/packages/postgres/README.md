@@ -2,8 +2,9 @@
 
 Adaptador PostgreSQL del motor de garantías Warranty: schema `warranty` con migraciones versionadas,
 RLS forzada por empresa y persistencia de políticas, asignaciones, snapshots, garantías, evidencia,
-ciclo de vida (activación, correcciones y anulación), idempotencia local, inbox de hechos
-externos y outbox transaccional de eventos de garantías. Usa `@pazos-dev/warranty-core` y `pg`.
+ciclo de vida (activación, correcciones y anulación), reclamos con transiciones y evidencia
+auditada, idempotencia local, inbox de hechos externos y outbox transaccional de eventos de
+garantías. Usa `@pazos-dev/warranty-core` y `pg`.
 
 Exporta desde la raíz:
 
@@ -13,7 +14,7 @@ Exporta desde la raíz:
   `set_config(..., true)` de forma transacción-local; las transacciones anidadas con la misma
   empresa se unen a la exterior y un ámbito distinto se rechaza con
   `WarrantyCompanyScopeMismatchError`. Sus repositorios `policies`, `assignments`, `snapshots`,
-  `grants`, `lifecycle`, `idempotency`, `inbox` y `outbox` implementan los puertos del core (inserción, revisión
+  `grants`, `claims`, `lifecycle`, `idempotency`, `inbox` y `outbox` implementan los puertos del core (inserción, revisión
   optimista por versión, baja/reactivación lógica, asignaciones idempotentes por clave lógica
   general o por tercero, búsquedas por sellable, filtros por dirección/estado, snapshots congelados
   por política/versión/tracking con inserción atómica idempotente, grants con dedupe durable por
@@ -57,6 +58,15 @@ Exporta desde la raíz:
   índice de claim), RLS forzada con `tenant_isolation` y política para `erp_outbox_coordinator`
   (rol condicional sin `BYPASSRLS`, grants solo de lectura/escritura sobre outbox); su `down` elimina
   solo esas tablas y el usage del coordinador.
+  La migración forward `0010_warranty_claims` agrega `claims`, `claim_transitions` y
+  `claim_evidence` con PK/FK compuestas por empresa (grant y reclamo relacionado), checks de
+  cantidad/estado/cierre/autorización/evidencia, triggers de inmutabilidad, versión monotónica y
+  transiciones, índices por estado/garantía/contraparte con `opened_at,id`, y RLS forzada con
+  `tenant_isolation`; su `down` elimina solo esas tablas y funciones. El repositorio `claims`
+  implementa `readHistory` con una sola sentencia SQL que agrega en JSONB el claim, sus transiciones
+  y toda la evidencia (incluida la retirada) con timestamps UTC `Z`, de modo que READ COMMITTED no
+  mezcla versiones; `claimFromRow` arma el agregado activo y el historial conserva las filas
+  retiradas.
 - **`WarrantyPostgresError`**: errores propios con `name` `InvalidCompanyScopeError`,
   `WarrantyMigrationError` o `InvalidWarrantyRowError` (conserva la causa al traducir).
 - **`CompanyScope`** del core como tipo de ámbito (sin `companyId` en DTOs de negocio).
@@ -80,8 +90,8 @@ y cualquier base que no sea `warranty_test_<hex>`; el adaptador nunca lee `DATAB
 Deuda técnica para T10.15: las consultas de aplicabilidad resuelven políticas por N+1, los listados
 de políticas y grants no paginan por cursor y las consultas de cobertura/listados con vigencia
 derivada cargan hechos de ciclo de vida por grant (N+1); pasarán a SQL con JOIN/proyección DTO y
-paginación keyset. Los reclamos, resoluciones, ejecuciones y transferencias quedan para
-T10.10–T10.14.
+paginación keyset; `listClaims` de reclamos ya tiene límite/offset estable pero aún no cursor
+opaco. Las resoluciones, ejecuciones y transferencias quedan para T10.11–T10.14.
 
 El modelo completo, el esquema, los errores y la relación con el plan están en la
 [README del motor](../../README.md) y en el [plan](../../odd/tasks/warranty.md).

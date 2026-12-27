@@ -1,0 +1,150 @@
+import type { ClaimStatus, EvidenceKind } from "../../domain/index.js";
+
+export interface ClaimEvidenceInput {
+  readonly documentId: string;
+  readonly kind: EvidenceKind;
+  readonly description?: string | null;
+  readonly addedAt?: string | null;
+  readonly actorId?: string | null;
+}
+
+export interface ClaimExternalAuthorizationInput {
+  readonly reference: string;
+  readonly reason: string;
+  readonly evidenceDocumentId: string;
+}
+
+export interface ClaimEvidenceDto {
+  readonly documentId: string;
+  readonly kind: EvidenceKind;
+  readonly description?: string;
+  readonly addedAt: string;
+  readonly actorId: string;
+}
+
+export interface ClaimExternalAuthorizationDto {
+  readonly reference: string;
+  readonly reason: string;
+  readonly evidenceDocumentId: string;
+}
+
+export interface ClaimTransitionDto {
+  readonly previousStatus: ClaimStatus;
+  readonly newStatus: ClaimStatus;
+  readonly at: string;
+  readonly actorId: string;
+  readonly reason?: string;
+  readonly externalAuthorization?: ClaimExternalAuthorizationDto;
+}
+
+export interface ClaimDto {
+  readonly id: string;
+  readonly grantId: string;
+  readonly counterpartyId: string;
+  readonly quantity: string;
+  readonly description: string;
+  readonly evidence: readonly ClaimEvidenceDto[];
+  readonly status: ClaimStatus;
+  readonly actorId: string;
+  readonly openedAt: string;
+  readonly closedAt?: string;
+  readonly version: number;
+  readonly history: readonly ClaimTransitionDto[];
+  readonly relatedClaimId?: string;
+  readonly externalAuthorization?: ClaimExternalAuthorizationDto;
+}
+
+export interface ClaimHistoryTransitionEntryDto extends ClaimTransitionDto {
+  readonly kind: "transition";
+}
+
+export interface ClaimHistoryEvidenceAddedEntryDto {
+  readonly kind: "evidence-added";
+  readonly documentId: string;
+  readonly evidence: ClaimEvidenceDto;
+  readonly at: string;
+  readonly actorId: string;
+}
+
+export interface ClaimHistoryEvidenceRemovedEntryDto {
+  readonly kind: "evidence-removed";
+  readonly documentId: string;
+  readonly at: string;
+  readonly actorId: string;
+  readonly reason: string;
+}
+
+export type ClaimHistoryEntryDto =
+  | ClaimHistoryTransitionEntryDto
+  | ClaimHistoryEvidenceAddedEntryDto
+  | ClaimHistoryEvidenceRemovedEntryDto;
+
+export interface ClaimHistoryDto {
+  readonly claimId: string;
+  readonly entries: readonly ClaimHistoryEntryDto[];
+}
+
+export interface ClaimCancellationGuardInput {
+  readonly nothingIrreversible: boolean;
+  readonly pendingReleased: boolean;
+}
+
+export interface OpenClaimInput {
+  readonly id?: string;
+  readonly grantId: string;
+  readonly counterpartyId: string;
+  readonly quantity: string;
+  readonly description: string;
+  readonly evidence?: readonly ClaimEvidenceInput[];
+  readonly actorId: string;
+  readonly openedAt?: string;
+  readonly externalAuthorization?: ClaimExternalAuthorizationInput | null;
+  readonly relatedClaimId?: string | null;
+  readonly idempotencyKey: string;
+}
+
+export interface ClaimTransitionCommandInput {
+  readonly claimId: string;
+  readonly expectedVersion: number;
+  readonly actorId: string;
+  readonly reason?: string | null;
+  readonly at?: string;
+  readonly externalAuthorization?: ClaimExternalAuthorizationInput | null;
+  readonly idempotencyKey: string;
+}
+
+export interface CancelClaimInput extends ClaimTransitionCommandInput {
+  readonly cancellationGuard?: ClaimCancellationGuardInput | null;
+}
+
+export interface AddClaimEvidenceInput {
+  readonly claimId: string;
+  readonly expectedVersion: number;
+  readonly documentId: string;
+  readonly kind: EvidenceKind;
+  readonly description?: string | null;
+  readonly addedAt?: string | null;
+  readonly actorId: string;
+  readonly idempotencyKey: string;
+}
+
+export interface RemoveClaimEvidenceInput {
+  readonly claimId: string;
+  readonly expectedVersion: number;
+  readonly documentId: string;
+  readonly actorId: string;
+  readonly reason: string;
+  readonly removedAt?: string;
+  readonly idempotencyKey: string;
+}
+
+export interface ListClaimsFilter {
+  readonly grantId?: string;
+  readonly status?: ClaimStatus;
+  readonly counterpartyId?: string;
+  readonly openedAtFrom?: string;
+  readonly openedAtTo?: string;
+  readonly relatedClaimId?: string;
+  readonly limit?: number;
+  readonly offset?: number;
+}

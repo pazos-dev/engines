@@ -11,6 +11,7 @@ export {
 } from "./grant-events.js";
 export type { GrantCommandsOptions } from "./commands.js";
 export { GrantQueries } from "./queries.js";
+export { grantCoverageToDto, resolveCoverageState } from "./mappers.js";
 export type {
   ActivateGrantInput,
   AddGrantEvidenceInput,

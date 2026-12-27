@@ -275,10 +275,20 @@ Deuda técnica registrada para T10.15: `getApplicablePolicies` aún resuelve pol
 keyset ni read models optimizados (los listados con vigencia cargan hechos de ciclo de vida por
 grant); se reemplazarán por consultas SQL con JOIN/proyección DTO y paginación keyset.
 
-**No hay todavía** reclamos, resoluciones,
-ejecuciones ni transferencias de cobertura; esos contratos se implementan y documentan en las
-tasks siguientes (T10.10–T10.16). El contrato de factura/activación es una entrada del host:
-Billing no emite esos hechos en esta fase.
+T10.10 incorpora el reclamo de garantía (`WarrantyClaim`) con siete estados, transiciones
+explícitas, terminales sin reapertura, `closedAt` solo en terminales, versión optimista,
+concurrencia condicional, evidencia auditada con historial y autorización externa opaca para
+apertura tardía fuera de vigencia (sin falsificar fechas ni permitir garantías anuladas), exige que
+la contraparte coincida con la garantía salvo autorización, valida cobertura histórica facturada
+dentro de la vigencia efectiva para reclamos tardíos autorizados y usa fingerprints idempotentes
+sobre evidencia cruda para que los valores por reloj no rompan el replay. Sus comandos idempotentes
+y consultas filtradas (historial en un único snapshot `readHistory`) tienen paridad
+memoria/PostgreSQL real, migración `0010` con RLS/constraints/triggers y deuda de cursor/read models
+para T10.15.
+
+**No hay todavía** resoluciones, ejecuciones ni transferencias de cobertura; esos contratos se
+implementan y documentan en las tasks siguientes (T10.11–T10.16). El contrato de factura/activación
+es una entrada del host: Billing no emite esos hechos en esta fase.
 
 Los tests del core fijan la superficie de runtime y el comportamiento de los fundamentos, las
 políticas, asignaciones, snapshots, garantías, evidencia, ciclo de vida, cobertura derivada,

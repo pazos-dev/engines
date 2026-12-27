@@ -17,6 +17,7 @@ import type {
 } from "../../domain/index.js";
 import type { GrantOrigin } from "../../domain/index.js";
 import type { IdempotencyStore, OutboxStore, UnitOfWork } from "../shared/index.js";
+import type { ClaimRepository } from "../claims/index.js";
 import type { WarrantyPolicySnapshotRepository } from "../policies/index.js";
 
 export type GrantInsertResult =
@@ -100,6 +101,7 @@ export interface GrantDateCorrectionGuard {
 export interface WarrantyGrantStore extends UnitOfWork {
   readonly scope: CompanyScope;
   readonly grants: WarrantyGrantRepository;
+  readonly claims: ClaimRepository;
   readonly lifecycle: GrantLifecycleRepository;
   readonly snapshots: WarrantyPolicySnapshotRepository;
   readonly idempotency: IdempotencyStore;
