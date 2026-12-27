@@ -20,6 +20,7 @@ const BUSINESS_TABLES = [
   "claim_resolutions",
   "claim_resolution_revisions",
   "claim_resolution_lines",
+  "claim_executions",
   "grant_coverage_reservations",
   "grant_activations",
   "grant_date_corrections",
@@ -38,7 +39,20 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
 
     assert.deepEqual(
       (await runWarrantyMigrations(admin, { appliedBy: "migration-test" })).applied,
-      ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009", "0010", "0011"],
+      [
+        "0001",
+        "0002",
+        "0003",
+        "0004",
+        "0005",
+        "0006",
+        "0007",
+        "0008",
+        "0009",
+        "0010",
+        "0011",
+        "0012",
+      ],
     );
     assert.deepEqual(
       (await runWarrantyMigrations(admin, { appliedBy: "migration-test" })).applied,
@@ -48,7 +62,7 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
     const ledger = await admin.query(
       "select version, name, checksum, applied_by from warranty.schema_migrations order by version",
     );
-    assert.equal(ledger.rows.length, 11);
+    assert.equal(ledger.rows.length, 12);
     assert.equal(ledger.rows[0].version, "0001");
     assert.equal(ledger.rows[0].name, "init");
     assert.match(ledger.rows[0].checksum, /^[0-9a-f]{64}$/);
@@ -93,6 +107,10 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
     assert.equal(ledger.rows[10].name, "claim_resolutions");
     assert.match(ledger.rows[10].checksum, /^[0-9a-f]{64}$/);
     assert.equal(ledger.rows[10].applied_by, "migration-test");
+    assert.equal(ledger.rows[11].version, "0012");
+    assert.equal(ledger.rows[11].name, "claim_executions");
+    assert.match(ledger.rows[11].checksum, /^[0-9a-f]{64}$/);
+    assert.equal(ledger.rows[11].applied_by, "migration-test");
 
     const tables = await admin.query(
       `select table_name from information_schema.tables
@@ -388,6 +406,25 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
       byName.get("grant_coverage_reservations_status_check")?.definition ?? "",
       /status/,
     );
+    assert.match(byName.get("claim_executions_pkey")?.definition ?? "", /\(company_id, id\)/);
+    assert.match(
+      byName.get("claim_executions_reference_key")?.definition ?? "",
+      /UNIQUE \(company_id, reference_source, reference_resource_type, reference_resource_id\)/,
+    );
+    assert.match(
+      byName.get("claim_executions_grant_fk")?.definition ?? "",
+      /FOREIGN KEY \(company_id, grant_id\) REFERENCES warranty\.grants\(company_id, id\)/,
+    );
+    assert.match(
+      byName.get("claim_executions_claim_fk")?.definition ?? "",
+      /FOREIGN KEY \(company_id, claim_id, grant_id\) REFERENCES warranty\.claims\(company_id, id, grant_id\)/,
+    );
+    assert.match(
+      byName.get("claim_executions_line_fk")?.definition ?? "",
+      /FOREIGN KEY \(company_id, claim_id, revision, line_id\) REFERENCES warranty\.claim_resolution_lines\(company_id, claim_id, revision, line_id\)/,
+    );
+    assert.match(byName.get("claim_executions_quantity_check")?.definition ?? "", /quantity ~/);
+    assert.match(byName.get("claim_executions_effect_kind_check")?.definition ?? "", /effect/);
 
     const sourceIndex = await admin.query(
       `select indexdef from pg_indexes
@@ -414,6 +451,7 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
           'warranty.claim_resolution_revisions'::regclass,
           'warranty.claim_resolution_lines'::regclass,
           'warranty.claim_resolutions'::regclass,
+          'warranty.claim_executions'::regclass,
           'warranty.grant_coverage_reservations'::regclass
         )
           and not tgisinternal
@@ -423,6 +461,7 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
       triggers.rows.map((row) => row.tgname),
       [
         "claim_evidence_history",
+        "claim_executions_immutable",
         "claim_resolution_lines_immutable",
         "claim_resolution_lines_limit",
         "claim_resolution_revisions_immutable",
@@ -495,13 +534,19 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
             'claims_counterparty_opened_idx',
             'grant_coverage_reservations_grant_status_idx',
             'grant_coverage_reservations_claim_revision_idx',
-            'grant_coverage_reservations_active_line_key'
+            'grant_coverage_reservations_active_line_key',
+            'claim_executions_claim_recorded_idx',
+            'claim_executions_claim_line_idx',
+            'claim_executions_grant_effect_idx'
           )
         order by indexname`,
     );
     assert.deepEqual(
       claimIndexes.rows.map((row) => row.indexname),
       [
+        "claim_executions_claim_line_idx",
+        "claim_executions_claim_recorded_idx",
+        "claim_executions_grant_effect_idx",
         "claims_counterparty_opened_idx",
         "claims_grant_opened_idx",
         "claims_status_opened_idx",
@@ -533,6 +578,7 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
         ["0009", "warranty_outbox", true],
         ["0010", "warranty_claims", true],
         ["0011", "claim_resolutions", true],
+        ["0012", "claim_executions", true],
       ],
     );
   } finally {
@@ -575,6 +621,31 @@ test("migrations: down reverts the schema objects safely and up recreates them",
     } finally {
       seed.release();
     }
+    assert.equal(await rollbackLastWarrantyMigration(admin), "0012");
+    const droppedExecutions = await admin.query(
+      "select to_regclass('warranty.claim_executions') as name",
+    );
+    assert.equal(droppedExecutions.rows[0].name, null, "claim_executions dropped by 0012 down");
+    const droppedExecutionFunction = await admin.query(
+      "select to_regprocedure('warranty.reject_claim_execution_mutation()') as name",
+    );
+    assert.equal(droppedExecutionFunction.rows[0].name, null, "execution function dropped");
+    const keptClaimAfterExecutions = await admin.query(
+      "select to_regclass('warranty.claims') as name",
+    );
+    assert.equal(
+      keptClaimAfterExecutions.rows[0].name,
+      "warranty.claims",
+      "claims kept by 0012 down",
+    );
+    const keptReservationsAfterExecutions = await admin.query(
+      "select to_regclass('warranty.grant_coverage_reservations') as name",
+    );
+    assert.equal(
+      keptReservationsAfterExecutions.rows[0].name,
+      "warranty.grant_coverage_reservations",
+      "reservations kept by 0012 down",
+    );
     assert.equal(await rollbackLastWarrantyMigration(admin), "0011");
     for (const table of [
       "claim_resolutions",
@@ -697,6 +768,7 @@ test("migrations: down reverts the schema objects safely and up recreates them",
       "0009",
       "0010",
       "0011",
+      "0012",
     ]);
     const recreated = await admin.query("select to_regclass('warranty.policies') as name");
     assert.equal(recreated.rows[0].name, "warranty.policies");
@@ -722,6 +794,7 @@ test("migrations: down reverts the schema objects safely and up recreates them",
       "claim_resolutions",
       "claim_resolution_revisions",
       "claim_resolution_lines",
+      "claim_executions",
       "grant_coverage_reservations",
     ]) {
       const recreatedTable = await admin.query(`select to_regclass('warranty.${table}') as name`);
@@ -757,13 +830,27 @@ test("migrations: two concurrent runners apply each migration once", async () =>
       "0009",
       "0010",
       "0011",
+      "0012",
     ]);
     const ledger = await admin.query(
       "select version from warranty.schema_migrations order by version",
     );
     assert.deepEqual(
       ledger.rows.map((row) => row.version),
-      ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009", "0010", "0011"],
+      [
+        "0001",
+        "0002",
+        "0003",
+        "0004",
+        "0005",
+        "0006",
+        "0007",
+        "0008",
+        "0009",
+        "0010",
+        "0011",
+        "0012",
+      ],
     );
   } finally {
     await admin.end();
