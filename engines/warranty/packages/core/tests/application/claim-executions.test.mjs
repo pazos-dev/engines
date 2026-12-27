@@ -6,6 +6,7 @@ import {
   ClaimId,
   ClaimQueries,
   CompanyScope,
+  ExecutionError,
   GrantCommands,
   GrantId,
   GrantQueries,
@@ -156,8 +157,8 @@ function executionInput(claimId, lineId, quantity, overrides = {}) {
     quantity,
     occurredAt: "2026-03-13T10:00:00.000Z",
     reference: {
-      source: "work-order",
-      resourceType: "workOrder",
+      source: "workorder",
+      resourceType: "work-order",
       resourceId: `wo-${claimId}-${lineId}-${quantity}`,
     },
     actorId: "actor-exec",
@@ -353,8 +354,8 @@ test("partial executions progress approved to inExecution and resolve only when 
     effect: "preserve",
     quantity: "1",
     reference: {
-      source: "work-order",
-      resourceType: "workOrder",
+      source: "workorder",
+      resourceType: "work-order",
       resourceId: "wo-claim-progress-1-1",
     },
     occurredAt: "2026-03-13T10:00:00.000Z",
@@ -369,6 +370,11 @@ test("partial executions progress approved to inExecution and resolve only when 
       occurredAt: "2026-03-13T11:00:00.000Z",
       recordedAt: "2026-03-13T11:05:00.000Z",
       executionDate: "2026-03-13T11:00:00.000Z",
+      reference: {
+        source: "host",
+        resourceType: "evidence",
+        resourceId: "evidence-claim-progress-3",
+      },
     }),
   );
   assert.equal(second.status, "resolved");
@@ -396,7 +402,7 @@ test("partial executions progress approved to inExecution and resolve only when 
       executionInput(claim.id, "1", "1", {
         expectedVersion: 6,
         idempotencyKey: "exec-after-resolve",
-        reference: { source: "work-order", resourceType: "workOrder", resourceId: "wo-after" },
+        reference: { source: "workorder", resourceType: "work-order", resourceId: "wo-after" },
       }),
     ),
   );
@@ -453,6 +459,11 @@ test("terminate and preserve effects update reserved, terminated, available and 
       occurredAt: "2026-03-13T10:00:00.000Z",
       recordedAt: "2026-03-13T10:05:00.000Z",
       idempotencyKey: "refund-partial",
+      reference: {
+        source: "billing",
+        resourceType: "refund-confirmation",
+        resourceId: "refund-partial-1",
+      },
     }),
   );
   assert.equal(partial.status, "inExecution");
@@ -485,7 +496,11 @@ test("terminate and preserve effects update reserved, terminated, available and 
       occurredAt: "2026-03-13T11:00:00.000Z",
       recordedAt: "2026-03-13T11:05:00.000Z",
       idempotencyKey: "refund-rest",
-      reference: { source: "billing", resourceType: "refund", resourceId: "refund-1" },
+      reference: {
+        source: "billing",
+        resourceType: "refund-confirmation",
+        resourceId: "refund-1",
+      },
     }),
   );
   assert.equal(final.status, "resolved");
@@ -530,7 +545,11 @@ test("terminate and preserve effects update reserved, terminated, available and 
       occurredAt: "2026-03-13T12:00:00.000Z",
       recordedAt: "2026-03-13T12:05:00.000Z",
       idempotencyKey: "refund-all",
-      reference: { source: "billing", resourceType: "refund", resourceId: "refund-all" },
+      reference: {
+        source: "billing",
+        resourceType: "refund-confirmation",
+        resourceId: "refund-all",
+      },
     }),
   );
   assert.equal(resolved.status, "resolved");
@@ -579,7 +598,11 @@ test("terminate and preserve effects update reserved, terminated, available and 
       occurredAt: "2026-03-13T13:00:00.000Z",
       recordedAt: "2026-03-13T13:05:00.000Z",
       idempotencyKey: "refund-preserve-full",
-      reference: { source: "billing", resourceType: "refund", resourceId: "refund-preserve" },
+      reference: {
+        source: "billing",
+        resourceType: "refund-confirmation",
+        resourceId: "refund-preserve",
+      },
     }),
   );
   const preserveBalance = await balance(ctx, preserveGrant.id, "2026-03-13T13:10:00.000Z");
@@ -650,8 +673,8 @@ test("execution idempotency replay, payload conflict, business reference conflic
           expectedVersion: 4,
           idempotencyKey: rollbackKey,
           reference: {
-            source: "work-order",
-            resourceType: "workOrder",
+            source: "workorder",
+            resourceType: "work-order",
             resourceId: "wo-rollback",
           },
           recordedAt: "2026-03-13T10:07:00.000Z",
@@ -668,8 +691,8 @@ test("execution idempotency replay, payload conflict, business reference conflic
       expectedVersion: 4,
       idempotencyKey: rollbackKey,
       reference: {
-        source: "work-order",
-        resourceType: "workOrder",
+        source: "workorder",
+        resourceType: "work-order",
         resourceId: "wo-rollback",
       },
       recordedAt: "2026-03-13T10:07:00.000Z",
@@ -793,7 +816,7 @@ test("revision after partial execution preserves executions and reserves only pe
       occurredAt: "2026-03-16T10:00:00.000Z",
       recordedAt: "2026-03-16T10:05:00.000Z",
       idempotencyKey: "partial-after-revise",
-      reference: { source: "work-order", resourceType: "workOrder", resourceId: "wo-final" },
+      reference: { source: "workorder", resourceType: "work-order", resourceId: "wo-final" },
     }),
   );
   assert.equal(finalExecution.status, "resolved");
@@ -819,6 +842,11 @@ test("cancelClaim blocks inExecution irreversible executions and releases preser
       expectedVersion: 4,
       idempotencyKey: "exec-cancel-terminate",
       recordedAt: "2026-03-13T10:05:00.000Z",
+      reference: {
+        source: "billing",
+        resourceType: "refund-confirmation",
+        resourceId: "refund-cancel-terminate",
+      },
     }),
   );
   const blockedCancel = await rejection(
@@ -906,7 +934,11 @@ test("cancelGrant blocks irreversible executions and succeeds after full preserv
       expectedVersion: 4,
       idempotencyKey: "exec-cancel-grant-terminated",
       recordedAt: "2026-03-13T10:05:00.000Z",
-      reference: { source: "billing", resourceType: "refund", resourceId: "refund-term" },
+      reference: {
+        source: "billing",
+        resourceType: "refund-confirmation",
+        resourceId: "refund-term",
+      },
     }),
   );
   const blocked = await rejection(
@@ -937,7 +969,11 @@ test("cancelGrant blocks irreversible executions and succeeds after full preserv
       expectedVersion: 4,
       idempotencyKey: "exec-cancel-grant-preserve",
       recordedAt: "2026-03-13T10:05:00.000Z",
-      reference: { source: "work-order", resourceType: "workOrder", resourceId: "wo-preserve" },
+      reference: {
+        source: "workorder",
+        resourceType: "work-order",
+        resourceId: "wo-preserve",
+      },
     }),
   );
   const cancelled = await ctx.grants.cancelGrant({
@@ -962,7 +998,11 @@ test("coverage balances count only executions known and effective at the query i
       occurredAt: "2026-03-15T10:00:00.000Z",
       recordedAt: "2026-03-14T10:05:00.000Z",
       idempotencyKey: "exec-effective-window",
-      reference: { source: "billing", resourceType: "refund", resourceId: "refund-window" },
+      reference: {
+        source: "billing",
+        resourceType: "refund-confirmation",
+        resourceId: "refund-window",
+      },
     }),
   );
   assert.equal(execution.status, "inExecution");
@@ -1040,7 +1080,11 @@ test("coverage balance combines partial invoice slices, reservations and termina
       occurredAt: "2026-03-13T10:00:00.000Z",
       recordedAt: "2026-03-13T10:05:00.000Z",
       idempotencyKey: "slice-exec-partial",
-      reference: { source: "billing", resourceType: "refund", resourceId: "slice-refund-1" },
+      reference: {
+        source: "billing",
+        resourceType: "refund-confirmation",
+        resourceId: "slice-refund-1",
+      },
     }),
   );
   const partial = await balance(ctx, grant.id, "2026-03-13T10:05:00.000Z");
@@ -1058,7 +1102,11 @@ test("coverage balance combines partial invoice slices, reservations and termina
       occurredAt: "2026-03-13T11:00:00.000Z",
       recordedAt: "2026-03-13T11:05:00.000Z",
       idempotencyKey: "slice-exec-rest",
-      reference: { source: "billing", resourceType: "refund", resourceId: "slice-refund-2" },
+      reference: {
+        source: "billing",
+        resourceType: "refund-confirmation",
+        resourceId: "slice-refund-2",
+      },
     }),
   );
   const fullyTerminated = await ctx.grantQueries.getCoverage({
@@ -1089,7 +1137,11 @@ test("getClaimExecutions orders by recordedAt and id and returns an empty list f
       recordedAt: "2026-03-13T10:05:00.000Z",
       occurredAt: "2026-03-13T10:00:00.000Z",
       idempotencyKey: "order-b",
-      reference: { source: "work-order", resourceType: "workOrder", resourceId: "wo-b" },
+      reference: {
+        source: "workorder",
+        resourceType: "work-order",
+        resourceId: "wo-b",
+      },
     }),
   );
   await ctx.claims.confirmExecution(
@@ -1099,7 +1151,11 @@ test("getClaimExecutions orders by recordedAt and id and returns an empty list f
       recordedAt: "2026-03-13T10:05:00.000Z",
       occurredAt: "2026-03-13T10:01:00.000Z",
       idempotencyKey: "order-a",
-      reference: { source: "work-order", resourceType: "workOrder", resourceId: "wo-a" },
+      reference: {
+        source: "workorder",
+        resourceType: "work-order",
+        resourceId: "wo-a",
+      },
     }),
   );
   const executions = await ctx.claimQueries.getClaimExecutions(claim.id);
@@ -1157,8 +1213,8 @@ test("preserve execution with future occurredAt keeps reservation active until s
       recordedAt: "2026-03-13T10:05:00.000Z",
       idempotencyKey: "exec-future-preserve",
       reference: {
-        source: "work-order",
-        resourceType: "workOrder",
+        source: "workorder",
+        resourceType: "work-order",
         resourceId: "wo-future-preserve",
       },
     }),
@@ -1250,7 +1306,7 @@ test("terminate execution with future occurredAt keeps reservation until termina
       idempotencyKey: "exec-future-terminate",
       reference: {
         source: "billing",
-        resourceType: "refund",
+        resourceType: "refund-confirmation",
         resourceId: "refund-future-terminate",
       },
     }),
@@ -1336,7 +1392,7 @@ test("reviseResolution closes inExecution claims whose effective lines are all e
       idempotencyKey: "exec-revise-complete-line1",
       reference: {
         source: "billing",
-        resourceType: "refund",
+        resourceType: "refund-confirmation",
         resourceId: "refund-revise-complete",
       },
     }),
@@ -1406,8 +1462,8 @@ test("reviseResolution closes inExecution claims whose effective lines are all e
         recordedAt: "2026-03-14T11:05:00.000Z",
         idempotencyKey: "exec-revise-complete-after",
         reference: {
-          source: "work-order",
-          resourceType: "workOrder",
+          source: "workorder",
+          resourceType: "work-order",
           resourceId: "wo-revise-complete-after",
         },
       }),
@@ -1445,7 +1501,7 @@ test("reviseResolution keeps inExecution claims open when a reduced pending line
       idempotencyKey: "exec-revise-pending-line1",
       reference: {
         source: "billing",
-        resourceType: "refund",
+        resourceType: "refund-confirmation",
         resourceId: "refund-revise-pending",
       },
     }),
@@ -1502,8 +1558,8 @@ test("reviseResolution keeps inExecution claims open when a reduced pending line
       recordedAt: "2026-03-16T10:05:00.000Z",
       idempotencyKey: "exec-revise-pending-line2",
       reference: {
-        source: "work-order",
-        resourceType: "workOrder",
+        source: "workorder",
+        resourceType: "work-order",
         resourceId: "wo-revise-pending-line2",
       },
     }),
@@ -1514,4 +1570,744 @@ test("reviseResolution keeps inExecution claims open when a reduced pending line
   assert.equal(finalBalance.terminated, "2");
   assert.equal(finalBalance.reserved, "0");
   assert.equal(finalBalance.available, "3");
+});
+
+test("capacity cannot re-consume coverage terminated after a claim was opened", async () => {
+  const ctx = setup();
+  const grant = await createActiveGrant(ctx, {
+    id: "grant-cap-terminated",
+    policyId: "policy-cap-terminated",
+  });
+  const claimA = await openReviewed(ctx, grant.id, "3", {
+    id: "claim-cap-a",
+    idempotencyKey: "open-cap-a",
+  });
+  await revise(ctx, claimA.id, 2, [line("refund", "3", { effect: "terminate" })], {
+    idempotencyKey: "res-cap-a",
+  });
+  const claimB = await openReviewed(ctx, grant.id, "3", {
+    id: "claim-cap-b",
+    idempotencyKey: "open-cap-b",
+  });
+  await revise(ctx, claimB.id, 2, [line("repair", "3")], { idempotencyKey: "res-cap-b" });
+  await approve(ctx, claimA.id, 3, { idempotencyKey: "approve-cap-a" });
+  const blockedBefore = await rejection(
+    approve(ctx, claimB.id, 3, {
+      at: "2026-03-12T11:00:00.000Z",
+      idempotencyKey: "approve-cap-b-before",
+    }),
+  );
+  assert.equal(blockedBefore.name, "ClaimInsufficientCoverageError");
+  assert.match(blockedBefore.message, /available coverage 2/);
+  await ctx.claims.confirmExecution(
+    executionInput(claimA.id, "1", "3", {
+      expectedVersion: 4,
+      idempotencyKey: "exec-cap-a",
+      reference: {
+        source: "billing",
+        resourceType: "refund-confirmation",
+        resourceId: "refund-cap-a",
+      },
+    }),
+  );
+  const blockedAfter = await rejection(
+    approve(ctx, claimB.id, 3, {
+      at: "2026-03-14T10:00:00.000Z",
+      idempotencyKey: "approve-cap-b-after",
+    }),
+  );
+  assert.equal(blockedAfter.name, "ClaimInsufficientCoverageError");
+  assert.match(blockedAfter.message, /available coverage 2/);
+  assert.equal((await ctx.claimQueries.getClaim(claimB.id)).status, "inReview");
+  const openAfter = await rejection(
+    ctx.claims.openClaim({
+      id: "claim-cap-after",
+      grantId: grant.id,
+      counterpartyId: "counterparty-1",
+      quantity: "3",
+      description: "Falla tardia",
+      actorId: "actor-open",
+      openedAt: "2026-03-14T10:01:00.000Z",
+      idempotencyKey: "open-cap-after",
+    }),
+  );
+  assert.equal(openAfter.name, "ClaimInsufficientCoverageError");
+  assert.match(openAfter.message, /available coverage 2/);
+  const settled = await balance(ctx, grant.id, "2026-03-14T10:05:00.000Z");
+  assert.equal(settled.terminated, "3");
+  assert.equal(settled.reserved, "0");
+  assert.equal(settled.available, "2");
+});
+
+test("partial terminate plus pending reservation counts committed coverage and preserve frees it", async () => {
+  const ctx = setup();
+  const grant = await createActiveGrant(ctx, {
+    id: "grant-cap-partial",
+    policyId: "policy-cap-partial",
+  });
+  const termClaim = await openReviewed(ctx, grant.id, "3", {
+    id: "claim-term-partial",
+    idempotencyKey: "open-term-partial",
+  });
+  await revise(ctx, termClaim.id, 2, [line("refund", "3", { effect: "terminate" })], {
+    idempotencyKey: "res-term-partial",
+  });
+  const overClaim = await openReviewed(ctx, grant.id, "3", {
+    id: "claim-term-over",
+    idempotencyKey: "open-term-over",
+  });
+  await revise(ctx, overClaim.id, 2, [line("repair", "3")], { idempotencyKey: "res-term-over" });
+  const fitClaim = await openReviewed(ctx, grant.id, "2", {
+    id: "claim-term-fit",
+    idempotencyKey: "open-term-fit",
+  });
+  await revise(ctx, fitClaim.id, 2, [line("repair", "2")], { idempotencyKey: "res-term-fit" });
+  await approve(ctx, termClaim.id, 3, { idempotencyKey: "approve-term-partial" });
+  await ctx.claims.confirmExecution(
+    executionInput(termClaim.id, "1", "1", {
+      expectedVersion: 4,
+      occurredAt: "2026-03-13T10:00:00.000Z",
+      recordedAt: "2026-03-13T10:05:00.000Z",
+      idempotencyKey: "exec-term-partial",
+      reference: {
+        source: "billing",
+        resourceType: "refund-confirmation",
+        resourceId: "refund-term-partial",
+      },
+    }),
+  );
+  const over = await rejection(
+    approve(ctx, overClaim.id, 3, {
+      at: "2026-03-14T10:00:00.000Z",
+      idempotencyKey: "approve-term-over",
+    }),
+  );
+  assert.equal(over.name, "ClaimInsufficientCoverageError");
+  assert.match(over.message, /available coverage 2/);
+  await approve(ctx, fitClaim.id, 3, {
+    at: "2026-03-14T11:00:00.000Z",
+    idempotencyKey: "approve-term-fit",
+  });
+  const partialBalance = await balance(ctx, grant.id, "2026-03-14T11:05:00.000Z");
+  assert.deepEqual(partialBalance, {
+    granted: "5",
+    pending: "0",
+    reserved: "4",
+    transferred: "0",
+    terminated: "1",
+    available: "0",
+  });
+
+  const preserveGrant = await createActiveGrant(ctx, {
+    id: "grant-cap-preserve",
+    policyId: "policy-cap-preserve",
+  });
+  const preserveClaim = await openReviewed(ctx, preserveGrant.id, "3", {
+    id: "claim-preserve-a",
+    idempotencyKey: "open-preserve-a",
+  });
+  await revise(ctx, preserveClaim.id, 2, [line("repair", "3")], {
+    idempotencyKey: "res-preserve-a",
+  });
+  const second = await openReviewed(ctx, preserveGrant.id, "3", {
+    id: "claim-preserve-b",
+    idempotencyKey: "open-preserve-b",
+  });
+  await revise(ctx, second.id, 2, [line("repair", "3")], { idempotencyKey: "res-preserve-b" });
+  await approve(ctx, preserveClaim.id, 3, { idempotencyKey: "approve-preserve-a" });
+  const blocked = await rejection(
+    approve(ctx, second.id, 3, {
+      at: "2026-03-12T11:00:00.000Z",
+      idempotencyKey: "approve-preserve-b-over",
+    }),
+  );
+  assert.equal(blocked.name, "ClaimInsufficientCoverageError");
+  await ctx.claims.confirmExecution(
+    executionInput(preserveClaim.id, "1", "1", {
+      expectedVersion: 4,
+      occurredAt: "2026-03-13T10:00:00.000Z",
+      recordedAt: "2026-03-13T10:05:00.000Z",
+      idempotencyKey: "exec-preserve-a-1",
+      reference: {
+        source: "workorder",
+        resourceType: "work-order",
+        resourceId: "wo-preserve-a-1",
+      },
+    }),
+  );
+  const approvedSecond = await approve(ctx, second.id, 3, {
+    at: "2026-03-13T11:00:00.000Z",
+    idempotencyKey: "approve-preserve-b-ok",
+  });
+  assert.equal(approvedSecond.status, "approved");
+  const afterPartial = await balance(ctx, preserveGrant.id, "2026-03-13T11:05:00.000Z");
+  assert.equal(afterPartial.reserved, "5");
+  assert.equal(afterPartial.available, "0");
+  await ctx.claims.confirmExecution(
+    executionInput(preserveClaim.id, "1", "2", {
+      expectedVersion: 5,
+      occurredAt: "2026-03-13T12:00:00.000Z",
+      recordedAt: "2026-03-13T12:05:00.000Z",
+      idempotencyKey: "exec-preserve-a-2",
+      reference: {
+        source: "workorder",
+        resourceType: "work-order",
+        resourceId: "wo-preserve-a-2",
+      },
+    }),
+  );
+  const afterFull = await balance(ctx, preserveGrant.id, "2026-03-13T12:05:00.000Z");
+  assert.equal(afterFull.reserved, "3");
+  assert.equal(afterFull.terminated, "0");
+  assert.equal(afterFull.available, "2");
+});
+
+test("late authorized expired claim subtracts global terminations at approval", async () => {
+  const ctx = setup();
+  const grant = await createActiveGrant(ctx, {
+    id: "grant-late-term",
+    policyId: "policy-late-term",
+    startsAt: "2026-03-01T00:00:00.000Z",
+  });
+  const first = await openReviewed(ctx, grant.id, "2", {
+    id: "claim-late-term-first",
+    idempotencyKey: "open-late-term-first",
+  });
+  await revise(ctx, first.id, 2, [line("refund", "2", { effect: "terminate" })], {
+    idempotencyKey: "res-late-term-first",
+  });
+  await approve(ctx, first.id, 3, { idempotencyKey: "approve-late-term-first" });
+  await ctx.claims.confirmExecution(
+    executionInput(first.id, "1", "2", {
+      expectedVersion: 4,
+      occurredAt: "2026-03-13T10:00:00.000Z",
+      recordedAt: "2026-03-13T10:05:00.000Z",
+      idempotencyKey: "exec-late-term-first",
+      reference: {
+        source: "billing",
+        resourceType: "refund-confirmation",
+        resourceId: "refund-late-term-first",
+      },
+    }),
+  );
+  const late = await ctx.claims.openClaim({
+    id: "claim-late-term-second",
+    grantId: grant.id,
+    counterpartyId: "counterparty-1",
+    quantity: "3",
+    description: "Tardia autorizada",
+    actorId: "actor-open",
+    openedAt: "2026-04-10T10:00:00.000Z",
+    evidence: [
+      {
+        documentId: "doc-late-term",
+        kind: "purchase-proof",
+        addedAt: "2026-04-10T09:00:00.000Z",
+        actorId: "actor-open",
+      },
+    ],
+    externalAuthorization: {
+      reference: "auth-late-term",
+      reason: "Apertura tardia",
+      evidenceDocumentId: "doc-late-term",
+    },
+    idempotencyKey: "open-late-term-second",
+  });
+  await ctx.claims.startClaimReview({
+    claimId: late.id,
+    expectedVersion: 1,
+    actorId: "actor-review",
+    at: "2026-04-10T11:00:00.000Z",
+    idempotencyKey: "review-late-term-second",
+  });
+  await revise(ctx, late.id, 2, [line("refund", "3", { effect: "terminate" })], {
+    recordedAt: "2026-04-11T10:00:00.000Z",
+    idempotencyKey: "res-late-term-second",
+  });
+  const extra = await openReviewed(ctx, grant.id, "1", {
+    id: "claim-late-term-extra",
+    idempotencyKey: "open-late-term-extra",
+  });
+  await revise(ctx, extra.id, 2, [line("refund", "1", { effect: "terminate" })], {
+    idempotencyKey: "res-late-term-extra",
+  });
+  await approve(ctx, extra.id, 3, {
+    at: "2026-04-10T12:00:00.000Z",
+    idempotencyKey: "approve-late-term-extra",
+  });
+  await ctx.claims.confirmExecution(
+    executionInput(extra.id, "1", "1", {
+      expectedVersion: 4,
+      occurredAt: "2026-04-11T09:00:00.000Z",
+      recordedAt: "2026-04-11T09:05:00.000Z",
+      idempotencyKey: "exec-late-term-extra",
+      reference: {
+        source: "billing",
+        resourceType: "refund-confirmation",
+        resourceId: "refund-late-term-extra",
+      },
+    }),
+  );
+  const rejected = await rejection(
+    approve(ctx, late.id, 3, {
+      at: "2026-04-12T10:00:00.000Z",
+      idempotencyKey: "approve-late-term-second",
+    }),
+  );
+  assert.equal(rejected.name, "ClaimInsufficientCoverageError");
+  assert.equal(
+    rejected.message,
+    `claim quantity 3 exceeds available coverage 2 for grant ${grant.id}`,
+  );
+});
+
+test("revision capacity excludes own reservations and includes own terminated executions", async () => {
+  const ctx = setup();
+  const grant = await createActiveGrant(ctx, {
+    id: "grant-rev-capacity",
+    policyId: "policy-rev-capacity",
+  });
+  const claim = await openReviewed(ctx, grant.id, "5", {
+    id: "claim-rev-capacity",
+    idempotencyKey: "open-rev-capacity",
+  });
+  await revise(
+    ctx,
+    claim.id,
+    2,
+    [
+      line("refund", "3", { lineId: "1", effect: "terminate" }),
+      line("reject", "2", { lineId: "2", description: "Pendiente" }),
+    ],
+    { idempotencyKey: "res-rev-capacity-v1" },
+  );
+  await approve(ctx, claim.id, 3, { idempotencyKey: "approve-rev-capacity" });
+  await ctx.claims.confirmExecution(
+    executionInput(claim.id, "1", "1", {
+      expectedVersion: 4,
+      occurredAt: "2026-03-13T10:00:00.000Z",
+      recordedAt: "2026-03-13T10:05:00.000Z",
+      idempotencyKey: "exec-rev-capacity",
+      reference: {
+        source: "billing",
+        resourceType: "refund-confirmation",
+        resourceId: "refund-rev-capacity",
+      },
+    }),
+  );
+  const other = await openReviewed(ctx, grant.id, "1", {
+    id: "claim-rev-capacity-other",
+    idempotencyKey: "open-rev-capacity-other",
+  });
+  await revise(ctx, other.id, 2, [line("repair", "1")], {
+    idempotencyKey: "res-rev-capacity-other",
+  });
+  await approve(ctx, other.id, 3, {
+    at: "2026-03-14T10:00:00.000Z",
+    idempotencyKey: "approve-rev-capacity-other",
+  });
+  const revised = await revise(
+    ctx,
+    claim.id,
+    5,
+    [
+      line("refund", "3", { lineId: "1", effect: "terminate" }),
+      line("reject", "2", { lineId: "2", description: "Pendiente" }),
+    ],
+    {
+      recordedAt: "2026-03-15T10:00:00.000Z",
+      idempotencyKey: "res-rev-capacity-v2",
+    },
+  );
+  assert.equal(revised.revision, 2);
+  const balanceAfter = await balance(ctx, grant.id, "2026-03-15T10:05:00.000Z");
+  assert.equal(balanceAfter.terminated, "1");
+  assert.equal(balanceAfter.reserved, "3");
+  assert.equal(balanceAfter.available, "1");
+  const blocked = await rejection(
+    revise(
+      ctx,
+      claim.id,
+      6,
+      [
+        line("refund", "3", { lineId: "1", effect: "terminate" }),
+        line("other", "2", { lineId: "2", effect: "preserve", description: "Otro" }),
+      ],
+      {
+        recordedAt: "2026-03-16T10:00:00.000Z",
+        idempotencyKey: "res-rev-capacity-v3",
+      },
+    ),
+  );
+  assert.equal(blocked.name, "ClaimInsufficientCoverageError");
+  assert.equal(
+    blocked.message,
+    `claim quantity 4 exceeds available coverage 3 for grant ${grant.id}`,
+  );
+  const stored = await ctx.claimQueries.getClaim(claim.id);
+  assert.equal(stored.version, 6);
+  assert.equal(stored.currentResolutionRevision, 2);
+  const active = await ctx.store.claims.listActiveReservationsByClaim(ClaimId.from(claim.id));
+  assert.equal(active.length, 1);
+  assert.equal(active[0].revision, 2);
+});
+
+test("out-of-order executions keep reservations committed until max effectiveAt", async () => {
+  const ctx = setup();
+  const grant = await createActiveGrant(ctx, {
+    id: "grant-ooo-preserve",
+    policyId: "policy-ooo-preserve",
+  });
+  const claim = await openReviewed(ctx, grant.id, "3", {
+    id: "claim-ooo-preserve",
+    idempotencyKey: "open-ooo-preserve",
+  });
+  await revise(ctx, claim.id, 2, [line("repair", "3")], {
+    idempotencyKey: "res-ooo-preserve",
+  });
+  const other = await openReviewed(ctx, grant.id, "5", {
+    id: "claim-ooo-preserve-other",
+    idempotencyKey: "open-ooo-preserve-other",
+  });
+  await revise(ctx, other.id, 2, [line("repair", "5")], {
+    idempotencyKey: "res-ooo-preserve-other",
+  });
+  await approve(ctx, claim.id, 3, { idempotencyKey: "approve-ooo-preserve" });
+  await ctx.claims.confirmExecution(
+    executionInput(claim.id, "1", "1", {
+      expectedVersion: 4,
+      executionId: "exec-ooo-1",
+      occurredAt: "2026-03-20T10:00:00.000Z",
+      recordedAt: "2026-03-13T10:05:00.000Z",
+      idempotencyKey: "exec-ooo-1",
+      reference: {
+        source: "workorder",
+        resourceType: "work-order",
+        resourceId: "wo-ooo-1",
+      },
+    }),
+  );
+  const completed = await ctx.claims.confirmExecution(
+    executionInput(claim.id, "1", "2", {
+      expectedVersion: 5,
+      executionId: "exec-ooo-2",
+      occurredAt: "2026-03-15T10:00:00.000Z",
+      recordedAt: "2026-03-15T10:05:00.000Z",
+      idempotencyKey: "exec-ooo-2",
+      reference: {
+        source: "workorder",
+        resourceType: "work-order",
+        resourceId: "wo-ooo-2",
+      },
+    }),
+  );
+  assert.equal(completed.status, "resolved");
+  const reservation = (await ctx.store.claims.listReservationsByGrant(GrantId.from(grant.id))).find(
+    (item) => item.claimId.value === claim.id,
+  );
+  assert.ok(reservation);
+  assert.equal(reservation.status, "released");
+  assert.equal(reservation.releasedAt.toISOString(), "2026-03-20T10:00:00.000Z");
+  const between = await balance(ctx, grant.id, "2026-03-16T10:00:00.000Z");
+  assert.equal(between.reserved, "1");
+  assert.equal(between.available, "4");
+  const blocked = await rejection(
+    approve(ctx, other.id, 3, {
+      at: "2026-03-16T11:00:00.000Z",
+      idempotencyKey: "approve-ooo-preserve-other-over",
+    }),
+  );
+  assert.equal(blocked.name, "ClaimInsufficientCoverageError");
+  assert.equal(
+    blocked.message,
+    `claim quantity 5 exceeds available coverage 4 for grant ${grant.id}`,
+  );
+  const later = await balance(ctx, grant.id, "2026-03-20T10:00:00.000Z");
+  assert.equal(later.reserved, "0");
+  assert.equal(later.available, "5");
+  const approved = await approve(ctx, other.id, 3, {
+    at: "2026-03-20T10:01:00.000Z",
+    idempotencyKey: "approve-ooo-preserve-other-ok",
+  });
+  assert.equal(approved.status, "approved");
+
+  const terminateGrant = await createActiveGrant(ctx, {
+    id: "grant-ooo-terminate",
+    policyId: "policy-ooo-terminate",
+  });
+  const termClaim = await openReviewed(ctx, terminateGrant.id, "3", {
+    id: "claim-ooo-terminate",
+    idempotencyKey: "open-ooo-terminate",
+  });
+  await revise(ctx, termClaim.id, 2, [line("refund", "3", { effect: "terminate" })], {
+    idempotencyKey: "res-ooo-terminate",
+  });
+  await approve(ctx, termClaim.id, 3, { idempotencyKey: "approve-ooo-terminate" });
+  await ctx.claims.confirmExecution(
+    executionInput(termClaim.id, "1", "1", {
+      expectedVersion: 4,
+      executionId: "exec-ooo-term-1",
+      occurredAt: "2026-03-20T10:00:00.000Z",
+      recordedAt: "2026-03-13T10:05:00.000Z",
+      idempotencyKey: "exec-ooo-term-1",
+      reference: {
+        source: "billing",
+        resourceType: "refund-confirmation",
+        resourceId: "refund-ooo-term-1",
+      },
+    }),
+  );
+  await ctx.claims.confirmExecution(
+    executionInput(termClaim.id, "1", "2", {
+      expectedVersion: 5,
+      executionId: "exec-ooo-term-2",
+      occurredAt: "2026-03-15T10:00:00.000Z",
+      recordedAt: "2026-03-15T10:05:00.000Z",
+      idempotencyKey: "exec-ooo-term-2",
+      reference: {
+        source: "billing",
+        resourceType: "refund-confirmation",
+        resourceId: "refund-ooo-term-2",
+      },
+    }),
+  );
+  const termBetween = await balance(ctx, terminateGrant.id, "2026-03-16T10:00:00.000Z");
+  assert.equal(termBetween.terminated, "2");
+  assert.equal(termBetween.reserved, "1");
+  assert.equal(termBetween.available, "2");
+  const termLater = await balance(ctx, terminateGrant.id, "2026-03-20T10:00:00.000Z");
+  assert.equal(termLater.terminated, "3");
+  assert.equal(termLater.reserved, "0");
+  assert.equal(termLater.available, "2");
+});
+
+test("revision with future execution reserves effective pending quantity", async () => {
+  const ctx = setup();
+  const grant = await createActiveGrant(ctx, {
+    id: "grant-rev-future",
+    policyId: "policy-rev-future",
+  });
+  const claim = await openReviewed(ctx, grant.id, "3", {
+    id: "claim-rev-future",
+    idempotencyKey: "open-rev-future",
+  });
+  await revise(ctx, claim.id, 2, [line("repair", "3")], {
+    idempotencyKey: "res-rev-future-v1",
+  });
+  const other = await openReviewed(ctx, grant.id, "4", {
+    id: "claim-rev-future-other",
+    idempotencyKey: "open-rev-future-other",
+  });
+  await revise(ctx, other.id, 2, [line("repair", "4")], {
+    idempotencyKey: "res-rev-future-other",
+  });
+  await approve(ctx, claim.id, 3, { idempotencyKey: "approve-rev-future" });
+  await ctx.claims.confirmExecution(
+    executionInput(claim.id, "1", "1", {
+      expectedVersion: 4,
+      occurredAt: "2026-03-20T10:00:00.000Z",
+      recordedAt: "2026-03-13T10:05:00.000Z",
+      idempotencyKey: "exec-rev-future",
+      reference: {
+        source: "workorder",
+        resourceType: "work-order",
+        resourceId: "wo-rev-future",
+      },
+    }),
+  );
+  const revised = await revise(
+    ctx,
+    claim.id,
+    5,
+    [
+      line("repair", "2", { lineId: "1" }),
+      line("reject", "1", { lineId: "2", description: "Ajuste" }),
+    ],
+    { recordedAt: "2026-03-14T10:00:00.000Z", idempotencyKey: "res-rev-future-v2" },
+  );
+  assert.equal(revised.revision, 2);
+  const reservations = await ctx.store.claims.listReservationsByGrant(GrantId.from(grant.id));
+  assert.deepEqual(
+    reservations
+      .filter((item) => item.claimId.value === claim.id)
+      .map((item) => [item.revision, item.lineId, item.quantity.toDecimal(), item.status]),
+    [
+      [1, "1", "3", "released"],
+      [2, "1", "2", "active"],
+    ],
+  );
+  const between = await balance(ctx, grant.id, "2026-03-15T10:00:00.000Z");
+  assert.equal(between.reserved, "2");
+  assert.equal(between.available, "3");
+  const blocked = await rejection(
+    approve(ctx, other.id, 3, {
+      at: "2026-03-15T11:00:00.000Z",
+      idempotencyKey: "approve-rev-future-other-over",
+    }),
+  );
+  assert.equal(blocked.name, "ClaimInsufficientCoverageError");
+  assert.match(blocked.message, /available coverage 3/);
+  const later = await balance(ctx, grant.id, "2026-03-20T10:00:00.000Z");
+  assert.equal(later.reserved, "1");
+  assert.equal(later.available, "4");
+  const approved = await approve(ctx, other.id, 3, {
+    at: "2026-03-20T10:01:00.000Z",
+    idempotencyKey: "approve-rev-future-other-ok",
+  });
+  assert.equal(approved.status, "approved");
+});
+
+test("revision resolving claim keeps pending reservation for future effective execution", async () => {
+  const ctx = setup();
+  const grant = await createActiveGrant(ctx, {
+    id: "grant-rev-resolve-future",
+    policyId: "policy-rev-resolve-future",
+  });
+  const claim = await openReviewed(ctx, grant.id, "3", {
+    id: "claim-rev-resolve-future",
+    idempotencyKey: "open-rev-resolve-future",
+  });
+  await revise(ctx, claim.id, 2, [line("repair", "3")], {
+    idempotencyKey: "res-rev-resolve-future-v1",
+  });
+  const other = await openReviewed(ctx, grant.id, "5", {
+    id: "claim-rev-resolve-future-other",
+    idempotencyKey: "open-rev-resolve-future-other",
+  });
+  await revise(ctx, other.id, 2, [line("repair", "5")], {
+    idempotencyKey: "res-rev-resolve-future-other",
+  });
+  await approve(ctx, claim.id, 3, { idempotencyKey: "approve-rev-resolve-future" });
+  await ctx.claims.confirmExecution(
+    executionInput(claim.id, "1", "1", {
+      expectedVersion: 4,
+      occurredAt: "2026-03-20T10:00:00.000Z",
+      recordedAt: "2026-03-13T10:05:00.000Z",
+      idempotencyKey: "exec-rev-resolve-future",
+      reference: {
+        source: "workorder",
+        resourceType: "work-order",
+        resourceId: "wo-rev-resolve-future",
+      },
+    }),
+  );
+  const revised = await revise(
+    ctx,
+    claim.id,
+    5,
+    [
+      line("repair", "1", { lineId: "1" }),
+      line("reject", "2", { lineId: "2", description: "Rechazo" }),
+    ],
+    { recordedAt: "2026-03-14T10:00:00.000Z", idempotencyKey: "res-rev-resolve-future-v2" },
+  );
+  assert.equal(revised.revision, 2);
+  const stored = await ctx.claimQueries.getClaim(claim.id);
+  assert.equal(stored.status, "resolved");
+  assert.equal(stored.closedAt, "2026-03-14T10:00:00.000Z");
+  const reservations = (
+    await ctx.store.claims.listReservationsByGrant(GrantId.from(grant.id))
+  ).filter((item) => item.claimId.value === claim.id);
+  assert.deepEqual(
+    reservations.map((item) => [
+      item.revision,
+      item.lineId,
+      item.quantity.toDecimal(),
+      item.status,
+    ]),
+    [
+      [1, "1", "3", "released"],
+      [2, "1", "1", "active"],
+    ],
+  );
+  const between = await balance(ctx, grant.id, "2026-03-15T10:00:00.000Z");
+  assert.equal(between.reserved, "1");
+  assert.equal(between.available, "4");
+  const blocked = await rejection(
+    approve(ctx, other.id, 3, {
+      at: "2026-03-15T11:00:00.000Z",
+      idempotencyKey: "approve-rev-resolve-future-other-over",
+    }),
+  );
+  assert.equal(blocked.name, "ClaimInsufficientCoverageError");
+  assert.match(blocked.message, /available coverage 4/);
+  const later = await balance(ctx, grant.id, "2026-03-20T10:00:00.000Z");
+  assert.equal(later.reserved, "0");
+  assert.equal(later.available, "5");
+  const approved = await approve(ctx, other.id, 3, {
+    at: "2026-03-20T10:01:00.000Z",
+    idempotencyKey: "approve-rev-resolve-future-other-ok",
+  });
+  assert.equal(approved.status, "approved");
+});
+
+test("confirmExecution enforces reference contracts per line kind without side effects", async () => {
+  const ctx = setup();
+  const grant = await createActiveGrant(ctx, {
+    id: "grant-ref-contract",
+    policyId: "policy-ref-contract",
+  });
+  const claim = await openReviewed(ctx, grant.id, "3", {
+    id: "claim-ref-contract",
+    idempotencyKey: "open-ref-contract",
+  });
+  await revise(ctx, claim.id, 2, [
+    line("repair", "1"),
+    line("refund", "1", { effect: "terminate" }),
+    line("other", "1", { effect: "preserve", description: "Evidencia" }),
+  ]);
+  await approve(ctx, claim.id, 3, { idempotencyKey: "approve-ref-contract" });
+  const failures = [
+    await rejection(
+      ctx.claims.confirmExecution(
+        executionInput(claim.id, "1", "1", {
+          expectedVersion: 4,
+          idempotencyKey: "ref-bad-repair",
+          reference: {
+            source: "billing",
+            resourceType: "refund-confirmation",
+            resourceId: "refund-bad-repair",
+          },
+        }),
+      ),
+    ),
+    await rejection(
+      ctx.claims.confirmExecution(
+        executionInput(claim.id, "2", "1", {
+          expectedVersion: 4,
+          idempotencyKey: "ref-bad-refund",
+          reference: {
+            source: "workorder",
+            resourceType: "work-order",
+            resourceId: "wo-bad-refund",
+          },
+        }),
+      ),
+    ),
+    await rejection(
+      ctx.claims.confirmExecution(
+        executionInput(claim.id, "3", "1", {
+          expectedVersion: 4,
+          idempotencyKey: "ref-bad-other",
+          reference: {
+            source: "workorder",
+            resourceType: "work-order",
+            resourceId: "wo-bad-other",
+          },
+        }),
+      ),
+    ),
+  ];
+  for (const failure of failures) {
+    assert.equal(failure.name, "ExecutionReferenceContractError");
+    assert.equal(failure.instance instanceof ExecutionError, true);
+  }
+  const stored = await ctx.claimQueries.getClaim(claim.id);
+  assert.equal(stored.version, 4);
+  assert.equal(stored.status, "approved");
+  assert.deepEqual(await ctx.claimQueries.getClaimExecutions(claim.id), []);
+  assert.equal(
+    (await ctx.store.claims.listActiveReservationsByClaim(ClaimId.from(claim.id))).length,
+    3,
+  );
 });

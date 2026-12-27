@@ -40,6 +40,7 @@ test("API: the package root exposes the T10.7 warranty fact inbox surface", asyn
     "DirectionRules",
     "DomainError",
     "EVIDENCE_KINDS",
+    "EXECUTION_REFERENCE_CONTRACTS",
     "EvidenceError",
     "EvidenceReference",
     "EvidenceRules",
@@ -109,7 +110,9 @@ test("API: the package root exposes the T10.7 warranty fact inbox surface", asyn
     "buildGrantCancelledEvent",
     "buildGrantRegisteredEvent",
     "decodeBillingWarrantyGrantRequested",
+    "executionReferenceContractFor",
     "grantCoverageToDto",
+    "isExecutableExecutionKind",
     "resolveCoverageState",
   ]);
 });

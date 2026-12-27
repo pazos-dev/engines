@@ -425,6 +425,10 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
     );
     assert.match(byName.get("claim_executions_quantity_check")?.definition ?? "", /quantity ~/);
     assert.match(byName.get("claim_executions_effect_kind_check")?.definition ?? "", /effect/);
+    assert.match(
+      byName.get("claim_executions_reference_contract_check")?.definition ?? "",
+      /reference_source/,
+    );
 
     const sourceIndex = await admin.query(
       `select indexdef from pg_indexes
@@ -462,6 +466,7 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
       [
         "claim_evidence_history",
         "claim_executions_immutable",
+        "claim_executions_line_contract",
         "claim_resolution_lines_immutable",
         "claim_resolution_lines_limit",
         "claim_resolution_revisions_immutable",
@@ -630,6 +635,14 @@ test("migrations: down reverts the schema objects safely and up recreates them",
       "select to_regprocedure('warranty.reject_claim_execution_mutation()') as name",
     );
     assert.equal(droppedExecutionFunction.rows[0].name, null, "execution function dropped");
+    const droppedExecutionLineFunction = await admin.query(
+      "select to_regprocedure('warranty.enforce_claim_execution_line_snapshot()') as name",
+    );
+    assert.equal(
+      droppedExecutionLineFunction.rows[0].name,
+      null,
+      "execution line contract function dropped",
+    );
     const keptClaimAfterExecutions = await admin.query(
       "select to_regclass('warranty.claims') as name",
     );

@@ -71,6 +71,20 @@ export class ExecutionError extends DomainError {
     return new ExecutionError(message, "InvalidExecutionReferenceError");
   }
 
+  static referenceContractViolation(
+    kind: string,
+    source: string,
+    resourceType: string,
+    expectedSource: string,
+    expectedResourceType: string,
+  ): ExecutionError {
+    return new ExecutionError(
+      `execution kind ${kind} requires reference ${expectedSource}:${expectedResourceType}, ` +
+        `got ${source}:${resourceType}`,
+      "ExecutionReferenceContractError",
+    );
+  }
+
   static invalidOccurredAt(
     message = "execution occurredAt must be a valid UTC instant",
   ): ExecutionError {

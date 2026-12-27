@@ -3,6 +3,11 @@ import { InstantRules } from "../shared/rules/instant.js";
 import { TextRules } from "../shared/rules/text.js";
 import { ExecutionError } from "./errors.js";
 import type { ResolutionEffect, ResolutionLineKind } from "../resolutions/index.js";
+import {
+  executionReferenceContractFor,
+  isExecutableExecutionKind,
+} from "./execution-reference-contract.js";
+import type { ExecutionReference } from "./execution-reference.js";
 
 const LINE_KINDS = ["repair", "replacement", "refund", "reject", "other"] as const;
 
@@ -69,6 +74,22 @@ export class ExecutionRules {
       throw ExecutionError.effectNotAllowed(kind, supplied);
     }
     return supplied;
+  }
+
+  static assertReferenceContract(kind: ResolutionLineKind, reference: ExecutionReference): void {
+    if (!isExecutableExecutionKind(kind)) {
+      return;
+    }
+    const expected = executionReferenceContractFor(kind);
+    if (reference.source !== expected.source || reference.resourceType !== expected.resourceType) {
+      throw ExecutionError.referenceContractViolation(
+        kind,
+        reference.source,
+        reference.resourceType,
+        expected.source,
+        expected.resourceType,
+      );
+    }
   }
 
   static requireQuantity(value: unknown): Quantity {

@@ -11,7 +11,7 @@ create table warranty.claim_executions (
   revision integer not null check (revision >= 1),
   line_id text not null,
   kind text not null check (
-    kind in ('repair', 'replacement', 'refund', 'reject', 'other')
+    kind in ('repair', 'refund', 'other')
   ),
   effect text not null check (effect in ('preserve', 'transfer', 'terminate')),
   quantity text not null,
@@ -33,9 +33,14 @@ create table warranty.claim_executions (
   ),
   constraint claim_executions_effect_kind_check check (
     (kind = 'repair' and effect = 'preserve')
-    or (kind = 'replacement' and effect = 'transfer')
-    or (kind = 'reject' and effect = 'preserve')
     or (kind in ('refund', 'other') and effect in ('preserve', 'terminate'))
+  ),
+  constraint claim_executions_reference_contract_check check (
+    (kind = 'repair' and reference_source = 'workorder' and reference_resource_type = 'work-order')
+    or (kind = 'refund' and reference_source = 'billing'
+        and reference_resource_type = 'refund-confirmation')
+    or (kind = 'other' and reference_source = 'host'
+        and reference_resource_type = 'evidence')
   ),
   constraint claim_executions_reference_source_check check (btrim(reference_source) <> ''),
   constraint claim_executions_reference_type_check check (btrim(reference_resource_type) <> ''),
@@ -70,9 +75,45 @@ begin
 end;
 $$;
 
+create function warranty.enforce_claim_execution_line_snapshot() returns trigger
+language plpgsql as $$
+declare
+  expected_kind text;
+  expected_effect text;
+begin
+  if new.kind not in ('repair', 'refund', 'other') then
+    return new;
+  end if;
+  if not (
+    (new.kind = 'repair' and new.effect = 'preserve')
+    or (new.kind in ('refund', 'other') and new.effect in ('preserve', 'terminate'))
+  ) then
+    return new;
+  end if;
+  select kind, effect into expected_kind, expected_effect
+    from warranty.claim_resolution_lines
+   where company_id = new.company_id
+     and claim_id = new.claim_id
+     and revision = new.revision
+     and line_id = new.line_id;
+  if not found then
+    return new;
+  end if;
+  if new.kind <> expected_kind or new.effect <> expected_effect then
+    raise exception 'claim execution kind and effect must match its resolution line'
+      using errcode = '55000';
+  end if;
+  return new;
+end;
+$$;
+
 create trigger claim_executions_immutable
   before update or delete on warranty.claim_executions
   for each row execute function warranty.reject_claim_execution_mutation();
+
+create trigger claim_executions_line_contract
+  before insert on warranty.claim_executions
+  for each row execute function warranty.enforce_claim_execution_line_snapshot();
 
 alter table warranty.claim_executions enable row level security;
 alter table warranty.claim_executions force row level security;

@@ -3,10 +3,9 @@ import type { CoverageReservation, GrantId, WarrantyExecution } from "../../doma
 
 const ZERO = Decimal.fromDecimal("0");
 
-/** Un hecho de ejecucion cuenta en `at` solo si ocurrio y se registro hasta ese instante. */
+/** Un hecho de ejecucion cuenta en `at` solo si su instante efectivo ya llego. */
 export function executionKnownAt(execution: WarrantyExecution, at: Date): boolean {
-  const atMs = at.getTime();
-  return execution.occurredAt.getTime() <= atMs && execution.recordedAt.getTime() <= atMs;
+  return execution.effectiveAt.getTime() <= at.getTime();
 }
 
 /** Suma de cantidades terminadas por ejecuciones `terminate` efectivas y conocidas en `at`. */
@@ -25,19 +24,25 @@ export function sumTerminatedForGrantAt(
   return total;
 }
 
-/** Cantidad ejecutada de una reserva concreta (revision + linea) conocida/efectiva en `at`. */
+/**
+ * Cantidad ejecutada de una reserva concreta por claim/lineId estable entre revisiones, contando
+ * solo ejecuciones con `effectiveAt > reservation.createdAt` y `effectiveAt <= at`. No descuenta
+ * ejecuciones ya consideradas al crear la reserva (p.ej. al revisar solo lo pendiente).
+ */
 export function executedForReservationAt(
   reservation: CoverageReservation,
   executions: readonly WarrantyExecution[],
   at: Date,
 ): Decimal {
   let total = ZERO;
+  const createdMs = reservation.createdAt.getTime();
+  const atMs = at.getTime();
   for (const execution of executions) {
     if (!execution.grantId.equals(reservation.grantId)) continue;
     if (!execution.claimId.equals(reservation.claimId)) continue;
-    if (execution.revision !== reservation.revision) continue;
     if (execution.lineId !== reservation.lineId) continue;
-    if (!executionKnownAt(execution, at)) continue;
+    const effectiveMs = execution.effectiveAt.getTime();
+    if (effectiveMs <= createdMs || effectiveMs > atMs) continue;
     total = total.add(Decimal.fromDecimal(execution.quantity.toDecimal()));
   }
   return total;
@@ -55,7 +60,7 @@ export function outstandingReservationQuantityAt(
   return remaining.compare(ZERO) < 0 ? ZERO : remaining;
 }
 
-/** Suma de reservas activas en `at` descontando lo ya ejecutado de cada linea/revision. */
+/** Suma de reservas activas en `at` descontando lo ya ejecutado de cada linea estable. */
 export function sumOutstandingReservationsAt(
   reservations: readonly CoverageReservation[],
   executions: readonly WarrantyExecution[],

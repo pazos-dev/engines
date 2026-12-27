@@ -18,8 +18,8 @@ function baseProps(overrides = {}) {
     kind: "repair",
     quantity: "1.50",
     reference: {
-      source: "work-order",
-      resourceType: "workOrder",
+      source: "workorder",
+      resourceType: "work-order",
       resourceId: "wo-1",
     },
     occurredAt: "2026-03-12T10:00:00.000Z",
@@ -52,8 +52,8 @@ test("WarrantyExecution is immutable with exact quantity, opaque reference and s
   assert.equal(execution.effect, "preserve");
   assert.equal(execution.quantity.toDecimal(), "1.50");
   assert.deepEqual(execution.reference.toJSON(), {
-    source: "work-order",
-    resourceType: "workOrder",
+    source: "workorder",
+    resourceType: "work-order",
     resourceId: "wo-1",
   });
   assert.equal(execution.occurredAt.toISOString(), "2026-03-12T10:00:00.000Z");
@@ -82,10 +82,25 @@ test("WarrantyExecution validates kind, effect snapshots, quantity, reference an
   assert.equal(repairDefault.process, "sync");
 
   const refundTerminate = WarrantyExecution.create(
-    baseProps({ kind: "refund", effect: "terminate", quantity: "2" }),
+    baseProps({
+      kind: "refund",
+      effect: "terminate",
+      quantity: "2",
+      reference: {
+        source: "billing",
+        resourceType: "refund-confirmation",
+        resourceId: "refund-1",
+      },
+    }),
   );
   assert.equal(refundTerminate.effect, "terminate");
-  const otherPreserve = WarrantyExecution.create(baseProps({ kind: "other", effect: "preserve" }));
+  const otherPreserve = WarrantyExecution.create(
+    baseProps({
+      kind: "other",
+      effect: "preserve",
+      reference: { source: "host", resourceType: "evidence", resourceId: "evidence-1" },
+    }),
+  );
   assert.equal(otherPreserve.effect, "preserve");
 
   const reject = rejection(() => WarrantyExecution.create(baseProps({ kind: "reject" })));
@@ -106,6 +121,51 @@ test("WarrantyExecution validates kind, effect snapshots, quantity, reference an
     WarrantyExecution.create(baseProps({ kind: "refund", effect: "transfer" })),
   );
   assert.equal(refundTransfer.name, "ExecutionEffectNotAllowedError");
+
+  const wrongRepairContract = rejection(() =>
+    WarrantyExecution.create(
+      baseProps({
+        reference: {
+          source: "billing",
+          resourceType: "refund-confirmation",
+          resourceId: "refund-wrong-kind",
+        },
+      }),
+    ),
+  );
+  assert.equal(wrongRepairContract.name, "ExecutionReferenceContractError");
+  const wrongRepairResource = rejection(() =>
+    WarrantyExecution.create(
+      baseProps({
+        reference: { source: "workorder", resourceType: "refund-confirmation", resourceId: "wo-x" },
+      }),
+    ),
+  );
+  assert.equal(wrongRepairResource.name, "ExecutionReferenceContractError");
+  const wrongRefundContract = rejection(() =>
+    WarrantyExecution.create(
+      baseProps({
+        kind: "refund",
+        effect: "preserve",
+        reference: { source: "workorder", resourceType: "work-order", resourceId: "wo-refund" },
+      }),
+    ),
+  );
+  assert.equal(wrongRefundContract.name, "ExecutionReferenceContractError");
+  const wrongOtherContract = rejection(() =>
+    WarrantyExecution.create(
+      baseProps({
+        kind: "other",
+        effect: "preserve",
+        reference: {
+          source: "billing",
+          resourceType: "refund-confirmation",
+          resourceId: "refund-other",
+        },
+      }),
+    ),
+  );
+  assert.equal(wrongOtherContract.name, "ExecutionReferenceContractError");
 
   assert.equal(
     rejection(() => WarrantyExecution.create(baseProps({ id: " " }))).name,

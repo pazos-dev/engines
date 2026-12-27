@@ -6,12 +6,13 @@ import { outstandingReservationQuantityAt } from "../grants/coverage-balance.js"
  * Compromiso de cobertura desde `at`: cuenta reservas activas en el instante por su intervalo
  * efectivo y, de forma conservadora, reservas creadas despues de `at` que no fueron liberadas en o
  * antes de `at` (una reserva nueva aprobada en `at` sigue vigente y puede solaparlas). Descuenta
- * la cantidad ya ejecutada de cada linea/revision conocida y efectiva en `at`.
+ * la cantidad ya ejecutada de cada linea estable entre revisiones, efectiva en `at` y posterior a
+ * la creacion de la reserva.
  */
-export function sumCapacityReservations(
+export function sumOtherCommittedOutstandingReservationsAt(
   reservations: readonly CoverageReservation[],
   at: Date,
-  excludeClaimId?: ClaimId,
+  excludeClaimId: ClaimId | undefined,
   executions: readonly WarrantyExecution[] = [],
 ): Decimal {
   let total = Decimal.fromDecimal("0");

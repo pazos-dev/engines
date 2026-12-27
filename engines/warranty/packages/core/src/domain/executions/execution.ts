@@ -89,6 +89,7 @@ export class WarrantyExecution {
     const effect = ExecutionRules.resolveEffect(kind, props.effect);
     const quantity = ExecutionRules.requireQuantity(props.quantity);
     const reference = ExecutionReference.from(props.reference);
+    ExecutionRules.assertReferenceContract(kind, reference);
     const occurredAt = ExecutionRules.parseOccurredAt(props.occurredAt);
     const recordedAt = ExecutionRules.parseRecordedAt(props.recordedAt);
     const actorId = ExecutionRules.optionalText(props.actorId, () =>
@@ -124,6 +125,11 @@ export class WarrantyExecution {
 
   get recordedAt(): Date {
     return new Date(this.#recordedAt.getTime());
+  }
+
+  /** Instante efectivo para cobertura: la ejecucion cuenta cuando ocurrio y se registro. */
+  get effectiveAt(): Date {
+    return new Date(Math.max(this.#occurredAt.getTime(), this.#recordedAt.getTime()));
   }
 
   equals(other: WarrantyExecution): boolean {

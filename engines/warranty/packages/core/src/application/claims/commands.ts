@@ -27,7 +27,11 @@ import type {
 } from "../../domain/index.js";
 import { grantCoverageToDto, resolveCoverageState } from "../grants/index.js";
 import type { GrantInvoiceSliceFact, WarrantyGrantStore } from "../grants/index.js";
-import { subtractDecimalFloorZero, sumTerminatedForGrantAt } from "../grants/coverage-balance.js";
+import {
+  executionKnownAt,
+  outstandingReservationQuantityAt,
+  sumTerminatedForGrantAt,
+} from "../grants/coverage-balance.js";
 import { IdempotencyError } from "../shared/index.js";
 import type { Clock, IdGenerator } from "../shared/index.js";
 import { canonicalJson, sha256Hex } from "../shared/idempotency/fingerprint.js";
@@ -46,7 +50,10 @@ import type {
   StartExecutionInput,
 } from "./dto.js";
 import { claimToDto, resolutionToDto } from "./mappers.js";
-import { sumCapacityReservations, subtractFloorZero } from "./reservation-capacity.js";
+import {
+  sumOtherCommittedOutstandingReservationsAt,
+  subtractFloorZero,
+} from "./reservation-capacity.js";
 import type { ClaimMutation } from "./ports.js";
 
 export interface ClaimCommandsOptions {
@@ -168,14 +175,13 @@ export class ClaimCommands {
         const requested = Decimal.fromDecimal(quantity.toDecimal());
         const anchored =
           atOpened.status === "expired"
-            ? expiredAuthorizedAvailableCoverage(grant, slices, atOpened, openedAt, executions)
+            ? expiredAuthorizedGrossCoverage(grant, slices, atOpened, openedAt)
             : Decimal.fromDecimal(
-                grantCoverageToDto(grant, lifecycle, openedAt, slices, [], executions).balance
-                  .available,
+                grantCoverageToDto(grant, lifecycle, openedAt, slices, [], []).balance.available,
               );
         const available = subtractFloorZero(
-          anchored,
-          sumCapacityReservations(reservations, openedAt, undefined, executions),
+          subtractFloorZero(anchored, sumTerminatedForGrantAt(grant.id, executions, openedAt)),
+          sumOtherCommittedOutstandingReservationsAt(reservations, openedAt, undefined, executions),
         );
         if (requested.compare(available) > 0) {
           throw ClaimApplicationError.insufficientCoverage(
@@ -339,9 +345,22 @@ export class ClaimCommands {
         });
         await this.#store.claims.insertExecution(execution);
         if (requestedTotal.compare(approvedQuantity) >= 0) {
-          // La reserva sigue activa hasta que la ejecucion cuenta para cobertura (ocurrio y se
-          // registro); el reclamo conserva recordedAt como instante de confirmacion.
-          const settlementAt = new Date(Math.max(occurredAt.getTime(), recordedAt.getTime()));
+          // La reserva sigue activa hasta que TODAS las ejecuciones de la linea sean efectivas
+          // (incluidas las ocurridas fuera de orden); el reclamo conserva recordedAt como
+          // instante de confirmacion.
+          const activeReservations =
+            await this.#store.claims.listActiveReservationsByClaim(claimId);
+          const reservation = activeReservations.find(
+            (item) => item.revision === resolution.revision && item.lineId === lineId,
+          );
+          let maxEffectiveMs = execution.effectiveAt.getTime();
+          for (const recorded of executions) {
+            if (recorded.lineId !== lineId) continue;
+            maxEffectiveMs = Math.max(maxEffectiveMs, recorded.effectiveAt.getTime());
+          }
+          const settlementAt = new Date(
+            Math.max(maxEffectiveMs, reservation?.createdAt.getTime() ?? maxEffectiveMs),
+          );
           const finalized = await this.#store.claims.finalizeReservation(
             claimId,
             resolution.revision,
@@ -454,19 +473,31 @@ export class ClaimCommands {
           unitSubject: grant.subject.kind === "unit",
         });
         const executions = await this.#store.claims.listExecutionsByClaim(claimId);
-        const executedByLine = sumExecutedByLine(executions);
+        const recordedByLine = sumExecutedByLine(executions);
+        const effectiveByLine = sumExecutedByLineAt(executions, recordedAt);
         const reserving = current.status === "approved" || current.status === "inExecution";
         if (reserving && revision.allRejected) {
           throw ClaimApplicationError.effectiveLineRequired(claimId.value);
         }
-        assertExecutedLinesPreserved(claimId, revision, executions, executedByLine);
-        const pendingByLine = pendingQuantitiesByLine(revision, executedByLine);
+        assertExecutedLinesPreserved(claimId, revision, executions, recordedByLine);
+        const pendingByLine = pendingQuantitiesByLine(revision, effectiveByLine);
+        const completionPending = pendingQuantitiesByLine(revision, recordedByLine);
         const effectiveLines = revision.lines.filter((item) => !item.isReject);
         const resolvesOnRevision =
           current.status === "inExecution" &&
           effectiveLines.length > 0 &&
-          effectiveLines.every((item) => !pendingByLine.has(item.lineId));
+          effectiveLines.every((item) => !completionPending.has(item.lineId));
+        let existingOutstandingByLine = new Map<string, Decimal>();
         if (reserving) {
+          const reservationsBefore = await this.#store.claims.listReservationsByGrant(
+            current.grantId,
+          );
+          existingOutstandingByLine = stillCommittedReservationsByLine(
+            reservationsBefore,
+            current,
+            executions,
+            recordedAt,
+          );
           await this.#assertReservationFits(
             current,
             grant,
@@ -491,9 +522,15 @@ export class ClaimCommands {
         }
         await this.#store.claims.insertResolutionRevision(revision);
         await this.#store.claims.updateCurrentResolution(claimId, revision.revision);
-        if (reserving && !resolvesOnRevision) {
+        if (reserving) {
           await this.#store.claims.insertReservations(
-            buildReservations(current, revision, recordedAt, executedByLine),
+            buildReservations(
+              current,
+              revision,
+              recordedAt,
+              effectiveByLine,
+              existingOutstandingByLine,
+            ),
           );
         }
         return {
@@ -736,10 +773,18 @@ export class ClaimCommands {
     }
     const slices = await this.#store.lifecycle.listInvoiceSlices(grant.id);
     const executions = await this.#store.claims.listExecutionsByGrant(grant.id);
-    const anchored = anchoredEntitlement(grant, lifecycle, slices, claim, executions);
+    const anchored = anchoredEntitlement(grant, lifecycle, slices, claim);
     const reservations = await this.#store.claims.listReservationsByGrant(grant.id);
-    const otherReserved = sumCapacityReservations(reservations, at, claim.id, executions);
-    const available = subtractFloorZero(anchored, otherReserved);
+    const otherReserved = sumOtherCommittedOutstandingReservationsAt(
+      reservations,
+      at,
+      claim.id,
+      executions,
+    );
+    const available = subtractFloorZero(
+      subtractFloorZero(anchored, sumTerminatedForGrantAt(grant.id, executions, at)),
+      otherReserved,
+    );
     if (requested.compare(available) > 0) {
       throw ClaimApplicationError.insufficientCoverage(
         grant.id.value,
@@ -981,6 +1026,41 @@ function sumExecutedByLine(executions: readonly WarrantyExecution[]): Map<string
   return byLine;
 }
 
+function sumExecutedByLineAt(
+  executions: readonly WarrantyExecution[],
+  at: Date,
+): Map<string, Decimal> {
+  const byLine = new Map<string, Decimal>();
+  for (const execution of executions) {
+    if (!executionKnownAt(execution, at)) continue;
+    const current = byLine.get(execution.lineId) ?? Decimal.fromDecimal("0");
+    byLine.set(execution.lineId, current.add(Decimal.fromDecimal(execution.quantity.toDecimal())));
+  }
+  return byLine;
+}
+
+function stillCommittedReservationsByLine(
+  reservations: readonly CoverageReservation[],
+  claim: WarrantyClaim,
+  executions: readonly WarrantyExecution[],
+  at: Date,
+): Map<string, Decimal> {
+  const byLine = new Map<string, Decimal>();
+  const atMs = at.getTime();
+  for (const reservation of reservations) {
+    if (!reservation.claimId.equals(claim.id)) continue;
+    if (reservation.status === "active") continue;
+    const releasedAt = reservation.releasedAt;
+    if (releasedAt === undefined || releasedAt.getTime() <= atMs) continue;
+    const current = byLine.get(reservation.lineId) ?? Decimal.fromDecimal("0");
+    byLine.set(
+      reservation.lineId,
+      current.add(outstandingReservationQuantityAt(reservation, executions, at)),
+    );
+  }
+  return byLine;
+}
+
 function assertExecutedLinesPreserved(
   claimId: ClaimId,
   resolution: ClaimResolution,
@@ -1042,19 +1122,24 @@ function buildReservations(
   resolution: ClaimResolution,
   createdAt: Date,
   executedByLine: ReadonlyMap<string, Decimal> = new Map<string, Decimal>(),
+  existingOutstandingByLine: ReadonlyMap<string, Decimal> = new Map<string, Decimal>(),
 ): readonly CoverageReservation[] {
   const pendingByLine = pendingQuantitiesByLine(resolution, executedByLine);
+  const zero = Decimal.fromDecimal("0");
   const reservations: CoverageReservation[] = [];
   for (const line of resolution.lines) {
     const pending = pendingByLine.get(line.lineId);
     if (pending === undefined) continue;
+    const existing = existingOutstandingByLine.get(line.lineId) ?? zero;
+    const missing = pending.subtract(existing);
+    if (missing.compare(zero) <= 0) continue;
     reservations.push(
       CoverageReservation.create({
         grantId: claim.grantId,
         claimId: claim.id,
         revision: resolution.revision,
         lineId: line.lineId,
-        quantity: pending.toDecimal(),
+        quantity: missing.toDecimal(),
         status: "active",
         createdAt,
       }),
@@ -1068,12 +1153,11 @@ function anchoredEntitlement(
   lifecycle: GrantLifecycle,
   slices: readonly GrantInvoiceSliceFact[],
   claim: WarrantyClaim,
-  executions: readonly WarrantyExecution[],
 ): Decimal {
   if (grant.historicalState === "annulled" || lifecycle.cancellation !== null) {
     throw ClaimApplicationError.grantCancelled(grant.id.value);
   }
-  const atOpened = resolveCoverageState(grant, lifecycle, claim.openedAt, slices, executions);
+  const atOpened = resolveCoverageState(grant, lifecycle, claim.openedAt, slices);
   if (atOpened.status === "cancelled") {
     throw ClaimApplicationError.grantCancelled(grant.id.value);
   }
@@ -1084,10 +1168,10 @@ function anchoredEntitlement(
     if (claim.externalAuthorization === undefined) {
       throw ClaimApplicationError.externalAuthorizationRequired(grant.id.value);
     }
-    return expiredAuthorizedAvailableCoverage(grant, slices, atOpened, claim.openedAt, executions);
+    return expiredAuthorizedGrossCoverage(grant, slices, atOpened, claim.openedAt);
   }
   return Decimal.fromDecimal(
-    grantCoverageToDto(grant, lifecycle, claim.openedAt, slices, [], executions).balance.available,
+    grantCoverageToDto(grant, lifecycle, claim.openedAt, slices, [], []).balance.available,
   );
 }
 
@@ -1100,24 +1184,20 @@ function requireTransition(updated: WarrantyClaim) {
 }
 
 /**
- * Cobertura historica de un reclamo tardio autorizado: para `startsOn: invoice` suma solo los
+ * Cobertura historica bruta de un reclamo tardio autorizado: para `startsOn: invoice` suma solo los
  * slices efectivamente facturados dentro de la vigencia (`occurredAt <= endsAt` efectivo y
  * `recordedAt <= openedAt`), sin reutilizar solo el bloque activo al vencimiento; una unidad cuenta
- * 1 si existe algun slice. Las garantias no-invoice usan la cantidad otorgada.
+ * 1 si existe algun slice. Las garantias no-invoice usan la cantidad otorgada. No descuenta
+ * terminaciones: quien compara capacidad resta las terminaciones globales efectivas al compromiso.
  */
-function expiredAuthorizedAvailableCoverage(
+function expiredAuthorizedGrossCoverage(
   grant: WarrantyGrant,
   slices: readonly GrantInvoiceSliceFact[],
   state: DerivedGrantState,
   openedAt: Date,
-  executions: readonly WarrantyExecution[],
 ): Decimal {
-  const terminated = sumTerminatedForGrantAt(grant.id, executions, openedAt);
   if (grant.startsOn !== "invoice") {
-    return subtractDecimalFloorZero(
-      Decimal.fromDecimal(grant.subject.quantity.toDecimal()),
-      terminated,
-    );
+    return Decimal.fromDecimal(grant.subject.quantity.toDecimal());
   }
   const endsAt = state.endsAt;
   if (endsAt === undefined) {
@@ -1129,17 +1209,14 @@ function expiredAuthorizedAvailableCoverage(
     (slice) => slice.recordedAt.getTime() <= openedMs && slice.occurredAt.getTime() <= endsMs,
   );
   if (grant.subject.kind === "unit") {
-    return subtractDecimalFloorZero(
-      Decimal.fromDecimal(historicalSlices.length > 0 ? "1" : "0"),
-      terminated,
-    );
+    return Decimal.fromDecimal(historicalSlices.length > 0 ? "1" : "0");
   }
   let total = Decimal.fromDecimal("0");
   for (const slice of historicalSlices) {
     if (slice.quantity === undefined) continue;
     total = total.add(Decimal.fromDecimal(slice.quantity.toDecimal()));
   }
-  return subtractDecimalFloorZero(total, terminated);
+  return total;
 }
 
 function parseCancellationGuard(value: unknown): ClaimCancellationGuardInput | undefined {
