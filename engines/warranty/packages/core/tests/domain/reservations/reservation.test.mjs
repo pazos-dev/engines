@@ -62,7 +62,24 @@ test("CoverageReservation validates active/released state, audit and release tra
       error.name === "CoverageReservationReleaseNotAllowedError",
   );
 
-  const consumed = CoverageReservation.create(
+  const consumed = active.consume(
+    "actor-refund",
+    "Reembolso confirmado",
+    "2026-03-13T10:00:00.000Z",
+  );
+  assert.equal(consumed.status, "consumed");
+  assert.equal(consumed.releasedAt.toISOString(), "2026-03-13T10:00:00.000Z");
+  assert.equal(consumed.releasedActorId, "actor-refund");
+  assert.equal(consumed.releaseReason, "Reembolso confirmado");
+  assert.equal(active.status, "active");
+  assert.throws(
+    () => consumed.consume("actor", "again", "2026-03-14T10:00:00.000Z"),
+    (error) =>
+      error instanceof DomainError &&
+      error instanceof CoverageError &&
+      error.name === "CoverageReservationConsumeNotAllowedError",
+  );
+  const consumedRehydrated = CoverageReservation.create(
     reservationInput({
       status: "consumed",
       releasedAt: "2026-03-13T10:00:00.000Z",
@@ -70,7 +87,14 @@ test("CoverageReservation validates active/released state, audit and release tra
       releaseReason: "Consumida",
     }),
   );
-  assert.equal(consumed.status, "consumed");
+  assert.equal(consumedRehydrated.status, "consumed");
+  assert.throws(
+    () => active.consume("actor", "Retroactiva", "2026-03-12T09:59:59.999Z"),
+    (error) =>
+      error instanceof DomainError &&
+      error instanceof CoverageError &&
+      error.name === "CoverageReservationInvalidReleaseTimeError",
+  );
 
   for (const [overrides, name] of [
     [{ grantId: "grant-1" }, "InvalidCoverageReservationGrantIdError"],

@@ -50,7 +50,8 @@ export class GrantQueries {
       const lifecycle = await this.#store.lifecycle.load(grantId);
       const slices = await this.#store.lifecycle.listInvoiceSlices(grantId);
       const reservations = await this.#store.claims.listReservationsByGrant(grantId);
-      return grantCoverageToDto(grant, lifecycle, at, slices, reservations);
+      const executions = await this.#store.claims.listExecutionsByGrant(grantId);
+      return grantCoverageToDto(grant, lifecycle, at, slices, reservations, executions);
     });
   }
 
@@ -74,7 +75,8 @@ export class GrantQueries {
         const lifecycle = await this.#store.lifecycle.load(grant.id);
         if (status !== undefined) {
           const slices = await this.#store.lifecycle.listInvoiceSlices(grant.id);
-          if (resolveCoverageState(grant, lifecycle, at, slices).status !== status) {
+          const executions = await this.#store.claims.listExecutionsByGrant(grant.id);
+          if (resolveCoverageState(grant, lifecycle, at, slices, executions).status !== status) {
             continue;
           }
         }
@@ -97,14 +99,15 @@ export class GrantQueries {
       for (const grant of grants) {
         const lifecycle = await this.#store.lifecycle.load(grant.id);
         const slices = await this.#store.lifecycle.listInvoiceSlices(grant.id);
+        const executions = await this.#store.claims.listExecutionsByGrant(grant.id);
         if (
           status !== undefined &&
-          resolveCoverageState(grant, lifecycle, at, slices).status !== status
+          resolveCoverageState(grant, lifecycle, at, slices, executions).status !== status
         ) {
           continue;
         }
         const reservations = await this.#store.claims.listReservationsByGrant(grant.id);
-        rows.push(grantCoverageToDto(grant, lifecycle, at, slices, reservations));
+        rows.push(grantCoverageToDto(grant, lifecycle, at, slices, reservations, executions));
       }
       return rows;
     });
@@ -128,8 +131,13 @@ export class GrantQueries {
         const lifecycle = await this.#store.lifecycle.load(grant.id);
         const deriveAt = at ?? latestLifecycleInstant(grant, lifecycle);
         const slices = await this.#store.lifecycle.listInvoiceSlices(grant.id);
-        const state = resolveCoverageState(grant, lifecycle, deriveAt, slices);
-        if (state.status === "cancelled" || state.endsAt === undefined) {
+        const executions = await this.#store.claims.listExecutionsByGrant(grant.id);
+        const state = resolveCoverageState(grant, lifecycle, deriveAt, slices, executions);
+        if (
+          state.status === "cancelled" ||
+          state.status === "terminated" ||
+          state.endsAt === undefined
+        ) {
           continue;
         }
         const endsAt = state.endsAt.getTime();
@@ -137,7 +145,7 @@ export class GrantQueries {
           continue;
         }
         const reservations = await this.#store.claims.listReservationsByGrant(grant.id);
-        rows.push(grantCoverageToDto(grant, lifecycle, deriveAt, slices, reservations));
+        rows.push(grantCoverageToDto(grant, lifecycle, deriveAt, slices, reservations, executions));
       }
       return rows;
     });

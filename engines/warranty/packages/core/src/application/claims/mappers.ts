@@ -5,10 +5,12 @@ import type {
   EvidenceReference,
   ResolutionLine,
   WarrantyClaim,
+  WarrantyExecution,
 } from "../../domain/index.js";
 import type {
   ClaimDto,
   ClaimEvidenceDto,
+  ClaimExecutionDto,
   ClaimExternalAuthorizationDto,
   ClaimResolutionDto,
   ClaimTransitionDto,
@@ -64,6 +66,24 @@ export function resolutionToDto(resolution: ClaimResolution): ClaimResolutionDto
     actorId: resolution.actorId,
     reason: resolution.reason,
     recordedAt: resolution.recordedAt.toISOString(),
+  };
+}
+
+export function executionToDto(execution: WarrantyExecution): ClaimExecutionDto {
+  return {
+    id: execution.id,
+    grantId: execution.grantId.value,
+    claimId: execution.claimId.value,
+    revision: execution.revision,
+    lineId: execution.lineId,
+    kind: execution.kind,
+    effect: execution.effect,
+    quantity: execution.quantity.toDecimal(),
+    reference: execution.reference.toJSON(),
+    occurredAt: execution.occurredAt.toISOString(),
+    recordedAt: execution.recordedAt.toISOString(),
+    ...(execution.actorId !== undefined ? { actorId: execution.actorId } : {}),
+    ...(execution.process !== undefined ? { process: execution.process } : {}),
   };
 }
 

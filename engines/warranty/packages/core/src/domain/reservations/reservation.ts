@@ -138,8 +138,23 @@ export class CoverageReservation {
   }
 
   release(actorIdInput: unknown, reasonInput: unknown, atInput: unknown): CoverageReservation {
+    return this.finalize("released", actorIdInput, reasonInput, atInput);
+  }
+
+  consume(actorIdInput: unknown, reasonInput: unknown, atInput: unknown): CoverageReservation {
+    return this.finalize("consumed", actorIdInput, reasonInput, atInput);
+  }
+
+  private finalize(
+    status: "released" | "consumed",
+    actorIdInput: unknown,
+    reasonInput: unknown,
+    atInput: unknown,
+  ): CoverageReservation {
     if (this.status !== "active") {
-      throw CoverageError.releaseNotAllowed(this.status);
+      throw status === "released"
+        ? CoverageError.releaseNotAllowed(this.status)
+        : CoverageError.consumeNotAllowed(this.status);
     }
     const actorId = CoverageReservationRules.requireActorId(actorIdInput);
     const reason = CoverageReservationRules.requireReason(reasonInput);
@@ -158,7 +173,7 @@ export class CoverageReservation {
       revision: this.revision,
       lineId: this.lineId,
       quantity: this.quantity,
-      status: "released",
+      status,
       createdAt: this.#createdAt,
       releasedAt,
       releasedActorId: actorId,

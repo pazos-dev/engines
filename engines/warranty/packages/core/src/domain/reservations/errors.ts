@@ -82,4 +82,11 @@ export class CoverageError extends DomainError {
       "CoverageReservationReleaseNotAllowedError",
     );
   }
+
+  static consumeNotAllowed(status: string): CoverageError {
+    return new CoverageError(
+      `coverage reservation in status ${status} cannot be consumed`,
+      "CoverageReservationConsumeNotAllowedError",
+    );
+  }
 }

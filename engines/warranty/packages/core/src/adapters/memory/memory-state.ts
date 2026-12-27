@@ -9,6 +9,7 @@ import type {
   GrantCancellation,
   GrantDateCorrection,
   WarrantyClaim,
+  WarrantyExecution,
   WarrantyGrant,
   WarrantyPolicy,
   WarrantyPolicyAssignment,
@@ -71,6 +72,7 @@ export interface MemoryState {
   readonly claimEvidenceHistory: Map<string, ClaimEvidenceHistoryEntry>;
   readonly claimResolutionRevisions: Map<string, readonly ClaimResolution[]>;
   readonly claimResolutionCurrent: Map<string, number>;
+  readonly claimExecutions: Map<string, WarrantyExecution>;
   readonly grantCoverageReservations: Map<string, CoverageReservation>;
   readonly grantFingerprints: Map<string, string>;
   readonly grantEvidenceHistory: Map<string, GrantEvidenceHistoryEntry>;
@@ -94,6 +96,7 @@ export function emptyState(): MemoryState {
     claimEvidenceHistory: new Map(),
     claimResolutionRevisions: new Map(),
     claimResolutionCurrent: new Map(),
+    claimExecutions: new Map(),
     grantCoverageReservations: new Map(),
     grantFingerprints: new Map(),
     grantEvidenceHistory: new Map(),
@@ -154,6 +157,7 @@ export function cloneState(state: MemoryState): MemoryState {
     claimEvidenceHistory,
     claimResolutionRevisions,
     claimResolutionCurrent: new Map(state.claimResolutionCurrent),
+    claimExecutions: new Map(state.claimExecutions),
     grantCoverageReservations,
     grantFingerprints: new Map(state.grantFingerprints),
     grantEvidenceHistory: new Map(state.grantEvidenceHistory),

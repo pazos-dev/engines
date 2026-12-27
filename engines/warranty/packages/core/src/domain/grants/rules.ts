@@ -17,7 +17,13 @@ export const HISTORICAL_GRANT_STATES = Object.freeze(["expired", "annulled"] as 
 export type HistoricalGrantState = (typeof HISTORICAL_GRANT_STATES)[number];
 
 /** Estados efectivos derivados de la vigencia y los hechos del ciclo de vida. */
-export const GRANT_STATUSES = Object.freeze(["pending", "active", "expired", "cancelled"] as const);
+export const GRANT_STATUSES = Object.freeze([
+  "pending",
+  "active",
+  "expired",
+  "cancelled",
+  "terminated",
+] as const);
 
 export type GrantStatus = (typeof GRANT_STATUSES)[number];
 
@@ -178,7 +184,13 @@ export class GrantRules {
   }
 
   static parseStatus(value: unknown): GrantStatus {
-    if (value === "pending" || value === "active" || value === "expired" || value === "cancelled") {
+    if (
+      value === "pending" ||
+      value === "active" ||
+      value === "expired" ||
+      value === "cancelled" ||
+      value === "terminated"
+    ) {
       return value;
     }
     throw GrantError.invalidStatus();

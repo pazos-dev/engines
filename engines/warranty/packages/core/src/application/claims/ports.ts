@@ -8,6 +8,7 @@ import type {
   EvidenceReference,
   GrantId,
   WarrantyClaim,
+  WarrantyExecution,
 } from "../../domain/index.js";
 
 /** Filtros de lectura de reclamos con orden estable por openedAt e id. */
@@ -57,6 +58,9 @@ export type ClaimMutation =
     }
   | {
       readonly kind: "resolutionRevised";
+    }
+  | {
+      readonly kind: "executionRecorded";
     };
 
 export interface ReservationRelease {
@@ -64,6 +68,8 @@ export interface ReservationRelease {
   readonly reason: string;
   readonly at: Date;
 }
+
+export type ReservationFinalization = "released" | "consumed";
 
 /**
  * Puerto de reclamos de la empresa del ambito.
@@ -92,8 +98,18 @@ export interface ClaimRepository {
     claimId: ClaimId,
     release: ReservationRelease,
   ): Promise<readonly CoverageReservation[]>;
+  finalizeReservation(
+    claimId: ClaimId,
+    revision: number,
+    lineId: string,
+    outcome: ReservationFinalization,
+    release: ReservationRelease,
+  ): Promise<CoverageReservation | null>;
   listActiveReservationsByGrant(grantId: GrantId): Promise<readonly CoverageReservation[]>;
   listActiveReservationsByClaim(claimId: ClaimId): Promise<readonly CoverageReservation[]>;
   listReservationsByGrant(grantId: GrantId): Promise<readonly CoverageReservation[]>;
   insertReservations(reservations: readonly CoverageReservation[]): Promise<void>;
+  insertExecution(execution: WarrantyExecution): Promise<void>;
+  listExecutionsByClaim(claimId: ClaimId): Promise<readonly WarrantyExecution[]>;
+  listExecutionsByGrant(grantId: GrantId): Promise<readonly WarrantyExecution[]>;
 }

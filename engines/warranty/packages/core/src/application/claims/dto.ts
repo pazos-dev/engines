@@ -164,6 +164,53 @@ export interface CancelClaimInput extends ClaimTransitionCommandInput {
   readonly cancellationGuard?: ClaimCancellationGuardInput | null;
 }
 
+export type StartExecutionInput = ClaimTransitionCommandInput;
+
+export interface ExecutionReferenceInput {
+  readonly source: string;
+  readonly resourceType: string;
+  readonly resourceId: string;
+}
+
+export interface ExecutionReferenceDto {
+  readonly source: string;
+  readonly resourceType: string;
+  readonly resourceId: string;
+}
+
+export interface ConfirmExecutionInput {
+  readonly claimId: string;
+  readonly expectedVersion: number;
+  readonly lineId: string;
+  readonly quantity: string;
+  readonly occurredAt?: string | null;
+  readonly executionDate?: string | null;
+  readonly recordedAt?: string | null;
+  readonly at?: string | null;
+  readonly reference: ExecutionReferenceInput;
+  readonly actorId: string;
+  readonly process?: string | null;
+  readonly reason?: string | null;
+  readonly executionId?: string | null;
+  readonly idempotencyKey: string;
+}
+
+export interface ClaimExecutionDto {
+  readonly id: string;
+  readonly grantId: string;
+  readonly claimId: string;
+  readonly revision: number;
+  readonly lineId: string;
+  readonly kind: ResolutionLineKind;
+  readonly effect: ResolutionEffect;
+  readonly quantity: string;
+  readonly reference: ExecutionReferenceDto;
+  readonly occurredAt: string;
+  readonly recordedAt: string;
+  readonly actorId?: string;
+  readonly process?: string;
+}
+
 export interface AddClaimEvidenceInput {
   readonly claimId: string;
   readonly expectedVersion: number;

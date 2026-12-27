@@ -1,5 +1,10 @@
-import { ClaimError, ResolutionError } from "../../domain/index.js";
-import type { ClaimResolution, CoverageReservation, WarrantyClaim } from "../../domain/index.js";
+import { ClaimError, ExecutionError, ResolutionError } from "../../domain/index.js";
+import type {
+  ClaimResolution,
+  CoverageReservation,
+  WarrantyClaim,
+  WarrantyExecution,
+} from "../../domain/index.js";
 import { ClaimApplicationError } from "../../application/claims/errors.js";
 import type {
   ClaimEvidenceHistoryEntry,
@@ -138,6 +143,18 @@ export function createMemoryClaimRepository(current: () => MemoryState): ClaimRe
     async listResolutionRevisions(claimId) {
       return [...(current().claimResolutionRevisions.get(claimId.value) ?? [])];
     },
+    async finalizeReservation(claimId, revision, lineId, outcome, release) {
+      const state = current();
+      const key = coverageReservationKey(claimId.value, revision, lineId);
+      const reservation = state.grantCoverageReservations.get(key);
+      if (reservation === undefined) return null;
+      const next =
+        outcome === "consumed"
+          ? reservation.consume(release.actorId, release.reason, release.at)
+          : reservation.release(release.actorId, release.reason, release.at);
+      state.grantCoverageReservations.set(key, next);
+      return next;
+    },
     async releaseActiveReservations(claimId, release) {
       const state = current();
       const entries = [...state.grantCoverageReservations.entries()]
@@ -190,6 +207,44 @@ export function createMemoryClaimRepository(current: () => MemoryState): ClaimRe
         state.grantCoverageReservations.set(key, reservation);
       }
     },
+    async insertExecution(execution) {
+      const state = current();
+      if (state.claimExecutions.has(execution.id)) {
+        throw ExecutionError.duplicateId(execution.id);
+      }
+      for (const existing of state.claimExecutions.values()) {
+        if (existing.reference.equals(execution.reference)) {
+          throw ExecutionError.referenceConflict(execution.reference.toJSON());
+        }
+      }
+      const claim = state.claims.get(execution.claimId.value);
+      if (claim === undefined) {
+        throw ClaimApplicationError.claimNotFound(execution.claimId.value);
+      }
+      const revisions = state.claimResolutionRevisions.get(execution.claimId.value) ?? [];
+      const revision = revisions.find((item) => item.revision === execution.revision);
+      if (revision === undefined) {
+        throw ResolutionError.invalidRevision(
+          `claim ${execution.claimId.value} has no resolution revision ${execution.revision}`,
+        );
+      }
+      if (!revision.lines.some((line) => line.lineId === execution.lineId)) {
+        throw ResolutionError.invalidLine(
+          `execution line ${execution.lineId} was not found in the claim resolution revision`,
+        );
+      }
+      state.claimExecutions.set(execution.id, execution);
+    },
+    async listExecutionsByClaim(claimId) {
+      return [...current().claimExecutions.values()]
+        .filter((execution) => execution.claimId.equals(claimId))
+        .toSorted(compareExecutions);
+    },
+    async listExecutionsByGrant(grantId) {
+      return [...current().claimExecutions.values()]
+        .filter((execution) => execution.grantId.equals(grantId))
+        .toSorted(compareExecutions);
+    },
   };
 }
 
@@ -207,6 +262,14 @@ function currentResolutionFor(state: MemoryState, claimId: string): ClaimResolut
   if (revision === undefined) return null;
   const revisions = state.claimResolutionRevisions.get(claimId) ?? [];
   return revisions.find((item) => item.revision === revision) ?? null;
+}
+
+function compareExecutions(left: WarrantyExecution, right: WarrantyExecution): number {
+  const difference = left.recordedAt.getTime() - right.recordedAt.getTime();
+  if (difference !== 0) return difference;
+  if (left.id < right.id) return -1;
+  if (left.id > right.id) return 1;
+  return 0;
 }
 
 function compareReservations(left: CoverageReservation, right: CoverageReservation): number {
