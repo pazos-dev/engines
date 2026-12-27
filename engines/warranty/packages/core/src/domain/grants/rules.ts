@@ -23,6 +23,7 @@ export const GRANT_STATUSES = Object.freeze([
   "expired",
   "cancelled",
   "terminated",
+  "replaced",
 ] as const);
 
 export type GrantStatus = (typeof GRANT_STATUSES)[number];
@@ -189,7 +190,8 @@ export class GrantRules {
       value === "active" ||
       value === "expired" ||
       value === "cancelled" ||
-      value === "terminated"
+      value === "terminated" ||
+      value === "replaced"
     ) {
       return value;
     }

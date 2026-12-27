@@ -24,6 +24,22 @@ export function sumTerminatedForGrantAt(
   return total;
 }
 
+/** Suma de cantidades transferidas por ejecuciones `replacement` efectivas en `at`. */
+export function sumTransferredForGrantAt(
+  grantId: GrantId,
+  executions: readonly WarrantyExecution[],
+  at: Date,
+): Decimal {
+  let total = ZERO;
+  for (const execution of executions) {
+    if (!execution.grantId.equals(grantId)) continue;
+    if (execution.effect !== "transfer") continue;
+    if (!executionKnownAt(execution, at)) continue;
+    total = total.add(Decimal.fromDecimal(execution.quantity.toDecimal()));
+  }
+  return total;
+}
+
 /**
  * Cantidad ejecutada de una reserva concreta por claim/lineId estable entre revisiones: cuenta
  * ejecuciones efectivas en `at` menos la linea base absoluta ya atribuida a compromisos

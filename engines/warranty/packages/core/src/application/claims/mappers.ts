@@ -2,6 +2,7 @@ import type {
   ClaimExternalAuthorization,
   ClaimResolution,
   ClaimTransition,
+  CoverageTransfer,
   EvidenceReference,
   ResolutionLine,
   WarrantyClaim,
@@ -12,6 +13,7 @@ import type {
   ClaimEvidenceDto,
   ClaimExecutionDto,
   ClaimExternalAuthorizationDto,
+  CoverageTransferDto,
   ClaimResolutionDto,
   ClaimTransitionDto,
   ResolutionLineDto,
@@ -84,6 +86,27 @@ export function executionToDto(execution: WarrantyExecution): ClaimExecutionDto 
     recordedAt: execution.recordedAt.toISOString(),
     ...(execution.actorId !== undefined ? { actorId: execution.actorId } : {}),
     ...(execution.process !== undefined ? { process: execution.process } : {}),
+  };
+}
+
+export function coverageTransferToDto(transfer: CoverageTransfer): CoverageTransferDto {
+  return {
+    id: transfer.id,
+    sourceGrantId: transfer.sourceGrantId.value,
+    successorGrantId: transfer.successorGrantId.value,
+    claimId: transfer.claimId.value,
+    resolutionRevision: transfer.resolutionRevision,
+    lineId: transfer.lineId,
+    executionId: transfer.executionId,
+    quantity: transfer.quantity.toDecimal(),
+    occurredAt: transfer.occurredAt.toISOString(),
+    recordedAt: transfer.recordedAt.toISOString(),
+    continuityPolicy: transfer.continuityPolicy,
+    successorStartsAt: transfer.successorStartsAt.toISOString(),
+    successorEndsAt: transfer.successorEndsAt.toISOString(),
+    actorId: transfer.actorId,
+    ...(transfer.reason !== undefined ? { reason: transfer.reason } : {}),
+    reference: transfer.reference.toJSON(),
   };
 }
 

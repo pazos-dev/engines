@@ -20,12 +20,14 @@ import type {
   GrantSnapshotDto,
   GrantSourceFactDto,
   GrantSubjectDto,
+  ReplacementProvenanceDto,
 } from "./dto.js";
 import type { GrantInvoiceSliceFact } from "./ports.js";
 import {
   subtractDecimalFloorZero,
   sumOutstandingReservationsAt,
   sumTerminatedForGrantAt,
+  sumTransferredForGrantAt,
 } from "./coverage-balance.js";
 
 export function grantToDto(grant: WarrantyGrant): GrantDto {
@@ -49,6 +51,26 @@ export function grantToDto(grant: WarrantyGrant): GrantDto {
     evidence: grant.evidence
       .map(evidenceToDto)
       .toSorted((left, right) => compareText(left.documentId, right.documentId)),
+    ...(grant.replacementProvenance !== undefined
+      ? { replacementProvenance: provenanceToDto(grant) }
+      : {}),
+  };
+}
+
+function provenanceToDto(grant: WarrantyGrant): ReplacementProvenanceDto {
+  const provenance = grant.replacementProvenance;
+  if (provenance === undefined) {
+    throw new Error("invariant: replacement provenance is required");
+  }
+  const reference = provenance.reference.toJSON();
+  return {
+    previousGrantId: provenance.previousGrantId.value,
+    claimId: provenance.claimId.value,
+    resolutionRevision: provenance.resolutionRevision,
+    lineId: provenance.lineId,
+    executionId: provenance.executionId,
+    transferId: provenance.transferId,
+    reference,
   };
 }
 
@@ -126,10 +148,12 @@ export function grantCoverageToDto(
   const atMs = at.getTime();
   const balance = effectiveBalance(grant, lifecycle, slices, atMs);
   const reserved = sumOutstandingReservationsAt(reservations, executions, at);
+  const transferred = sumTransferredForGrantAt(grant.id, executions, at);
   const terminated = sumTerminatedForGrantAt(grant.id, executions, at);
   const available = subtractDecimalFloorZero(
     Decimal.fromDecimal(balance.available),
     reserved,
+    transferred,
     terminated,
   );
   const activations = lifecycle.activations
@@ -161,13 +185,16 @@ export function grantCoverageToDto(
       granted: balance.granted,
       pending: balance.pending,
       reserved: reserved.toDecimal(),
-      transferred: "0",
+      transferred: transferred.toDecimal(),
       terminated: terminated.toDecimal(),
       available: available.toDecimal(),
     },
     ...(state.cancelledAt !== undefined ? { cancelledAt: state.cancelledAt.toISOString() } : {}),
     ...(state.cancellationReason !== undefined
       ? { cancellationReason: state.cancellationReason }
+      : {}),
+    ...(grant.replacementProvenance !== undefined
+      ? { replacementProvenance: provenanceToDto(grant) }
       : {}),
     history: {
       activations,
@@ -197,6 +224,10 @@ export function resolveCoverageState(
     effectiveBalance(grant, lifecycle, slices, atMs).available,
   );
   if (activeCoverage.compare(Decimal.fromDecimal("0")) <= 0) return base;
+  const transferred = sumTransferredForGrantAt(grant.id, executions, at);
+  if (transferred.compare(activeCoverage) >= 0) {
+    return { ...base, status: "replaced" };
+  }
   const terminated = sumTerminatedForGrantAt(grant.id, executions, at);
   if (terminated.compare(activeCoverage) < 0) return base;
   return { ...base, status: "terminated" };

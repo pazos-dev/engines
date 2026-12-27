@@ -53,9 +53,6 @@ export class ExecutionRules {
     if (kind === "reject") {
       throw ExecutionError.rejectNotExecutable();
     }
-    if (kind === "replacement") {
-      throw ExecutionError.replacementDeferred();
-    }
     const supplied =
       value === undefined || value === null ? undefined : parseEffectValue(value, kind);
     if (kind === "repair") {
@@ -63,6 +60,12 @@ export class ExecutionRules {
         throw ExecutionError.effectNotAllowed(kind, supplied);
       }
       return "preserve";
+    }
+    if (kind === "replacement") {
+      if (supplied !== undefined && supplied !== "transfer") {
+        throw ExecutionError.effectNotAllowed(kind, supplied);
+      }
+      return "transfer";
     }
     if (supplied === undefined) {
       if (kind === "other") {

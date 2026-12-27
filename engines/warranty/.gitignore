@@ -1,0 +1,8 @@
+# El modulo de dominio `coverage` es codigo fuente, no un reporte de cobertura de tests.
+!packages/core/src/domain/coverage/
+!packages/core/src/domain/coverage/**
+!packages/core/tests/domain/coverage/
+!packages/core/tests/domain/coverage/**
+
+# El lockfile autoritativo vive en la raiz del monorepo; pnpm puede crear uno local sin publicar.
+/pnpm-lock.yaml

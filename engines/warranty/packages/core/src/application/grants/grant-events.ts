@@ -1,4 +1,5 @@
 import type {
+  CoverageTransfer,
   GrantActivationFact,
   GrantCancellation,
   GrantSourceFact,
@@ -11,6 +12,7 @@ import type { GrantInvoiceSliceFact } from "./ports.js";
 export const GRANT_REGISTERED_TOPIC = "warranty.grant-registered";
 export const GRANT_ACTIVATED_TOPIC = "warranty.grant-activated";
 export const GRANT_CANCELLED_TOPIC = "warranty.grant-cancelled";
+export const COVERAGE_TRANSFERRED_TOPIC = "warranty.coverage-transferred";
 const GRANT_EVENT_PAYLOAD_VERSION = 1;
 
 /** Evento minimo de alta de garantia; no serializa el agregado ni el snapshot completo. */
@@ -132,6 +134,33 @@ export function buildGrantCancelledEvent(cancellation: GrantCancellation): Outbo
       actorId: cancellation.actorId,
       reason: cancellation.reason,
       recordedAt: cancellation.recordedAt.toISOString(),
+    },
+  };
+}
+
+/** Evento minimo de transferencia de cobertura por reemplazo con referencia comercial opaca. */
+export function buildCoverageTransferredEvent(transfer: CoverageTransfer): OutboxMessageRequest {
+  return {
+    id: `coverage-transferred:${transfer.id}`,
+    topic: COVERAGE_TRANSFERRED_TOPIC,
+    aggregateId: transfer.sourceGrantId.value,
+    idempotencyKey: `coverage:${transfer.id}:transferred`,
+    payload: {
+      payloadVersion: GRANT_EVENT_PAYLOAD_VERSION,
+      transferId: transfer.id,
+      sourceGrantId: transfer.sourceGrantId.value,
+      successorGrantId: transfer.successorGrantId.value,
+      claimId: transfer.claimId.value,
+      resolutionRevision: transfer.resolutionRevision,
+      lineId: transfer.lineId,
+      executionId: transfer.executionId,
+      quantity: transfer.quantity.toDecimal(),
+      occurredAt: transfer.occurredAt.toISOString(),
+      recordedAt: transfer.recordedAt.toISOString(),
+      continuityPolicy: transfer.continuityPolicy,
+      startsAt: transfer.successorStartsAt.toISOString(),
+      endsAt: transfer.successorEndsAt.toISOString(),
+      reference: transfer.reference.toJSON(),
     },
   };
 }

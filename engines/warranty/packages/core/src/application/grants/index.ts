@@ -1,9 +1,11 @@
 export { GrantApplicationError } from "./errors.js";
 export { GrantCommands } from "./commands.js";
 export {
+  COVERAGE_TRANSFERRED_TOPIC,
   GRANT_ACTIVATED_TOPIC,
   GRANT_CANCELLED_TOPIC,
   GRANT_REGISTERED_TOPIC,
+  buildCoverageTransferredEvent,
   buildGrantActivatedEvent,
   buildGrantActivatedSliceEvent,
   buildGrantCancelledEvent,
@@ -48,6 +50,7 @@ export type {
   RegisterGrantInput,
   RegisterManualGrantInput,
   RemoveGrantEvidenceInput,
+  ReplacementProvenanceDto,
 } from "./dto.js";
 export type {
   GrantDateCorrectionGuard,
