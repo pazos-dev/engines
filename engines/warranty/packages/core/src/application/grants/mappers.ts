@@ -223,14 +223,13 @@ export function resolveCoverageState(
   const activeCoverage = Decimal.fromDecimal(
     effectiveBalance(grant, lifecycle, slices, atMs).available,
   );
-  if (activeCoverage.compare(Decimal.fromDecimal("0")) <= 0) return base;
+  const zero = Decimal.fromDecimal("0");
+  if (activeCoverage.compare(zero) <= 0) return base;
   const transferred = sumTransferredForGrantAt(grant.id, executions, at);
-  if (transferred.compare(activeCoverage) >= 0) {
-    return { ...base, status: "replaced" };
-  }
   const terminated = sumTerminatedForGrantAt(grant.id, executions, at);
-  if (terminated.compare(activeCoverage) < 0) return base;
-  return { ...base, status: "terminated" };
+  const consumed = transferred.add(terminated);
+  if (consumed.compare(activeCoverage) < 0) return base;
+  return { ...base, status: transferred.compare(zero) > 0 ? "replaced" : "terminated" };
 }
 
 function deriveBaseCoverageState(

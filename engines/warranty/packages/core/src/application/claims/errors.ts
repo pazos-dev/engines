@@ -252,6 +252,18 @@ export class ClaimApplicationError extends ApplicationError {
     );
   }
 
+  static replacementContinuityOverrideNotAllowed(
+    claimId: string,
+    policy: string,
+    fields: readonly string[],
+  ): ClaimApplicationError {
+    return new ClaimApplicationError(
+      `claim ${claimId} ${policy} replacement continuity does not accept caller-supplied ` +
+        fields.join(", "),
+      "ClaimReplacementContinuityOverrideNotAllowedError",
+    );
+  }
+
   static replacementGrantTerminal(grantId: string, status: string): ClaimApplicationError {
     return new ClaimApplicationError(
       `grant ${grantId} is in terminal status ${status} and cannot transfer replacement coverage`,

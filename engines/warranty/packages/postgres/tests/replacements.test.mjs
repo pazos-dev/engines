@@ -75,8 +75,11 @@ function rejection(promise) {
   );
 }
 
-async function seedGrant(ctx, { id = "grant-1", policyId = "policy-1", quantity = "3" } = {}) {
-  await ctx.policies.createPolicy(policyInput({ id: policyId }));
+async function seedGrant(
+  ctx,
+  { id = "grant-1", policyId = "policy-1", quantity = "3", replacementPolicy = "remaining" } = {},
+) {
+  await ctx.policies.createPolicy(policyInput({ id: policyId, replacementPolicy }));
   await ctx.policies.createPolicySnapshot({ policyId, tracking: "quantity" });
   return ctx.grants.registerManualGrant({
     id,
@@ -92,7 +95,7 @@ async function seedGrant(ctx, { id = "grant-1", policyId = "policy-1", quantity 
   });
 }
 
-async function seedApprovedReplacement(ctx, grantId, quantity, claimId) {
+async function seedApprovedClaim(ctx, grantId, quantity, claimId, line) {
   const opened = await ctx.claims.openClaim({
     id: claimId,
     grantId,
@@ -115,7 +118,7 @@ async function seedApprovedReplacement(ctx, grantId, quantity, claimId) {
     expectedVersion: 2,
     actorId: "actor-resolution",
     reason: "Reemplazo aprobado",
-    lines: [{ kind: "replacement", quantity }],
+    lines: [line],
     recordedAt: "2026-03-11T10:00:00.000Z",
     idempotencyKey: `res-${claimId}`,
   });
@@ -125,6 +128,18 @@ async function seedApprovedReplacement(ctx, grantId, quantity, claimId) {
     actorId: "actor-approve",
     at: "2026-03-12T10:00:00.000Z",
     idempotencyKey: `approve-${claimId}`,
+  });
+}
+
+async function seedApprovedReplacement(ctx, grantId, quantity, claimId) {
+  return seedApprovedClaim(ctx, grantId, quantity, claimId, { kind: "replacement", quantity });
+}
+
+async function seedApprovedTerminate(ctx, grantId, quantity, claimId) {
+  return seedApprovedClaim(ctx, grantId, quantity, claimId, {
+    kind: "refund",
+    quantity,
+    effect: "terminate",
   });
 }
 
@@ -614,5 +629,554 @@ test("replacements: concurrent confirmReplacement has exactly one winner per cla
       )
     ).rows;
     assert.deepEqual(claimIds.map((row) => row.version).toSorted(), [4, 5]);
+  });
+});
+
+async function combinedConsumptionScenario(store, prefix) {
+  const ctx = commandsFor(store, prefix);
+  const at = "2026-03-13T12:00:00.000Z";
+
+  const mixed = await seedGrant(ctx, {
+    id: `${prefix}-mixed`,
+    policyId: `${prefix}-policy-mixed`,
+    quantity: "2",
+  });
+  const mixedReplacement = await seedApprovedReplacement(
+    ctx,
+    mixed.id,
+    "1",
+    `${prefix}-claim-mixed-repl`,
+  );
+  const mixedTerminate = await seedApprovedTerminate(
+    ctx,
+    mixed.id,
+    "1",
+    `${prefix}-claim-mixed-term`,
+  );
+  await ctx.claims.confirmReplacement({
+    claimId: mixedReplacement.id,
+    expectedVersion: 4,
+    lineId: "1",
+    quantity: "1",
+    occurredAt: "2026-03-13T10:00:00.000Z",
+    recordedAt: "2026-03-13T10:05:00.000Z",
+    reference: {
+      source: "host",
+      resourceType: "replacement-delivery",
+      resourceId: `${prefix}-rd-mixed-replace`,
+    },
+    successorSubject: {
+      kind: "quantity",
+      sellableId: "sellable-2",
+      quantity: "1",
+      physicalReferences: [],
+    },
+    successorGrantId: `${prefix}-mixed-successor`,
+    executionId: `${prefix}-exec-mixed-replace`,
+    transferId: `${prefix}-transfer-mixed-replace`,
+    actorId: "actor-exec",
+    idempotencyKey: `${prefix}-replace-mixed`,
+  });
+  await ctx.claims.confirmExecution({
+    claimId: mixedTerminate.id,
+    expectedVersion: 4,
+    lineId: "1",
+    quantity: "1",
+    occurredAt: "2026-03-13T11:00:00.000Z",
+    recordedAt: "2026-03-13T11:05:00.000Z",
+    reference: {
+      source: "billing",
+      resourceType: "refund-confirmation",
+      resourceId: `${prefix}-refund-mixed-term`,
+    },
+    actorId: "actor-exec",
+    idempotencyKey: `${prefix}-exec-mixed-term`,
+  });
+  const mixedCoverage = await ctx.grantQueries.getCoverage({ grantId: mixed.id, at });
+
+  const partial = await seedGrant(ctx, {
+    id: `${prefix}-partial`,
+    policyId: `${prefix}-policy-partial`,
+    quantity: "3",
+  });
+  const partialReplacement = await seedApprovedReplacement(
+    ctx,
+    partial.id,
+    "1",
+    `${prefix}-claim-partial-repl`,
+  );
+  const partialTerminate = await seedApprovedTerminate(
+    ctx,
+    partial.id,
+    "1",
+    `${prefix}-claim-partial-term`,
+  );
+  await ctx.claims.confirmReplacement({
+    claimId: partialReplacement.id,
+    expectedVersion: 4,
+    lineId: "1",
+    quantity: "1",
+    occurredAt: "2026-03-13T10:00:00.000Z",
+    recordedAt: "2026-03-13T10:05:00.000Z",
+    reference: {
+      source: "host",
+      resourceType: "replacement-delivery",
+      resourceId: `${prefix}-rd-partial-replace`,
+    },
+    successorSubject: {
+      kind: "quantity",
+      sellableId: "sellable-2",
+      quantity: "1",
+      physicalReferences: [],
+    },
+    successorGrantId: `${prefix}-partial-successor`,
+    executionId: `${prefix}-exec-partial-replace`,
+    transferId: `${prefix}-transfer-partial-replace`,
+    actorId: "actor-exec",
+    idempotencyKey: `${prefix}-replace-partial`,
+  });
+  await ctx.claims.confirmExecution({
+    claimId: partialTerminate.id,
+    expectedVersion: 4,
+    lineId: "1",
+    quantity: "1",
+    occurredAt: "2026-03-13T11:00:00.000Z",
+    recordedAt: "2026-03-13T11:05:00.000Z",
+    reference: {
+      source: "billing",
+      resourceType: "refund-confirmation",
+      resourceId: `${prefix}-refund-partial-term`,
+    },
+    actorId: "actor-exec",
+    idempotencyKey: `${prefix}-exec-partial-term`,
+  });
+  const partialCoverage = await ctx.grantQueries.getCoverage({ grantId: partial.id, at });
+
+  const terminated = await seedGrant(ctx, {
+    id: `${prefix}-terminated`,
+    policyId: `${prefix}-policy-terminated`,
+    quantity: "2",
+  });
+  const terminateAll = await seedApprovedTerminate(
+    ctx,
+    terminated.id,
+    "2",
+    `${prefix}-claim-terminated`,
+  );
+  await ctx.claims.confirmExecution({
+    claimId: terminateAll.id,
+    expectedVersion: 4,
+    lineId: "1",
+    quantity: "2",
+    occurredAt: "2026-03-13T11:00:00.000Z",
+    recordedAt: "2026-03-13T11:05:00.000Z",
+    reference: {
+      source: "billing",
+      resourceType: "refund-confirmation",
+      resourceId: `${prefix}-refund-terminated`,
+    },
+    actorId: "actor-exec",
+    idempotencyKey: `${prefix}-exec-terminated`,
+  });
+  const terminatedCoverage = await ctx.grantQueries.getCoverage({ grantId: terminated.id, at });
+
+  const transferred = await seedGrant(ctx, {
+    id: `${prefix}-replaced`,
+    policyId: `${prefix}-policy-replaced`,
+    quantity: "2",
+  });
+  const transferAll = await seedApprovedReplacement(
+    ctx,
+    transferred.id,
+    "2",
+    `${prefix}-claim-replaced`,
+  );
+  const replacedResult = await ctx.claims.confirmReplacement({
+    claimId: transferAll.id,
+    expectedVersion: 4,
+    lineId: "1",
+    quantity: "2",
+    occurredAt: "2026-03-13T10:00:00.000Z",
+    recordedAt: "2026-03-13T10:05:00.000Z",
+    reference: {
+      source: "host",
+      resourceType: "replacement-delivery",
+      resourceId: `${prefix}-rd-replaced`,
+    },
+    successorSubject: {
+      kind: "quantity",
+      sellableId: "sellable-2",
+      quantity: "2",
+      physicalReferences: [],
+    },
+    successorGrantId: `${prefix}-replaced-successor`,
+    executionId: `${prefix}-exec-replaced`,
+    transferId: `${prefix}-transfer-replaced`,
+    actorId: "actor-exec",
+    idempotencyKey: `${prefix}-replace-replaced`,
+  });
+  const replacedCoverage = await ctx.grantQueries.getCoverage({ grantId: transferred.id, at });
+
+  const replacedIds = (await ctx.grantQueries.listCoverage({ at, status: "replaced" })).map(
+    (row) => row.grantId,
+  );
+  const terminatedIds = (await ctx.grantQueries.listCoverage({ at, status: "terminated" })).map(
+    (row) => row.grantId,
+  );
+  const activeIds = (await ctx.grantQueries.listCoverage({ at, status: "active" })).map(
+    (row) => row.grantId,
+  );
+  return {
+    mixedCoverage,
+    partialCoverage,
+    terminatedCoverage,
+    replacedCoverage,
+    replacedSourceBalance: replacedResult.sourceBalance,
+    replacedIds,
+    terminatedIds,
+    activeIds,
+  };
+}
+
+test("replacements: PostgreSQL derives terminal status from combined transferred and terminated coverage", async () => {
+  const scope = new CompanyScope("company-combined", "scope-actor");
+  const memory = await combinedConsumptionScenario(new InMemoryWarrantyPolicyStore(scope), "m");
+  let postgres;
+  await withDatabase(async (_admin, app) => {
+    postgres = await combinedConsumptionScenario(new PostgresWarrantyPolicyStore(app, scope), "m");
+  });
+  assert.equal(postgres.mixedCoverage.status, "replaced");
+  assert.deepEqual(postgres.mixedCoverage.balance, {
+    granted: "2",
+    pending: "0",
+    reserved: "0",
+    transferred: "1",
+    terminated: "1",
+    available: "0",
+  });
+  assert.equal(postgres.partialCoverage.status, "active");
+  assert.deepEqual(postgres.partialCoverage.balance, {
+    granted: "3",
+    pending: "0",
+    reserved: "0",
+    transferred: "1",
+    terminated: "1",
+    available: "1",
+  });
+  assert.equal(postgres.terminatedCoverage.status, "terminated");
+  assert.equal(postgres.terminatedCoverage.balance.terminated, "2");
+  assert.equal(postgres.replacedCoverage.status, "replaced");
+  assert.equal(postgres.replacedCoverage.balance.transferred, "2");
+  assert.ok(postgres.replacedIds.includes("m-mixed"));
+  assert.ok(postgres.replacedIds.includes("m-replaced"));
+  assert.ok(postgres.terminatedIds.includes("m-terminated"));
+  assert.equal(postgres.activeIds.includes("m-mixed"), false);
+  assert.equal(postgres.activeIds.includes("m-terminated"), false);
+  assert.equal(postgres.activeIds.includes("m-replaced"), false);
+  assert.ok(postgres.activeIds.includes("m-partial"));
+  assert.deepEqual(postgres, JSON.parse(JSON.stringify(memory)));
+});
+
+test("replacements: PostgreSQL rejects continuity overrides for remaining/restart and persists manual audit", async () => {
+  await withDatabase(async (admin, app) => {
+    const scope = new CompanyScope("company-overrides", "scope-actor");
+    const store = new PostgresWarrantyPolicyStore(app, scope);
+    const ctx = commandsFor(store, "x");
+    const counts = async () => {
+      const result = await admin.query(
+        `select
+           (select count(*)::int from warranty.claim_executions where company_id = $1) as executions,
+           (select count(*)::int from warranty.claim_coverage_transfers where company_id = $1) as transfers,
+           (select count(*)::int from warranty.grants
+             where company_id = $1 and origin = 'replacement') as successors,
+           (select count(*)::int from warranty.outbox_message where company_id = $1) as outbox`,
+        ["company-overrides"],
+      );
+      return result.rows[0];
+    };
+
+    for (const replacementPolicy of ["remaining", "restart"]) {
+      const grant = await seedGrant(ctx, {
+        id: `x-${replacementPolicy}-grant`,
+        policyId: `x-${replacementPolicy}-policy`,
+        quantity: "1",
+        replacementPolicy,
+      });
+      const claim = await seedApprovedReplacement(
+        ctx,
+        grant.id,
+        "1",
+        `x-${replacementPolicy}-claim`,
+      );
+      const before = await counts();
+      const overrides = [
+        ["top-level startsAt", { startsAt: "2026-04-10T00:00:00.000Z" }],
+        ["top-level endsAt", { endsAt: "2026-05-10T00:00:00.000Z" }],
+        ["top-level term", { term: { length: 1, unit: "month" } }],
+        ["continuity startsAt", { continuity: { startsAt: "2026-04-10T00:00:00.000Z" } }],
+        ["continuity endsAt", { continuity: { endsAt: "2026-05-10T00:00:00.000Z" } }],
+        ["continuity term", { continuity: { term: { length: 1, unit: "month" } } }],
+        ["continuity actorId", { continuity: { actorId: "actor-continuity" } }],
+        ["continuity reason", { continuity: { reason: "Continuity override" } }],
+      ];
+      for (const [index, [label, override]] of overrides.entries()) {
+        const outcome = await rejection(
+          ctx.claims.confirmReplacement({
+            claimId: claim.id,
+            expectedVersion: 4,
+            lineId: "1",
+            quantity: "1",
+            occurredAt: "2026-03-13T10:00:00.000Z",
+            recordedAt: "2026-03-13T10:05:00.000Z",
+            reference: {
+              source: "host",
+              resourceType: "replacement-delivery",
+              resourceId: `x-${replacementPolicy}-override-${index}`,
+            },
+            successorSubject: {
+              kind: "quantity",
+              sellableId: "sellable-2",
+              quantity: "1",
+              physicalReferences: [],
+            },
+            actorId: "actor-exec",
+            idempotencyKey: `x-${replacementPolicy}-override-${index}`,
+            ...override,
+          }),
+        );
+        assert.equal(
+          outcome.name,
+          "ClaimReplacementContinuityOverrideNotAllowedError",
+          `${replacementPolicy} ${label}`,
+        );
+      }
+      assert.deepEqual(await counts(), before);
+      assert.equal((await ctx.claimQueries.getClaim(claim.id)).status, "approved");
+      assert.equal((await ctx.claimQueries.getClaim(claim.id)).version, 4);
+      assert.deepEqual(await ctx.claimQueries.getClaimExecutions(claim.id), []);
+      assert.deepEqual(await ctx.claimQueries.listCoverageTransfersByClaim(claim.id), []);
+      assert.equal(
+        (await ctx.grantQueries.listGrants({ origin: "replacement" })).length,
+        before.successors,
+      );
+      const idem = await admin.query(
+        `select count(*)::int as count from warranty.idempotency_keys
+          where company_id = $1 and operation = 'confirm-claim-replacement' and key like $2`,
+        ["company-overrides", `x-${replacementPolicy}-override-%`],
+      );
+      assert.equal(idem.rows[0].count, 0);
+
+      const validInput = {
+        claimId: claim.id,
+        expectedVersion: 4,
+        lineId: "1",
+        quantity: "1",
+        occurredAt: "2026-03-13T10:00:00.000Z",
+        recordedAt: "2026-03-13T10:05:00.000Z",
+        reference: {
+          source: "host",
+          resourceType: "replacement-delivery",
+          resourceId: `x-${replacementPolicy}-override-0`,
+        },
+        successorSubject: {
+          kind: "quantity",
+          sellableId: "sellable-2",
+          quantity: "1",
+          physicalReferences: [],
+        },
+        actorId: "actor-exec",
+        idempotencyKey: `x-${replacementPolicy}-override-0`,
+      };
+      const result = await ctx.claims.confirmReplacement(validInput);
+      assert.equal(result.claim.status, "resolved");
+      assert.deepEqual(await ctx.claims.confirmReplacement(validInput), result);
+      const conflict = await rejection(
+        ctx.claims.confirmReplacement({
+          ...validInput,
+          successorSubject: {
+            kind: "quantity",
+            sellableId: "sellable-conflict",
+            quantity: "1",
+            physicalReferences: [],
+          },
+        }),
+      );
+      assert.equal(conflict.name, "IdempotencyKeyConflictError");
+    }
+
+    const manualGrant = await seedGrant(ctx, {
+      id: "x-manual-grant",
+      policyId: "x-manual-policy",
+      quantity: "1",
+      replacementPolicy: "manual",
+    });
+    const manualClaim = await seedApprovedReplacement(ctx, manualGrant.id, "1", "x-manual-claim");
+    const manualBefore = await counts();
+    const manualFailures = [
+      [
+        "missing reason",
+        {
+          continuity: {
+            startsAt: "2026-04-10T00:00:00.000Z",
+            endsAt: "2026-05-10T00:00:00.000Z",
+            actorId: "actor-manual-audit",
+          },
+        },
+        /reason/,
+      ],
+      [
+        "missing endsAt",
+        {
+          continuity: {
+            startsAt: "2026-04-10T00:00:00.000Z",
+            reason: "Manual continuity reason",
+          },
+        },
+        /endsAt/,
+      ],
+      [
+        "term mismatch",
+        {
+          continuity: {
+            startsAt: "2026-04-10T00:00:00.000Z",
+            term: { length: 2, unit: "month" },
+            reason: "Manual continuity reason",
+          },
+        },
+        /term/,
+      ],
+    ];
+    for (const [index, [label, override, pattern]] of manualFailures.entries()) {
+      const outcome = await rejection(
+        ctx.claims.confirmReplacement({
+          claimId: manualClaim.id,
+          expectedVersion: 4,
+          lineId: "1",
+          quantity: "1",
+          occurredAt: "2026-03-13T10:00:00.000Z",
+          recordedAt: "2026-03-13T10:05:00.000Z",
+          reference: {
+            source: "host",
+            resourceType: "replacement-delivery",
+            resourceId: `x-manual-invalid-${index}`,
+          },
+          successorSubject: {
+            kind: "quantity",
+            sellableId: "sellable-2",
+            quantity: "1",
+            physicalReferences: [],
+          },
+          actorId: "actor-exec",
+          idempotencyKey: `x-manual-invalid-${index}`,
+          ...override,
+        }),
+      );
+      assert.equal(outcome.name, "ClaimReplacementContinuityRequiredError", label);
+      assert.match(outcome.message, pattern, label);
+    }
+    assert.deepEqual(await counts(), manualBefore);
+    assert.equal((await ctx.claimQueries.getClaim(manualClaim.id)).version, 4);
+    assert.deepEqual(await ctx.claimQueries.getClaimExecutions(manualClaim.id), []);
+    assert.deepEqual(await ctx.claimQueries.listCoverageTransfersByClaim(manualClaim.id), []);
+    assert.equal(
+      (await ctx.grantQueries.listGrants({ origin: "replacement" })).length,
+      manualBefore.successors,
+    );
+
+    const manualInput = {
+      claimId: manualClaim.id,
+      expectedVersion: 4,
+      lineId: "1",
+      quantity: "1",
+      occurredAt: "2026-03-13T10:00:00.000Z",
+      recordedAt: "2026-03-13T10:05:00.000Z",
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "x-manual-valid",
+      },
+      successorSubject: {
+        kind: "quantity",
+        sellableId: "sellable-2",
+        quantity: "1",
+        physicalReferences: [],
+      },
+      successorGrantId: "x-manual-successor",
+      executionId: "x-manual-exec",
+      transferId: "x-manual-transfer",
+      actorId: "actor-exec",
+      reason: "Execution manual reason",
+      continuity: {
+        startsAt: "2026-04-10T00:00:00.000Z",
+        endsAt: "2026-05-10T00:00:00.000Z",
+        actorId: "actor-manual-audit",
+        reason: "Manual continuity reason",
+      },
+      idempotencyKey: "x-manual-key",
+    };
+    const manualResult = await ctx.claims.confirmReplacement(manualInput);
+    assert.equal(manualResult.successorGrant.startsAt, "2026-04-10T00:00:00.000Z");
+    assert.equal(manualResult.successorGrant.endsAt, "2026-05-10T00:00:00.000Z");
+    assert.equal(manualResult.successorGrant.actorId, "actor-manual-audit");
+    assert.equal(manualResult.successorGrant.reason, "Manual continuity reason");
+    assert.equal(manualResult.transfer.actorId, "actor-manual-audit");
+    assert.equal(manualResult.transfer.reason, "Manual continuity reason");
+    assert.equal(manualResult.claim.history.at(-1).reason, "Execution manual reason");
+    const stored = await ctx.grantQueries.getGrant("x-manual-successor");
+    assert.equal(stored.actorId, "actor-manual-audit");
+    assert.equal(stored.reason, "Manual continuity reason");
+    const successorRow = await admin.query(
+      `select actor_id, reason,
+              to_char(starts_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as starts_at,
+              to_char(ends_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as ends_at
+         from warranty.grants
+        where company_id = $1 and id = $2`,
+      ["company-overrides", "x-manual-successor"],
+    );
+    assert.deepEqual(successorRow.rows[0], {
+      actor_id: "actor-manual-audit",
+      reason: "Manual continuity reason",
+      starts_at: "2026-04-10T00:00:00.000Z",
+      ends_at: "2026-05-10T00:00:00.000Z",
+    });
+    const transferRow = await admin.query(
+      `select actor_id, reason,
+              to_char(successor_starts_at at time zone 'UTC',
+                'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as starts_at,
+              to_char(successor_ends_at at time zone 'UTC',
+                'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as ends_at
+         from warranty.claim_coverage_transfers
+        where company_id = $1 and id = $2`,
+      ["company-overrides", "x-manual-transfer"],
+    );
+    assert.deepEqual(transferRow.rows[0], {
+      actor_id: "actor-manual-audit",
+      reason: "Manual continuity reason",
+      starts_at: "2026-04-10T00:00:00.000Z",
+      ends_at: "2026-05-10T00:00:00.000Z",
+    });
+    assert.deepEqual(await ctx.claims.confirmReplacement(manualInput), manualResult);
+    const manualConflict = await rejection(
+      ctx.claims.confirmReplacement({
+        ...manualInput,
+        continuity: {
+          ...manualInput.continuity,
+          startsAt: "2026-04-11T00:00:00.000Z",
+        },
+      }),
+    );
+    assert.equal(manualConflict.name, "IdempotencyKeyConflictError");
+    assert.equal(
+      (await ctx.grantQueries.listGrants({ origin: "replacement" })).filter(
+        (grant) => grant.id === "x-manual-successor",
+      ).length,
+      1,
+    );
+    const manualIdem = await admin.query(
+      `select count(*)::int as count from warranty.idempotency_keys
+        where company_id = $1 and operation = 'confirm-claim-replacement' and key = $2`,
+      ["company-overrides", "x-manual-key"],
+    );
+    assert.equal(manualIdem.rows[0].count, 1);
   });
 });

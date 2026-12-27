@@ -677,8 +677,8 @@ export class ClaimCommands {
           occurredAt,
           startsAt: continuityPlan.startsAt,
           endsAt: continuityPlan.endsAt,
-          actorId,
-          ...(reason !== undefined ? { reason } : {}),
+          actorId: continuityPlan.actorId,
+          ...(continuityPlan.reason !== undefined ? { reason: continuityPlan.reason } : {}),
           replacementProvenance: provenance,
         });
         await this.#store.claims.insertExecution(execution);
@@ -1833,6 +1833,16 @@ function planReplacementContinuity(args: {
   readonly reason: string | undefined;
 }): ReplacementContinuityPlan {
   const { grant, policy, occurredAt, continuity } = args;
+  if (policy !== "manual") {
+    const overrides = suppliedContinuityOverrides(continuity);
+    if (overrides.length > 0) {
+      throw ClaimApplicationError.replacementContinuityOverrideNotAllowed(
+        args.claimId,
+        policy,
+        overrides,
+      );
+    }
+  }
   if (policy === "remaining") {
     if (args.sourceEndsAt === undefined) {
       throw ClaimApplicationError.replacementContinuityRequired(
@@ -1886,6 +1896,16 @@ function planReplacementContinuity(args: {
     actorId,
     reason,
   };
+}
+
+function suppliedContinuityOverrides(continuity: ParsedReplacementContinuity): readonly string[] {
+  const fields: string[] = [];
+  if (continuity.startsAt !== undefined) fields.push("startsAt");
+  if (continuity.endsAt !== undefined) fields.push("endsAt");
+  if (continuity.term !== undefined) fields.push("term");
+  if (continuity.actorId !== undefined) fields.push("actorId");
+  if (continuity.reason !== undefined) fields.push("reason");
+  return fields;
 }
 
 function storedReplacementResult(result: unknown, operation: string): ReplacementResultDto {
