@@ -1,12 +1,16 @@
-import { ClaimError } from "../../domain/index.js";
-import type { WarrantyClaim } from "../../domain/index.js";
+import { ClaimError, ResolutionError } from "../../domain/index.js";
+import type { ClaimResolution, CoverageReservation, WarrantyClaim } from "../../domain/index.js";
 import { ClaimApplicationError } from "../../application/claims/errors.js";
 import type {
   ClaimEvidenceHistoryEntry,
   ClaimListCriteria,
   ClaimRepository,
 } from "../../application/claims/ports.js";
-import { claimEvidenceHistoryKey, claimIdFromEvidenceHistoryKey } from "./memory-state.js";
+import {
+  claimEvidenceHistoryKey,
+  claimIdFromEvidenceHistoryKey,
+  coverageReservationKey,
+} from "./memory-state.js";
 import type { MemoryState } from "./memory-state.js";
 
 export function createMemoryClaimRepository(current: () => MemoryState): ClaimRepository {
@@ -29,6 +33,12 @@ export function createMemoryClaimRepository(current: () => MemoryState): ClaimRe
     },
     async findById(id) {
       return current().claims.get(id.value) ?? null;
+    },
+    async findByIdWithResolution(id) {
+      const state = current();
+      const claim = state.claims.get(id.value);
+      if (claim === undefined) return null;
+      return { claim, currentResolution: currentResolutionFor(state, id.value) };
     },
     async update(claim, expectedVersion, mutation) {
       const state = current();
@@ -66,12 +76,14 @@ export function createMemoryClaimRepository(current: () => MemoryState): ClaimRe
       return claim;
     },
     async list(criteria: ClaimListCriteria = {}) {
-      const filtered = [...current().claims.values()]
-        .filter((claim) => matchesCriteria(claim, criteria))
-        .toSorted(compareClaims);
-      const offset = criteria.offset ?? 0;
-      const start = filtered.slice(offset);
-      return criteria.limit === undefined ? start : start.slice(0, criteria.limit);
+      return listClaims(current(), criteria);
+    },
+    async listWithResolution(criteria: ClaimListCriteria = {}) {
+      const state = current();
+      return listClaims(state, criteria).map((claim) => ({
+        claim,
+        currentResolution: currentResolutionFor(state, claim.id.value),
+      }));
     },
     async readHistory(claimId) {
       const state = current();
@@ -87,7 +99,123 @@ export function createMemoryClaimRepository(current: () => MemoryState): ClaimRe
         evidenceHistory: entries.toSorted(compareEvidenceHistory),
       };
     },
+    async insertResolutionRevision(revision) {
+      const state = current();
+      if (!state.claims.has(revision.claimId.value)) {
+        throw ClaimApplicationError.claimNotFound(revision.claimId.value);
+      }
+      const existing = state.claimResolutionRevisions.get(revision.claimId.value) ?? [];
+      if (existing.some((item) => item.revision === revision.revision)) {
+        throw ResolutionError.duplicateRevision(revision.claimId.value, revision.revision);
+      }
+      state.claimResolutionRevisions.set(
+        revision.claimId.value,
+        [...existing, revision].toSorted((left, right) => left.revision - right.revision),
+      );
+    },
+    async updateCurrentResolution(claimId, revision) {
+      const state = current();
+      const revisions = state.claimResolutionRevisions.get(claimId.value) ?? [];
+      if (!revisions.some((item) => item.revision === revision)) {
+        throw ResolutionError.invalidRevision(
+          `claim ${claimId.value} has no resolution revision ${revision}`,
+        );
+      }
+      const currentRevision = state.claimResolutionCurrent.get(claimId.value);
+      if (currentRevision !== undefined && revision <= currentRevision) {
+        throw ResolutionError.invalidRevision(
+          `claim ${claimId.value} resolution pointer must advance beyond ${currentRevision}`,
+        );
+      }
+      state.claimResolutionCurrent.set(claimId.value, revision);
+    },
+    async currentResolutionRevision(claimId) {
+      return current().claimResolutionCurrent.get(claimId.value) ?? null;
+    },
+    async findCurrentResolution(claimId) {
+      return currentResolutionFor(current(), claimId.value);
+    },
+    async listResolutionRevisions(claimId) {
+      return [...(current().claimResolutionRevisions.get(claimId.value) ?? [])];
+    },
+    async releaseActiveReservations(claimId, release) {
+      const state = current();
+      const entries = [...state.grantCoverageReservations.entries()]
+        .filter(
+          ([, reservation]) =>
+            reservation.claimId.equals(claimId) && reservation.status === "active",
+        )
+        .toSorted((left, right) => compareReservations(left[1], right[1]));
+      const planned = entries.map(([key, reservation]) => ({
+        key,
+        next: reservation.release(release.actorId, release.reason, release.at),
+      }));
+      for (const item of planned) {
+        state.grantCoverageReservations.set(item.key, item.next);
+      }
+      return planned.map((item) => item.next);
+    },
+    async listActiveReservationsByGrant(grantId) {
+      return [...current().grantCoverageReservations.values()]
+        .filter((reservation) => reservation.grantId.equals(grantId))
+        .filter((reservation) => reservation.status === "active")
+        .toSorted(compareReservations);
+    },
+    async listActiveReservationsByClaim(claimId) {
+      return [...current().grantCoverageReservations.values()]
+        .filter((reservation) => reservation.claimId.equals(claimId))
+        .filter((reservation) => reservation.status === "active")
+        .toSorted(compareReservations);
+    },
+    async listReservationsByGrant(grantId) {
+      return [...current().grantCoverageReservations.values()]
+        .filter((reservation) => reservation.grantId.equals(grantId))
+        .toSorted(compareReservations);
+    },
+    async insertReservations(reservations) {
+      const state = current();
+      for (const reservation of reservations) {
+        const key = coverageReservationKey(
+          reservation.claimId.value,
+          reservation.revision,
+          reservation.lineId,
+        );
+        if (state.grantCoverageReservations.has(key)) {
+          throw ClaimApplicationError.reservationConflict(
+            reservation.claimId.value,
+            reservation.revision,
+            reservation.lineId,
+          );
+        }
+        state.grantCoverageReservations.set(key, reservation);
+      }
+    },
   };
+}
+
+function listClaims(state: MemoryState, criteria: ClaimListCriteria): readonly WarrantyClaim[] {
+  const filtered = [...state.claims.values()]
+    .filter((claim) => matchesCriteria(claim, criteria))
+    .toSorted(compareClaims);
+  const offset = criteria.offset ?? 0;
+  const start = filtered.slice(offset);
+  return criteria.limit === undefined ? start : start.slice(0, criteria.limit);
+}
+
+function currentResolutionFor(state: MemoryState, claimId: string): ClaimResolution | null {
+  const revision = state.claimResolutionCurrent.get(claimId);
+  if (revision === undefined) return null;
+  const revisions = state.claimResolutionRevisions.get(claimId) ?? [];
+  return revisions.find((item) => item.revision === revision) ?? null;
+}
+
+function compareReservations(left: CoverageReservation, right: CoverageReservation): number {
+  if (left.claimId.value < right.claimId.value) return -1;
+  if (left.claimId.value > right.claimId.value) return 1;
+  if (left.revision !== right.revision) return left.revision - right.revision;
+  if (left.lineId < right.lineId) return -1;
+  if (left.lineId > right.lineId) return 1;
+  return 0;
 }
 
 function matchesCriteria(claim: WarrantyClaim, criteria: ClaimListCriteria): boolean {

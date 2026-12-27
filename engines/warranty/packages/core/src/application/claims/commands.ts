@@ -3,14 +3,24 @@ import {
   ClaimError,
   ClaimExternalAuthorization,
   ClaimId,
+  ClaimResolution,
   ClaimRules,
   CounterpartyId,
+  CoverageReservation,
   EvidenceReference,
   EvidenceRules,
   GrantId,
+  ResolutionError,
+  ResolutionLine,
+  ResolutionRules,
   WarrantyClaim,
 } from "../../domain/index.js";
-import type { DerivedGrantState, EvidenceKind, WarrantyGrant } from "../../domain/index.js";
+import type {
+  DerivedGrantState,
+  EvidenceKind,
+  GrantLifecycle,
+  WarrantyGrant,
+} from "../../domain/index.js";
 import { grantCoverageToDto, resolveCoverageState } from "../grants/index.js";
 import type { GrantInvoiceSliceFact, WarrantyGrantStore } from "../grants/index.js";
 import { IdempotencyError } from "../shared/index.js";
@@ -22,11 +32,14 @@ import type {
   CancelClaimInput,
   ClaimCancellationGuardInput,
   ClaimDto,
+  ClaimResolutionDto,
   ClaimTransitionCommandInput,
   OpenClaimInput,
   RemoveClaimEvidenceInput,
+  ReviseResolutionInput,
 } from "./dto.js";
-import { claimToDto } from "./mappers.js";
+import { claimToDto, resolutionToDto } from "./mappers.js";
+import { sumCapacityReservations, subtractFloorZero } from "./reservation-capacity.js";
 
 export interface ClaimCommandsOptions {
   readonly idGenerator: IdGenerator;
@@ -40,10 +53,11 @@ const REJECT_CLAIM = "reject-claim";
 const CANCEL_CLAIM = "cancel-claim";
 const ADD_EVIDENCE = "add-claim-evidence";
 const REMOVE_EVIDENCE = "remove-claim-evidence";
+const REVISE_RESOLUTION = "revise-claim-resolution";
 
 type TransitionTarget = "inReview" | "approved" | "rejected" | "cancelled";
 
-/** Comandos del ciclo de vida del reclamo, su evidencia y autorizacion externa. */
+/** Comandos del ciclo de vida del reclamo, su evidencia, resolucion y autorizacion externa. */
 export class ClaimCommands {
   readonly #store: WarrantyGrantStore;
   readonly #idGenerator: IdGenerator;
@@ -104,76 +118,87 @@ export class ClaimCommands {
       externalAuthorization: authorization?.toJSON() ?? null,
     });
 
-    return this.#runIdempotent(OPEN_CLAIM, idempotencyKey, fingerprint, async () => {
-      const claimId = explicitId ?? ClaimId.from(this.#idGenerator.newId());
-      const openedAt = explicitOpenedAt ?? ClaimRules.parseOpenedAt(this.#clock.now());
-      const evidence = materializeEvidence(rawEvidence, openedAt, actorId);
-      const grant = await this.#store.grants.findById(grantId);
-      if (grant === null) {
-        throw ClaimApplicationError.grantNotFound(grantId.value);
-      }
-      if (!grant.counterpartyId.equals(counterpartyId) && authorization === undefined) {
-        throw ClaimApplicationError.counterpartyMismatch(
-          grantId.value,
-          grant.counterpartyId.value,
-          counterpartyId.value,
-        );
-      }
-      const lifecycle = await this.#store.lifecycle.load(grantId);
-      const slices = await this.#store.lifecycle.listInvoiceSlices(grantId);
-      if (grant.historicalState === "annulled" || lifecycle.cancellation !== null) {
-        throw ClaimApplicationError.grantCancelled(grantId.value);
-      }
-      ClaimRules.requireQuantity(quantity, grant.subject.kind === "unit");
-      const atOpened = resolveCoverageState(grant, lifecycle, openedAt, slices);
-      if (atOpened.status === "cancelled") {
-        throw ClaimApplicationError.grantCancelled(grantId.value);
-      }
-      if (atOpened.status === "pending") {
-        throw ClaimApplicationError.grantNotActive(grantId.value, atOpened.pendingReason);
-      }
-      if (atOpened.status === "expired" && authorization === undefined) {
-        throw ClaimApplicationError.externalAuthorizationRequired(grantId.value);
-      }
-      const requested = Decimal.fromDecimal(quantity.toDecimal());
-      const available =
-        atOpened.status === "expired"
-          ? expiredAuthorizedAvailableCoverage(grant, slices, atOpened, openedAt)
-          : Decimal.fromDecimal(
-              grantCoverageToDto(grant, lifecycle, openedAt, slices).balance.available,
-            );
-      if (requested.compare(available) > 0) {
-        throw ClaimApplicationError.insufficientCoverage(
-          grantId.value,
-          quantity.toDecimal(),
-          available.toDecimal(),
-        );
-      }
-      if (relatedClaimId !== undefined) {
-        const related = await this.#store.claims.findById(relatedClaimId);
-        if (related === null) {
-          throw ClaimApplicationError.claimNotFound(relatedClaimId.value);
+    return this.#runIdempotent(
+      OPEN_CLAIM,
+      idempotencyKey,
+      fingerprint,
+      async () => {
+        const claimId = explicitId ?? ClaimId.from(this.#idGenerator.newId());
+        const openedAt = explicitOpenedAt ?? ClaimRules.parseOpenedAt(this.#clock.now());
+        const evidence = materializeEvidence(rawEvidence, openedAt, actorId);
+        const grant = await this.#store.grants.findById(grantId);
+        if (grant === null) {
+          throw ClaimApplicationError.grantNotFound(grantId.value);
         }
-      }
-      const claim = WarrantyClaim.create({
-        id: claimId,
-        grantId,
-        counterpartyId,
-        quantity,
-        description,
-        evidence,
-        status: "open",
-        actorId,
-        openedAt,
-        version: 1,
-        history: [],
-        ...(relatedClaimId !== undefined ? { relatedClaimId } : {}),
-        ...(authorization !== undefined ? { externalAuthorization: authorization } : {}),
-        unitSubject: grant.subject.kind === "unit",
-      });
-      await this.#store.claims.insert(claim);
-      return { resultRef: claim.id.value, result: claimToDto(claim) };
-    });
+        if (!grant.counterpartyId.equals(counterpartyId) && authorization === undefined) {
+          throw ClaimApplicationError.counterpartyMismatch(
+            grantId.value,
+            grant.counterpartyId.value,
+            counterpartyId.value,
+          );
+        }
+        const lifecycle = await this.#store.lifecycle.load(grantId);
+        const slices = await this.#store.lifecycle.listInvoiceSlices(grantId);
+        if (grant.historicalState === "annulled" || lifecycle.cancellation !== null) {
+          throw ClaimApplicationError.grantCancelled(grantId.value);
+        }
+        ClaimRules.requireQuantity(quantity, grant.subject.kind === "unit");
+        const atOpened = resolveCoverageState(grant, lifecycle, openedAt, slices);
+        if (atOpened.status === "cancelled") {
+          throw ClaimApplicationError.grantCancelled(grantId.value);
+        }
+        if (atOpened.status === "pending") {
+          throw ClaimApplicationError.grantNotActive(grantId.value, atOpened.pendingReason);
+        }
+        if (atOpened.status === "expired" && authorization === undefined) {
+          throw ClaimApplicationError.externalAuthorizationRequired(grantId.value);
+        }
+        const reservations = await this.#store.claims.listReservationsByGrant(grantId);
+        const requested = Decimal.fromDecimal(quantity.toDecimal());
+        const anchored =
+          atOpened.status === "expired"
+            ? expiredAuthorizedAvailableCoverage(grant, slices, atOpened, openedAt)
+            : Decimal.fromDecimal(
+                grantCoverageToDto(grant, lifecycle, openedAt, slices).balance.available,
+              );
+        const available = subtractFloorZero(
+          anchored,
+          sumCapacityReservations(reservations, openedAt),
+        );
+        if (requested.compare(available) > 0) {
+          throw ClaimApplicationError.insufficientCoverage(
+            grantId.value,
+            quantity.toDecimal(),
+            available.toDecimal(),
+          );
+        }
+        if (relatedClaimId !== undefined) {
+          const related = await this.#store.claims.findById(relatedClaimId);
+          if (related === null) {
+            throw ClaimApplicationError.claimNotFound(relatedClaimId.value);
+          }
+        }
+        const claim = WarrantyClaim.create({
+          id: claimId,
+          grantId,
+          counterpartyId,
+          quantity,
+          description,
+          evidence,
+          status: "open",
+          actorId,
+          openedAt,
+          version: 1,
+          history: [],
+          ...(relatedClaimId !== undefined ? { relatedClaimId } : {}),
+          ...(authorization !== undefined ? { externalAuthorization: authorization } : {}),
+          unitSubject: grant.subject.kind === "unit",
+        });
+        await this.#store.claims.insert(claim);
+        return { resultRef: claim.id.value, result: claimToDto(claim) };
+      },
+      storedClaimResult,
+    );
   }
 
   async startClaimReview(input: ClaimTransitionCommandInput): Promise<ClaimDto> {
@@ -192,6 +217,90 @@ export class ClaimCommands {
     requireCommandObject(input, "cancelClaim");
     const guard = parseCancellationGuard(input.cancellationGuard);
     return this.#transition("cancelClaim", CANCEL_CLAIM, "cancelled", input, guard);
+  }
+
+  async reviseResolution(input: ReviseResolutionInput): Promise<ClaimResolutionDto> {
+    requireCommandObject(input, "reviseResolution");
+    const claimId = ClaimId.from(input.claimId);
+    const expectedVersion = requireExpectedVersion(input.expectedVersion);
+    const actorId = ResolutionRules.requireActorId(input.actorId);
+    const reason = ResolutionRules.requireReason(input.reason);
+    const idempotencyKey = requireIdempotencyKey(input.idempotencyKey);
+    const explicitRecordedAt = parseRevisionRecordedAt(input.recordedAt, input.at);
+    const lines = parseResolutionLines(input.lines);
+    const fingerprint = claimFingerprint({
+      claimId: claimId.value,
+      expectedVersion,
+      actorId,
+      reason,
+      recordedAt: explicitRecordedAt?.toISOString() ?? null,
+      lines: lines.map((line) => resolutionLineFingerprint(line)),
+    });
+
+    return this.#runIdempotent(
+      REVISE_RESOLUTION,
+      idempotencyKey,
+      fingerprint,
+      async () => {
+        const current = await this.#loadForVersion(claimId, expectedVersion);
+        if (
+          current.status !== "open" &&
+          current.status !== "inReview" &&
+          current.status !== "approved"
+        ) {
+          throw ClaimApplicationError.resolutionNotAllowed(claimId.value, current.status);
+        }
+        const grant = await this.#store.grants.findById(current.grantId);
+        if (grant === null) {
+          throw ClaimApplicationError.grantNotFound(current.grantId.value);
+        }
+        const existing = await this.#store.claims.findCurrentResolution(claimId);
+        const recordedAt = explicitRecordedAt ?? ResolutionRules.parseRecordedAt(this.#clock.now());
+        const revision = ClaimResolution.create({
+          claimId,
+          revision: (existing?.revision ?? 0) + 1,
+          lines,
+          actorId,
+          reason,
+          recordedAt,
+          claimQuantity: current.quantity,
+          unitSubject: grant.subject.kind === "unit",
+        });
+        const reserving = current.status === "approved";
+        if (reserving) {
+          if (revision.allRejected) {
+            throw ClaimApplicationError.effectiveLineRequired(claimId.value);
+          }
+          await this.#assertReservationFits(
+            current,
+            grant,
+            revision.effectiveQuantity(),
+            recordedAt,
+          );
+        }
+        if (reserving) {
+          await this.#store.claims.releaseActiveReservations(claimId, {
+            actorId,
+            reason,
+            at: recordedAt,
+          });
+        }
+        const updated = current.recordResolution({ actorId, at: recordedAt });
+        await this.#store.claims.update(updated, expectedVersion, { kind: "resolutionRevised" });
+        await this.#store.claims.insertResolutionRevision(revision);
+        await this.#store.claims.updateCurrentResolution(claimId, revision.revision);
+        if (reserving) {
+          await this.#store.claims.insertReservations(
+            buildReservations(current, revision, recordedAt),
+          );
+        }
+        return {
+          resultRef: `${claimId.value}:${revision.revision}`,
+          result: resolutionToDto(revision),
+        };
+      },
+      storedResolutionResult,
+    );
   }
 
   async addClaimEvidence(input: AddClaimEvidenceInput): Promise<ClaimDto> {
@@ -217,23 +326,29 @@ export class ClaimCommands {
       addedAt: addedAt?.toISOString() ?? null,
     });
 
-    return this.#runIdempotent(ADD_EVIDENCE, idempotencyKey, fingerprint, async () => {
-      const current = await this.#loadForVersion(claimId, expectedVersion);
-      const resolvedAddedAt = addedAt ?? this.#clock.now();
-      const reference = EvidenceReference.create({
-        documentId,
-        kind,
-        ...(description !== undefined ? { description } : {}),
-        addedAt: resolvedAddedAt,
-        actorId,
-      });
-      const updated = current.addEvidence(reference);
-      await this.#store.claims.update(updated, expectedVersion, {
-        kind: "evidenceAdded",
-        evidence: reference,
-      });
-      return { resultRef: updated.id.value, result: claimToDto(updated) };
-    });
+    return this.#runIdempotent(
+      ADD_EVIDENCE,
+      idempotencyKey,
+      fingerprint,
+      async () => {
+        const current = await this.#loadForVersion(claimId, expectedVersion);
+        const resolvedAddedAt = addedAt ?? this.#clock.now();
+        const reference = EvidenceReference.create({
+          documentId,
+          kind,
+          ...(description !== undefined ? { description } : {}),
+          addedAt: resolvedAddedAt,
+          actorId,
+        });
+        const updated = current.addEvidence(reference);
+        await this.#store.claims.update(updated, expectedVersion, {
+          kind: "evidenceAdded",
+          evidence: reference,
+        });
+        return { resultRef: updated.id.value, result: await this.#toDto(updated) };
+      },
+      storedClaimResult,
+    );
   }
 
   async removeClaimEvidence(input: RemoveClaimEvidenceInput): Promise<ClaimDto> {
@@ -257,19 +372,25 @@ export class ClaimCommands {
       removedAt: removedAt?.toISOString() ?? null,
     });
 
-    return this.#runIdempotent(REMOVE_EVIDENCE, idempotencyKey, fingerprint, async () => {
-      const current = await this.#loadForVersion(claimId, expectedVersion);
-      const resolvedRemovedAt = removedAt ?? this.#clock.now();
-      const updated = current.removeEvidence(documentId);
-      await this.#store.claims.update(updated, expectedVersion, {
-        kind: "evidenceRemoved",
-        documentId,
-        removedAt: resolvedRemovedAt,
-        actorId,
-        reason,
-      });
-      return { resultRef: updated.id.value, result: claimToDto(updated) };
-    });
+    return this.#runIdempotent(
+      REMOVE_EVIDENCE,
+      idempotencyKey,
+      fingerprint,
+      async () => {
+        const current = await this.#loadForVersion(claimId, expectedVersion);
+        const resolvedRemovedAt = removedAt ?? this.#clock.now();
+        const updated = current.removeEvidence(documentId);
+        await this.#store.claims.update(updated, expectedVersion, {
+          kind: "evidenceRemoved",
+          documentId,
+          removedAt: resolvedRemovedAt,
+          actorId,
+          reason,
+        });
+        return { resultRef: updated.id.value, result: await this.#toDto(updated) };
+      },
+      storedClaimResult,
+    );
   }
 
   async #transition(
@@ -304,36 +425,115 @@ export class ClaimCommands {
       cancellationGuard: guard ?? null,
     });
 
-    return this.#runIdempotent(operation, idempotencyKey, fingerprint, async () => {
-      const current = await this.#loadForVersion(claimId, expectedVersion);
-      const at = explicitAt ?? ClaimRules.parseTransitionAt(this.#clock.now());
-      const options = {
-        at,
-        actorId,
-        ...(reason !== undefined ? { reason } : {}),
-        ...(authorization !== undefined ? { externalAuthorization: authorization } : {}),
-        ...(guard !== undefined ? { cancellationGuard: guard } : {}),
-      };
-      let updated: WarrantyClaim;
-      if (target === "inReview") {
-        updated = current.startReview(options);
-      } else if (target === "approved") {
-        updated = current.approve(options);
-      } else if (target === "rejected") {
-        updated = current.reject(options);
-      } else {
-        updated = current.cancel(options);
-      }
-      const transition = updated.history.at(-1);
-      if (transition === undefined) {
-        throw ClaimApplicationError.invalidCommand("claim transition history was not appended");
-      }
-      await this.#store.claims.update(updated, expectedVersion, {
-        kind: "transition",
-        transition,
-      });
-      return { resultRef: updated.id.value, result: claimToDto(updated) };
-    });
+    return this.#runIdempotent(
+      operation,
+      idempotencyKey,
+      fingerprint,
+      async () => {
+        const current = await this.#loadForVersion(claimId, expectedVersion);
+        const at = explicitAt ?? ClaimRules.parseTransitionAt(this.#clock.now());
+        const options = {
+          at,
+          actorId,
+          ...(reason !== undefined ? { reason } : {}),
+          ...(authorization !== undefined ? { externalAuthorization: authorization } : {}),
+          ...(guard !== undefined ? { cancellationGuard: guard } : {}),
+        };
+        if (target === "approved") {
+          const updated = current.approve(options);
+          const resolution = await this.#requireEffectiveResolution(claimId);
+          const grant = await this.#store.grants.findById(current.grantId);
+          if (grant === null) {
+            throw ClaimApplicationError.grantNotFound(current.grantId.value);
+          }
+          await this.#assertReservationFits(current, grant, resolution.effectiveQuantity(), at);
+          await this.#store.claims.update(updated, expectedVersion, {
+            kind: "transition",
+            transition: requireTransition(updated),
+          });
+          await this.#store.claims.insertReservations(buildReservations(current, resolution, at));
+          return { resultRef: updated.id.value, result: await this.#toDto(updated) };
+        }
+        if (target === "rejected") {
+          const updated = current.reject(options);
+          const resolution = await this.#requireCurrentResolution(claimId);
+          if (!resolution.allRejected) {
+            throw ClaimApplicationError.resolutionAllRejectRequired(claimId.value);
+          }
+          await this.#store.claims.update(updated, expectedVersion, {
+            kind: "transition",
+            transition: requireTransition(updated),
+          });
+          return { resultRef: updated.id.value, result: await this.#toDto(updated) };
+        }
+        if (target === "inReview") {
+          const updated = current.startReview(options);
+          await this.#store.claims.update(updated, expectedVersion, {
+            kind: "transition",
+            transition: requireTransition(updated),
+          });
+          return { resultRef: updated.id.value, result: await this.#toDto(updated) };
+        }
+        const updated = current.cancel(options);
+        const transition = requireTransition(updated);
+        await this.#store.claims.releaseActiveReservations(claimId, {
+          actorId,
+          reason: reason ?? "claim cancelled",
+          at,
+        });
+        await this.#store.claims.update(updated, expectedVersion, {
+          kind: "transition",
+          transition,
+        });
+        return { resultRef: updated.id.value, result: await this.#toDto(updated) };
+      },
+      storedClaimResult,
+    );
+  }
+
+  async #requireCurrentResolution(claimId: ClaimId): Promise<ClaimResolution> {
+    const resolution = await this.#store.claims.findCurrentResolution(claimId);
+    if (resolution === null) {
+      throw ClaimApplicationError.resolutionRequired(claimId.value);
+    }
+    return resolution;
+  }
+
+  async #requireEffectiveResolution(claimId: ClaimId): Promise<ClaimResolution> {
+    const resolution = await this.#requireCurrentResolution(claimId);
+    if (resolution.allRejected) {
+      throw ClaimApplicationError.effectiveLineRequired(claimId.value);
+    }
+    return resolution;
+  }
+
+  async #assertReservationFits(
+    claim: WarrantyClaim,
+    grant: WarrantyGrant,
+    requested: Decimal,
+    at: Date,
+  ): Promise<void> {
+    const lifecycle = await this.#store.lifecycle.loadForUpdate(grant.id);
+    if (lifecycle.cancellation !== null || grant.historicalState === "annulled") {
+      throw ClaimApplicationError.grantCancelled(grant.id.value);
+    }
+    const slices = await this.#store.lifecycle.listInvoiceSlices(grant.id);
+    const anchored = anchoredEntitlement(grant, lifecycle, slices, claim);
+    const reservations = await this.#store.claims.listReservationsByGrant(grant.id);
+    const otherReserved = sumCapacityReservations(reservations, at, claim.id);
+    const available = subtractFloorZero(anchored, otherReserved);
+    if (requested.compare(available) > 0) {
+      throw ClaimApplicationError.insufficientCoverage(
+        grant.id.value,
+        requested.toDecimal(),
+        available.toDecimal(),
+      );
+    }
+  }
+
+  async #toDto(claim: WarrantyClaim): Promise<ClaimDto> {
+    const revision = await this.#store.claims.currentResolutionRevision(claim.id);
+    return claimToDto(claim, revision ?? undefined);
   }
 
   async #loadForVersion(claimId: ClaimId, expectedVersion: number): Promise<WarrantyClaim> {
@@ -351,12 +551,13 @@ export class ClaimCommands {
     return claim;
   }
 
-  async #runIdempotent(
+  async #runIdempotent<T>(
     operation: string,
     key: string,
     fingerprint: string,
-    work: () => Promise<{ readonly resultRef: string; readonly result: ClaimDto }>,
-  ): Promise<ClaimDto> {
+    work: () => Promise<{ readonly resultRef: string; readonly result: T }>,
+    restore: (result: unknown, operation: string) => T,
+  ): Promise<T> {
     return this.#store.run(this.#store.scope, async () => {
       const claim = await this.#store.idempotency.claim({
         scope: this.#store.scope.companyId,
@@ -365,7 +566,7 @@ export class ClaimCommands {
         fingerprint,
       });
       if (claim.status === "replayed") {
-        return storedClaimResult(claim.result, operation);
+        return restore(claim.result, operation);
       }
       const outcome = await work();
       const completed = await this.#store.idempotency.complete({
@@ -449,6 +650,125 @@ function materializeEvidence(
   );
 }
 
+function parseResolutionLines(value: unknown): readonly ResolutionLine[] {
+  if (!Array.isArray(value) || value.length === 0) {
+    throw ResolutionError.invalidLines();
+  }
+  const lines: ResolutionLine[] = [];
+  for (const [index, item] of value.entries()) {
+    if (!isObject(item)) {
+      throw ResolutionError.invalidLines("resolution line must be an object");
+    }
+    const lineId =
+      item.lineId === undefined || item.lineId === null
+        ? String(index + 1)
+        : ResolutionRules.requireLineId(item.lineId);
+    lines.push(
+      ResolutionLine.create({
+        lineId,
+        kind: item.kind,
+        quantity: item.quantity,
+        ...(item.effect !== undefined ? { effect: item.effect } : {}),
+        ...(item.description !== undefined ? { description: item.description } : {}),
+        ...(item.notes !== undefined ? { notes: item.notes } : {}),
+      }),
+    );
+  }
+  ResolutionRules.assertUniqueLineIds(lines);
+  return Object.freeze(lines.toSorted((left, right) => compareText(left.lineId, right.lineId)));
+}
+
+function resolutionLineFingerprint(line: ResolutionLine): Record<string, unknown> {
+  return {
+    lineId: line.lineId,
+    kind: line.kind,
+    quantity: normalizeDecimal(line.quantity.toDecimal()),
+    effect: line.effect,
+    description: line.description ?? null,
+    notes: line.notes ?? null,
+  };
+}
+
+function parseRevisionRecordedAt(recordedAt: unknown, at: unknown): Date | undefined {
+  const hasRecordedAt = recordedAt !== undefined && recordedAt !== null;
+  const hasAt = at !== undefined && at !== null;
+  if (hasRecordedAt && hasAt) {
+    const left = ResolutionRules.parseRecordedAt(recordedAt);
+    const right = ResolutionRules.parseRecordedAt(at);
+    if (left.getTime() !== right.getTime()) {
+      throw ClaimApplicationError.invalidCommand(
+        "recordedAt and at must match when both are supplied",
+      );
+    }
+    return left;
+  }
+  if (hasRecordedAt) {
+    return ResolutionRules.parseRecordedAt(recordedAt);
+  }
+  if (hasAt) {
+    return ResolutionRules.parseRecordedAt(at);
+  }
+  return undefined;
+}
+
+function buildReservations(
+  claim: WarrantyClaim,
+  resolution: ClaimResolution,
+  createdAt: Date,
+): readonly CoverageReservation[] {
+  const reservations: CoverageReservation[] = [];
+  for (const line of resolution.lines) {
+    if (line.isReject) continue;
+    reservations.push(
+      CoverageReservation.create({
+        grantId: claim.grantId,
+        claimId: claim.id,
+        revision: resolution.revision,
+        lineId: line.lineId,
+        quantity: line.quantity,
+        status: "active",
+        createdAt,
+      }),
+    );
+  }
+  return Object.freeze(reservations);
+}
+
+function anchoredEntitlement(
+  grant: WarrantyGrant,
+  lifecycle: GrantLifecycle,
+  slices: readonly GrantInvoiceSliceFact[],
+  claim: WarrantyClaim,
+): Decimal {
+  if (grant.historicalState === "annulled" || lifecycle.cancellation !== null) {
+    throw ClaimApplicationError.grantCancelled(grant.id.value);
+  }
+  const atOpened = resolveCoverageState(grant, lifecycle, claim.openedAt, slices);
+  if (atOpened.status === "cancelled") {
+    throw ClaimApplicationError.grantCancelled(grant.id.value);
+  }
+  if (atOpened.status === "pending") {
+    throw ClaimApplicationError.grantNotActive(grant.id.value, atOpened.pendingReason);
+  }
+  if (atOpened.status === "expired") {
+    if (claim.externalAuthorization === undefined) {
+      throw ClaimApplicationError.externalAuthorizationRequired(grant.id.value);
+    }
+    return expiredAuthorizedAvailableCoverage(grant, slices, atOpened, claim.openedAt);
+  }
+  return Decimal.fromDecimal(
+    grantCoverageToDto(grant, lifecycle, claim.openedAt, slices).balance.available,
+  );
+}
+
+function requireTransition(updated: WarrantyClaim) {
+  const transition = updated.history.at(-1);
+  if (transition === undefined) {
+    throw ClaimApplicationError.invalidCommand("claim transition history was not appended");
+  }
+  return transition;
+}
+
 /**
  * Cobertura historica de un reclamo tardio autorizado: para `startsOn: invoice` suma solo los
  * slices efectivamente facturados dentro de la vigencia (`occurredAt <= endsAt` efectivo y
@@ -511,6 +831,19 @@ function storedClaimResult(result: unknown, operation: string): ClaimDto {
     throw IdempotencyError.recordIncomplete(operation);
   }
   return JSON.parse(JSON.stringify(result)) as ClaimDto;
+}
+
+function storedResolutionResult(result: unknown, operation: string): ClaimResolutionDto {
+  if (
+    !isObject(result) ||
+    typeof result.claimId !== "string" ||
+    typeof result.revision !== "number" ||
+    !Array.isArray(result.lines) ||
+    typeof result.recordedAt !== "string"
+  ) {
+    throw IdempotencyError.recordIncomplete(operation);
+  }
+  return JSON.parse(JSON.stringify(result)) as ClaimResolutionDto;
 }
 
 function claimFingerprint(payload: Record<string, unknown>): string {

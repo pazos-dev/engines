@@ -210,6 +210,19 @@ export class WarrantyClaim {
     });
   }
 
+  recordResolution(options: { readonly actorId: unknown; readonly at: unknown }): WarrantyClaim {
+    if (!isObject(options)) {
+      throw ClaimError.invalidClaim("claim resolution options must be an object");
+    }
+    this.assertMutable();
+    if (this.status !== "open" && this.status !== "inReview" && this.status !== "approved") {
+      throw ClaimError.invalidClaim(`claim resolution cannot be revised in status ${this.status}`);
+    }
+    ClaimRules.requireActorId(options.actorId);
+    ClaimRules.parseTransitionAt(options.at);
+    return this.rebuild({ version: this.version + 1 });
+  }
+
   removeEvidence(documentIdInput: unknown): WarrantyClaim {
     this.assertMutable();
     if (!TextRules.isNonEmptyText(documentIdInput)) {

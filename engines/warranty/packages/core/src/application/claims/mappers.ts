@@ -1,17 +1,21 @@
 import type {
   ClaimExternalAuthorization,
+  ClaimResolution,
   ClaimTransition,
   EvidenceReference,
+  ResolutionLine,
   WarrantyClaim,
 } from "../../domain/index.js";
 import type {
   ClaimDto,
   ClaimEvidenceDto,
   ClaimExternalAuthorizationDto,
+  ClaimResolutionDto,
   ClaimTransitionDto,
+  ResolutionLineDto,
 } from "./dto.js";
 
-export function claimToDto(claim: WarrantyClaim): ClaimDto {
+export function claimToDto(claim: WarrantyClaim, currentResolutionRevision?: number): ClaimDto {
   const closedAt = claim.closedAt;
   const relatedClaimId = claim.relatedClaimId;
   const externalAuthorization = claim.externalAuthorization;
@@ -34,6 +38,32 @@ export function claimToDto(claim: WarrantyClaim): ClaimDto {
     ...(externalAuthorization !== undefined
       ? { externalAuthorization: authorizationToDto(externalAuthorization) }
       : {}),
+    ...(currentResolutionRevision !== undefined ? { currentResolutionRevision } : {}),
+  };
+}
+
+export function resolutionLineToDto(line: ResolutionLine): ResolutionLineDto {
+  return {
+    lineId: line.lineId,
+    kind: line.kind,
+    quantity: line.quantity.toDecimal(),
+    effect: line.effect,
+    ...(line.description !== undefined ? { description: line.description } : {}),
+    ...(line.notes !== undefined ? { notes: line.notes } : {}),
+  };
+}
+
+export function resolutionToDto(resolution: ClaimResolution): ClaimResolutionDto {
+  return {
+    claimId: resolution.claimId.value,
+    revision: resolution.revision,
+    lines: resolution.lines.map(resolutionLineToDto),
+    effectiveQuantity: resolution.effectiveQuantity().toDecimal(),
+    reservedQuantity: resolution.reservedQuantity().toDecimal(),
+    allRejected: resolution.allRejected,
+    actorId: resolution.actorId,
+    reason: resolution.reason,
+    recordedAt: resolution.recordedAt.toISOString(),
   };
 }
 

@@ -2,9 +2,9 @@
 
 Adaptador PostgreSQL del motor de garantías Warranty: schema `warranty` con migraciones versionadas,
 RLS forzada por empresa y persistencia de políticas, asignaciones, snapshots, garantías, evidencia,
-ciclo de vida (activación, correcciones y anulación), reclamos con transiciones y evidencia
-auditada, idempotencia local, inbox de hechos externos y outbox transaccional de eventos de
-garantías. Usa `@pazos-dev/warranty-core` y `pg`.
+ciclo de vida (activación, correcciones y anulación), reclamos con transiciones, evidencia auditada,
+resoluciones y reservas de cobertura, idempotencia local, inbox de hechos externos y outbox
+transaccional de eventos de garantías. Usa `@pazos-dev/warranty-core` y `pg`.
 
 Exporta desde la raíz:
 
@@ -66,7 +66,20 @@ Exporta desde la raíz:
   implementa `readHistory` con una sola sentencia SQL que agrega en JSONB el claim, sus transiciones
   y toda la evidencia (incluida la retirada) con timestamps UTC `Z`, de modo que READ COMMITTED no
   mezcla versiones; `claimFromRow` arma el agregado activo y el historial conserva las filas
-  retiradas.
+  retiradas. La migración forward `0011_claim_resolutions` agrega `claim_resolutions` (puntero
+  vigente único por reclamo con trigger monotónico), `claim_resolution_revisions` y
+  `claim_resolution_lines` inmutables (checks de kind/effect/cantidad/descripción), y
+  `grant_coverage_reservations` con FK compuestas a grant/claim/línea, check de auditoría de
+  liberación, triggers de identidad/cantidad inmutable y transición `active -> released/consumed`
+  sin DELETE, índice único parcial de reserva activa por línea de revisión e índices por
+  `(company_id, grant_id, status)` y `(company_id, claim_id, revision)`; las cuatro tablas tienen
+  RLS `ENABLE` + `FORCE` con `tenant_isolation` y su `down` elimina solo lo agregado por 0011. El
+  repositorio `claims` persiste revisiones/líneas y puntero vigente, lee la resolución actual y su
+  historial, libera reservas activas con actor/motivo/instante e inserta reservas nuevas bajo el
+  bloqueo por grant de `lifecycle.loadForUpdate` para serializar aprobaciones y revisiones sobre el
+  mismo grant. Una reserva está activa en `at` cuando `created_at <= at` y `released_at` es nulo o
+  posterior; los reclamos tardíos autorizados sobre garantías vencidas conservan su reserva activa
+  con cobertura histórica y el saldo `available` se acota a cero o positivo.
 - **`WarrantyPostgresError`**: errores propios con `name` `InvalidCompanyScopeError`,
   `WarrantyMigrationError` o `InvalidWarrantyRowError` (conserva la causa al traducir).
 - **`CompanyScope`** del core como tipo de ámbito (sin `companyId` en DTOs de negocio).
@@ -91,7 +104,8 @@ Deuda técnica para T10.15: las consultas de aplicabilidad resuelven políticas 
 de políticas y grants no paginan por cursor y las consultas de cobertura/listados con vigencia
 derivada cargan hechos de ciclo de vida por grant (N+1); pasarán a SQL con JOIN/proyección DTO y
 paginación keyset; `listClaims` de reclamos ya tiene límite/offset estable pero aún no cursor
-opaco. Las resoluciones, ejecuciones y transferencias quedan para T10.11–T10.14.
+opaco.
+Las ejecuciones y transferencias quedan para T10.12–T10.14.
 
 El modelo completo, el esquema, los errores y la relación con el plan están en la
 [README del motor](../../README.md) y en el [plan](../../odd/tasks/warranty.md).

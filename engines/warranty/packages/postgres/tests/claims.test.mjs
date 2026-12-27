@@ -162,16 +162,25 @@ async function parityScenario(store) {
       idempotencyKey: "review-main",
     }),
   );
-  const approved = await ctx.claims.approveClaim({
+  const mainResolution = await ctx.claims.reviseResolution({
     claimId: opened.id,
     expectedVersion: 2,
+    actorId: "actor-resolution",
+    reason: "Reparacion aprobada",
+    lines: [{ kind: "repair", quantity: "2.50" }],
+    recordedAt: "2026-03-11T12:00:00.000Z",
+    idempotencyKey: "resolution-main",
+  });
+  const approved = await ctx.claims.approveClaim({
+    claimId: opened.id,
+    expectedVersion: 3,
     actorId: "actor-approve",
     at: "2026-03-12T10:00:00.000Z",
     idempotencyKey: "approve-main",
   });
   const withEvidence = await ctx.claims.addClaimEvidence({
     claimId: opened.id,
-    expectedVersion: 3,
+    expectedVersion: 4,
     documentId: "doc-claim-2",
     kind: "photo",
     description: "Foto",
@@ -182,7 +191,7 @@ async function parityScenario(store) {
   const duplicateEvidence = await rejection(
     ctx.claims.addClaimEvidence({
       claimId: opened.id,
-      expectedVersion: 4,
+      expectedVersion: 5,
       documentId: "doc-claim-2",
       kind: "photo",
       actorId: "actor-add",
@@ -191,7 +200,7 @@ async function parityScenario(store) {
   );
   const removedEvidence = await ctx.claims.removeClaimEvidence({
     claimId: opened.id,
-    expectedVersion: 4,
+    expectedVersion: 5,
     documentId: "doc-claim-1",
     actorId: "actor-remove",
     reason: "Documento equivocado",
@@ -208,7 +217,7 @@ async function parityScenario(store) {
   );
   const cancelled = await ctx.claims.cancelClaim({
     claimId: opened.id,
-    expectedVersion: 5,
+    expectedVersion: 6,
     actorId: "actor-cancel",
     reason: "Desistimiento",
     at: "2026-03-15T10:00:00.000Z",
@@ -217,7 +226,7 @@ async function parityScenario(store) {
   const terminalReview = await rejection(
     ctx.claims.startClaimReview({
       claimId: opened.id,
-      expectedVersion: 6,
+      expectedVersion: 7,
       actorId: "actor-review",
       idempotencyKey: "review-terminal",
     }),
@@ -225,7 +234,7 @@ async function parityScenario(store) {
   const reclaimStaleKey = await ctx.claims
     .startClaimReview({
       claimId: opened.id,
-      expectedVersion: 6,
+      expectedVersion: 7,
       actorId: "actor-review",
       idempotencyKey: "review-terminal",
     })
@@ -257,9 +266,18 @@ async function parityScenario(store) {
     actorId: "actor-review",
     idempotencyKey: "review-second",
   });
-  const rejected = await ctx.claims.rejectClaim({
+  await ctx.claims.reviseResolution({
     claimId: secondReview.id,
     expectedVersion: 2,
+    actorId: "actor-resolution",
+    reason: "Sin cobertura",
+    lines: [{ kind: "reject", quantity: "1", description: "Fuera de cobertura" }],
+    recordedAt: "2026-03-12T11:00:00.000Z",
+    idempotencyKey: "resolution-second",
+  });
+  const rejected = await ctx.claims.rejectClaim({
+    claimId: secondReview.id,
+    expectedVersion: 3,
     actorId: "actor-reject",
     reason: "Fuera de cobertura",
     at: "2026-03-12T12:00:00.000Z",
@@ -344,6 +362,7 @@ async function parityScenario(store) {
     review,
     reviewReplay,
     reviewConflict,
+    mainResolution,
     approved,
     withEvidence,
     duplicateEvidence,

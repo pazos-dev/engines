@@ -133,9 +133,11 @@ de cobertura:
 - Aplicación CQRS: `GrantCommands.activateGrant`, `correctGrantDates` y `cancelGrant` con
   DTOs planos, fechas ISO UTC, cantidades decimales string, sin `companyId` ni retorno de entidades,
   idempotencia/replay por clave y fingerprint canónico; `GrantQueries.getCoverage` (estado,
-  intervalo y saldo exacto `granted`/`pending`/`available` con `reserved`/`transferred`/`terminated`
-  en cero hasta T10.11+; en grants con `startsOn: invoice` la cobertura efectiva surge de los
-  slices de factura elegibles en el instante consultado y el resto queda `pending`),
+  intervalo y saldo exacto `granted`/`pending`/`reserved`/`available` (`reserved` es la suma exacta
+  de reservas activas en el instante consultado, con `transferred`/`terminated` en cero hasta
+  T10.12/T10.13 y `available` nunca negativo; en grants con `startsOn: invoice` la cobertura
+  efectiva surge de los slices de factura elegibles en el instante consultado y el resto queda
+  `pending`),
   `listCoverage` con filtros por unidad, referencia física, tercero, origen,
   documento, dirección, estado derivado e instante, `listGrants` filtrable por estado/vigencia,
   `listExpiringGrants` por ventana de expiración y `findGrantsByPhysicalReference`.
@@ -286,9 +288,25 @@ y consultas filtradas (historial en un único snapshot `readHistory`) tienen par
 memoria/PostgreSQL real, migración `0010` con RLS/constraints/triggers y deuda de cursor/read models
 para T10.15.
 
-**No hay todavía** resoluciones, ejecuciones ni transferencias de cobertura; esos contratos se
-implementan y documentan en las tasks siguientes (T10.11–T10.16). El contrato de factura/activación
-es una entrada del host: Billing no emite esos hechos en esta fase.
+T10.11 incorpora resoluciones de reclamo y reservas de cobertura: revisiones inmutables
+`ClaimResolution` con lineas tipadas `repair`/`replacement`/`refund`/`reject`/`other`, efecto de
+cobertura compatible, suma exacta igual a la cantidad reclamada, linea unica de cantidad 1 en
+reclamos de unidad y puntero vigente por reclamo. `reviseResolution` versiona el reclamo sin
+transicion de estado y, en `approved`, libera y reserva cobertura en la misma unidad de trabajo;
+`approveClaim` exige una resolucion vigente con linea efectiva y reserva cada linea no-reject;
+`rejectClaim` exige una resolucion todo-reject sin reservas; `cancelClaim` libera las reservas
+activas con auditoria. La entitlement se ancla en `claim.openedAt` y descuenta las reservas activas
+de otros reclamos del mismo grant; las reservas guardan historia `active`/`released`/`consumed` y
+el saldo `reserved`/`available` las refleja en `getCoverage`/listados. Una reserva esta activa en
+`at` cuando `createdAt <= at` y `releasedAt` es nulo o posterior; en reclamos tardios autorizados
+sobre garantias vencidas la reserva historica permanece activa y `available` se acota a cero o
+positivo. La migracion forward `0011_claim_resolutions` persiste el puntero, revisiones, lineas y
+reservas con RLS forzada, constraints, triggers de inmutabilidad/transicion y unicidad parcial de
+reserva activa.
+
+**No hay todavía** ejecuciones ni transferencias de cobertura; esos contratos se implementan y
+documentan en las tasks siguientes (T10.12–T10.16). El contrato de factura/activación es una
+entrada del host: Billing no emite esos hechos en esta fase.
 
 Los tests del core fijan la superficie de runtime y el comportamiento de los fundamentos, las
 políticas, asignaciones, snapshots, garantías, evidencia, ciclo de vida, cobertura derivada,
@@ -297,7 +315,7 @@ Los tests de `@pazos-dev/warranty-postgres` corren contra PostgreSQL real (clust
 o `WARRANTY_TEST_DATABASE_URL`) con rol de aplicación sin `BYPASSRLS` y cubren migraciones
 up/down/reapply, constraints compuestas y cross-company, RLS sobre conexión reutilizada, rollback
 transaccional, concurrencia de claves idempotentes y de versiones, y paridad con memoria para
-políticas, grants, evidencia, ciclo de vida, inbox, outbox (lease, backoff, requeue y resumen del padre) y E2E de readiness de Fase 3.
+políticas, grants, evidencia, ciclo de vida, inbox, outbox (lease, backoff, requeue y resumen del padre), reclamos, resoluciones, reservas de cobertura y E2E de readiness de Fase 3.
 
 ## Paquetes
 

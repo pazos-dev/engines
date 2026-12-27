@@ -1,4 +1,9 @@
-import type { ClaimStatus, EvidenceKind } from "../../domain/index.js";
+import type {
+  ClaimStatus,
+  EvidenceKind,
+  ResolutionEffect,
+  ResolutionLineKind,
+} from "../../domain/index.js";
 
 export interface ClaimEvidenceInput {
   readonly documentId: string;
@@ -52,6 +57,48 @@ export interface ClaimDto {
   readonly history: readonly ClaimTransitionDto[];
   readonly relatedClaimId?: string;
   readonly externalAuthorization?: ClaimExternalAuthorizationDto;
+  readonly currentResolutionRevision?: number;
+}
+
+export interface ResolutionLineInput {
+  readonly lineId?: string | null;
+  readonly kind: ResolutionLineKind;
+  readonly quantity: string;
+  readonly effect?: ResolutionEffect | null;
+  readonly description?: string | null;
+  readonly notes?: string | null;
+}
+
+export interface ReviseResolutionInput {
+  readonly claimId: string;
+  readonly expectedVersion: number;
+  readonly actorId: string;
+  readonly reason: string;
+  readonly lines: readonly ResolutionLineInput[];
+  readonly idempotencyKey: string;
+  readonly recordedAt?: string | null;
+  readonly at?: string | null;
+}
+
+export interface ResolutionLineDto {
+  readonly lineId: string;
+  readonly kind: ResolutionLineKind;
+  readonly quantity: string;
+  readonly effect: ResolutionEffect;
+  readonly description?: string;
+  readonly notes?: string;
+}
+
+export interface ClaimResolutionDto {
+  readonly claimId: string;
+  readonly revision: number;
+  readonly lines: readonly ResolutionLineDto[];
+  readonly effectiveQuantity: string;
+  readonly reservedQuantity: string;
+  readonly allRejected: boolean;
+  readonly actorId: string;
+  readonly reason: string;
+  readonly recordedAt: string;
 }
 
 export interface ClaimHistoryTransitionEntryDto extends ClaimTransitionDto {

@@ -58,8 +58,12 @@ PostgreSQL en este paquete.
   `listExpiringGrants`, `findGrantsByUnit`, `findGrantsByPhysicalReference`), DTOs planos sin
   `companyId` con fechas ISO UTC, cantidades decimales string e historial de ciclo de vida, puertos
   de repositorio y `IdempotencyStore` más `Clock`, `IdGenerator` y `UnitOfWork`. `getCoverage`
-  devuelve estado derivado en un instante, intervalo efectivo y saldo exacto (`granted`, `available`
-  y `reserved`/`transferred`/`terminated` en cero hasta que T10.11+ implemente consumo de cobertura).
+  devuelve estado derivado en un instante, intervalo efectivo y saldo exacto (`granted`, `pending`,
+  `reserved` como suma exacta de reservas activas en ese instante, `available` acotado a cero o
+  positivo, `transferred`/`terminated` en cero hasta T10.12/T10.13). Una reserva está activa en
+  `at` cuando `createdAt <= at` y `releasedAt` es nulo o posterior a `at`; los reclamos tardíos
+  autorizados sobre garantías vencidas reservan cobertura histórica facturada y la mantienen activa
+  aunque el saldo disponible base sea cero (siempre no negativo).
   La asignación masiva es idempotente por clave lógica política+sellable+tercero; las consultas de
   aplicabilidad filtran por dirección y devuelven candidatos generales y de tercero con
   especificidad explícita sin elegir una política automáticamente. El alta billing deduplica por
@@ -111,20 +115,42 @@ PostgreSQL en este paquete.
   otorgada), mantiene válidas las transiciones posteriores al vencimiento, exige `expectedVersion`
   con conflicto tipado `ClaimVersionConflictError` y claves idempotentes cuyo fingerprint usa la
   evidencia cruda (metadatos omitidos como `null`) para que los valores por reloj no alteren el
-  replay; no crea reservas ni ejecuciones (T10.11/T10.12) ni eventos de outbox de reclamos (T10.14).
+  replay; no crea ejecuciones (T10.12) ni eventos de outbox de reclamos (T10.14).
   `ClaimQueries` (`getClaim`, `listClaims` con filtros
   grantId/status/counterpartyId/openedAt/relatedClaimId y orden estable openedAt+id con límite/offset,
   `getClaimHistory` leyendo `ClaimRepository.readHistory` en un único snapshot con transiciones y
-  altas/bajas de evidencia ordenadas) devuelven DTOs planos sin `companyId`.
+  altas/bajas de evidencia ordenadas, `getResolution` y `listResolutionRevisions` para la revision
+  vigente e historial inmutable) devuelven DTOs planos sin `companyId`; `getClaim`/`listClaims`
+  incluyen opcionalmente `currentResolutionRevision`.
+- Resoluciones y reservas (T10.11): `ClaimResolution` es una revision inmutable con lineas
+  `ResolutionLine` discriminadas (`repair`, `replacement`, `refund`, `reject`, `other`), cantidad
+  exacta positiva, efecto de cobertura compatible (`preserve`/`transfer`/`terminate`), `lineId`
+  explicito o ordinal determinista, descripcion obligatoria para `reject`/`other` y notas
+  opcionales; la suma exacta de todas las lineas debe igualar la cantidad reclamada y un reclamo de
+  unidad solo admite una linea de cantidad 1. `ClaimCommands.reviseResolution` permite revisar en
+  `open`/`inReview`/`approved` (no en `inExecution` ni terminales), incrementa la version del
+  reclamo sin agregar transicion de estado, conserva revisiones historicas y mueve el puntero
+  vigente; en `approved` libera las reservas activas previas y reserva solo las lineas no-reject
+  efectivas en la misma unidad de trabajo, rechazando una revision todo-reject. `approveClaim`
+  exige una resolucion vigente con al menos una linea efectiva y reserva la cantidad efectiva;
+  `rejectClaim` exige que todas las lineas sean `reject` y no reserva; `cancelClaim` libera las
+  reservas activas con actor, motivo e instante antes de la transicion. La entitlement se ancla en
+  `claim.openedAt`: garantia activa usa la cobertura efectiva disponible en ese instante (sin
+  descuento de reservas) menos las reservas activas de otros reclamos del mismo grant; garantia
+  vencida con autorizacion externa usa la cobertura historica facturada (`occurredAt <= endsAt` y
+  `recordedAt <= openedAt`, unidad 1 si hay algun slice, no-invoice la cantidad otorgada);
+  canceladas/anuladas se rechazan como antes. Las reservas `CoverageReservation` guardan historia
+  `active`/`released`/`consumed` (T10.11 solo libera `active -> released`) y el detalle de saldo
+  `reserved`/`available` se expone en `GrantCoverageDto`.
 - Adaptador en memoria: `InMemoryWarrantyPolicyStore`, fijado a un `CompanyScope`, con transacción
   por copia, transacciones anidadas, rollback ante error, idempotencia local y aislamiento por
   empresa; también implementa `WarrantyGrantStore` para grants y evidencia y expone `inbox` y
   `outbox` con paridad transaccional.
 
 La superficie pública completa se agrega por task según
-[`odd/tasks/warranty.md`](../../odd/tasks/warranty.md); las resoluciones, ejecuciones y
-transferencias llegan en T10.11–T10.14. La paginación por cursor de `listClaims` y los read models
-sin N+1 quedan como deuda registrada para T10.15.
+[`odd/tasks/warranty.md`](../../odd/tasks/warranty.md); las ejecuciones y transferencias llegan en
+T10.12–T10.14. La paginación por cursor de `listClaims` y los read models sin N+1 quedan como deuda
+registrada para T10.15.
 
 ## Tests
 

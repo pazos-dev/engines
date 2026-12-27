@@ -417,7 +417,7 @@ test("openClaim enforces partial invoice coverage, unit quantity and keeps trans
   assert.equal(afterExpiry.version, 2);
 });
 
-test("transition commands are explicit, idempotent, versioned and never mutate grant balance", async () => {
+test("transition commands are explicit, idempotent, versioned and reserve coverage on approval", async () => {
   const ctx = setup();
   const grant = await createActiveGrant(ctx);
   const claim = await ctx.claims.openClaim(openInput(grant.id));
@@ -453,6 +453,18 @@ test("transition commands are explicit, idempotent, versioned and never mutate g
     (error) => error instanceof IdempotencyError && error.code === "IDEMPOTENCY_KEY_CONFLICT",
   );
 
+  const revised = await ctx.claims.reviseResolution({
+    claimId: claim.id,
+    expectedVersion: 2,
+    actorId: "actor-resolution",
+    reason: "Aprobado por reparacion",
+    lines: [{ kind: "repair", quantity: "2.50" }],
+    recordedAt: "2026-03-11T11:00:00.000Z",
+    idempotencyKey: "resolution-1",
+  });
+  assert.equal(revised.revision, 1);
+  assert.equal((await ctx.claimQueries.getClaim(claim.id)).version, 3);
+
   await assert.rejects(
     () =>
       ctx.claims.approveClaim({
@@ -466,19 +478,33 @@ test("transition commands are explicit, idempotent, versioned and never mutate g
   // La clave rechazada se libera y puede reintentarse con la version correcta.
   const approved = await ctx.claims.approveClaim({
     claimId: claim.id,
-    expectedVersion: 2,
+    expectedVersion: 3,
     actorId: "actor-approve",
     idempotencyKey: "stale-approve",
   });
   assert.equal(approved.status, "approved");
-  assert.equal(approved.version, 3);
+  assert.equal(approved.version, 4);
   assert.equal(approved.closedAt, undefined);
+  const reservedBalance = (
+    await ctx.grantQueries.getCoverage({
+      grantId: grant.id,
+      at: "2026-03-10T10:00:00.000Z",
+    })
+  ).balance;
+  assert.deepEqual(reservedBalance, {
+    granted: beforeBalance.granted,
+    pending: beforeBalance.pending,
+    reserved: "2.50",
+    transferred: "0",
+    terminated: "0",
+    available: "2.50",
+  });
 
   await assert.rejects(
     () =>
       ctx.claims.rejectClaim({
         claimId: claim.id,
-        expectedVersion: 3,
+        expectedVersion: 4,
         actorId: "actor-reject",
         idempotencyKey: "reject-approved",
       }),
@@ -487,23 +513,30 @@ test("transition commands are explicit, idempotent, versioned and never mutate g
 
   const cancelled = await ctx.claims.cancelClaim({
     claimId: claim.id,
-    expectedVersion: 3,
+    expectedVersion: 4,
     actorId: "actor-cancel",
     reason: "Desistimiento",
     at: "2026-03-12T10:00:00.000Z",
     idempotencyKey: "cancel-approved",
   });
   assert.equal(cancelled.status, "cancelled");
-  assert.equal(cancelled.version, 4);
+  assert.equal(cancelled.version, 5);
   assert.equal(cancelled.closedAt, "2026-03-12T10:00:00.000Z");
 
   const afterBalance = (
     await ctx.grantQueries.getCoverage({
       grantId: grant.id,
-      at: "2026-03-10T10:00:00.000Z",
+      at: "2026-03-12T10:00:00.000Z",
     })
   ).balance;
   assert.deepEqual(afterBalance, beforeBalance);
+  const historicalBalance = (
+    await ctx.grantQueries.getCoverage({
+      grantId: grant.id,
+      at: "2026-03-10T10:00:00.000Z",
+    })
+  ).balance;
+  assert.equal(historicalBalance.reserved, "2.50");
 
   const second = await ctx.claims.openClaim({
     ...openInput(grant.id, { idempotencyKey: "second-open", id: "claim-second" }),
@@ -514,9 +547,17 @@ test("transition commands are explicit, idempotent, versioned and never mutate g
     actorId: "actor-review",
     idempotencyKey: "second-review",
   });
-  const rejected = await ctx.claims.rejectClaim({
+  await ctx.claims.reviseResolution({
     claimId: secondReview.id,
     expectedVersion: 2,
+    actorId: "actor-resolution",
+    reason: "Sin cobertura",
+    lines: [{ kind: "reject", quantity: "2.50", description: "Fuera de cobertura" }],
+    idempotencyKey: "second-resolution",
+  });
+  const rejected = await ctx.claims.rejectClaim({
+    claimId: secondReview.id,
+    expectedVersion: 3,
     actorId: "actor-reject",
     reason: "Fuera de cobertura",
     at: "2026-03-12T10:00:00.000Z",

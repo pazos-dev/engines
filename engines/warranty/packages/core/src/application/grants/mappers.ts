@@ -1,6 +1,7 @@
 import { Decimal } from "@pazos-dev/money";
 import { GrantRules } from "../../domain/index.js";
 import type {
+  CoverageReservation,
   DerivedGrantState,
   EvidenceReference,
   GrantLifecycle,
@@ -112,10 +113,13 @@ export function grantCoverageToDto(
   lifecycle: GrantLifecycle,
   at: Date,
   slices: readonly GrantInvoiceSliceFact[] = [],
+  reservations: readonly CoverageReservation[] = [],
 ): GrantCoverageDto {
   const state = resolveCoverageState(grant, lifecycle, at, slices);
   const atMs = at.getTime();
   const balance = effectiveBalance(grant, lifecycle, slices, atMs);
+  const reserved = sumReservationsActiveAt(reservations, at);
+  const available = subtractFloorZero(balance.available, reserved);
   const activations = lifecycle.activations
     .filter((fact) => fact.recordedAt.getTime() <= atMs)
     .toSorted((left, right) => compareFacts(left.recordedAt, left.id, right.recordedAt, right.id))
@@ -144,10 +148,10 @@ export function grantCoverageToDto(
     balance: {
       granted: balance.granted,
       pending: balance.pending,
-      reserved: "0",
+      reserved: reserved.toDecimal(),
       transferred: "0",
       terminated: "0",
-      available: balance.available,
+      available: available.toDecimal(),
     },
     ...(state.cancelledAt !== undefined ? { cancelledAt: state.cancelledAt.toISOString() } : {}),
     ...(state.cancellationReason !== undefined
@@ -283,6 +287,21 @@ function effectiveBalance(
     pending: grantedDecimal.subtract(invoicedDecimal).toDecimal(),
     available: activeDecimal.toDecimal(),
   };
+}
+
+function sumReservationsActiveAt(reservations: readonly CoverageReservation[], at: Date): Decimal {
+  let total = Decimal.fromDecimal("0");
+  for (const reservation of reservations) {
+    if (!reservation.isActiveAt(at)) continue;
+    total = total.add(Decimal.fromDecimal(reservation.quantity.toDecimal()));
+  }
+  return total;
+}
+
+function subtractFloorZero(base: string, reserved: Decimal): Decimal {
+  const difference = Decimal.fromDecimal(base).subtract(reserved);
+  const zero = Decimal.fromDecimal("0");
+  return difference.compare(zero) < 0 ? zero : difference;
 }
 
 function latestEffectiveCorrection(

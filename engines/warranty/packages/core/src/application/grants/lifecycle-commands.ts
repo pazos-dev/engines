@@ -20,6 +20,7 @@ import type {
 } from "./dto.js";
 import { buildGrantActivatedEvent, buildGrantCancelledEvent } from "./grant-events.js";
 import { grantCoverageToDto } from "./mappers.js";
+import { hasCommittedReservationAt } from "../claims/reservation-capacity.js";
 import { canonicalJson, sha256Hex } from "../shared/idempotency/fingerprint.js";
 import { IdempotencyError } from "../shared/index.js";
 import type { Clock, IdGenerator } from "../shared/index.js";
@@ -118,6 +119,7 @@ export async function runActivateGrant(
     }
     const lifecycle = await store.lifecycle.loadForUpdate(grantId);
     const slices = await store.lifecycle.listInvoiceSlices(grantId);
+    const reservations = await store.claims.listReservationsByGrant(grantId);
     if (lifecycle.cancellation !== null || grant.historicalState === "annulled") {
       throw GrantError.cancelledGrant();
     }
@@ -134,7 +136,7 @@ export async function runActivateGrant(
           key: idempotencyKey,
           claimId: claim.claimId,
           grantId,
-          dto: grantCoverageToDto(grant, lifecycle, recordedAt, slices),
+          dto: grantCoverageToDto(grant, lifecycle, recordedAt, slices, reservations),
         });
       }
       const completesPending = existing.startsAt === undefined && desired.startsAt !== undefined;
@@ -191,7 +193,7 @@ export async function runActivateGrant(
         key: idempotencyKey,
         claimId: claim.claimId,
         grantId,
-        dto: grantCoverageToDto(grant, reloaded, recordedAt, slices),
+        dto: grantCoverageToDto(grant, reloaded, recordedAt, slices, reservations),
       });
     }
     if (
@@ -210,7 +212,7 @@ export async function runActivateGrant(
       key: idempotencyKey,
       claimId: claim.claimId,
       grantId,
-      dto: grantCoverageToDto(grant, nextLifecycle, recordedAt, slices),
+      dto: grantCoverageToDto(grant, nextLifecycle, recordedAt, slices, reservations),
     });
   });
 }
@@ -251,6 +253,7 @@ export async function runCorrectGrantDates(
     }
     const lifecycle = await store.lifecycle.loadForUpdate(grantId);
     const slices = await store.lifecycle.listInvoiceSlices(grantId);
+    const reservations = await store.claims.listReservationsByGrant(grantId);
     if (lifecycle.cancellation !== null || grant.historicalState === "annulled") {
       throw GrantError.cancelledGrant();
     }
@@ -302,7 +305,7 @@ export async function runCorrectGrantDates(
       key: idempotencyKey,
       claimId: claim.claimId,
       grantId,
-      dto: grantCoverageToDto(grant, nextLifecycle, recordedAt, slices),
+      dto: grantCoverageToDto(grant, nextLifecycle, recordedAt, slices, reservations),
     });
   });
 }
@@ -340,8 +343,12 @@ export async function runCancelGrant(
     }
     const lifecycle = await store.lifecycle.loadForUpdate(grantId);
     const slices = await store.lifecycle.listInvoiceSlices(grantId);
+    const reservations = await store.claims.listReservationsByGrant(grantId);
     if (lifecycle.cancellation !== null || grant.historicalState === "annulled") {
       throw GrantError.alreadyCancelled();
+    }
+    if (hasCommittedReservationAt(reservations, recordedAt)) {
+      throw GrantError.activeReservations(grantId.value);
     }
     const cancellation = GrantCancellation.create({
       id: options.idGenerator.newId(),
@@ -363,7 +370,7 @@ export async function runCancelGrant(
       key: idempotencyKey,
       claimId: claim.claimId,
       grantId,
-      dto: grantCoverageToDto(grant, nextLifecycle, recordedAt, slices),
+      dto: grantCoverageToDto(grant, nextLifecycle, recordedAt, slices, reservations),
     });
   });
 }
