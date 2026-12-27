@@ -487,17 +487,14 @@ export class ClaimCommands {
           current.status === "inExecution" &&
           effectiveLines.length > 0 &&
           effectiveLines.every((item) => !completionPending.has(item.lineId));
-        let existingOutstandingByLine = new Map<string, Decimal>();
+        const preFinalizedLineIds = new Set(
+          effectiveLines
+            .filter((item) => !completionPending.has(item.lineId))
+            .map((item) => item.lineId),
+        );
+        let existingReservations: readonly CoverageReservation[] = [];
         if (reserving) {
-          const reservationsBefore = await this.#store.claims.listReservationsByGrant(
-            current.grantId,
-          );
-          existingOutstandingByLine = stillCommittedReservationsByLine(
-            reservationsBefore,
-            current,
-            executions,
-            recordedAt,
-          );
+          existingReservations = await this.#store.claims.listReservationsByGrant(current.grantId);
           await this.#assertReservationFits(
             current,
             grant,
@@ -524,13 +521,16 @@ export class ClaimCommands {
         await this.#store.claims.updateCurrentResolution(claimId, revision.revision);
         if (reserving) {
           await this.#store.claims.insertReservations(
-            buildReservations(
-              current,
-              revision,
-              recordedAt,
-              effectiveByLine,
-              existingOutstandingByLine,
-            ),
+            buildReservations({
+              claim: current,
+              resolution: revision,
+              createdAt: recordedAt,
+              executions,
+              existingReservations,
+              preFinalizedLineIds,
+              actorId,
+              reason,
+            }),
           );
         }
         return {
@@ -690,7 +690,13 @@ export class ClaimCommands {
             kind: "transition",
             transition: requireTransition(updated),
           });
-          await this.#store.claims.insertReservations(buildReservations(current, resolution, at));
+          await this.#store.claims.insertReservations(
+            buildReservations({
+              claim: current,
+              resolution,
+              createdAt: at,
+            }),
+          );
           return { resultRef: updated.id.value, result: await this.#toDto(updated) };
         }
         if (target === "rejected") {
@@ -1039,16 +1045,16 @@ function sumExecutedByLineAt(
   return byLine;
 }
 
-function stillCommittedReservationsByLine(
+function existingFutureCommitmentsByLine(
   reservations: readonly CoverageReservation[],
-  claim: WarrantyClaim,
+  claimId: ClaimId,
   executions: readonly WarrantyExecution[],
   at: Date,
 ): Map<string, Decimal> {
   const byLine = new Map<string, Decimal>();
   const atMs = at.getTime();
   for (const reservation of reservations) {
-    if (!reservation.claimId.equals(claim.id)) continue;
+    if (!reservation.claimId.equals(claimId)) continue;
     if (reservation.status === "active") continue;
     const releasedAt = reservation.releasedAt;
     if (releasedAt === undefined || releasedAt.getTime() <= atMs) continue;
@@ -1117,13 +1123,28 @@ function sumPendingQuantities(pendingByLine: ReadonlyMap<string, Decimal>): Deci
   return total;
 }
 
-function buildReservations(
-  claim: WarrantyClaim,
-  resolution: ClaimResolution,
-  createdAt: Date,
-  executedByLine: ReadonlyMap<string, Decimal> = new Map<string, Decimal>(),
-  existingOutstandingByLine: ReadonlyMap<string, Decimal> = new Map<string, Decimal>(),
-): readonly CoverageReservation[] {
+interface BuildReservationsInput {
+  readonly claim: WarrantyClaim;
+  readonly resolution: ClaimResolution;
+  readonly createdAt: Date;
+  readonly executions?: readonly WarrantyExecution[];
+  readonly existingReservations?: readonly CoverageReservation[];
+  readonly preFinalizedLineIds?: ReadonlySet<string>;
+  readonly actorId?: string;
+  readonly reason?: string;
+}
+
+function buildReservations(input: BuildReservationsInput): readonly CoverageReservation[] {
+  const { claim, resolution, createdAt } = input;
+  const executions = input.executions ?? [];
+  const existingReservations = input.existingReservations ?? [];
+  const executedByLine = sumExecutedByLineAt(executions, createdAt);
+  const existingOutstandingByLine = existingFutureCommitmentsByLine(
+    existingReservations,
+    claim.id,
+    executions,
+    createdAt,
+  );
   const pendingByLine = pendingQuantitiesByLine(resolution, executedByLine);
   const zero = Decimal.fromDecimal("0");
   const reservations: CoverageReservation[] = [];
@@ -1133,17 +1154,37 @@ function buildReservations(
     const existing = existingOutstandingByLine.get(line.lineId) ?? zero;
     const missing = pending.subtract(existing);
     if (missing.compare(zero) <= 0) continue;
-    reservations.push(
-      CoverageReservation.create({
-        grantId: claim.grantId,
-        claimId: claim.id,
-        revision: resolution.revision,
-        lineId: line.lineId,
-        quantity: missing.toDecimal(),
-        status: "active",
-        createdAt,
-      }),
-    );
+    const effective = executedByLine.get(line.lineId) ?? zero;
+    const baseline = effective.add(existing);
+    const base = {
+      grantId: claim.grantId,
+      claimId: claim.id,
+      revision: resolution.revision,
+      lineId: line.lineId,
+      quantity: missing.toDecimal(),
+      executedBaseline: baseline.toDecimal(),
+      createdAt,
+    };
+    if (input.preFinalizedLineIds?.has(line.lineId) === true) {
+      let settlementMs = createdAt.getTime();
+      for (const execution of executions) {
+        if (!execution.claimId.equals(claim.id)) continue;
+        if (!execution.grantId.equals(claim.grantId)) continue;
+        if (execution.lineId !== line.lineId) continue;
+        settlementMs = Math.max(settlementMs, execution.effectiveAt.getTime());
+      }
+      reservations.push(
+        CoverageReservation.create({
+          ...base,
+          status: line.effect === "terminate" ? "consumed" : "released",
+          releasedAt: new Date(settlementMs),
+          releasedActorId: input.actorId,
+          releaseReason: input.reason,
+        }),
+      );
+    } else {
+      reservations.push(CoverageReservation.create({ ...base, status: "active" }));
+    }
   }
   return Object.freeze(reservations);
 }

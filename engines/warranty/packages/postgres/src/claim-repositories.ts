@@ -397,9 +397,9 @@ export function createWarrantyClaimRepository(
           try {
             await client.query(
               `insert into warranty.grant_coverage_reservations
-                 (company_id, grant_id, claim_id, revision, line_id, quantity, status, created_at,
-                  released_at, released_actor_id, release_reason)
-               values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+                 (company_id, grant_id, claim_id, revision, line_id, quantity, executed_baseline,
+                  status, created_at, released_at, released_actor_id, release_reason)
+               values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
               [
                 companyId,
                 reservation.grantId.value,
@@ -407,6 +407,7 @@ export function createWarrantyClaimRepository(
                 reservation.revision,
                 reservation.lineId,
                 reservation.quantity.toDecimal(),
+                reservation.executedBaseline,
                 reservation.status,
                 reservation.createdAt.toISOString(),
                 reservation.releasedAt?.toISOString() ?? null,

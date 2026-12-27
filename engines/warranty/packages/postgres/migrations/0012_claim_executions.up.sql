@@ -3,6 +3,54 @@
 -- Cada ejecucion es un hecho inmutable hijo de un reclamo y de una linea de su revision de
 -- resolucion vigente, con snapshot de kind/effect, cantidad exacta positiva, referencia opaca
 -- unica por empresa y fuente/recurso, instante efectivo y de registro. No se modifica ni elimina.
+-- Las reservas de cobertura guardan ademas la linea base ejecutada absoluta con la que se crearon,
+-- para atribuir ejecuciones sin solaparlas entre revisiones.
+alter table warranty.grant_coverage_reservations
+  add column executed_baseline text not null default '0',
+  add constraint grant_coverage_reservations_baseline_check check (
+    executed_baseline ~ '^[0-9]+(\.[0-9]{1,12})?$'
+  );
+
+create or replace function warranty.enforce_coverage_reservation_mutation() returns trigger
+language plpgsql as $$
+begin
+  if tg_op = 'DELETE' then
+    raise exception 'coverage reservations cannot be deleted' using errcode = '55000';
+  end if;
+  if new.company_id <> old.company_id
+     or new.grant_id <> old.grant_id
+     or new.claim_id <> old.claim_id
+     or new.revision <> old.revision
+     or new.line_id <> old.line_id
+     or new.quantity <> old.quantity
+     or new.executed_baseline <> old.executed_baseline
+     or new.created_at <> old.created_at
+  then
+    raise exception 'coverage reservation identity, baseline and quantity are immutable'
+      using errcode = '55000';
+  end if;
+  if old.status <> 'active' then
+    raise exception 'coverage reservation status is final' using errcode = '55000';
+  end if;
+  if new.status not in ('released', 'consumed') then
+    raise exception 'coverage reservation can only transition from active to released or consumed'
+      using errcode = '23514';
+  end if;
+  if new.released_at is null
+     or new.released_actor_id is null
+     or btrim(new.released_actor_id) = ''
+     or new.release_reason is null
+     or btrim(new.release_reason) = ''
+  then
+    raise exception 'coverage reservation release audit is required' using errcode = '23514';
+  end if;
+  if new.released_at < old.created_at then
+    raise exception 'coverage reservation released_at cannot precede created_at'
+      using errcode = '23514';
+  end if;
+  return new;
+end;
+$$;
 create table warranty.claim_executions (
   company_id text not null,
   id text not null,

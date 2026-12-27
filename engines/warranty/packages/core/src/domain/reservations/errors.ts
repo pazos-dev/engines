@@ -36,6 +36,12 @@ export class CoverageError extends DomainError {
     return new CoverageError(message, "InvalidCoverageReservationQuantityError");
   }
 
+  static invalidExecutedBaseline(
+    message = "reservation executedBaseline must be a non-negative exact decimal",
+  ): CoverageError {
+    return new CoverageError(message, "InvalidCoverageReservationExecutedBaselineError");
+  }
+
   static invalidStatus(message = "reservation status is not supported"): CoverageError {
     return new CoverageError(message, "InvalidCoverageReservationStatusError");
   }

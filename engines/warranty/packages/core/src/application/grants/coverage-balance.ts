@@ -25,27 +25,28 @@ export function sumTerminatedForGrantAt(
 }
 
 /**
- * Cantidad ejecutada de una reserva concreta por claim/lineId estable entre revisiones, contando
- * solo ejecuciones con `effectiveAt > reservation.createdAt` y `effectiveAt <= at`. No descuenta
- * ejecuciones ya consideradas al crear la reserva (p.ej. al revisar solo lo pendiente).
+ * Cantidad ejecutada de una reserva concreta por claim/lineId estable entre revisiones: cuenta
+ * ejecuciones efectivas en `at` menos la linea base absoluta ya atribuida a compromisos
+ * anteriores al crear la reserva, acotada a la cantidad de la reserva.
  */
 export function executedForReservationAt(
   reservation: CoverageReservation,
   executions: readonly WarrantyExecution[],
   at: Date,
 ): Decimal {
-  let total = ZERO;
-  const createdMs = reservation.createdAt.getTime();
+  let effective = ZERO;
   const atMs = at.getTime();
   for (const execution of executions) {
     if (!execution.grantId.equals(reservation.grantId)) continue;
     if (!execution.claimId.equals(reservation.claimId)) continue;
     if (execution.lineId !== reservation.lineId) continue;
-    const effectiveMs = execution.effectiveAt.getTime();
-    if (effectiveMs <= createdMs || effectiveMs > atMs) continue;
-    total = total.add(Decimal.fromDecimal(execution.quantity.toDecimal()));
+    if (execution.effectiveAt.getTime() > atMs) continue;
+    effective = effective.add(Decimal.fromDecimal(execution.quantity.toDecimal()));
   }
-  return total;
+  const consumed = effective.subtract(Decimal.fromDecimal(reservation.executedBaseline));
+  if (consumed.compare(ZERO) <= 0) return ZERO;
+  const quantity = Decimal.fromDecimal(reservation.quantity.toDecimal());
+  return consumed.compare(quantity) > 0 ? quantity : consumed;
 }
 
 /** Reserva pendiente real: cantidad de la reserva menos lo ya ejecutado, nunca negativa. */

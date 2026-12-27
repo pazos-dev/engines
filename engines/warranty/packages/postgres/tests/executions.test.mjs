@@ -1913,7 +1913,7 @@ test("executions repository: out-of-order settlement and future revisions match 
       ]),
       [
         [1, "1", "3", "released"],
-        [2, "1", "1", "active"],
+        [2, "1", "1", "released"],
       ],
     );
     assert.equal(postgres.revBetween.reserved, "1");
@@ -2053,4 +2053,510 @@ test("executions repository: typed reference contracts are enforced before persi
       3,
     );
   });
+});
+
+async function findingRegressionsScenario(store) {
+  const ctx = commandsFor(store);
+
+  const r301Grant = await seedGrant(ctx, {
+    policyId: "policy-r3-001-pg",
+    grantId: "grant-r3-001-pg",
+  });
+  const r301Claim = await openReviewed(ctx, r301Grant.id, "4", "claim-r3-001-pg");
+  await ctx.claims.reviseResolution(
+    reviseInput(
+      r301Claim.id,
+      2,
+      [
+        line("refund", "3", { lineId: "1", effect: "terminate" }),
+        line("repair", "1", { lineId: "2" }),
+      ],
+      { idempotencyKey: "res-r3-001-pg-v1" },
+    ),
+  );
+  const r301Other = await openReviewed(ctx, r301Grant.id, "2", "claim-r3-001-other-pg");
+  await ctx.claims.reviseResolution(
+    reviseInput(r301Other.id, 2, [line("repair", "2")], {
+      idempotencyKey: "res-r3-001-other-pg",
+    }),
+  );
+  await ctx.claims.approveClaim({
+    claimId: r301Claim.id,
+    expectedVersion: 3,
+    actorId: "actor-approve",
+    at: "2026-03-12T10:00:00.000Z",
+    idempotencyKey: "approve-r3-001-pg",
+  });
+  const r301Executions = [
+    {
+      expectedVersion: 4,
+      occurredAt: "2026-03-13T09:00:00.000Z",
+      recordedAt: "2026-03-13T10:05:00.000Z",
+      idempotencyKey: "exec-r3-001-pg-0",
+      resourceId: "refund-r3-001-pg-past",
+    },
+    {
+      expectedVersion: 5,
+      occurredAt: "2026-03-20T10:00:00.000Z",
+      recordedAt: "2026-03-13T10:06:00.000Z",
+      idempotencyKey: "exec-r3-001-pg-1",
+      resourceId: "refund-r3-001-pg-future-a",
+    },
+    {
+      expectedVersion: 6,
+      occurredAt: "2026-03-25T10:00:00.000Z",
+      recordedAt: "2026-03-13T10:07:00.000Z",
+      idempotencyKey: "exec-r3-001-pg-2",
+      resourceId: "refund-r3-001-pg-future-b",
+    },
+  ];
+  for (const spec of r301Executions) {
+    await ctx.claims.confirmExecution(
+      executionInput(r301Claim.id, "1", "1", {
+        expectedVersion: spec.expectedVersion,
+        occurredAt: spec.occurredAt,
+        recordedAt: spec.recordedAt,
+        idempotencyKey: spec.idempotencyKey,
+        reference: {
+          source: "billing",
+          resourceType: "refund-confirmation",
+          resourceId: spec.resourceId,
+        },
+      }),
+    );
+  }
+  const r301Revision = await ctx.claims.reviseResolution(
+    reviseInput(r301Claim.id, 7, [line("refund", "4", { lineId: "1", effect: "terminate" })], {
+      recordedAt: "2026-03-14T10:00:00.000Z",
+      idempotencyKey: "res-r3-001-pg-v2",
+    }),
+  );
+  const r301Reservations = (await store.claims.listReservationsByGrant(GrantId.from(r301Grant.id)))
+    .filter((item) => item.claimId.value === r301Claim.id)
+    .map((item) => ({
+      ...reservationView(item),
+      executedBaseline: item.executedBaseline,
+    }));
+  const r301Before = (
+    await ctx.grantQueries.getCoverage({
+      grantId: r301Grant.id,
+      at: "2026-03-14T11:00:00.000Z",
+    })
+  ).balance;
+  const r301AtSecond = (
+    await ctx.grantQueries.getCoverage({
+      grantId: r301Grant.id,
+      at: "2026-03-20T10:00:00.000Z",
+    })
+  ).balance;
+  const r301AtThird = (
+    await ctx.grantQueries.getCoverage({
+      grantId: r301Grant.id,
+      at: "2026-03-25T10:00:00.000Z",
+    })
+  ).balance;
+  const r301BlockedSecond = await rejection(
+    ctx.claims.approveClaim({
+      claimId: r301Other.id,
+      expectedVersion: 3,
+      actorId: "actor-approve",
+      at: "2026-03-20T11:00:00.000Z",
+      idempotencyKey: "approve-r3-001-other-pg-second",
+    }),
+  );
+  const r301BlockedThird = await rejection(
+    ctx.claims.approveClaim({
+      claimId: r301Other.id,
+      expectedVersion: 3,
+      actorId: "actor-approve",
+      at: "2026-03-25T11:00:00.000Z",
+      idempotencyKey: "approve-r3-001-other-pg-third",
+    }),
+  );
+
+  const r302PreserveGrant = await seedGrant(ctx, {
+    policyId: "policy-r3-002-preserve-pg",
+    grantId: "grant-r3-002-preserve-pg",
+  });
+  const r302PreserveClaim = await openReviewed(
+    ctx,
+    r302PreserveGrant.id,
+    "3",
+    "claim-r3-002-preserve-pg",
+  );
+  await ctx.claims.reviseResolution(
+    reviseInput(r302PreserveClaim.id, 2, [line("repair", "3")], {
+      idempotencyKey: "res-r3-002-preserve-pg-v1",
+    }),
+  );
+  await ctx.claims.approveClaim({
+    claimId: r302PreserveClaim.id,
+    expectedVersion: 3,
+    actorId: "actor-approve",
+    at: "2026-03-12T10:00:00.000Z",
+    idempotencyKey: "approve-r3-002-preserve-pg",
+  });
+  await ctx.claims.confirmExecution(
+    executionInput(r302PreserveClaim.id, "1", "1", {
+      expectedVersion: 4,
+      occurredAt: "2026-03-20T10:00:00.000Z",
+      recordedAt: "2026-03-13T10:05:00.000Z",
+      idempotencyKey: "exec-r3-002-preserve-pg",
+      reference: {
+        source: "workorder",
+        resourceType: "work-order",
+        resourceId: "wo-r3-002-preserve-pg",
+      },
+    }),
+  );
+  await ctx.claims.reviseResolution({
+    claimId: r302PreserveClaim.id,
+    expectedVersion: 5,
+    actorId: "actor-resolution",
+    reason: "Cierre con ejecucion futura",
+    lines: [
+      line("repair", "1", { lineId: "1" }),
+      line("reject", "2", { lineId: "2", description: "Resto rechazado" }),
+    ],
+    recordedAt: "2026-03-14T10:00:00.000Z",
+    idempotencyKey: "res-r3-002-preserve-pg-v2",
+  });
+  const r302PreserveAfter = await ctx.claimQueries.getClaim(r302PreserveClaim.id);
+  const r302PreserveReservations = (
+    await store.claims.listReservationsByGrant(GrantId.from(r302PreserveGrant.id))
+  )
+    .filter((item) => item.claimId.value === r302PreserveClaim.id)
+    .map((item) => ({
+      ...reservationView(item),
+      executedBaseline: item.executedBaseline,
+    }));
+  const r302PreserveActive = (
+    await store.claims.listActiveReservationsByClaim(ClaimId.from(r302PreserveClaim.id))
+  ).length;
+  const r302PreserveBefore = (
+    await ctx.grantQueries.getCoverage({
+      grantId: r302PreserveGrant.id,
+      at: "2026-03-15T10:00:00.000Z",
+    })
+  ).balance;
+  const r302PreserveBlocked = await rejection(
+    ctx.grants.cancelGrant({
+      grantId: r302PreserveGrant.id,
+      actorId: "actor-cancel",
+      reason: "Anular antes de efectividad",
+      recordedAt: "2026-03-15T10:00:00.000Z",
+      idempotencyKey: "cancel-r3-002-preserve-pg-before",
+    }),
+  );
+  const r302PreserveAt = (
+    await ctx.grantQueries.getCoverage({
+      grantId: r302PreserveGrant.id,
+      at: "2026-03-20T10:00:00.000Z",
+    })
+  ).balance;
+  const r302PreserveCancelled = await ctx.grants.cancelGrant({
+    grantId: r302PreserveGrant.id,
+    actorId: "actor-cancel",
+    reason: "Anular tras efectividad",
+    recordedAt: "2026-03-20T10:00:00.000Z",
+    idempotencyKey: "cancel-r3-002-preserve-pg-after",
+  });
+
+  const r302TerminateGrant = await seedGrant(ctx, {
+    policyId: "policy-r3-002-terminate-pg",
+    grantId: "grant-r3-002-terminate-pg",
+  });
+  const r302TerminateClaim = await openReviewed(
+    ctx,
+    r302TerminateGrant.id,
+    "3",
+    "claim-r3-002-terminate-pg",
+  );
+  await ctx.claims.reviseResolution(
+    reviseInput(r302TerminateClaim.id, 2, [line("refund", "3", { effect: "terminate" })], {
+      idempotencyKey: "res-r3-002-terminate-pg-v1",
+    }),
+  );
+  await ctx.claims.approveClaim({
+    claimId: r302TerminateClaim.id,
+    expectedVersion: 3,
+    actorId: "actor-approve",
+    at: "2026-03-12T10:00:00.000Z",
+    idempotencyKey: "approve-r3-002-terminate-pg",
+  });
+  await ctx.claims.confirmExecution(
+    executionInput(r302TerminateClaim.id, "1", "1", {
+      expectedVersion: 4,
+      occurredAt: "2026-03-20T10:00:00.000Z",
+      recordedAt: "2026-03-13T10:05:00.000Z",
+      idempotencyKey: "exec-r3-002-terminate-pg",
+      reference: {
+        source: "billing",
+        resourceType: "refund-confirmation",
+        resourceId: "refund-r3-002-terminate-pg",
+      },
+    }),
+  );
+  await ctx.claims.reviseResolution({
+    claimId: r302TerminateClaim.id,
+    expectedVersion: 5,
+    actorId: "actor-resolution",
+    reason: "Cierre terminando cobertura",
+    lines: [
+      line("refund", "1", { lineId: "1", effect: "terminate" }),
+      line("reject", "2", { lineId: "2", description: "Resto rechazado" }),
+    ],
+    recordedAt: "2026-03-14T10:00:00.000Z",
+    idempotencyKey: "res-r3-002-terminate-pg-v2",
+  });
+  const r302TerminateReservations = (
+    await store.claims.listReservationsByGrant(GrantId.from(r302TerminateGrant.id))
+  )
+    .filter((item) => item.claimId.value === r302TerminateClaim.id)
+    .map((item) => ({
+      ...reservationView(item),
+      executedBaseline: item.executedBaseline,
+    }));
+  const r302TerminateBefore = (
+    await ctx.grantQueries.getCoverage({
+      grantId: r302TerminateGrant.id,
+      at: "2026-03-15T10:00:00.000Z",
+    })
+  ).balance;
+  const r302TerminateAt = (
+    await ctx.grantQueries.getCoverage({
+      grantId: r302TerminateGrant.id,
+      at: "2026-03-20T10:00:00.000Z",
+    })
+  ).balance;
+  const r302TerminateBlocked = await rejection(
+    ctx.grants.cancelGrant({
+      grantId: r302TerminateGrant.id,
+      actorId: "actor-cancel",
+      reason: "Anular con terminacion",
+      recordedAt: "2026-03-20T10:00:00.000Z",
+      idempotencyKey: "cancel-r3-002-terminate-pg-after",
+    }),
+  );
+
+  return {
+    r301Revision: r301Revision.revision,
+    r301Reservations,
+    r301Before,
+    r301AtSecond,
+    r301AtThird,
+    r301BlockedSecond,
+    r301BlockedThird,
+    r302PreserveAfter: {
+      status: r302PreserveAfter.status,
+      closedAt: r302PreserveAfter.closedAt ?? null,
+    },
+    r302PreserveReservations,
+    r302PreserveActive,
+    r302PreserveBefore,
+    r302PreserveBlocked,
+    r302PreserveAt,
+    r302PreserveCancelled: r302PreserveCancelled.status,
+    r302TerminateReservations,
+    r302TerminateBefore,
+    r302TerminateAt,
+    r302TerminateBlocked,
+  };
+}
+
+test("executions repository: R3-001 baseline attribution and R3-002 pre-finalized resolutions match memory and PG constraints", async () => {
+  const memory = await findingRegressionsScenario(
+    new InMemoryWarrantyPolicyStore(new CompanyScope("company-a", "actor-1")),
+  );
+  await withDatabase(
+    async (admin, app) => {
+      const postgres = await findingRegressionsScenario(
+        new PostgresWarrantyPolicyStore(app, new CompanyScope("company-a", "actor-1")),
+      );
+      assert.deepEqual(postgres, memory);
+      assert.equal(postgres.r301Revision, 2);
+      assert.deepEqual(
+        postgres.r301Reservations.map((item) => [
+          item.revision,
+          item.lineId,
+          item.quantity,
+          item.executedBaseline,
+          item.status,
+        ]),
+        [
+          [1, "1", "3", "0", "consumed"],
+          [1, "2", "1", "0", "released"],
+          [2, "1", "1", "3", "active"],
+        ],
+      );
+      assert.deepEqual(postgres.r301Before, {
+        granted: "5",
+        pending: "0",
+        reserved: "3",
+        transferred: "0",
+        terminated: "1",
+        available: "1",
+      });
+      assert.deepEqual(postgres.r301AtSecond, {
+        granted: "5",
+        pending: "0",
+        reserved: "2",
+        transferred: "0",
+        terminated: "2",
+        available: "1",
+      });
+      assert.deepEqual(postgres.r301AtThird, {
+        granted: "5",
+        pending: "0",
+        reserved: "1",
+        transferred: "0",
+        terminated: "3",
+        available: "1",
+      });
+      assert.equal(postgres.r301BlockedSecond.name, "ClaimInsufficientCoverageError");
+      assert.match(postgres.r301BlockedSecond.message, /available coverage 1/);
+      assert.equal(postgres.r301BlockedThird.name, "ClaimInsufficientCoverageError");
+      assert.match(postgres.r301BlockedThird.message, /available coverage 1/);
+
+      assert.deepEqual(postgres.r302PreserveAfter, {
+        status: "resolved",
+        closedAt: "2026-03-14T10:00:00.000Z",
+      });
+      assert.deepEqual(
+        postgres.r302PreserveReservations.map((item) => [
+          item.revision,
+          item.lineId,
+          item.quantity,
+          item.executedBaseline,
+          item.status,
+          item.releasedAt,
+          item.releasedActorId,
+          item.releaseReason,
+        ]),
+        [
+          [
+            1,
+            "1",
+            "3",
+            "0",
+            "released",
+            "2026-03-14T10:00:00.000Z",
+            "actor-resolution",
+            "Cierre con ejecucion futura",
+          ],
+          [
+            2,
+            "1",
+            "1",
+            "0",
+            "released",
+            "2026-03-20T10:00:00.000Z",
+            "actor-resolution",
+            "Cierre con ejecucion futura",
+          ],
+        ],
+      );
+      assert.equal(postgres.r302PreserveActive, 0);
+      assert.deepEqual(postgres.r302PreserveBefore, {
+        granted: "5",
+        pending: "0",
+        reserved: "1",
+        transferred: "0",
+        terminated: "0",
+        available: "4",
+      });
+      assert.equal(
+        postgres.r302PreserveBlocked.name,
+        "GrantCancellationBlockedByReservationsError",
+      );
+      assert.deepEqual(postgres.r302PreserveAt, {
+        granted: "5",
+        pending: "0",
+        reserved: "0",
+        transferred: "0",
+        terminated: "0",
+        available: "5",
+      });
+      assert.equal(postgres.r302PreserveCancelled, "cancelled");
+
+      assert.deepEqual(
+        postgres.r302TerminateReservations.map((item) => [
+          item.revision,
+          item.lineId,
+          item.status,
+          item.releasedAt,
+          item.releasedActorId,
+          item.releaseReason,
+        ]),
+        [
+          [
+            1,
+            "1",
+            "released",
+            "2026-03-14T10:00:00.000Z",
+            "actor-resolution",
+            "Cierre terminando cobertura",
+          ],
+          [
+            2,
+            "1",
+            "consumed",
+            "2026-03-20T10:00:00.000Z",
+            "actor-resolution",
+            "Cierre terminando cobertura",
+          ],
+        ],
+      );
+      assert.deepEqual(postgres.r302TerminateBefore, {
+        granted: "5",
+        pending: "0",
+        reserved: "1",
+        transferred: "0",
+        terminated: "0",
+        available: "4",
+      });
+      assert.deepEqual(postgres.r302TerminateAt, {
+        granted: "5",
+        pending: "0",
+        reserved: "0",
+        transferred: "0",
+        terminated: "1",
+        available: "4",
+      });
+      assert.equal(postgres.r302TerminateBlocked.name, "GrantCancellationBlockedByExecutionsError");
+
+      const baselines = await admin.query(
+        `select revision, line_id, executed_baseline
+           from warranty.grant_coverage_reservations
+          where company_id = 'company-a' and claim_id = 'claim-r3-001-pg'
+          order by revision asc, line_id collate "C" asc`,
+      );
+      assert.deepEqual(baselines.rows, [
+        { revision: 1, line_id: "1", executed_baseline: "0" },
+        { revision: 1, line_id: "2", executed_baseline: "0" },
+        { revision: 2, line_id: "1", executed_baseline: "3" },
+      ]);
+      const baselineConstraint = await admin.query(
+        `select pg_get_constraintdef(oid) as definition
+           from pg_constraint
+          where conname = 'grant_coverage_reservations_baseline_check'`,
+      );
+      assert.match(baselineConstraint.rows[0]?.definition ?? "", /executed_baseline/);
+      await admin.query("begin");
+      try {
+        await assert.rejects(
+          admin.query(
+            `update warranty.grant_coverage_reservations
+                set executed_baseline = '1'
+              where company_id = 'company-a' and claim_id = 'claim-r3-001-pg'
+                and revision = 2 and line_id = '1'`,
+          ),
+          (error) => error.code === "55000" && /baseline|immutable/i.test(error.message),
+        );
+      } finally {
+        await admin.query("rollback");
+      }
+    },
+    { max: 1 },
+  );
 });

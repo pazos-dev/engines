@@ -32,6 +32,7 @@ test("CoverageReservation validates active/released state, audit and release tra
   assert.equal(active.revision, 1);
   assert.equal(active.lineId, "line-1");
   assert.equal(active.quantity.toDecimal(), "1.50");
+  assert.equal(active.executedBaseline, "0");
   assert.equal(active.status, "active");
   assert.equal(active.createdAt.toISOString(), "2026-03-12T10:00:00.000Z");
   assert.equal(active.releasedAt, undefined);
@@ -68,6 +69,13 @@ test("CoverageReservation validates active/released state, audit and release tra
     "2026-03-13T10:00:00.000Z",
   );
   assert.equal(consumed.status, "consumed");
+  assert.equal(consumed.executedBaseline, "0");
+  const baselined = CoverageReservation.create(reservationInput({ executedBaseline: "2.50" }));
+  assert.equal(baselined.executedBaseline, "2.50");
+  assert.equal(
+    baselined.release("actor", "Con base", "2026-03-13T10:00:00.000Z").executedBaseline,
+    "2.50",
+  );
   assert.equal(consumed.releasedAt.toISOString(), "2026-03-13T10:00:00.000Z");
   assert.equal(consumed.releasedActorId, "actor-refund");
   assert.equal(consumed.releaseReason, "Reembolso confirmado");
@@ -102,6 +110,8 @@ test("CoverageReservation validates active/released state, audit and release tra
     [{ revision: 0 }, "InvalidCoverageReservationRevisionError"],
     [{ lineId: " " }, "InvalidCoverageReservationLineIdError"],
     [{ quantity: "0" }, "InvalidCoverageReservationQuantityError"],
+    [{ executedBaseline: "-1" }, "InvalidCoverageReservationExecutedBaselineError"],
+    [{ executedBaseline: "1e3" }, "InvalidCoverageReservationExecutedBaselineError"],
     [{ status: "unknown" }, "InvalidCoverageReservationStatusError"],
     [{ createdAt: "bad" }, "InvalidCoverageReservationCreatedAtError"],
     [{ releasedAt: "2026-03-13T10:00:00.000Z" }, "InvalidCoverageReservationAuditError"],
