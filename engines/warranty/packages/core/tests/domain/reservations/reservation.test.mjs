@@ -103,3 +103,57 @@ test("CoverageReservation validates active/released state, audit and release tra
     );
   }
 });
+
+test("CoverageReservation rejects release before creation, inverted intervals and invalid instants", () => {
+  const active = CoverageReservation.create(reservationInput());
+
+  for (const status of ["released", "consumed"]) {
+    assert.throws(
+      () =>
+        CoverageReservation.create(
+          reservationInput({
+            status,
+            releasedAt: "2026-03-12T09:59:59.999Z",
+            releasedActorId: "actor",
+            releaseReason: "Invertida",
+          }),
+        ),
+      (error) =>
+        error instanceof DomainError &&
+        error instanceof CoverageError &&
+        error.name === "CoverageReservationInvalidReleaseTimeError",
+      `${status} released before createdAt`,
+    );
+  }
+
+  assert.throws(
+    () => active.release("actor-cancel", "Retroactiva", "2026-03-12T09:59:59.999Z"),
+    (error) =>
+      error instanceof DomainError &&
+      error instanceof CoverageError &&
+      error.name === "CoverageReservationInvalidReleaseTimeError",
+  );
+
+  const releasedAtCreation = active.release(
+    "actor-cancel",
+    "Mismo instante",
+    "2026-03-12T10:00:00.000Z",
+  );
+  assert.equal(releasedAtCreation.releasedAt.toISOString(), "2026-03-12T10:00:00.000Z");
+  assert.equal(releasedAtCreation.isActiveAt(new Date("2026-03-12T10:00:00.000Z")), false);
+
+  assert.throws(
+    () => active.isActiveAt(new Date("invalid")),
+    (error) =>
+      error instanceof DomainError &&
+      error instanceof CoverageError &&
+      error.name === "InvalidCoverageReservationAtError",
+  );
+  assert.throws(
+    () => active.release("actor-cancel", "Invalida", "invalid"),
+    (error) =>
+      error instanceof DomainError &&
+      error instanceof CoverageError &&
+      error.name === "InvalidCoverageReservationReleasedAtError",
+  );
+});

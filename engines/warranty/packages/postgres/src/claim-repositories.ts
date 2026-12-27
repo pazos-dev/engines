@@ -260,6 +260,16 @@ export function createWarrantyClaimRepository(
     },
     async releaseActiveReservations(claimId, release) {
       return session.withCompany(async (client) => {
+        const active = await client.query<CoverageReservationRow>(
+          `select ${RESERVATION_COLUMNS} from warranty.grant_coverage_reservations
+            where company_id = $1 and claim_id = $2 and status = 'active'
+            order by revision asc, line_id collate "C" asc
+            for update`,
+          [companyId, claimId.value],
+        );
+        for (const row of active.rows) {
+          reservationFromRow(row).release(release.actorId, release.reason, release.at);
+        }
         const result = await client.query<CoverageReservationRow>(
           `update warranty.grant_coverage_reservations
               set status = 'released', released_at = $3, released_actor_id = $4,

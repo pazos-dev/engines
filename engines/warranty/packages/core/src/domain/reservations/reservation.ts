@@ -78,6 +78,9 @@ export class CoverageReservation {
         : CoverageReservationRules.parseStatus(props.status);
     const createdAt = CoverageReservationRules.parseCreatedAt(props.createdAt);
     const releasedAt = CoverageReservationRules.optionalReleasedAt(props.releasedAt);
+    if (releasedAt !== undefined && releasedAt.getTime() < createdAt.getTime()) {
+      throw CoverageError.invalidReleaseTime();
+    }
     const releasedActorId = optionalText(props.releasedActorId, () =>
       CoverageError.invalidActorId(),
     );
@@ -128,7 +131,7 @@ export class CoverageReservation {
   }
 
   isActiveAt(at: Date): boolean {
-    const atMs = at.getTime();
+    const atMs = CoverageReservationRules.parseAt(at).getTime();
     if (this.#createdAt.getTime() > atMs) return false;
     if (this.#releasedAt === undefined) return true;
     return this.#releasedAt.getTime() > atMs;
@@ -145,6 +148,9 @@ export class CoverageReservation {
     );
     if (releasedAt === undefined) {
       throw CoverageError.invalidReleasedAt();
+    }
+    if (releasedAt.getTime() < this.#createdAt.getTime()) {
+      throw CoverageError.invalidReleaseTime();
     }
     return CoverageReservation.create({
       grantId: this.grantId,

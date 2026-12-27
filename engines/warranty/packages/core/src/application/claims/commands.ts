@@ -265,7 +265,12 @@ export class ClaimCommands {
           if (revision.allRejected) {
             throw ClaimApplicationError.effectiveLineRequired(claimId.value);
           }
-          await this.#assertReservationFits(current, grant, revision.effectiveQuantity());
+          await this.#assertReservationFits(
+            current,
+            grant,
+            revision.effectiveQuantity(),
+            recordedAt,
+          );
         }
         if (reserving) {
           await this.#store.claims.releaseActiveReservations(claimId, {
@@ -435,7 +440,7 @@ export class ClaimCommands {
           if (grant === null) {
             throw ClaimApplicationError.grantNotFound(current.grantId.value);
           }
-          await this.#assertReservationFits(current, grant, resolution.effectiveQuantity());
+          await this.#assertReservationFits(current, grant, resolution.effectiveQuantity(), at);
           await this.#store.claims.update(updated, expectedVersion, {
             kind: "transition",
             transition: requireTransition(updated),
@@ -500,6 +505,7 @@ export class ClaimCommands {
     claim: WarrantyClaim,
     grant: WarrantyGrant,
     requested: Decimal,
+    at: Date,
   ): Promise<void> {
     const lifecycle = await this.#store.lifecycle.loadForUpdate(grant.id);
     if (lifecycle.cancellation !== null || grant.historicalState === "annulled") {
@@ -507,8 +513,8 @@ export class ClaimCommands {
     }
     const slices = await this.#store.lifecycle.listInvoiceSlices(grant.id);
     const anchored = anchoredEntitlement(grant, lifecycle, slices, claim);
-    const active = await this.#store.claims.listActiveReservationsByGrant(grant.id);
-    const otherReserved = sumActiveReservations(active, claim.id);
+    const reservations = await this.#store.claims.listReservationsByGrant(grant.id);
+    const otherReserved = sumCapacityReservations(reservations, at, claim.id);
     const available = subtractFloorZero(anchored, otherReserved);
     if (requested.compare(available) > 0) {
       throw ClaimApplicationError.insufficientCoverage(
@@ -749,17 +755,37 @@ function anchoredEntitlement(
   );
 }
 
-function sumActiveReservations(
+/**
+ * Compromiso de cobertura desde `at`: cuenta reservas activas en el instante por su intervalo
+ * efectivo y, de forma conservadora, reservas creadas despues de `at` que no fueron liberadas en o
+ * antes de `at` (una reserva nueva aprobada en `at` sigue vigente y puede solaparlas).
+ */
+function sumCapacityReservations(
   reservations: readonly CoverageReservation[],
+  at: Date,
   excludeClaimId?: ClaimId,
 ): Decimal {
+  const atMs = at.getTime();
   let total = Decimal.fromDecimal("0");
   for (const reservation of reservations) {
-    if (reservation.status !== "active") continue;
     if (excludeClaimId !== undefined && reservation.claimId.equals(excludeClaimId)) continue;
+    if (!reservationCountsForCapacityAt(reservation, at, atMs)) continue;
     total = total.add(Decimal.fromDecimal(reservation.quantity.toDecimal()));
   }
   return total;
+}
+
+function reservationCountsForCapacityAt(
+  reservation: CoverageReservation,
+  at: Date,
+  atMs: number,
+): boolean {
+  if (reservation.isActiveAt(at)) return true;
+  const releasedAt = reservation.releasedAt;
+  return (
+    reservation.createdAt.getTime() > atMs &&
+    (releasedAt === undefined || releasedAt.getTime() > atMs)
+  );
 }
 
 function subtractFloorZero(anchored: Decimal, other: Decimal): Decimal {

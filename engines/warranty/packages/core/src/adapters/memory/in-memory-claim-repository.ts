@@ -136,14 +136,20 @@ export function createMemoryClaimRepository(current: () => MemoryState): ClaimRe
     },
     async releaseActiveReservations(claimId, release) {
       const state = current();
-      const released: CoverageReservation[] = [];
-      for (const [key, reservation] of state.grantCoverageReservations) {
-        if (!reservation.claimId.equals(claimId) || reservation.status !== "active") continue;
-        const next = reservation.release(release.actorId, release.reason, release.at);
-        state.grantCoverageReservations.set(key, next);
-        released.push(next);
+      const entries = [...state.grantCoverageReservations.entries()]
+        .filter(
+          ([, reservation]) =>
+            reservation.claimId.equals(claimId) && reservation.status === "active",
+        )
+        .toSorted((left, right) => compareReservations(left[1], right[1]));
+      const planned = entries.map(([key, reservation]) => ({
+        key,
+        next: reservation.release(release.actorId, release.reason, release.at),
+      }));
+      for (const item of planned) {
+        state.grantCoverageReservations.set(item.key, item.next);
       }
-      return released.toSorted(compareReservations);
+      return planned.map((item) => item.next);
     },
     async listActiveReservationsByGrant(grantId) {
       return [...current().grantCoverageReservations.values()]

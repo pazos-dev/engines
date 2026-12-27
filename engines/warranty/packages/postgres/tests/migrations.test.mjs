@@ -358,6 +358,14 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
       /released_at/,
     );
     assert.match(
+      byName.get("grant_coverage_reservations_release_time_check")?.definition ?? "",
+      /released_at/,
+    );
+    assert.match(
+      byName.get("grant_coverage_reservations_release_time_check")?.definition ?? "",
+      /released_at >= created_at/,
+    );
+    assert.match(
       byName.get("grant_coverage_reservations_quantity_check")?.definition ?? "",
       /quantity ~/,
     );

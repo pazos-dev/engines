@@ -57,6 +57,10 @@ export class CoverageReservationRules {
     return InstantRules.parseInstant(value, () => CoverageError.invalidReleasedAt());
   }
 
+  static parseAt(value: unknown): Date {
+    return InstantRules.parseInstant(value, () => CoverageError.invalidAt());
+  }
+
   static requireActorId(value: unknown): string {
     if (!TextRules.isNonEmptyText(value)) {
       throw CoverageError.invalidActorId();

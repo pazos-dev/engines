@@ -360,6 +360,253 @@ test("resolutions repository: Postgres matches memory for resolutions, reservati
   });
 });
 
+test("resolutions repository: historical capacity matches memory and rolls back backdated releases", async () => {
+  const memoryScope = new CompanyScope("company-a", "actor-1");
+  const memory = await capacityHistoryScenario(new InMemoryWarrantyPolicyStore(memoryScope));
+
+  await withDatabase(async (_admin, app) => {
+    const postgres = await capacityHistoryScenario(
+      new PostgresWarrantyPolicyStore(app, new CompanyScope("company-a", "actor-1")),
+    );
+    assert.deepEqual(postgres, memory);
+    assert.equal(postgres.invalidCancel.name, "CoverageReservationInvalidReleaseTimeError");
+    assert.equal(postgres.invalidRevision.name, "CoverageReservationInvalidReleaseTimeError");
+    assert.equal(postgres.backdatedRejected.name, "ClaimInsufficientCoverageError");
+    assert.equal(
+      postgres.backdatedRejected.message,
+      "claim quantity 3 exceeds available coverage 2 for grant grant-capacity-history",
+    );
+    assert.deepEqual(postgres.afterInvalidCancel, {
+      status: "approved",
+      version: 4,
+      currentResolutionRevision: 1,
+      revisions: [1],
+      activeReservations: [
+        {
+          revision: 1,
+          lineId: "1",
+          quantity: "3",
+          status: "active",
+          releasedAt: null,
+        },
+      ],
+    });
+    assert.deepEqual(postgres.afterInvalidRevision, postgres.afterInvalidCancel);
+    assert.equal(postgres.backdatedAfter.status, "inReview");
+    assert.equal(postgres.backdatedAfter.version, 3);
+    assert.equal(postgres.backdatedAfter.currentResolutionRevision, 1);
+    assert.deepEqual(postgres.backdatedAfter.activeReservations, []);
+    assert.deepEqual(postgres.coverageBackdated, {
+      granted: "5",
+      pending: "0",
+      reserved: "5",
+      transferred: "0",
+      terminated: "0",
+      available: "0",
+    });
+    assert.equal(postgres.coverageAfterRelease.reserved, "2");
+    assert.equal(postgres.coverageAfterRelease.available, "3");
+  });
+});
+
+async function capacityHistoryScenario(store) {
+  const ctx = commandsFor(store);
+  const grant = await seedGrant(ctx, { grantId: "grant-capacity-history" });
+  const first = await openReviewed(ctx, grant.id, "3", "claim-cap-a", "open-cap-a");
+  await ctx.claims.reviseResolution(
+    reviseInput(first.id, 2, [line("repair", "3")], { idempotencyKey: "res-cap-a-v1" }),
+  );
+  await ctx.claims.approveClaim({
+    claimId: first.id,
+    expectedVersion: 3,
+    actorId: "actor-approve",
+    at: "2026-03-12T10:00:00.000Z",
+    idempotencyKey: "approve-cap-a",
+  });
+  const snapshot = async (claimId) => {
+    const claim = await ctx.claimQueries.getClaim(claimId);
+    return {
+      status: claim.status,
+      version: claim.version,
+      currentResolutionRevision: claim.currentResolutionRevision,
+      revisions: (await ctx.claimQueries.listResolutionRevisions(claimId)).map(
+        (item) => item.revision,
+      ),
+      activeReservations: (
+        await store.claims.listActiveReservationsByClaim(ClaimId.from(claimId))
+      ).map((item) => ({
+        revision: item.revision,
+        lineId: item.lineId,
+        quantity: item.quantity.toDecimal(),
+        status: item.status,
+        releasedAt: item.releasedAt?.toISOString() ?? null,
+      })),
+    };
+  };
+  const invalidCancel = await rejection(
+    ctx.claims.cancelClaim({
+      claimId: first.id,
+      expectedVersion: 4,
+      actorId: "actor-cancel",
+      reason: "Retroactivo",
+      at: "2026-03-11T10:00:00.000Z",
+      idempotencyKey: "cancel-cap-a-invalid",
+    }),
+  );
+  const afterInvalidCancel = await snapshot(first.id);
+  const invalidRevision = await rejection(
+    ctx.claims.reviseResolution(
+      reviseInput(
+        first.id,
+        4,
+        [line("repair", "2"), line("reject", "1", { description: "Ajuste" })],
+        { recordedAt: "2026-03-11T10:00:00.000Z", idempotencyKey: "res-cap-a-invalid" },
+      ),
+    ),
+  );
+  const afterInvalidRevision = await snapshot(first.id);
+  await ctx.claims.cancelClaim({
+    claimId: first.id,
+    expectedVersion: 4,
+    actorId: "actor-cancel",
+    reason: "Desistimiento",
+    at: "2026-03-15T10:00:00.000Z",
+    idempotencyKey: "cancel-cap-a",
+  });
+
+  const second = await openReviewed(ctx, grant.id, "3", "claim-cap-b", "open-cap-b");
+  await ctx.claims.reviseResolution(
+    reviseInput(second.id, 2, [line("repair", "3")], { idempotencyKey: "res-cap-b-v1" }),
+  );
+  const backdatedRejected = await rejection(
+    ctx.claims.approveClaim({
+      claimId: second.id,
+      expectedVersion: 3,
+      actorId: "actor-approve",
+      at: "2026-03-13T10:00:00.000Z",
+      idempotencyKey: "approve-cap-b",
+    }),
+  );
+  const backdatedAfter = await snapshot(second.id);
+
+  const third = await openReviewed(ctx, grant.id, "2", "claim-cap-c", "open-cap-c");
+  await ctx.claims.reviseResolution(
+    reviseInput(third.id, 2, [line("repair", "2")], { idempotencyKey: "res-cap-c-v1" }),
+  );
+  await ctx.claims.approveClaim({
+    claimId: third.id,
+    expectedVersion: 3,
+    actorId: "actor-approve",
+    at: "2026-03-13T10:00:00.000Z",
+    idempotencyKey: "approve-cap-c",
+  });
+  const coverageBackdated = (
+    await ctx.grantQueries.getCoverage({ grantId: grant.id, at: "2026-03-13T10:00:00.000Z" })
+  ).balance;
+  const coverageAfterRelease = (
+    await ctx.grantQueries.getCoverage({ grantId: grant.id, at: "2026-03-15T10:00:00.000Z" })
+  ).balance;
+  return {
+    invalidCancel,
+    afterInvalidCancel,
+    invalidRevision,
+    afterInvalidRevision,
+    backdatedRejected,
+    backdatedAfter,
+    coverageBackdated,
+    coverageAfterRelease,
+    reservations: (await store.claims.listReservationsByGrant(GrantId.from(grant.id))).map(
+      reservationView,
+    ),
+  };
+}
+
+test("resolutions repository: concurrent backdated approvals respect historical reservations", async () => {
+  await withDatabase(async (_admin, app) => {
+    const scope = new CompanyScope("company-a", "actor-1");
+    const store = new PostgresWarrantyPolicyStore(app, scope);
+    const ctx = commandsFor(store);
+    const grant = await seedGrant(ctx, { grantId: "grant-race-backdated" });
+    const first = await openReviewed(ctx, grant.id, "3", "claim-race-back-a", "open-race-back-a");
+    await ctx.claims.reviseResolution(
+      reviseInput(first.id, 2, [line("repair", "3")], { idempotencyKey: "res-race-back-a" }),
+    );
+    await ctx.claims.approveClaim({
+      claimId: first.id,
+      expectedVersion: 3,
+      actorId: "actor-approve",
+      at: "2026-03-12T10:00:00.000Z",
+      idempotencyKey: "approve-race-back-a",
+    });
+    await ctx.claims.cancelClaim({
+      claimId: first.id,
+      expectedVersion: 4,
+      actorId: "actor-cancel",
+      reason: "Desistimiento",
+      at: "2026-03-15T10:00:00.000Z",
+      idempotencyKey: "cancel-race-back-a",
+    });
+    const second = await openReviewed(ctx, grant.id, "2", "claim-race-back-b", "open-race-back-b");
+    const third = await openReviewed(ctx, grant.id, "1", "claim-race-back-c", "open-race-back-c");
+    await ctx.claims.reviseResolution(
+      reviseInput(second.id, 2, [line("repair", "2")], { idempotencyKey: "res-race-back-b" }),
+    );
+    await ctx.claims.reviseResolution(
+      reviseInput(third.id, 2, [line("repair", "1")], { idempotencyKey: "res-race-back-c" }),
+    );
+    const results = await Promise.allSettled([
+      ctx.claims.approveClaim({
+        claimId: second.id,
+        expectedVersion: 3,
+        actorId: "actor-approve",
+        at: "2026-03-13T10:00:00.000Z",
+        idempotencyKey: "approve-race-back-b",
+      }),
+      ctx.claims.approveClaim({
+        claimId: third.id,
+        expectedVersion: 3,
+        actorId: "actor-approve",
+        at: "2026-03-13T10:00:00.000Z",
+        idempotencyKey: "approve-race-back-c",
+      }),
+    ]);
+    const fulfilled = results.filter((result) => result.status === "fulfilled");
+    const rejected = results.filter((result) => result.status === "rejected");
+    assert.equal(fulfilled.length, 1);
+    assert.equal(rejected.length, 1);
+    assert.equal(rejected[0].reason instanceof ClaimApplicationError, true);
+    assert.equal(rejected[0].reason.name, "ClaimInsufficientCoverageError");
+    const claims = await ctx.claimQueries.listClaims({ grantId: grant.id });
+    assert.deepEqual(claims.map((claim) => claim.status).toSorted(), [
+      "approved",
+      "cancelled",
+      "inReview",
+    ]);
+    const reservations = await store.claims.listReservationsByGrant(GrantId.from(grant.id));
+    assert.equal(reservations.length, 2);
+    assert.equal(reservations.filter((item) => item.status === "active").length, 1);
+    assert.equal(reservations.filter((item) => item.status === "released").length, 1);
+    const winner = claims.find((claim) => claim.status === "approved");
+    assert.ok(winner);
+    const winnerReservation = reservations.find(
+      (item) => item.status === "active" && item.claimId.value === winner.id,
+    );
+    assert.ok(winnerReservation);
+    assert.equal(winnerReservation.releasedAt, undefined);
+    const historicalCoverage = (
+      await ctx.grantQueries.getCoverage({ grantId: grant.id, at: "2026-03-13T10:00:00.000Z" })
+    ).balance;
+    assert.equal(
+      historicalCoverage.reserved,
+      winnerReservation.quantity.toDecimal() === "2" ? "5" : "4",
+    );
+    assert.equal(
+      historicalCoverage.available,
+      winnerReservation.quantity.toDecimal() === "2" ? "0" : "1",
+    );
+  });
+});
+
 test("resolutions repository: late authorized expired claims reserve historical invoice coverage", async () => {
   await withDatabase(async (_admin, app) => {
     const scope = new CompanyScope("company-a", "actor-1");
@@ -666,6 +913,10 @@ test("resolutions constraints: immutability, checks, pointers, RLS and cross-com
       await ctxB.claims.reviseResolution(
         reviseInput(claimB.id, 2, [line("repair", "1")], { idempotencyKey: "res-cb-v1" }),
       );
+      const claimC = await openReviewed(ctxA, grantA.id, "1", "claim-cc", "open-cc");
+      await ctxA.claims.reviseResolution(
+        reviseInput(claimC.id, 2, [line("repair", "1")], { idempotencyKey: "res-cc-v1" }),
+      );
 
       const client = await app.connect();
       try {
@@ -733,6 +984,24 @@ test("resolutions constraints: immutability, checks, pointers, RLS and cross-com
             where company_id = 'company-a' and claim_id = $1`,
           [claimA.id],
           (error) => error.code === "23514",
+        );
+        await expectSqlError(
+          `update warranty.grant_coverage_reservations
+              set status = 'released', released_at = created_at - interval '1 second',
+                  released_actor_id = 'actor', release_reason = 'invertida'
+            where company_id = 'company-a' and claim_id = $1`,
+          [claimA.id],
+          (error) => error.code === "23514",
+        );
+        await expectSqlError(
+          `insert into warranty.grant_coverage_reservations
+             (company_id, grant_id, claim_id, revision, line_id, quantity, status, created_at,
+              released_at, released_actor_id, release_reason)
+           values ('company-a', $1, $2, 1, '1', '1', 'released',
+                   '2026-03-12T10:00:00.000Z', '2026-03-12T09:59:59.000Z', 'actor', 'invertida')`,
+          [grantA.id, claimC.id],
+          (error) =>
+            error.code === "23514" && /released_at|release_time/i.test(error.message ?? ""),
         );
         await client.query(
           `update warranty.grant_coverage_reservations

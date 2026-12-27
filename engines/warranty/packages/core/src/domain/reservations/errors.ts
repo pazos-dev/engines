@@ -52,6 +52,16 @@ export class CoverageError extends DomainError {
     return new CoverageError(message, "InvalidCoverageReservationReleasedAtError");
   }
 
+  static invalidAt(message = "reservation instant must be a valid UTC instant"): CoverageError {
+    return new CoverageError(message, "InvalidCoverageReservationAtError");
+  }
+
+  static invalidReleaseTime(
+    message = "reservation release time must not precede its creation instant",
+  ): CoverageError {
+    return new CoverageError(message, "CoverageReservationInvalidReleaseTimeError");
+  }
+
   static invalidAuditState(
     message = "reservation release audit must match its status",
   ): CoverageError {

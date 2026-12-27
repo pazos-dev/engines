@@ -137,6 +137,9 @@ create table warranty.grant_coverage_reservations (
       and btrim(release_reason) <> ''
     )
   ),
+  constraint grant_coverage_reservations_release_time_check check (
+    released_at is null or released_at >= created_at
+  ),
   constraint grant_coverage_reservations_grant_fk foreign key (company_id, grant_id)
     references warranty.grants (company_id, id),
   constraint grant_coverage_reservations_claim_fk foreign key (company_id, claim_id)
@@ -185,6 +188,10 @@ begin
      or btrim(new.release_reason) = ''
   then
     raise exception 'coverage reservation release audit is required' using errcode = '23514';
+  end if;
+  if new.released_at < old.created_at then
+    raise exception 'coverage reservation released_at cannot precede created_at'
+      using errcode = '23514';
   end if;
   return new;
 end;
