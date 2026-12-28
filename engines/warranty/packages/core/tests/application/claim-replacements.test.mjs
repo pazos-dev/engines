@@ -268,7 +268,7 @@ test("confirmReplacement fully transfers coverage, creates successor and emits b
     physicalReferences: [],
   });
   assert.deepEqual(result.successorGrant.snapshot, grant.snapshot);
-  assert.equal(result.successorGrant.startsAt, "2026-03-13T10:05:00.000Z");
+  assert.equal(result.successorGrant.startsAt, "2026-03-13T10:00:00.000Z");
   assert.equal(result.successorGrant.endsAt, "2026-04-01T00:00:00.000Z");
   assert.deepEqual(result.successorGrant.replacementProvenance, {
     previousGrantId: grant.id,
@@ -277,6 +277,7 @@ test("confirmReplacement fully transfers coverage, creates successor and emits b
     lineId: "1",
     executionId: "exec-replacement-1",
     transferId: "transfer-1",
+    effectiveAt: "2026-03-13T10:05:00.000Z",
     reference: {
       source: "host",
       resourceType: "replacement-delivery",
@@ -296,7 +297,7 @@ test("confirmReplacement fully transfers coverage, creates successor and emits b
     occurredAt: "2026-03-13T10:00:00.000Z",
     recordedAt: "2026-03-13T10:05:00.000Z",
     continuityPolicy: "remaining",
-    successorStartsAt: "2026-03-13T10:05:00.000Z",
+    successorStartsAt: "2026-03-13T10:00:00.000Z",
     successorEndsAt: "2026-04-01T00:00:00.000Z",
     actorId: "actor-exec",
     reference: {
@@ -358,7 +359,7 @@ test("confirmReplacement fully transfers coverage, creates successor and emits b
     occurredAt: "2026-03-13T10:00:00.000Z",
     recordedAt: "2026-03-13T10:05:00.000Z",
     continuityPolicy: "remaining",
-    startsAt: "2026-03-13T10:05:00.000Z",
+    startsAt: "2026-03-13T10:00:00.000Z",
     endsAt: "2026-04-01T00:00:00.000Z",
     reference: {
       source: "host",
@@ -607,7 +608,7 @@ test("remaining, restart and manual continuities follow the frozen replacement p
       },
     }),
   );
-  assert.equal(expiredResult.successorGrant.startsAt, "2026-04-06T10:05:00.000Z");
+  assert.equal(expiredResult.successorGrant.startsAt, "2026-04-05T10:00:00.000Z");
   assert.equal(expiredResult.successorGrant.endsAt, "2026-04-01T00:00:00.000Z");
   const expiredCoverage = await ctx.grantQueries.getCoverage({
     grantId: expiredResult.successorGrant.id,
@@ -637,8 +638,8 @@ test("remaining, restart and manual continuities follow the frozen replacement p
       },
     }),
   );
-  assert.equal(restartResult.successorGrant.startsAt, "2026-04-06T10:05:00.000Z");
-  assert.equal(restartResult.successorGrant.endsAt, "2026-05-06T10:05:00.000Z");
+  assert.equal(restartResult.successorGrant.startsAt, "2026-04-05T10:00:00.000Z");
+  assert.equal(restartResult.successorGrant.endsAt, "2026-05-05T10:00:00.000Z");
   assert.equal(
     (
       await ctx.grantQueries.getCoverage({
@@ -1861,7 +1862,7 @@ test("replacement successor inherits coverage from continuity even when snapshot
     }),
   );
   assert.equal(replaced.successorGrant.snapshot.startsOn, "invoice");
-  assert.equal(replaced.successorGrant.startsAt, "2026-03-13T10:05:00.000Z");
+  assert.equal(replaced.successorGrant.startsAt, "2026-03-13T10:00:00.000Z");
   assert.equal(replaced.successorGrant.endsAt, "2026-04-01T00:00:00.000Z");
   const successorCoverage = await ctx.grantQueries.getCoverage({
     grantId: "successor-invoice-1",
@@ -1957,7 +1958,7 @@ test("replacement successor inherits coverage from continuity even when snapshot
       idempotencyKey: "replace-invoice-expired",
     }),
   );
-  assert.equal(expiredReplaced.successorGrant.startsAt, "2026-04-06T10:05:00.000Z");
+  assert.equal(expiredReplaced.successorGrant.startsAt, "2026-04-05T10:00:00.000Z");
   assert.equal(expiredReplaced.successorGrant.endsAt, "2026-04-01T00:00:00.000Z");
   const expiredCoverage = await ctx.grantQueries.getCoverage({
     grantId: "successor-invoice-expired",
@@ -2010,9 +2011,13 @@ test("replacement effective instant prevents overlap across delayed histories an
       idempotencyKey: "replace-delayed",
     }),
   );
-  assert.equal(replaced.transfer.successorStartsAt, "2026-03-15T10:05:00.000Z");
-  assert.equal(replaced.successorGrant.startsAt, "2026-03-15T10:05:00.000Z");
+  assert.equal(replaced.transfer.successorStartsAt, "2026-03-10T10:00:00.000Z");
+  assert.equal(replaced.successorGrant.startsAt, "2026-03-10T10:00:00.000Z");
   assert.equal(replaced.successorGrant.endsAt, "2026-04-01T00:00:00.000Z");
+  assert.equal(
+    replaced.successorGrant.replacementProvenance.effectiveAt,
+    "2026-03-15T10:05:00.000Z",
+  );
   const sourceBefore = await ctx.grantQueries.getCoverage({
     grantId: grant.id,
     at: "2026-03-12T00:00:00.000Z",
@@ -2032,6 +2037,8 @@ test("replacement effective instant prevents overlap across delayed histories an
   });
   assert.equal(successorBefore.status, "pending");
   assert.equal(successorBefore.startsAt, "2026-03-15T10:05:00.000Z");
+  assert.equal(successorBefore.endsAt, "2026-04-01T00:00:00.000Z");
+  assert.match(successorBefore.pendingReason, /effective|starts at/i);
   assert.deepEqual(successorBefore.balance, {
     granted: "3",
     pending: "0",
@@ -2053,7 +2060,7 @@ test("replacement effective instant prevents overlap across delayed histories an
     }),
   );
   assert.equal(rejectedBefore.name, "ClaimGrantNotActiveError");
-  assert.match(rejectedBefore.message, /pending|starts at/i);
+  assert.match(rejectedBefore.message, /pending|starts at|awaiting|effective/i);
   const sourceAfter = await ctx.grantQueries.getCoverage({
     grantId: grant.id,
     at: "2026-03-16T00:00:00.000Z",
@@ -2066,6 +2073,12 @@ test("replacement effective instant prevents overlap across delayed histories an
   });
   assert.equal(successorAfter.status, "active");
   assert.equal(successorAfter.balance.available, "3");
+  const successorExpired = await ctx.grantQueries.getCoverage({
+    grantId: "successor-delayed",
+    at: "2026-04-01T00:00:00.000Z",
+  });
+  assert.equal(successorExpired.status, "expired");
+  assert.equal(successorExpired.balance.available, "0");
   const openedAfter = await ctx.claims.openClaim({
     id: "claim-successor-delayed-after",
     grantId: "successor-delayed",
@@ -2105,8 +2118,12 @@ test("replacement effective instant prevents overlap across delayed histories an
       idempotencyKey: "replace-delayed-restart",
     }),
   );
-  assert.equal(restartResult.successorGrant.startsAt, "2026-03-15T10:05:00.000Z");
-  assert.equal(restartResult.successorGrant.endsAt, "2026-04-15T10:05:00.000Z");
+  assert.equal(restartResult.successorGrant.startsAt, "2026-03-10T10:00:00.000Z");
+  assert.equal(restartResult.successorGrant.endsAt, "2026-04-10T10:00:00.000Z");
+  assert.equal(
+    restartResult.successorGrant.replacementProvenance.effectiveAt,
+    "2026-03-15T10:05:00.000Z",
+  );
   const restartBefore = await ctx.grantQueries.getCoverage({
     grantId: "successor-delayed-restart",
     at: "2026-03-12T00:00:00.000Z",
@@ -2119,6 +2136,18 @@ test("replacement effective instant prevents overlap across delayed histories an
   });
   assert.equal(restartAfter.status, "active");
   assert.equal(restartAfter.balance.available, "1");
+  const restartWithinTerm = await ctx.grantQueries.getCoverage({
+    grantId: "successor-delayed-restart",
+    at: "2026-04-05T00:00:00.000Z",
+  });
+  assert.equal(restartWithinTerm.status, "active");
+  assert.equal(restartWithinTerm.balance.available, "1");
+  const restartExpired = await ctx.grantQueries.getCoverage({
+    grantId: "successor-delayed-restart",
+    at: "2026-04-10T10:00:00.000Z",
+  });
+  assert.equal(restartExpired.status, "expired");
+  assert.equal(restartExpired.balance.available, "0");
 
   const manualGrant = await createActiveGrant(ctx, {
     id: "grant-delayed-manual",
@@ -2225,7 +2254,7 @@ test("expired replacement successors with empty continuity windows reject author
       },
     }),
   );
-  assert.equal(emptyReplacement.successorGrant.startsAt, "2026-04-06T10:05:00.000Z");
+  assert.equal(emptyReplacement.successorGrant.startsAt, "2026-04-05T10:00:00.000Z");
   assert.equal(emptyReplacement.successorGrant.endsAt, "2026-04-01T00:00:00.000Z");
   assert.ok(
     Date.parse(emptyReplacement.successorGrant.startsAt) >=
@@ -2386,7 +2415,7 @@ test("expired unit replacement successors with empty continuity windows reject a
       },
     }),
   );
-  assert.equal(replacement.successorGrant.startsAt, "2026-04-06T10:05:00.000Z");
+  assert.equal(replacement.successorGrant.startsAt, "2026-04-05T10:00:00.000Z");
   assert.equal(replacement.successorGrant.endsAt, "2026-04-01T00:00:00.000Z");
   const expired = await ctx.grantQueries.getCoverage({
     grantId: "successor-unit-empty",
@@ -2423,4 +2452,229 @@ test("expired unit replacement successors with empty continuity windows reject a
   assert.match(outcome.message, /available coverage 0/);
   assert.equal(await ctx.claimQueries.getClaim("claim-unit-empty-authorized"), null);
   assert.equal((await ctx.claimQueries.listClaims({ grantId: "successor-unit-empty" })).length, 0);
+});
+
+test("replacement successor coverage follows audited date corrections and effective availability", async () => {
+  const ctx = setup();
+
+  const source = await createActiveGrant(ctx, {
+    id: "grant-correction-source",
+    policyId: "policy-correction-source",
+    subject: quantitySubject("2"),
+    replacementPolicy: "restart",
+  });
+  const claim = await prepareReplacementClaim(ctx, source.id, "2", "claim-correction-source");
+  const replaced = await ctx.claims.confirmReplacement(
+    replacementInput(claim.id, "2", {
+      occurredAt: "2026-03-10T10:00:00.000Z",
+      recordedAt: "2026-03-15T10:05:00.000Z",
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "rd-correction-source",
+      },
+      successorGrantId: "successor-correction",
+      executionId: "exec-correction",
+      transferId: "transfer-correction",
+      idempotencyKey: "replace-correction-source",
+    }),
+  );
+  assert.equal(replaced.successorGrant.startsAt, "2026-03-10T10:00:00.000Z");
+  assert.equal(replaced.successorGrant.endsAt, "2026-04-10T10:00:00.000Z");
+  assert.equal(
+    replaced.successorGrant.replacementProvenance.effectiveAt,
+    "2026-03-15T10:05:00.000Z",
+  );
+
+  const correctedLater = await ctx.grants.correctGrantDates({
+    grantId: "successor-correction",
+    startsAt: "2026-03-20T00:00:00.000Z",
+    actorId: "actor-correction",
+    reason: "Fecha real corregida",
+    idempotencyKey: "correct-successor-later",
+    recordedAt: "2026-03-17T00:00:00.000Z",
+  });
+  assert.equal(correctedLater.status, "pending");
+  assert.equal(correctedLater.startsAt, "2026-03-20T00:00:00.000Z");
+  assert.equal(correctedLater.endsAt, "2026-04-20T00:00:00.000Z");
+  assert.equal(correctedLater.balance.available, "0");
+
+  const historicalBeforeCorrection = await ctx.grantQueries.getCoverage({
+    grantId: "successor-correction",
+    at: "2026-03-16T00:00:00.000Z",
+  });
+  assert.equal(historicalBeforeCorrection.status, "active");
+  assert.equal(historicalBeforeCorrection.endsAt, "2026-04-10T10:00:00.000Z");
+  assert.equal(historicalBeforeCorrection.balance.available, "2");
+  assert.equal(historicalBeforeCorrection.history.dateCorrections.length, 0);
+
+  const afterCorrectionBeforeNewStart = await ctx.grantQueries.getCoverage({
+    grantId: "successor-correction",
+    at: "2026-03-18T00:00:00.000Z",
+  });
+  assert.equal(afterCorrectionBeforeNewStart.status, "pending");
+  assert.equal(afterCorrectionBeforeNewStart.startsAt, "2026-03-20T00:00:00.000Z");
+  assert.equal(afterCorrectionBeforeNewStart.endsAt, "2026-04-20T00:00:00.000Z");
+  assert.match(afterCorrectionBeforeNewStart.pendingReason, /starts at/i);
+  assert.equal(afterCorrectionBeforeNewStart.balance.available, "0");
+  assert.equal(afterCorrectionBeforeNewStart.history.dateCorrections.length, 1);
+
+  const pendingOpen = await rejection(
+    ctx.claims.openClaim({
+      id: "claim-correction-pending",
+      grantId: "successor-correction",
+      counterpartyId: "counterparty-1",
+      quantity: "1",
+      description: "Falla de motor",
+      actorId: "actor-open",
+      openedAt: "2026-03-18T00:00:00.000Z",
+      idempotencyKey: "open-correction-pending",
+    }),
+  );
+  assert.equal(pendingOpen.name, "ClaimGrantNotActiveError");
+
+  const atNewStart = await ctx.grantQueries.getCoverage({
+    grantId: "successor-correction",
+    at: "2026-03-20T00:00:00.000Z",
+  });
+  assert.equal(atNewStart.status, "active");
+  assert.equal(atNewStart.balance.available, "2");
+
+  const atExtendedEnd = await ctx.grantQueries.getCoverage({
+    grantId: "successor-correction",
+    at: "2026-04-20T00:00:00.000Z",
+  });
+  assert.equal(atExtendedEnd.status, "expired");
+  assert.equal(atExtendedEnd.balance.available, "0");
+
+  await ctx.grants.correctGrantDates({
+    grantId: "successor-correction",
+    startsAt: "2026-03-05T00:00:00.000Z",
+    actorId: "actor-correction",
+    reason: "Acorta vigencia corregida",
+    idempotencyKey: "correct-successor-shorter",
+    recordedAt: "2026-03-25T00:00:00.000Z",
+  });
+  const shortenedActive = await ctx.grantQueries.getCoverage({
+    grantId: "successor-correction",
+    at: "2026-03-26T00:00:00.000Z",
+  });
+  assert.equal(shortenedActive.status, "active");
+  assert.equal(shortenedActive.startsAt, "2026-03-15T10:05:00.000Z");
+  assert.equal(shortenedActive.endsAt, "2026-04-05T00:00:00.000Z");
+  assert.equal(shortenedActive.balance.available, "2");
+  const shortenedExpired = await ctx.grantQueries.getCoverage({
+    grantId: "successor-correction",
+    at: "2026-04-05T00:00:00.000Z",
+  });
+  assert.equal(shortenedExpired.status, "expired");
+  assert.equal(shortenedExpired.balance.available, "0");
+  const historicalWithFirstCorrection = await ctx.grantQueries.getCoverage({
+    grantId: "successor-correction",
+    at: "2026-03-18T00:00:00.000Z",
+  });
+  assert.equal(historicalWithFirstCorrection.status, "pending");
+  assert.equal(historicalWithFirstCorrection.history.dateCorrections.length, 1);
+
+  const emptySource = await createActiveGrant(ctx, {
+    id: "grant-correction-empty-source",
+    policyId: "policy-correction-empty-source",
+    subject: quantitySubject("2"),
+    replacementPolicy: "restart",
+  });
+  const emptyClaim = await prepareReplacementClaim(
+    ctx,
+    emptySource.id,
+    "2",
+    "claim-correction-empty",
+  );
+  await ctx.claims.confirmReplacement(
+    replacementInput(emptyClaim.id, "2", {
+      occurredAt: "2026-03-10T10:00:00.000Z",
+      recordedAt: "2026-03-15T10:05:00.000Z",
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "rd-correction-empty",
+      },
+      successorGrantId: "successor-correction-empty",
+      executionId: "exec-correction-empty",
+      transferId: "transfer-correction-empty",
+      idempotencyKey: "replace-correction-empty",
+    }),
+  );
+  const beforeShortening = await ctx.grantQueries.getCoverage({
+    grantId: "successor-correction-empty",
+    at: "2026-03-16T00:00:00.000Z",
+  });
+  assert.equal(beforeShortening.status, "active");
+  assert.equal(beforeShortening.balance.available, "2");
+  await ctx.grants.correctGrantDates({
+    grantId: "successor-correction-empty",
+    startsAt: "2026-02-01T00:00:00.000Z",
+    actorId: "actor-correction",
+    reason: "Mueve fin antes de la transferencia",
+    idempotencyKey: "correct-successor-before-effective",
+    recordedAt: "2026-03-17T00:00:00.000Z",
+  });
+  const invalidWindow = await ctx.grantQueries.getCoverage({
+    grantId: "successor-correction-empty",
+    at: "2026-03-18T00:00:00.000Z",
+  });
+  assert.equal(invalidWindow.status, "expired");
+  assert.equal(invalidWindow.balance.available, "0");
+  const lateEvidence = [
+    {
+      documentId: "doc-correction-empty",
+      kind: "purchase-proof",
+      addedAt: "2026-03-18T00:00:00.000Z",
+      actorId: "actor-open",
+    },
+  ];
+  const lateRejected = await rejection(
+    ctx.claims.openClaim({
+      id: "claim-correction-late",
+      grantId: "successor-correction-empty",
+      counterpartyId: "counterparty-1",
+      quantity: "1",
+      description: "Falla tardia",
+      actorId: "actor-open",
+      openedAt: "2026-03-18T00:00:00.000Z",
+      evidence: lateEvidence,
+      externalAuthorization: {
+        reference: "auth-correction-empty",
+        reason: "Apertura tardia",
+        evidenceDocumentId: "doc-correction-empty",
+      },
+      idempotencyKey: "open-correction-late",
+    }),
+  );
+  assert.equal(lateRejected.name, "ClaimInsufficientCoverageError");
+  assert.match(lateRejected.message, /available coverage 0/);
+  assert.deepEqual(
+    await ctx.claimQueries.listClaims({ grantId: "successor-correction-empty" }),
+    [],
+  );
+
+  const cancelled = await ctx.grants.cancelGrant({
+    grantId: "successor-correction-empty",
+    actorId: "actor-cancel",
+    reason: "Anula sucesora vencida",
+    idempotencyKey: "cancel-correction-empty",
+    recordedAt: "2026-03-19T00:00:00.000Z",
+  });
+  assert.equal(cancelled.status, "cancelled");
+  assert.equal(cancelled.balance.available, "0");
+  const historicalBeforeCancel = await ctx.grantQueries.getCoverage({
+    grantId: "successor-correction-empty",
+    at: "2026-03-18T00:00:00.000Z",
+  });
+  assert.equal(historicalBeforeCancel.status, "expired");
+  assert.equal(historicalBeforeCancel.balance.available, "0");
+  const afterCancel = await ctx.grantQueries.getCoverage({
+    grantId: "successor-correction-empty",
+    at: "2026-03-19T00:00:00.000Z",
+  });
+  assert.equal(afterCancel.status, "cancelled");
+  assert.equal(afterCancel.balance.available, "0");
 });

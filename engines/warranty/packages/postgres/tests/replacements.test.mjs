@@ -360,6 +360,10 @@ test("replacements: PostgreSQL persists provenance, transfer rows and both outbo
     });
     assert.equal(result.claim.status, "resolved");
     assert.equal(result.successorGrant.replacementProvenance.transferId, "o-transfer");
+    assert.equal(
+      result.successorGrant.replacementProvenance.effectiveAt,
+      "2026-03-13T10:05:00.000Z",
+    );
     const stored = await ctx.grantQueries.getGrant("o-successor");
     assert.deepEqual(stored.replacementProvenance, result.successorGrant.replacementProvenance);
     assert.deepEqual(await ctx.claimQueries.getCoverageTransfer("o-transfer"), result.transfer);
@@ -394,7 +398,7 @@ test("replacements: PostgreSQL persists provenance, transfer rows and both outbo
       occurredAt: "2026-03-13T10:00:00.000Z",
       recordedAt: "2026-03-13T10:05:00.000Z",
       continuityPolicy: "remaining",
-      startsAt: "2026-03-13T10:05:00.000Z",
+      startsAt: "2026-03-13T10:00:00.000Z",
       endsAt: "2026-04-01T00:00:00.000Z",
       reference: {
         source: "host",
@@ -476,7 +480,7 @@ test("replacements: PostgreSQL guards transfer uniqueness, provenance shape, imm
             reference_source, reference_resource_type, reference_resource_id)
          values ('company-a', 'g-transfer', 'g-grant', 'g-successor', 'g-claim', 1, '1',
                  'g-exec', '2', '2026-03-13T10:00:00.000Z', '2026-03-13T10:05:00.000Z',
-                 'remaining', '2026-03-13T10:05:00.000Z', '2026-04-01T00:00:00.000Z',
+                 'remaining', '2026-03-13T10:00:00.000Z', '2026-04-01T00:00:00.000Z',
                  'actor-exec', null, 'host', 'replacement-delivery', 'g-rd-1')`,
         [],
         (error) => error.code === "23505",
@@ -489,7 +493,7 @@ test("replacements: PostgreSQL guards transfer uniqueness, provenance shape, imm
             reference_source, reference_resource_type, reference_resource_id)
          values ('company-a', 'bad-transfer', 'g-grant', 'g-successor', 'g-claim', 1, '1',
                  'g-exec', '2', '2026-03-13T10:00:00.000Z', '2026-03-13T10:05:00.000Z',
-                 'remaining', '2026-03-13T10:05:00.000Z', '2026-04-01T00:00:00.000Z',
+                 'remaining', '2026-03-13T10:00:00.000Z', '2026-04-01T00:00:00.000Z',
                  'actor-exec', null, 'host', 'replacement-delivery', 'g-rd-1')`,
         [],
         (error) => error.code === "23514" && /provenance/i.test(error.message),
@@ -510,12 +514,29 @@ test("replacements: PostgreSQL guards transfer uniqueness, provenance shape, imm
            (company_id, id, direction, subject_kind, sellable_id, quantity, counterparty_id,
             snapshot, origin, starts_on, recorded_at, starts_at, ends_at,
             replacement_provenance)
+         values ('company-a', 'g-missing-effective', 'issued', 'quantity', 'sellable-1', '1',
+                 'counterparty-1', '{}'::jsonb, 'replacement', 'manual',
+                 '2026-03-13T10:00:00.000Z', '2026-03-13T10:00:00.000Z',
+                 '2026-04-01T00:00:00.000Z',
+                 '{"previousGrantId":"g-grant","claimId":"g-claim","resolutionRevision":1,
+                   "lineId":"1","executionId":"g-exec","transferId":"g-transfer",
+                   "reference":{"source":"host","resourceType":"replacement-delivery",
+                   "resourceId":"g-rd-1"}}'::jsonb)`,
+        [],
+        (error) => error.code === "23514" && /provenance/i.test(error.message),
+      );
+      await expectSqlError(
+        `insert into warranty.grants
+           (company_id, id, direction, subject_kind, sellable_id, quantity, counterparty_id,
+            snapshot, origin, starts_on, recorded_at, starts_at, ends_at,
+            replacement_provenance)
          values ('company-a', 'g-missing-prev', 'issued', 'quantity', 'sellable-1', '1',
                  'counterparty-1', '{}'::jsonb, 'replacement', 'manual',
                  '2026-03-13T10:00:00.000Z', '2026-03-13T10:00:00.000Z',
                  '2026-04-01T00:00:00.000Z',
                  '{"previousGrantId":"missing","claimId":"g-claim","resolutionRevision":1,
                    "lineId":"1","executionId":"g-exec","transferId":"g-transfer",
+                   "effectiveAt":"2026-03-13T10:05:00.000Z",
                    "reference":{"source":"host","resourceType":"replacement-delivery",
                    "resourceId":"g-rd-1"}}'::jsonb)`,
         [],
@@ -532,6 +553,7 @@ test("replacements: PostgreSQL guards transfer uniqueness, provenance shape, imm
                  '2026-04-01T00:00:00.000Z',
                  '{"previousGrantId":"g-cycle","claimId":"g-claim","resolutionRevision":1,
                    "lineId":"1","executionId":"g-exec","transferId":"g-transfer",
+                   "effectiveAt":"2026-03-13T10:05:00.000Z",
                    "reference":{"source":"host","resourceType":"replacement-delivery",
                    "resourceId":"g-rd-1"}}'::jsonb)`,
         [],
@@ -583,7 +605,7 @@ test("replacements: PostgreSQL guards transfer uniqueness, provenance shape, imm
               reference_source, reference_resource_type, reference_resource_id)
            values ('company-a', 'forged-transfer', 'g-grant', 'g-successor', 'g-claim', 1, '1',
                    'g-exec', '2', '2026-03-13T10:00:00.000Z', '2026-03-13T10:05:00.000Z',
-                   'remaining', '2026-03-13T10:05:00.000Z', '2026-04-01T00:00:00.000Z',
+                   'remaining', '2026-03-13T10:00:00.000Z', '2026-04-01T00:00:00.000Z',
                    'actor-exec', null, 'host', 'replacement-delivery', 'g-rd-1')`,
         ),
         (error) => error.code === "42501",
@@ -1320,7 +1342,7 @@ test("replacements: PostgreSQL enforces transferred capacity, successor invoice 
       idempotencyKey: "f-replace-inv-1",
     });
     assert.equal(invoiceReplaced.successorGrant.snapshot.startsOn, "invoice");
-    assert.equal(invoiceReplaced.successorGrant.startsAt, "2026-03-13T10:05:00.000Z");
+    assert.equal(invoiceReplaced.successorGrant.startsAt, "2026-03-13T10:00:00.000Z");
     assert.equal(invoiceReplaced.successorGrant.endsAt, "2026-04-01T00:00:00.000Z");
     const invoiceSuccessorCoverage = await ctx.grantQueries.getCoverage({
       grantId: "f-inv-successor1",
@@ -1428,7 +1450,7 @@ test("replacements: PostgreSQL enforces transferred capacity, successor invoice 
       actorId: "actor-exec",
       idempotencyKey: "f-replace-inv-exp",
     });
-    assert.equal(expiredInvoiceReplaced.successorGrant.startsAt, "2026-04-06T10:05:00.000Z");
+    assert.equal(expiredInvoiceReplaced.successorGrant.startsAt, "2026-04-05T10:00:00.000Z");
     assert.equal(expiredInvoiceReplaced.successorGrant.endsAt, "2026-04-01T00:00:00.000Z");
     const expiredInvoiceCoverage = await ctx.grantQueries.getCoverage({
       grantId: "f-inv-exp-successor",
@@ -2028,8 +2050,13 @@ test("replacements: PostgreSQL enforces transferred capacity, successor invoice 
       actorId: "actor-exec",
       idempotencyKey: "f-replace-delay",
     });
-    assert.equal(delayedResult.transfer.successorStartsAt, "2026-03-15T10:05:00.000Z");
-    assert.equal(delayedResult.successorGrant.startsAt, "2026-03-15T10:05:00.000Z");
+    assert.equal(delayedResult.transfer.successorStartsAt, "2026-03-10T10:00:00.000Z");
+    assert.equal(delayedResult.successorGrant.startsAt, "2026-03-10T10:00:00.000Z");
+    assert.equal(delayedResult.successorGrant.endsAt, "2026-04-01T00:00:00.000Z");
+    assert.equal(
+      delayedResult.successorGrant.replacementProvenance.effectiveAt,
+      "2026-03-15T10:05:00.000Z",
+    );
     const delayedSourceBefore = await ctx.grantQueries.getCoverage({
       grantId: delayedGrant.id,
       at: "2026-03-12T00:00:00.000Z",
@@ -2049,6 +2076,8 @@ test("replacements: PostgreSQL enforces transferred capacity, successor invoice 
     });
     assert.equal(delayedSuccessorBefore.status, "pending");
     assert.equal(delayedSuccessorBefore.startsAt, "2026-03-15T10:05:00.000Z");
+    assert.equal(delayedSuccessorBefore.endsAt, "2026-04-01T00:00:00.000Z");
+    assert.match(delayedSuccessorBefore.pendingReason, /effective|starts at/i);
     assert.equal(delayedSuccessorBefore.balance.available, "0");
     const delayedRejected = await rejection(
       ctx.claims.openClaim({
@@ -2075,6 +2104,12 @@ test("replacements: PostgreSQL enforces transferred capacity, successor invoice 
     });
     assert.equal(delayedSuccessorAfter.status, "active");
     assert.equal(delayedSuccessorAfter.balance.available, "2");
+    const delayedSuccessorExpired = await ctx.grantQueries.getCoverage({
+      grantId: "f-delay-successor",
+      at: "2026-04-01T00:00:00.000Z",
+    });
+    assert.equal(delayedSuccessorExpired.status, "expired");
+    assert.equal(delayedSuccessorExpired.balance.available, "0");
     const delayedOpened = await ctx.claims.openClaim({
       id: "f-delay-successor-after",
       grantId: "f-delay-successor",
@@ -2123,8 +2158,12 @@ test("replacements: PostgreSQL enforces transferred capacity, successor invoice 
       actorId: "actor-exec",
       idempotencyKey: "f-replace-delay-restart",
     });
-    assert.equal(restartResult.successorGrant.startsAt, "2026-03-15T10:05:00.000Z");
-    assert.equal(restartResult.successorGrant.endsAt, "2026-04-15T10:05:00.000Z");
+    assert.equal(restartResult.successorGrant.startsAt, "2026-03-10T10:00:00.000Z");
+    assert.equal(restartResult.successorGrant.endsAt, "2026-04-10T10:00:00.000Z");
+    assert.equal(
+      restartResult.successorGrant.replacementProvenance.effectiveAt,
+      "2026-03-15T10:05:00.000Z",
+    );
     const restartBefore = await ctx.grantQueries.getCoverage({
       grantId: "f-delay-restart-successor",
       at: "2026-03-12T00:00:00.000Z",
@@ -2137,6 +2176,18 @@ test("replacements: PostgreSQL enforces transferred capacity, successor invoice 
     });
     assert.equal(restartAfter.status, "active");
     assert.equal(restartAfter.balance.available, "1");
+    const restartLater = await ctx.grantQueries.getCoverage({
+      grantId: "f-delay-restart-successor",
+      at: "2026-04-05T00:00:00.000Z",
+    });
+    assert.equal(restartLater.status, "active");
+    assert.equal(restartLater.balance.available, "1");
+    const restartExpired = await ctx.grantQueries.getCoverage({
+      grantId: "f-delay-restart-successor",
+      at: "2026-04-10T10:00:00.000Z",
+    });
+    assert.equal(restartExpired.status, "expired");
+    assert.equal(restartExpired.balance.available, "0");
 
     const manualGrant = await seedGrant(ctx, {
       id: "f-delay-manual-grant",
@@ -2309,9 +2360,9 @@ test("replacements: PostgreSQL rejects invalid raw transfer insertions for subje
         const executionId = `i-exec-${item.name}`;
         const transferId = `i-transfer-${item.name}`;
         const referenceId = `i-rd-${item.name}`;
-        const successorStartsAt = item.successorStartsAt ?? effectiveAt;
+        const successorStartsAt = item.successorStartsAt ?? occurredAt;
         const successorEndsAt = item.successorEndsAt ?? endsAt;
-        const transferStartsAt = item.transferStartsAt ?? effectiveAt;
+        const transferStartsAt = item.transferStartsAt ?? occurredAt;
         const transferEndsAt = item.transferEndsAt ?? endsAt;
         const provenance = {
           previousGrantId: sourceId,
@@ -2320,6 +2371,7 @@ test("replacements: PostgreSQL rejects invalid raw transfer insertions for subje
           lineId: "1",
           executionId,
           transferId: item.provenanceTransferId ?? transferId,
+          effectiveAt,
           reference: {
             source: "host",
             resourceType: "replacement-delivery",
@@ -2453,7 +2505,7 @@ test("replacements: PostgreSQL rejects authorized late claims on empty-window ex
       actorId: "actor-exec",
       idempotencyKey: "e-replace-empty",
     });
-    assert.equal(emptyReplacement.successorGrant.startsAt, "2026-04-06T10:05:00.000Z");
+    assert.equal(emptyReplacement.successorGrant.startsAt, "2026-04-05T10:00:00.000Z");
     assert.equal(emptyReplacement.successorGrant.endsAt, "2026-04-01T00:00:00.000Z");
     assert.ok(
       Date.parse(emptyReplacement.successorGrant.startsAt) >=
@@ -2620,7 +2672,7 @@ test("replacements: PostgreSQL serializes concurrent raw transfer insertions on 
     await seedApprovedReplacement(ctx, source.id, "2", "r-claim");
     const occurredAt = "2026-03-13T10:00:00.000Z";
     const recordedAt = "2026-03-13T10:05:00.000Z";
-    const startsAt = "2026-03-13T10:05:00.000Z";
+    const startsAt = occurredAt;
     const endsAt = "2026-04-01T00:00:00.000Z";
     const setup = await app.connect();
     try {
@@ -2638,6 +2690,7 @@ test("replacements: PostgreSQL serializes concurrent raw transfer insertions on 
           lineId: "1",
           executionId,
           transferId,
+          effectiveAt: recordedAt,
           reference: {
             source: "host",
             resourceType: "replacement-delivery",
@@ -2769,5 +2822,248 @@ test("replacements: PostgreSQL serializes concurrent raw transfer insertions on 
       rows.rows.map((row) => row.id),
       ["r-transfer-a"],
     );
+  });
+});
+
+test("replacements: PostgreSQL successor coverage follows audited date corrections and empty windows", async () => {
+  await withDatabase(async (admin, app) => {
+    const company = "company-correction-window";
+    const scope = new CompanyScope(company, "scope-actor");
+    const store = new PostgresWarrantyPolicyStore(app, scope);
+    const ctx = commandsFor(store, "k");
+
+    const source = await seedGrant(ctx, {
+      id: "k-source",
+      policyId: "k-policy",
+      quantity: "2",
+      replacementPolicy: "restart",
+    });
+    const claim = await seedApprovedReplacement(ctx, source.id, "2", "k-claim");
+    const replaced = await ctx.claims.confirmReplacement({
+      claimId: claim.id,
+      expectedVersion: 4,
+      lineId: "1",
+      quantity: "2",
+      occurredAt: "2026-03-10T10:00:00.000Z",
+      recordedAt: "2026-03-15T10:05:00.000Z",
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "k-rd-1",
+      },
+      successorSubject: {
+        kind: "quantity",
+        sellableId: "sellable-2",
+        quantity: "2",
+        physicalReferences: [],
+      },
+      successorGrantId: "k-successor-1",
+      executionId: "k-exec-1",
+      transferId: "k-transfer-1",
+      actorId: "actor-exec",
+      idempotencyKey: "k-replace-1",
+    });
+    assert.equal(replaced.successorGrant.startsAt, "2026-03-10T10:00:00.000Z");
+    assert.equal(replaced.successorGrant.endsAt, "2026-04-10T10:00:00.000Z");
+    assert.equal(
+      replaced.successorGrant.replacementProvenance.effectiveAt,
+      "2026-03-15T10:05:00.000Z",
+    );
+    const persistedProvenance = await admin.query(
+      `select replacement_provenance->>'effectiveAt' as effective_at
+         from warranty.grants
+        where company_id = $1 and id = 'k-successor-1'`,
+      [company],
+    );
+    assert.equal(persistedProvenance.rows[0].effective_at, "2026-03-15T10:05:00.000Z");
+
+    const correctedLater = await ctx.grants.correctGrantDates({
+      grantId: "k-successor-1",
+      startsAt: "2026-03-20T00:00:00.000Z",
+      actorId: "actor-correction",
+      reason: "Fecha real corregida",
+      idempotencyKey: "k-correct-later",
+      recordedAt: "2026-03-17T00:00:00.000Z",
+    });
+    assert.equal(correctedLater.status, "pending");
+    assert.equal(correctedLater.startsAt, "2026-03-20T00:00:00.000Z");
+    assert.equal(correctedLater.endsAt, "2026-04-20T00:00:00.000Z");
+    assert.equal(correctedLater.balance.available, "0");
+
+    const historicalBeforeCorrection = await ctx.grantQueries.getCoverage({
+      grantId: "k-successor-1",
+      at: "2026-03-16T00:00:00.000Z",
+    });
+    assert.equal(historicalBeforeCorrection.status, "active");
+    assert.equal(historicalBeforeCorrection.endsAt, "2026-04-10T10:00:00.000Z");
+    assert.equal(historicalBeforeCorrection.balance.available, "2");
+    assert.equal(historicalBeforeCorrection.history.dateCorrections.length, 0);
+
+    const pendingAfterCorrection = await ctx.grantQueries.getCoverage({
+      grantId: "k-successor-1",
+      at: "2026-03-18T00:00:00.000Z",
+    });
+    assert.equal(pendingAfterCorrection.status, "pending");
+    assert.equal(pendingAfterCorrection.startsAt, "2026-03-20T00:00:00.000Z");
+    assert.equal(pendingAfterCorrection.endsAt, "2026-04-20T00:00:00.000Z");
+    assert.match(pendingAfterCorrection.pendingReason, /starts at/i);
+    assert.equal(pendingAfterCorrection.balance.available, "0");
+
+    const activeAfterCorrection = await ctx.grantQueries.getCoverage({
+      grantId: "k-successor-1",
+      at: "2026-03-20T00:00:00.000Z",
+    });
+    assert.equal(activeAfterCorrection.status, "active");
+    assert.equal(activeAfterCorrection.balance.available, "2");
+
+    const chainClaim = await seedApprovedClaimAt(ctx, {
+      grantId: "k-successor-1",
+      quantity: "1",
+      claimId: "k-chain-claim",
+      openedAt: "2026-03-20T01:00:00.000Z",
+      reviewAt: "2026-03-20T02:00:00.000Z",
+      recordedAt: "2026-03-20T03:00:00.000Z",
+      approveAt: "2026-03-21T00:00:00.000Z",
+      line: { kind: "replacement", quantity: "1" },
+    });
+    const chain = await ctx.claims.confirmReplacement({
+      claimId: chainClaim.id,
+      expectedVersion: 4,
+      lineId: "1",
+      quantity: "1",
+      occurredAt: "2026-03-21T10:00:00.000Z",
+      recordedAt: "2026-03-21T10:05:00.000Z",
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "k-rd-chain",
+      },
+      successorSubject: {
+        kind: "quantity",
+        sellableId: "sellable-3",
+        quantity: "1",
+        physicalReferences: [],
+      },
+      successorGrantId: "k-successor-2",
+      executionId: "k-exec-2",
+      transferId: "k-transfer-2",
+      actorId: "actor-exec",
+      idempotencyKey: "k-replace-chain",
+    });
+    assert.equal(chain.successorGrant.replacementProvenance.previousGrantId, "k-successor-1");
+    assert.equal(chain.successorGrant.startsAt, "2026-03-21T10:00:00.000Z");
+    assert.equal(chain.successorGrant.endsAt, "2026-04-21T10:00:00.000Z");
+    assert.equal(
+      chain.successorGrant.replacementProvenance.effectiveAt,
+      "2026-03-21T10:05:00.000Z",
+    );
+    const chainAfter = await ctx.grantQueries.getCoverage({
+      grantId: "k-successor-2",
+      at: "2026-03-22T00:00:00.000Z",
+    });
+    assert.equal(chainAfter.status, "active");
+    assert.equal(chainAfter.balance.available, "1");
+
+    const emptySource = await seedGrant(ctx, {
+      id: "k-empty-source",
+      policyId: "k-empty-policy",
+      quantity: "2",
+      replacementPolicy: "restart",
+    });
+    const emptyClaim = await seedApprovedReplacement(ctx, emptySource.id, "2", "k-empty-claim");
+    await ctx.claims.confirmReplacement({
+      claimId: emptyClaim.id,
+      expectedVersion: 4,
+      lineId: "1",
+      quantity: "2",
+      occurredAt: "2026-03-10T10:00:00.000Z",
+      recordedAt: "2026-03-15T10:05:00.000Z",
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "k-rd-empty",
+      },
+      successorSubject: {
+        kind: "quantity",
+        sellableId: "sellable-2",
+        quantity: "2",
+        physicalReferences: [],
+      },
+      successorGrantId: "k-empty-successor",
+      executionId: "k-empty-exec",
+      transferId: "k-empty-transfer",
+      actorId: "actor-exec",
+      idempotencyKey: "k-replace-empty",
+    });
+    const beforeShortening = await ctx.grantQueries.getCoverage({
+      grantId: "k-empty-successor",
+      at: "2026-03-16T00:00:00.000Z",
+    });
+    assert.equal(beforeShortening.status, "active");
+    assert.equal(beforeShortening.balance.available, "2");
+    await ctx.grants.correctGrantDates({
+      grantId: "k-empty-successor",
+      startsAt: "2026-02-01T00:00:00.000Z",
+      actorId: "actor-correction",
+      reason: "Mueve fin antes de la transferencia",
+      idempotencyKey: "k-correct-empty",
+      recordedAt: "2026-03-17T00:00:00.000Z",
+    });
+    const invalidWindow = await ctx.grantQueries.getCoverage({
+      grantId: "k-empty-successor",
+      at: "2026-03-18T00:00:00.000Z",
+    });
+    assert.equal(invalidWindow.status, "expired");
+    assert.equal(invalidWindow.balance.available, "0");
+    const lateRejected = await rejection(
+      ctx.claims.openClaim({
+        id: "k-empty-late",
+        grantId: "k-empty-successor",
+        counterpartyId: "counterparty-1",
+        quantity: "1",
+        description: "Falla tardia",
+        actorId: "actor-open",
+        openedAt: "2026-03-18T00:00:00.000Z",
+        evidence: [
+          {
+            documentId: "k-doc-empty",
+            kind: "purchase-proof",
+            addedAt: "2026-03-18T00:00:00.000Z",
+            actorId: "actor-open",
+          },
+        ],
+        externalAuthorization: {
+          reference: "k-auth-empty",
+          reason: "Apertura tardia",
+          evidenceDocumentId: "k-doc-empty",
+        },
+        idempotencyKey: "k-open-empty-late",
+      }),
+    );
+    assert.equal(lateRejected.name, "ClaimInsufficientCoverageError");
+    assert.match(lateRejected.message, /available coverage 0/);
+    assert.deepEqual(await ctx.claimQueries.listClaims({ grantId: "k-empty-successor" }), []);
+
+    const cancelled = await ctx.grants.cancelGrant({
+      grantId: "k-empty-successor",
+      actorId: "actor-cancel",
+      reason: "Anula sucesora vencida",
+      idempotencyKey: "k-cancel-empty",
+      recordedAt: "2026-03-19T00:00:00.000Z",
+    });
+    assert.equal(cancelled.status, "cancelled");
+    assert.equal(cancelled.balance.available, "0");
+    const historicalBeforeCancel = await ctx.grantQueries.getCoverage({
+      grantId: "k-empty-successor",
+      at: "2026-03-18T00:00:00.000Z",
+    });
+    assert.equal(historicalBeforeCancel.status, "expired");
+    assert.equal(historicalBeforeCancel.balance.available, "0");
+    const afterCancel = await ctx.grantQueries.getCoverage({
+      grantId: "k-empty-successor",
+      at: "2026-03-19T00:00:00.000Z",
+    });
+    assert.equal(afterCancel.status, "cancelled");
+    assert.equal(afterCancel.balance.available, "0");
   });
 });

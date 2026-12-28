@@ -1,4 +1,4 @@
-import { ClaimId, GrantId } from "../shared/index.js";
+import { ClaimId, GrantId, InstantRules } from "../shared/index.js";
 import { ExecutionReference, ExecutionRules } from "../executions/index.js";
 import { GrantError } from "./errors.js";
 
@@ -9,6 +9,7 @@ export interface ReplacementProvenanceProps {
   readonly lineId: unknown;
   readonly executionId: unknown;
   readonly transferId: unknown;
+  readonly effectiveAt: unknown;
   readonly reference: unknown;
 }
 
@@ -19,6 +20,7 @@ export interface ReplacementProvenanceJSON {
   readonly lineId: string;
   readonly executionId: string;
   readonly transferId: string;
+  readonly effectiveAt: string;
   readonly reference: {
     readonly source: string;
     readonly resourceType: string;
@@ -37,6 +39,7 @@ export class ReplacementProvenance {
   readonly lineId: string;
   readonly executionId: string;
   readonly transferId: string;
+  readonly #effectiveAt: Date;
   readonly reference: ExecutionReference;
 
   private constructor(args: {
@@ -46,6 +49,7 @@ export class ReplacementProvenance {
     readonly lineId: string;
     readonly executionId: string;
     readonly transferId: string;
+    readonly effectiveAt: Date;
     readonly reference: ExecutionReference;
   }) {
     this.previousGrantId = args.previousGrantId;
@@ -54,6 +58,7 @@ export class ReplacementProvenance {
     this.lineId = args.lineId;
     this.executionId = args.executionId;
     this.transferId = args.transferId;
+    this.#effectiveAt = args.effectiveAt;
     this.reference = args.reference;
     Object.freeze(this);
   }
@@ -79,6 +84,11 @@ export class ReplacementProvenance {
     const lineId = requireProvenanceText(props.lineId, "lineId");
     const executionId = requireProvenanceText(props.executionId, "executionId");
     const transferId = requireProvenanceText(props.transferId, "transferId");
+    const effectiveAt = InstantRules.parseInstant(props.effectiveAt, () =>
+      GrantError.invalidReplacementProvenance(
+        "replacement provenance effectiveAt must be a valid UTC instant",
+      ),
+    );
     let reference: ExecutionReference;
     try {
       reference = ExecutionReference.from(props.reference);
@@ -95,6 +105,7 @@ export class ReplacementProvenance {
       lineId,
       executionId,
       transferId,
+      effectiveAt,
       reference,
     });
   }
@@ -110,6 +121,10 @@ export class ReplacementProvenance {
     return ReplacementProvenance.from(value);
   }
 
+  get effectiveAt(): Date {
+    return new Date(this.#effectiveAt.getTime());
+  }
+
   equals(other: ReplacementProvenance): boolean {
     return (
       other instanceof ReplacementProvenance &&
@@ -119,6 +134,7 @@ export class ReplacementProvenance {
       this.lineId === other.lineId &&
       this.executionId === other.executionId &&
       this.transferId === other.transferId &&
+      this.#effectiveAt.getTime() === other.#effectiveAt.getTime() &&
       this.reference.equals(other.reference)
     );
   }
@@ -131,6 +147,7 @@ export class ReplacementProvenance {
       lineId: this.lineId,
       executionId: this.executionId,
       transferId: this.transferId,
+      effectiveAt: this.#effectiveAt.toISOString(),
       reference: this.reference.toJSON(),
     };
   }

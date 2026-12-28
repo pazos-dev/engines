@@ -201,23 +201,25 @@ function validateContinuity(args: {
   const occurredMs = args.occurredAt.getTime();
   const effectiveMs = Math.max(occurredMs, args.recordedAt.getTime());
   if (args.continuityPolicy === "remaining") {
-    if (startsMs !== effectiveMs) {
+    if (startsMs !== occurredMs) {
       throw CoverageTransferError.invalidPeriod(
-        "remaining continuity starts the successor at the effective transfer instant",
+        "remaining continuity starts the successor at the real delivery instant",
       );
     }
     return;
   }
   if (args.continuityPolicy === "restart") {
-    if (startsMs !== effectiveMs) {
+    if (startsMs !== occurredMs) {
       throw CoverageTransferError.invalidPeriod(
-        "restart continuity starts the successor at the effective transfer instant",
+        "restart continuity starts the successor at the real delivery instant",
       );
     }
   }
-  if (startsMs < effectiveMs) {
+  // Manual no puede solaparse con la cobertura previa a la transferencia: su fecha explicita
+  // nunca empieza antes del instante efectivo (max occurredAt/recordedAt).
+  if (args.continuityPolicy === "manual" && startsMs < effectiveMs) {
     throw CoverageTransferError.invalidPeriod(
-      "replacement successor cannot start before the effective transfer instant",
+      "manual replacement successor cannot start before the effective transfer instant",
     );
   }
   if (endsMs <= startsMs) {

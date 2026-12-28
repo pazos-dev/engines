@@ -317,17 +317,23 @@ T10.13 agrega transferencia de cobertura por reemplazo:
   sucesor explícito con el mismo tracking (puede cambiar sellable o unidad). Crea la garantía
   sucesora con origen `replacement`, snapshot congelado copiado íntegro, dirección/contraparte
   originales y procedencia (`previousGrantId`, `claimId`, revisión, línea, ejecución, transferencia,
-  referencia); valida cadena sin ciclos/ancestros. El instante efectivo de la transferencia es
-  `effectiveAt = max(occurredAt, recordedAt)`: la reducción de la garantía original y el nacimiento
-  de la sucesora ocurren en ese mismo instante, de modo que nunca hay doble disponibilidad de la
-  misma cantidad (antes de `effectiveAt` la original conserva su cobertura y la sucesora queda
-  `pending`; una apertura en la sucesora antes de `effectiveAt` se rechaza por no vigente).
-  Continuidad según `replacementPolicy` congelada: `remaining` conserva `endsAt` original y arranca
-  en `effectiveAt` (si la entrega efectiva llega vencida el sucesor nace con `endsAt <= startsAt`,
-  estado `expired` y saldo disponible 0, sin período negativo ni extensión), `restart` reinicia el
-  término desde `effectiveAt` (`term.endsAt(effectiveAt)`) y `manual` exige fechas explícitas +
-  actor/motivo, con `startsAt >= effectiveAt` (un inicio anterior o solapado con la transferencia se
-  rechaza con `CoverageTransferInvalidPeriodError`). Para `remaining` y `restart` los overrides de
+  `effectiveAt` y referencia); valida cadena sin ciclos/ancestros. El instante efectivo de la
+  transferencia es `effectiveAt = max(occurredAt, recordedAt)`: la reducción de la garantía original
+  ocurre en ese instante y la disponibilidad de la sucesora queda esperando hasta él, de modo que
+  nunca hay doble disponibilidad de la misma cantidad (antes de `effectiveAt` la original conserva
+  su cobertura y la sucesora queda `pending` con disponible 0; una apertura en la sucesora antes de
+  `effectiveAt` se rechaza por no vigente). Las fechas contractuales del sucesor siguen la entrega
+  real DW5: `remaining` arranca en `occurredAt` y conserva `endsAt` original (si la entrega llega
+  vencida el sucesor nace con `endsAt <= startsAt`, estado `expired` y saldo disponible 0, sin
+  período negativo ni extensión), `restart` arranca en `occurredAt` y reinicia el término desde la
+  entrega real (`term.endsAt(occurredAt)`), y `manual` exige fechas explícitas + actor/motivo, con
+  `startsAt >= effectiveAt` (un inicio anterior o solapado con la transferencia se rechaza con
+  `CoverageTransferInvalidPeriodError`). La ventana de cobertura de una sucesora combina las fechas
+  contractuales corregidas por el ciclo de vida (`correctGrantDates`, con precedencia de anulación
+  y hechos históricos) y el instante persistido en la procedencia: `effectiveStart = max(startsAt
+  corregido, effectiveAt)` y `effectiveEnd = endsAt corregido`; antes del inicio queda `pending` con
+  motivo, dentro queda `active` con saldo completo, al vencer queda `expired` con disponible 0 y una
+  ventana vacía o invertida queda `expired` sin cobertura. Para `remaining` y `restart` los overrides de
   continuidad (`startsAt`/`endsAt`/`term`/actor/motivo de continuidad) se rechazan con
   `ClaimReplacementContinuityOverrideNotAllowedError`; en `manual` el actor/motivo de continuidad
   queda persistido en la transferencia y en la garantía sucesora. Las garantías sucesoras con
@@ -351,17 +357,23 @@ T10.13 agrega transferencia de cobertura por reemplazo:
 - Persistencia PostgreSQL: migración forward `0014_replacement_coverage.{up,down}.sql` habilita
   ejecuciones `replacement/transfer` con contrato de referencia, agrega
   `warranty.claim_coverage_transfers` (PK/FK compuestas, unicidad por ejecución/sucesora/referencia,
-  check de período anclado en `greatest(occurred_at, recorded_at)`, trigger de inmutabilidad,
-  índices y RLS forzada) y `replacement_provenance` JSONB en grants con check de forma, origen y
-  guarda de ciclos; el trigger de consistencia valida que la sucesora copie snapshot, tracking,
-  dirección y contraparte, que su cantidad de sujeto iguale la transferida (unidad = 1), que sus
-  fechas coincidan con `successor_starts_at`/`successor_ends_at`, que la política de continuidad
-  del snapshot coincida con `continuity_policy`, que la procedencia coincida con la transferencia y
-  que la cantidad no exceda la cobertura fuente ni el acumulado transferido; `down` restaura
-  constraints/triggers de 0013 y elimina solo lo agregado por 0014. Tests reales cubren paridad
-  memoria/Postgres, concurrencia, cadena, continuidad, capacity/transferencias, cobertura de
-  sucesoras invoice, historial temporal en `effectiveAt`, constraints SQL inválidos, RLS y
-  migración up/down.
+  check de período, trigger de inmutabilidad, índices y RLS forzada) y `replacement_provenance`
+  JSONB en grants con check de forma, origen y guarda de ciclos; el trigger de consistencia valida
+  que la sucesora copie snapshot, tracking, dirección y contraparte, que su cantidad de sujeto
+  iguale la transferida (unidad = 1), que sus fechas coincidan con
+  `successor_starts_at`/`successor_ends_at`, que la política de continuidad del snapshot coincida
+  con `continuity_policy`, que la procedencia coincida con la transferencia y que la cantidad no
+  exceda la cobertura fuente ni el acumulado transferido; `down` restaura constraints/triggers de
+  0013 y elimina solo lo agregado por 0014. La migración forward
+  `0015_replacement_effective_coverage.{up,down}.sql` normaliza transferencias legadas al contrato
+  contractual real, persiste `effectiveAt` en la procedencia, actualiza el check de período
+  (`remaining`/`restart` arrancan en `occurred_at`; `manual` exige
+  `successor_starts_at >= greatest(occurred_at, recorded_at)`), agrega `effectiveAt` al check de
+  forma y al trigger de consistencia (coincidencia con `greatest(occurred_at, recorded_at)`); su
+  `down` normaliza datos y restaura constraints/trigger de 0014 de forma segura. Tests reales
+  cubren paridad memoria/Postgres, concurrencia, cadena, continuidad, capacity/transferencias,
+  cobertura de sucesoras invoice, correcciones de fechas, historial temporal en `effectiveAt`,
+  constraints SQL inválidos, RLS y migraciones up/down.
 
 Deuda técnica registrada para T10.15: `getApplicablePolicies` aún resuelve políticas por N+1,
 `listPolicies` no pagina por cursor y los listados de grants/cobertura no tienen aún paginación

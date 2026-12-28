@@ -177,7 +177,7 @@ export class ClaimCommands {
           throw ClaimApplicationError.grantCancelled(grantId.value);
         }
         ClaimRules.requireQuantity(quantity, grant.subject.kind === "unit");
-        const atOpened = resolveCoverageState(grant, lifecycle, openedAt, slices);
+        const atOpened = resolveCoverageState(grant, lifecycle, openedAt, slices, executions);
         if (atOpened.status === "cancelled") {
           throw ClaimApplicationError.grantCancelled(grantId.value);
         }
@@ -590,7 +590,7 @@ export class ClaimCommands {
           claimId: claimId.value,
           grant,
           policy: grant.snapshot.replacementPolicy,
-          effectiveAt,
+          occurredAt,
           sourceEndsAt: sourceState.endsAt ?? grant.endsAt,
           continuity,
           actorId,
@@ -625,7 +625,13 @@ export class ClaimCommands {
             outstandingBefore.toDecimal(),
           );
         }
-        const sourceBase = anchoredEntitlement(grant, lifecycle, slices, current);
+        const sourceBase = anchoredEntitlement(
+          grant,
+          lifecycle,
+          slices,
+          current,
+          executionsByGrant,
+        );
         const transferredBefore = sumTransferredForGrantAt(
           grant.id,
           executionsByGrant,
@@ -713,6 +719,7 @@ export class ClaimCommands {
           lineId,
           executionId: execution.id,
           transferId: transfer.id,
+          effectiveAt,
           reference,
         });
         const successor = WarrantyGrant.create({
@@ -1215,7 +1222,7 @@ export class ClaimCommands {
     }
     const slices = await this.#store.lifecycle.listInvoiceSlices(grant.id);
     const executions = await this.#store.claims.listExecutionsByGrant(grant.id);
-    const anchored = anchoredEntitlement(grant, lifecycle, slices, claim);
+    const anchored = anchoredEntitlement(grant, lifecycle, slices, claim, executions);
     const reservations = await this.#store.claims.listReservationsByGrant(grant.id);
     const otherReserved = sumOtherCommittedOutstandingReservationsAt(
       reservations,
@@ -1633,11 +1640,12 @@ function anchoredEntitlement(
   lifecycle: GrantLifecycle,
   slices: readonly GrantInvoiceSliceFact[],
   claim: WarrantyClaim,
+  executions: readonly WarrantyExecution[] = [],
 ): Decimal {
   if (grant.historicalState === "annulled" || lifecycle.cancellation !== null) {
     throw ClaimApplicationError.grantCancelled(grant.id.value);
   }
-  const atOpened = resolveCoverageState(grant, lifecycle, claim.openedAt, slices);
+  const atOpened = resolveCoverageState(grant, lifecycle, claim.openedAt, slices, executions);
   if (atOpened.status === "cancelled") {
     throw ClaimApplicationError.grantCancelled(grant.id.value);
   }
@@ -1679,8 +1687,8 @@ function expiredAuthorizedGrossCoverage(
   openedAt: Date,
 ): Decimal {
   if (grant.origin === "replacement") {
-    const startsAt = grant.startsAt;
-    const endsAt = grant.endsAt;
+    const startsAt = state.startsAt;
+    const endsAt = state.endsAt;
     if (startsAt === undefined || endsAt === undefined || endsAt.getTime() <= startsAt.getTime()) {
       return Decimal.fromDecimal("0");
     }
@@ -1888,13 +1896,13 @@ function planReplacementContinuity(args: {
   readonly claimId: string;
   readonly grant: WarrantyGrant;
   readonly policy: WarrantyGrant["snapshot"]["replacementPolicy"];
-  readonly effectiveAt: Date;
+  readonly occurredAt: Date;
   readonly sourceEndsAt: Date | undefined;
   readonly continuity: ParsedReplacementContinuity;
   readonly actorId: string;
   readonly reason: string | undefined;
 }): ReplacementContinuityPlan {
-  const { grant, policy, effectiveAt, continuity } = args;
+  const { grant, policy, occurredAt, continuity } = args;
   if (policy !== "manual") {
     const overrides = suppliedContinuityOverrides(continuity);
     if (overrides.length > 0) {
@@ -1913,18 +1921,18 @@ function planReplacementContinuity(args: {
       );
     }
     return {
-      startsAt: effectiveAt,
+      startsAt: occurredAt,
       endsAt: args.sourceEndsAt,
       actorId: args.actorId,
       ...(args.reason !== undefined ? { reason: args.reason } : {}),
     };
   }
   if (policy === "restart") {
-    // El reinicio se cuenta desde la fecha efectiva de entrega (max occurredAt/recordedAt),
-    // el mismo instante en que la transferencia reduce la cobertura original.
+    // El reinicio contractual corre desde la entrega real; la disponibilidad efectiva espera al
+    // instante de transferencia (max occurredAt/recordedAt) en la capa de cobertura.
     return {
-      startsAt: effectiveAt,
-      endsAt: grant.snapshot.term.endsAt(effectiveAt),
+      startsAt: occurredAt,
+      endsAt: grant.snapshot.term.endsAt(occurredAt),
       actorId: args.actorId,
       ...(args.reason !== undefined ? { reason: args.reason } : {}),
     };

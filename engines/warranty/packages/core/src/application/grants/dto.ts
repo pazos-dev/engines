@@ -58,6 +58,7 @@ export interface ReplacementProvenanceDto {
   readonly lineId: string;
   readonly executionId: string;
   readonly transferId: string;
+  readonly effectiveAt: string;
   readonly reference: {
     readonly source: string;
     readonly resourceType: string;

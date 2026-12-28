@@ -70,6 +70,7 @@ function provenanceToDto(grant: WarrantyGrant): ReplacementProvenanceDto {
     lineId: provenance.lineId,
     executionId: provenance.executionId,
     transferId: provenance.transferId,
+    effectiveAt: provenance.effectiveAt.toISOString(),
     reference,
   };
 }
@@ -238,8 +239,11 @@ function deriveBaseCoverageState(
   at: Date,
   slices: readonly GrantInvoiceSliceFact[],
 ): DerivedGrantState {
+  if (grant.origin === "replacement") {
+    return deriveReplacementCoverageState(grant, lifecycle, at);
+  }
   const base = GrantRules.deriveState(grant, lifecycle, at);
-  if (grant.origin === "replacement" || grant.startsOn !== "invoice" || slices.length === 0) {
+  if (grant.startsOn !== "invoice" || slices.length === 0) {
     return base;
   }
   if (base.status === "cancelled" || grant.historicalState !== undefined) return base;
@@ -299,6 +303,54 @@ function deriveBaseCoverageState(
   };
 }
 
+/**
+ * Vigencia contractual corregida por el ciclo de vida mas el instante efectivo de transferencia:
+ * la disponibilidad de una sucesora empieza en `max(startsAt corregido, effectiveAt)` y nunca
+ * reporta cobertura antes de que la transferencia sea efectiva. Una ventana vacia o invertida
+ * queda vencida sin cobertura disponible.
+ */
+function deriveReplacementCoverageState(
+  grant: WarrantyGrant,
+  lifecycle: GrantLifecycle,
+  at: Date,
+): DerivedGrantState {
+  const provenance = grant.replacementProvenance;
+  if (provenance === undefined) {
+    throw new Error("invariant: replacement grant requires replacement provenance");
+  }
+  const base = GrantRules.deriveState(grant, lifecycle, at);
+  if (base.status === "cancelled") return base;
+  if (grant.historicalState === "expired" && base.status === "expired") return base;
+  const correctedStartsAt = base.startsAt;
+  const correctedEndsAt = base.endsAt;
+  if (correctedStartsAt === undefined || correctedEndsAt === undefined) return base;
+  const effectiveStartMs = Math.max(correctedStartsAt.getTime(), provenance.effectiveAt.getTime());
+  const effectiveEndMs = correctedEndsAt.getTime();
+  const startsAt = new Date(effectiveStartMs);
+  const endsAt = new Date(effectiveEndMs);
+  if (effectiveEndMs <= effectiveStartMs) {
+    return { status: "expired", startsAt, endsAt };
+  }
+  const atMs = at.getTime();
+  if (atMs < effectiveStartMs) {
+    const awaitingTransfer =
+      provenance.effectiveAt.getTime() > correctedStartsAt.getTime() &&
+      atMs < provenance.effectiveAt.getTime();
+    return {
+      status: "pending",
+      pendingReason: awaitingTransfer
+        ? `awaiting transfer effective at ${provenance.effectiveAt.toISOString()}`
+        : `starts at ${startsAt.toISOString()}`,
+      startsAt,
+      endsAt,
+    };
+  }
+  if (atMs < effectiveEndMs) {
+    return { status: "active", startsAt, endsAt };
+  }
+  return { status: "expired", startsAt, endsAt };
+}
+
 function effectiveBalance(
   grant: WarrantyGrant,
   lifecycle: GrantLifecycle,
@@ -307,14 +359,8 @@ function effectiveBalance(
 ): { readonly granted: string; readonly pending: string; readonly available: string } {
   const granted = grant.subject.quantity.toDecimal();
   if (grant.origin === "replacement") {
-    const startsAt = grant.startsAt;
-    const endsAt = grant.endsAt;
-    const active =
-      startsAt !== undefined &&
-      endsAt !== undefined &&
-      atMs >= startsAt.getTime() &&
-      atMs < endsAt.getTime();
-    return { granted, pending: "0", available: active ? granted : "0" };
+    const state = deriveReplacementCoverageState(grant, lifecycle, new Date(atMs));
+    return { granted, pending: "0", available: state.status === "active" ? granted : "0" };
   }
   if (grant.startsOn !== "invoice") {
     return { granted, pending: "0", available: granted };
