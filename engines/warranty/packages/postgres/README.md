@@ -6,10 +6,10 @@ ciclo de vida (activación, correcciones y anulación), reclamos con transicione
 resoluciones y reservas de cobertura, idempotencia local, inbox de hechos externos y outbox
 transaccional de eventos de garantías. Usa `@pazos-dev/warranty-core` y `pg`.
 
-Exporta desde la raíz:
+Exporta desde la raíz únicamente (sin repositorios, sesión ni implementaciones internas):
 
-- **`PostgresWarrantyPolicyStore`**: implementa `WarrantyPolicyStore`, `WarrantyGrantStore` y
-  `WarrantyFactStore` para un `CompanyScope`. El pool se comparte, pero el adaptador se construye con el ámbito de la empresa y
+- **`PostgresWarrantyPolicyStore`**: implementa `WarrantyPolicyStore`, `WarrantyGrantStore`,
+  `WarrantyFactStore` y expone `readModels` (`WarrantyReadModel`) para un `CompanyScope`. El pool se comparte, pero el adaptador se construye con el ámbito de la empresa y
   cada unidad de trabajo (`run(scope, work)`) abre una transacción y fija `app.company_id` con
   `set_config(..., true)` de forma transacción-local; las transacciones anidadas con la misma
   empresa se unen a la exterior y un ámbito distinto se rechaza con
@@ -83,6 +83,9 @@ Exporta desde la raíz:
 - **`WarrantyPostgresError`**: errores propios con `name` `InvalidCompanyScopeError`,
   `WarrantyMigrationError` o `InvalidWarrantyRowError` (conserva la causa al traducir).
 - **`CompanyScope`** del core como tipo de ámbito (sin `companyId` en DTOs de negocio).
+- La raíz exporta además `WarrantyPostgresError` y `loadWarrantyMigrations`,
+  `rollbackLastWarrantyMigration`, `runWarrantyMigrations`; `PgOutboxStore` ya no es export
+  público (se usa a través de `store.outbox`). Un test de API fija las cinco claves exactas.
 
 Los archivos de migración viven en `migrations/`. Los tests corren contra PostgreSQL real con
 `scripts/run-tests.mjs`: sin `WARRANTY_TEST_DATABASE_URL` levantan un cluster descartable en
@@ -137,12 +140,20 @@ referencia y cantidad, replay/conflicto por `executionId`, `resolution-revised` 
 cantidades ejecutadas/pendientes, IDs opacos con `:`, correlación Billing→reemplazo en ambos
 sentidos y el up/down de `0016`.
 
-Deuda técnica para T10.15: las consultas de aplicabilidad resuelven políticas por N+1, los listados
-de políticas y grants no paginan por cursor y las consultas de cobertura/listados con vigencia
-derivada cargan hechos de ciclo de vida por grant (N+1); pasarán a SQL con JOIN/proyección DTO y
-paginación keyset; `listClaims` de reclamos ya tiene límite/offset estable pero aún no cursor
-opaco.
-Las ejecuciones se documentan en T10.12; la transferencia de reemplazo queda diferida a T10.13.
+T10.15 resuelve la deuda de N+1 y paginación de los read models: `readModels` implementa
+`listPolicies`, `getApplicablePolicies`, `listGrants`, `listCoverage`, `listExpiringGrants` y
+`listClaims` dentro de `session.withCompany` (transacción con `app.company_id`/RLS activa) con SQL
+parametrizado y proyección directa a DTOs planos. Políticas y aplicables usan proyección/CTE con
+JOIN y filtro por sellable/tercero; reclamos usan una sentencia con agregados JSONB y orden
+`opened_at,id collate "C"`; grants/cobertura/expiración proyectan la fila del grant y cargan
+hechos de ciclo de vida, slices, reservas y ejecuciones en lotes por página (sin consultar por
+fila ni rehidratar agregados), evaluando el estado derivado con la misma lógica pura que memoria.
+La paginación keyset usa el cursor opaco v1 del core con orden `recorded_at,id collate "C"`
+(o `id` para políticas y `opened_at,id` para reclamos), `limit` 1–100 (default 50), `total`
+opt-in y rechazo tipado de cursores alterados/de otro filtro y límites inválidos. El test real
+`tests/read-models.test.mjs` verifica paridad completa memoria/PostgreSQL, recorrido de páginas con
+empates y Unicode, `nextCursor` agotado, `total`, aislamiento cross-tenant por RLS y errores sin
+cambios de estado.
 
 El modelo completo, el esquema, los errores y la relación con el plan están en la
 [README del motor](../../README.md) y en el [plan](../../odd/tasks/warranty.md).

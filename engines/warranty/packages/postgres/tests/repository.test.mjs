@@ -9,7 +9,7 @@ import {
   PolicyId,
   PolicyQueries,
   SellableId,
-} from "@pazos-dev/warranty-core";
+} from "../../core/dist/internal.js";
 import { PostgresWarrantyPolicyStore, WarrantyPostgresError } from "../dist/index.js";
 import { withDatabase } from "./support/database.mjs";
 

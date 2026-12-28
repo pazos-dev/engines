@@ -9,7 +9,7 @@ import {
   PolicyCommands,
   WarrantyFactCommands,
   WarrantyIntegrationError,
-} from "@pazos-dev/warranty-core";
+} from "../../core/dist/internal.js";
 import { PostgresWarrantyPolicyStore } from "../dist/index.js";
 import {
   customerReturnEnvelope,
