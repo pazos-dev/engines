@@ -19,12 +19,12 @@ update warranty.claim_coverage_transfers t
    set successor_starts_at = greatest(t.occurred_at, t.recorded_at),
        successor_ends_at = case
          when t.continuity_policy = 'restart' then
-           greatest(t.occurred_at, t.recorded_at) + case g.snapshot->'term'->>'unit'
+           ((greatest(t.occurred_at, t.recorded_at) at time zone 'UTC') + case g.snapshot->'term'->>'unit'
              when 'day' then ((g.snapshot->'term'->>'length')::integer * interval '1 day')
              when 'month' then ((g.snapshot->'term'->>'length')::integer * interval '1 month')
              when 'year' then ((g.snapshot->'term'->>'length')::integer * interval '1 year')
              else interval '0'
-           end
+           end) at time zone 'UTC'
          else t.successor_ends_at
        end
   from warranty.grants g
@@ -36,12 +36,12 @@ update warranty.claim_coverage_transfers t
      or (
        t.continuity_policy = 'restart'
        and t.successor_ends_at is distinct from
-         greatest(t.occurred_at, t.recorded_at) + case g.snapshot->'term'->>'unit'
+         ((greatest(t.occurred_at, t.recorded_at) at time zone 'UTC') + case g.snapshot->'term'->>'unit'
            when 'day' then ((g.snapshot->'term'->>'length')::integer * interval '1 day')
            when 'month' then ((g.snapshot->'term'->>'length')::integer * interval '1 month')
            when 'year' then ((g.snapshot->'term'->>'length')::integer * interval '1 year')
            else interval '0'
-         end
+         end) at time zone 'UTC'
      )
    );
 

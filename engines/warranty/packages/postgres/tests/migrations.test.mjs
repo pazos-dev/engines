@@ -1378,13 +1378,13 @@ test("migrations: 0015 normalizes legacy replacement coverage, backfills effecti
            (company_id, id, grant_id, counterparty_id, quantity, description, status,
             actor_id, opened_at, version)
          values ('company-a', 'legacy-claim', 'legacy-source', 'counterparty-1', '2',
-                 'reemplazo legado', 'approved', 'actor-seed', '2026-03-10T10:00:00Z', 4)`,
+                 'reemplazo legado', 'approved', 'actor-seed', '2026-03-01T10:00:00Z', 4)`,
       );
       await seed.query(
         `insert into warranty.claim_resolution_revisions
            (company_id, claim_id, revision, line_count, actor_id, reason, recorded_at)
          values ('company-a', 'legacy-claim', 1, 1, 'actor-seed', 'Reemplazo',
-                 '2026-03-11T10:00:00Z')`,
+                 '2026-03-02T10:00:00Z')`,
       );
       await seed.query(
         `insert into warranty.claim_resolution_lines
@@ -1402,7 +1402,7 @@ test("migrations: 0015 normalizes legacy replacement coverage, backfills effecti
             recorded_at, actor_id)
          values ('company-a', 'legacy-exec', 'legacy-source', 'legacy-claim', 1, '1',
                  'replacement', 'transfer', '2', 'host', 'replacement-delivery', 'legacy-rd',
-                 '2026-04-10T10:00:00Z', '2026-04-10T10:05:00Z', 'actor-exec')`,
+                 '2026-03-07T10:00:00Z', '2026-03-08T05:00:00Z', 'actor-exec')`,
       );
       await seed.query(
         `insert into warranty.grants
@@ -1411,8 +1411,8 @@ test("migrations: 0015 normalizes legacy replacement coverage, backfills effecti
             replacement_provenance)
          values ('company-a', 'legacy-successor', 'issued', 'quantity', 'sellable-2', '2',
                  'counterparty-1', $1::jsonb, 'replacement', 'manual',
-                 '2026-04-10T10:05:00Z', '2026-04-10T10:00:00Z',
-                 '2026-04-10T10:05:00Z', '2026-05-10T10:05:00Z',
+                 '2026-03-08T05:00:00Z', '2026-03-07T10:00:00Z',
+                 '2026-03-08T05:00:00Z', '2026-04-08T05:00:00Z',
                  '{"previousGrantId":"legacy-source","claimId":"legacy-claim",
                    "resolutionRevision":1,"lineId":"1","executionId":"legacy-exec",
                    "transferId":"legacy-transfer",
@@ -1428,8 +1428,8 @@ test("migrations: 0015 normalizes legacy replacement coverage, backfills effecti
             reference_resource_type, reference_resource_id)
          values ('company-a', 'legacy-transfer', 'legacy-source', 'legacy-successor',
                  'legacy-claim', 1, '1', 'legacy-exec', '2',
-                 '2026-04-10T10:00:00Z', '2026-04-10T10:05:00Z', 'restart',
-                 '2026-04-10T10:05:00Z', '2026-05-10T10:05:00Z', 'actor-exec', null,
+                 '2026-03-07T10:00:00Z', '2026-03-08T05:00:00Z', 'restart',
+                 '2026-03-08T05:00:00Z', '2026-04-08T05:00:00Z', 'actor-exec', null,
                  'host', 'replacement-delivery', 'legacy-rd')`,
       );
       await seed.query("commit");
@@ -1440,6 +1440,7 @@ test("migrations: 0015 normalizes legacy replacement coverage, backfills effecti
       seed.release();
     }
 
+    await admin.query("set time zone 'America/New_York'");
     assert.deepEqual((await runWarrantyMigrations(admin, { appliedBy: "upgrade-test" })).applied, [
       "0015",
     ]);
@@ -1452,8 +1453,8 @@ test("migrations: 0015 normalizes legacy replacement coverage, backfills effecti
         where company_id = 'company-a' and id = 'legacy-transfer'`,
     );
     assert.deepEqual(upgradedTransfer.rows[0], {
-      starts_at: "2026-04-10T10:00:00.000Z",
-      ends_at: "2026-05-10T10:00:00.000Z",
+      starts_at: "2026-03-07T10:00:00.000Z",
+      ends_at: "2026-04-07T10:00:00.000Z",
     });
     const upgradedGrant = await admin.query(
       `select to_char(starts_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as starts_at,
@@ -1463,9 +1464,9 @@ test("migrations: 0015 normalizes legacy replacement coverage, backfills effecti
         where company_id = 'company-a' and id = 'legacy-successor'`,
     );
     assert.deepEqual(upgradedGrant.rows[0], {
-      starts_at: "2026-04-10T10:00:00.000Z",
-      ends_at: "2026-05-10T10:00:00.000Z",
-      effective_at: "2026-04-10T10:05:00.000Z",
+      starts_at: "2026-03-07T10:00:00.000Z",
+      ends_at: "2026-04-07T10:00:00.000Z",
+      effective_at: "2026-03-08T05:00:00.000Z",
     });
 
     assert.equal(await rollbackLastWarrantyMigration(admin), "0015");
@@ -1478,8 +1479,8 @@ test("migrations: 0015 normalizes legacy replacement coverage, backfills effecti
         where company_id = 'company-a' and id = 'legacy-transfer'`,
     );
     assert.deepEqual(downgradedTransfer.rows[0], {
-      starts_at: "2026-04-10T10:05:00.000Z",
-      ends_at: "2026-05-10T10:05:00.000Z",
+      starts_at: "2026-03-08T05:00:00.000Z",
+      ends_at: "2026-04-08T05:00:00.000Z",
     });
     const downgradedGrant = await admin.query(
       `select to_char(starts_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as starts_at,
@@ -1489,8 +1490,8 @@ test("migrations: 0015 normalizes legacy replacement coverage, backfills effecti
         where company_id = 'company-a' and id = 'legacy-successor'`,
     );
     assert.deepEqual(downgradedGrant.rows[0], {
-      starts_at: "2026-04-10T10:05:00.000Z",
-      ends_at: "2026-05-10T10:05:00.000Z",
+      starts_at: "2026-03-08T05:00:00.000Z",
+      ends_at: "2026-04-08T05:00:00.000Z",
       has_effective_at: false,
     });
     assert.deepEqual((await runWarrantyMigrations(admin)).applied, ["0015"]);
