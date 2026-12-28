@@ -10,7 +10,7 @@ físicas. Las condiciones configuradas no sustituyen obligaciones legales.
 El diseño consolidado, las doce decisiones aprobadas (DW1–DW12), las specs y las tasks
 T10.1–T10.16 viven en [`odd/tasks/warranty.md`](odd/tasks/warranty.md).
 
-## Estado actual (T10.7)
+## Estado actual (T10.14)
 
 T10.1 crea la estructura publicable del motor: los paquetes `core` y `postgres`, sus barriles, la
 skill local de ingeniería pragmática, este README y la documentación mínima del motor.
@@ -306,8 +306,8 @@ T10.12 agrega confirmación de ejecuciones parciales:
   referencia opaca única por empresa/fuente/recurso, kind limitado a `repair|refund|other` con
   matriz de efectos y contrato de referencia por kind, trigger de línea que exige kind/effect
   coincidentes con la resolución, trigger de inmutabilidad, índices y RLS forzada) y liquidación de
-  reservas `released`/`consumed` en la misma UoW; `down` elimina solo lo agregado por 0012. Sin
-  eventos outbox de reclamo/ejecución (T10.14).
+  reservas `released`/`consumed` en la misma UoW; `down` elimina solo lo agregado por 0012. Los
+  eventos outbox de reclamo/ejecución se agregan en T10.14.
 
 T10.13 agrega transferencia de cobertura por reemplazo:
 
@@ -351,9 +351,9 @@ T10.13 agrega transferencia de cobertura por reemplazo:
   suma de transferido, terminado y reservado no exceda la cobertura. Liquidación de reserva
   `consumed` al completar línea y progresión del reclamo a `resolved` como en T10.12. La
   transacción encola `warranty.grant-registered` del sucesor y el nuevo
-  `warranty.coverage-transferred` (`payloadVersion: 1`, claves determinísticas); eventos de
-  reclamo/ejecución siguen en T10.14. Idempotencia, replay/conflicto, rollback y concurrencia por
-  versión/locks; consultas de transferencias y procedencia en DTO.
+  `warranty.coverage-transferred` (`payloadVersion: 1`, claves determinísticas); los eventos de
+  reclamo/ejecución se agregan en T10.14. Idempotencia, replay/conflicto, rollback y concurrencia
+  por versión/locks; consultas de transferencias y procedencia en DTO.
 - Persistencia PostgreSQL: migración forward `0014_replacement_coverage.{up,down}.sql` habilita
   ejecuciones `replacement/transfer` con contrato de referencia, agrega
   `warranty.claim_coverage_transfers` (PK/FK compuestas, unicidad por ejecución/sucesora/referencia,
@@ -374,6 +374,46 @@ T10.13 agrega transferencia de cobertura por reemplazo:
   cubren paridad memoria/Postgres, concurrencia, cadena, continuidad, capacity/transferencias,
   cobertura de sucesoras invoice, correcciones de fechas, historial temporal en `effectiveAt`,
   constraints SQL inválidos, RLS y migraciones up/down.
+
+T10.14 publica eventos de reclamo, resolución, ejecución y terminación de cobertura:
+
+- Core: `application/claims/claim-events.ts` con tópicos `warranty.claim-opened`,
+  `warranty.claim-approved`, `warranty.claim-rejected`, `warranty.claim-cancelled`,
+  `warranty.claim-resolved`, `warranty.resolution-revised`, `warranty.execution-confirmed` y
+  `warranty.coverage-terminated` (`payloadVersion: 1`, `messageId`/`idempotencyKey`
+  determinísticos, payload mínimo sin agregado ni `companyId`). Los constructores y helpers puros de
+  payload se exportan desde la API pública; `warranty.grant-registered`,
+  `warranty.grant-activated`, `warranty.grant-cancelled` y `warranty.coverage-transferred`
+  conservan su contrato.
+- Semántica: `claim-approved` nunca implica ejecución/completitud (aprobar una reparación no la
+  completa) y no se emite `execution-confirmed` en `approveClaim` ni en `startExecution`;
+  `claim-resolved` se emite una sola vez por versión resultante con `cause` y `executionId`
+  opcional; `execution-confirmed` se emite al confirmar ejecución o reemplazo (con
+  `claimStatus`/`claimVersion` posteriores y, en reemplazo, `successorGrantId`/`transferId`);
+  `coverage-terminated` solo aparece para efectos `terminate` de una ejecución confirmada, nunca
+  para `preserve`, `transfer` ni aprobación. `startClaimReview` y `startExecution` no emiten
+  eventos propios (documentado explícitamente, sin tópicos extra).
+- Atomicidad e idempotencia: los `enqueue` se ejecutan dentro de la misma UoW/idempotencia que las
+  escrituras de dominio, después de ellas; rollback, conflicto, validación fallida y replay no
+  generan mensajes nuevos ni duplicados. `confirmReplacement` conserva en la misma transacción
+  `grant-registered` del sucesor + `coverage-transferred` + `execution-confirmed` y, si completa,
+  `claim-resolved`. Se reutiliza el outbox existente de la migración `0009` (última migración
+  vigente `0015`, sin cambios de schema).
+- Persistencia y pruebas: los eventos de reclamo/resolución/ejecución/reemplazo se persisten en
+  `warranty.outbox_message` con `producer = 'warranty'`, `payloadVersion = 1`, RLS forzada y
+  visibilidad del coordinador; los tests reales cubren rollback de reclamo+outbox, replay sin
+  duplicados, entrega fuera de orden con lease/backoff/requeue, y los tests core fijan payloads y
+  ausencia de eventos en comandos inválidos o aprobación. La API pública expone los tópicos,
+  builders y helpers de payload.
+- Contrato de host: [`docs/host-adapter.md`](docs/host-adapter.md) documenta el catálogo v1 y las
+  traducciones WorkOrder/Billing/Documents sin importar otros motores: aprobación de reparación no
+  es completitud; WorkOrder ejecuta y Warranty solo guarda la referencia opaca
+  `workorder/work-order`; Billing confirma el reembolso con `billing/refund-confirmation` y
+  Warranty registra el hecho sin dinero/impuestos/facturas; Documents conserva binarios y Warranty
+  solo usa `documentId` opaco; reglas de at-least-once sin orden global, dedupe en inbox durable,
+  `payloadVersion` desconocido como fallo permanente, reintento de dependencias pendientes y
+  reconciliación/compensación del host sin re-ejecutar acciones monetarias/físicas a ciegas. **No
+  hay broker, worker ni integración real**: el host debe implementar el enrutamiento y wiring.
 
 Deuda técnica registrada para T10.15: `getApplicablePolicies` aún resuelve políticas por N+1,
 `listPolicies` no pagina por cursor y los listados de grants/cobertura no tienen aún paginación
@@ -413,12 +453,12 @@ entrada del host: Billing no emite esos hechos en esta fase.
 
 Los tests del core fijan la superficie de runtime y el comportamiento de los fundamentos, las
 políticas, asignaciones, snapshots, garantías, evidencia, ciclo de vida, cobertura derivada,
-idempotencia local, decoder/mapping de hechos de Billing, inbox, contratos de factura/activación, outbox y eventos versionados de garantías, más el E2E de readiness de Fase 3.
+idempotencia local, decoder/mapping de hechos de Billing, inbox, contratos de factura/activación, outbox y eventos versionados de garantías, reclamos, resoluciones, ejecuciones, reemplazos y terminación de cobertura, más el E2E de readiness de Fase 3.
 Los tests de `@pazos-dev/warranty-postgres` corren contra PostgreSQL real (cluster descartable local
 o `WARRANTY_TEST_DATABASE_URL`) con rol de aplicación sin `BYPASSRLS` y cubren migraciones
 up/down/reapply, constraints compuestas y cross-company, RLS sobre conexión reutilizada, rollback
 transaccional, concurrencia de claves idempotentes y de versiones, y paridad con memoria para
-políticas, grants, evidencia, ciclo de vida, inbox, outbox (lease, backoff, requeue y resumen del padre), reclamos, resoluciones, reservas de cobertura y E2E de readiness de Fase 3.
+políticas, grants, evidencia, ciclo de vida, inbox, outbox (lease, backoff, requeue y resumen del padre), eventos de reclamo/resolución/ejecución/reemplazo, reservas de cobertura y E2E de readiness de Fase 3.
 
 ## Paquetes
 
