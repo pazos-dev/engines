@@ -101,7 +101,9 @@ en `../../bench` y el reporte de readiness en `../../docs/readiness.md`. Se rech
 y cualquier base que no sea `warranty_test_<hex>`; el adaptador nunca lee `DATABASE_URL`.
 
 La migración forward `0012_claim_executions` agrega `warranty.claim_executions` con referencias
-opacas únicas, FKs compuestas, inmutabilidad y RLS forzada; el kind solo admite ejecutables
+opacas, FKs compuestas, inmutabilidad y RLS forzada; la unicidad de referencia original se quita en
+`0016_claim_execution_identity` para dejar la identidad durable en `(company_id, id)` y permitir
+parciales distintos con la misma orden/referencia; el kind solo admite ejecutables
 `repair|refund|other` (rechaza `reject` y `replacement` diferido) con matriz de efectos y check de
 contrato de referencia (`workorder`/`work-order`, `billing`/`refund-confirmation`,
 `host`/`evidence`), y un trigger BEFORE INSERT exige que la línea de resolución referenciada tenga
@@ -125,6 +127,18 @@ y restaura constraints/trigger de 0014. Los tests reales cubren transferencias t
 cadena, continuidad, capacidad y saldo transferido, cobertura derivada de sucesoras invoice,
 correcciones de fechas, historial temporal, concurrencia, constraints e inserciones SQL inválidas,
 RLS, outbox y migraciones 0014/0015 up/down.
+
+La migración forward `0016_claim_execution_identity` elimina la constraint única
+`claim_executions_reference_key` y crea el índice no único `claim_executions_reference_idx`
+(`company_id, reference_source, reference_resource_type, reference_resource_id`), conservando la
+PK `(company_id, id)` como unicidad por `executionId`; su down restaura la constraint única previa
+sin borrar filas (si existieran referencias repetidas válidas, falla explícitamente). La correlación
+cross-flow de reembolsos/reemplazos con Billing usa el índice único parcial existente
+`grants_source_fact_key` sobre `sourceFact` de la garantía sucesora (`commercialFact` en
+`ConfirmReplacementInput`), sin columnas nuevas. Los tests reales cubren dos parciales con la misma
+referencia y cantidad, replay/conflicto por `executionId`, `resolution-revised` con estado/versión y
+cantidades ejecutadas/pendientes, IDs opacos con `:`, correlación Billing→reemplazo en ambos
+sentidos y el up/down de `0016`.
 
 Deuda técnica para T10.15: las consultas de aplicabilidad resuelven políticas por N+1, los listados
 de políticas y grants no paginan por cursor y las consultas de cobertura/listados con vigencia

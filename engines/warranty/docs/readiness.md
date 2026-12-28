@@ -13,11 +13,17 @@ implementada** y se documenta como límite explícito; ver T10.10–T10.16 en
 > (`warranty.claim-opened`, `warranty.claim-approved`, `warranty.claim-rejected`,
 > `warranty.claim-cancelled`, `warranty.claim-resolved`, `warranty.resolution-revised`,
 > `warranty.execution-confirmed`, `warranty.coverage-terminated`, `payloadVersion: 1`, con
-> `producer = 'warranty'`). El contrato de adaptación/traducción del host para WorkOrder/Billing/
-> Documents vive en [`host-adapter.md`](host-adapter.md). No hay broker, worker ni importación de
-> otros motores: el host debe implementar el enrutamiento `topic → consumidores`, el inbox durable
-> y los reintentos/reconciliación reales. Este documento conserva el reporte observado al cierre de
-> Fase 3 (T10.1–T10.9); las métricas de Fase 5 corresponden a T10.16.
+> `producer = 'warranty'`). `resolution-revised` agrega estado/versión del reclamo y cantidades
+> ejecutadas/pendientes por línea; `coverage-terminated` usa solo `executionId` en id/clave para
+> evitar colisiones de IDs opacos; `confirmReplacement` acepta `commercialFact` estable para
+> correlacionar entregas de reemplazo con Billing y evitar doble garantía; `confirmExecution`
+> identifica parciales de WorkOrder por `executionId` (la migración forward `0016` reemplaza la
+> unicidad de referencia por la identidad por ejecución). El contrato de adaptación/traducción del
+> host para WorkOrder/Billing/Documents vive en [`host-adapter.md`](host-adapter.md). No hay
+> broker, worker ni importación de otros motores: el host debe implementar el enrutamiento
+> `topic → consumidores`, el inbox durable y los reintentos/reconciliación reales. Este documento
+> conserva el reporte observado al cierre de Fase 3 (T10.1–T10.9); las métricas de Fase 5
+> corresponden a T10.16.
 
 ## Estado de tareas
 

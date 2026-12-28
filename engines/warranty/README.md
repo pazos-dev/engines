@@ -282,8 +282,10 @@ T10.12 agrega confirmación de ejecuciones parciales:
   contratos se exportan como `EXECUTION_REFERENCE_CONTRACTS`/`executionReferenceContractFor` sin
   importar WorkOrder ni Billing. Cantidad exacta, fechas efectiva/registro con instante efectivo
   `max(occurredAt, recordedAt)` y efecto `preserve|terminate`; `ClaimCommands.startExecution` y
-  `confirmExecution` con idempotencia, versión esperada, referencia de negocio única (sin doble
-  ejecución por fuente), ejecuciones parciales acumuladas por línea y transición automática
+  `confirmExecution` con idempotencia, versión esperada, identidad durable por `executionId`
+  (la referencia opaca identifica la orden/fuente y puede repetirse entre parciales distintos;
+  mismo `executionId` con mismo payload es replay y con payload/referencia distinta es
+  `ExecutionFactConflictError`), ejecuciones parciales acumuladas por línea y transición automática
   `approved→inExecution` o `approved→resolved` inmediata / `inExecution→resolved` solo al completar
   todas las líneas efectivas (líneas `reject` decididas no requieren ejecución).
 - Reservas y balance: ejecuciones `preserve` reducen la reserva pendiente y conservan cobertura;
@@ -303,21 +305,26 @@ T10.12 agrega confirmación de ejecuciones parciales:
   reservas activas y ejecuciones irreversibles.
 - Persistencia PostgreSQL: migración forward `0012_claim_executions.{up,down}.sql` con
   `warranty.claim_executions` (PK/FK compuestas al reclamo con su grant y a la línea de resolución,
-  referencia opaca única por empresa/fuente/recurso, kind limitado a `repair|refund|other` con
-  matriz de efectos y contrato de referencia por kind, trigger de línea que exige kind/effect
-  coincidentes con la resolución, trigger de inmutabilidad, índices y RLS forzada) y liquidación de
-  reservas `released`/`consumed` en la misma UoW; `down` elimina solo lo agregado por 0012. Los
-  eventos outbox de reclamo/ejecución se agregan en T10.14.
+  kind limitado a `repair|refund|other` con matriz de efectos y contrato de referencia por kind,
+  trigger de línea que exige kind/effect coincidentes con la resolución, trigger de inmutabilidad,
+  índices y RLS forzada) y liquidación de reservas `released`/`consumed` en la misma UoW; `down`
+  elimina solo lo agregado por 0012. La unicidad de `(company_id, reference_source,
+  reference_resource_type, reference_resource_id)` se elimina en la migración forward `0016` para
+  permitir parciales legítimos de una misma orden con distinto `executionId`; la identidad durable
+  queda en `(company_id, id)` más la idempotencia del comando. Los eventos outbox de
+  reclamo/ejecución se agregan en T10.14.
 
 T10.13 agrega transferencia de cobertura por reemplazo:
 
 - Dominio/aplicación: `CoverageTransfer` y `ReplacementProvenance` inmutables; `confirmReplacement`
   (mantiene `confirmExecution` rechazando líneas replacement) exige línea `replacement`/`transfer`
   vigente, referencia opaca `host/replacement-delivery`, cantidad parcial/total exacta y sujeto
-  sucesor explícito con el mismo tracking (puede cambiar sellable o unidad). Crea la garantía
-  sucesora con origen `replacement`, snapshot congelado copiado íntegro, dirección/contraparte
-  originales y procedencia (`previousGrantId`, `claimId`, revisión, línea, ejecución, transferencia,
-  `effectiveAt` y referencia); valida cadena sin ciclos/ancestros. El instante efectivo de la
+  sucesor explícito con el mismo tracking (puede cambiar sellable o unidad) y `commercialFact`
+  opcional (clave comercial estable `GrantSourceFact`, p. ej. product-delivery de Billing) que se
+  persiste como `sourceFact` de la sucesora. Crea la garantía sucesora con origen `replacement`,
+  snapshot congelado copiado íntegro, dirección/contraparte originales y procedencia
+  (`previousGrantId`, `claimId`, revisión, línea, ejecución, transferencia, `effectiveAt` y
+  referencia); valida cadena sin ciclos/ancestros. El instante efectivo de la
   transferencia es `effectiveAt = max(occurredAt, recordedAt)`: la reducción de la garantía original
   ocurre en ese instante y la disponibilidad de la sucesora queda esperando hasta él, de modo que
   nunca hay doble disponibilidad de la misma cantidad (antes de `effectiveAt` la original conserva
@@ -381,8 +388,11 @@ T10.14 publica eventos de reclamo, resolución, ejecución y terminación de cob
   `warranty.claim-approved`, `warranty.claim-rejected`, `warranty.claim-cancelled`,
   `warranty.claim-resolved`, `warranty.resolution-revised`, `warranty.execution-confirmed` y
   `warranty.coverage-terminated` (`payloadVersion: 1`, `messageId`/`idempotencyKey`
-  determinísticos, payload mínimo sin agregado ni `companyId`). Los constructores y helpers puros de
-  payload se exportan desde la API pública; `warranty.grant-registered`,
+  determinísticos, payload mínimo sin agregado ni `companyId`). `resolution-revised` incluye
+  `claimStatus`/`version` resultantes y `executedQuantity`/`pendingQuantity` por línea (rechazadas
+  0/0, clamp ≥0); `coverage-terminated` usa `messageId = coverage-terminated:<executionId>` y key
+  `execution:<executionId>:coverage-terminated` sin concatenar dos IDs opacos. Los constructores y
+  helpers puros de payload se exportan desde la API pública; `warranty.grant-registered`,
   `warranty.grant-activated`, `warranty.grant-cancelled` y `warranty.coverage-transferred`
   conservan su contrato.
 - Semántica: `claim-approved` nunca implica ejecución/completitud (aprobar una reparación no la
@@ -392,13 +402,23 @@ T10.14 publica eventos de reclamo, resolución, ejecución y terminación de cob
   `claimStatus`/`claimVersion` posteriores y, en reemplazo, `successorGrantId`/`transferId`);
   `coverage-terminated` solo aparece para efectos `terminate` de una ejecución confirmada, nunca
   para `preserve`, `transfer` ni aprobación. `startClaimReview` y `startExecution` no emiten
-  eventos propios (documentado explícitamente, sin tópicos extra).
+  eventos propios (documentado explícitamente, sin tópicos extra). La identidad de ejecución es
+  `executionId` estable por parcial/entrega: dos parciales de la misma orden de trabajo con igual
+  referencia y cantidad son hechos distintos si los `executionId` difieren; mismo `executionId`
+  con mismo payload es replay y con distinto payload/referencia es conflicto tipado.
 - Atomicidad e idempotencia: los `enqueue` se ejecutan dentro de la misma UoW/idempotencia que las
   escrituras de dominio, después de ellas; rollback, conflicto, validación fallida y replay no
   generan mensajes nuevos ni duplicados. `confirmReplacement` conserva en la misma transacción
   `grant-registered` del sucesor + `coverage-transferred` + `execution-confirmed` y, si completa,
-  `claim-resolved`. Se reutiliza el outbox existente de la migración `0009` (última migración
-  vigente `0015`, sin cambios de schema).
+  `claim-resolved`. Se reutiliza el outbox existente de la migración `0009`; la migración forward
+  `0016_claim_execution_identity` reemplaza la unicidad de referencia de `claim_executions` por la
+  identidad durable `(company_id, execution_id)` (PK) con índice no único de referencia, sin editar
+  migraciones previas. La correlación cross-flow de entrega de reemplazo con Billing reutiliza el
+  índice único parcial `grants_source_fact_key` sobre `sourceFact` de la garantía sucesora: un
+  hecho genérico `consumeBillingFact`/`registerGrant` con la misma clave comercial choca con la
+  sucesora y devuelve `IDEMPOTENCY_KEY_CONFLICT` sin duplicar garantía/evento, mientras que si el
+  genérico llegó primero `confirmReplacement` falla con
+  `ClaimReplacementCommercialFactConflictError` y revierte ejecución/transferencia/sucesora/outbox.
 - Persistencia y pruebas: los eventos de reclamo/resolución/ejecución/reemplazo se persisten en
   `warranty.outbox_message` con `producer = 'warranty'`, `payloadVersion = 1`, RLS forzada y
   visibilidad del coordinador; los tests reales cubren rollback de reclamo+outbox, replay sin
@@ -408,11 +428,13 @@ T10.14 publica eventos de reclamo, resolución, ejecución y terminación de cob
 - Contrato de host: [`docs/host-adapter.md`](docs/host-adapter.md) documenta el catálogo v1 y las
   traducciones WorkOrder/Billing/Documents sin importar otros motores: aprobación de reparación no
   es completitud; WorkOrder ejecuta y Warranty solo guarda la referencia opaca
-  `workorder/work-order`; Billing confirma el reembolso con `billing/refund-confirmation` y
-  Warranty registra el hecho sin dinero/impuestos/facturas; Documents conserva binarios y Warranty
-  solo usa `documentId` opaco; reglas de at-least-once sin orden global, dedupe en inbox durable,
-  `payloadVersion` desconocido como fallo permanente, reintento de dependencias pendientes y
-  reconciliación/compensación del host sin re-ejecutar acciones monetarias/físicas a ciegas. **No
+  `workorder/work-order` y un `executionId` opaco estable por parcial; Billing confirma el reembolso
+  con `billing/refund-confirmation`, enruta entregas de reemplazo a `confirmReplacement` con
+  `commercialFact` estable (no a `registerGrant`) y Warranty registra el hecho sin
+  dinero/impuestos/facturas; Documents conserva binarios y Warranty solo usa `documentId` opaco;
+  reglas de at-least-once sin orden global, dedupe en inbox durable, `payloadVersion` desconocido
+  como fallo permanente, reintento de dependencias pendientes y reconciliación/compensación del
+  host sin re-ejecutar acciones monetarias/físicas a ciegas. **No
   hay broker, worker ni integración real**: el host debe implementar el enrutamiento y wiring.
 
 Deuda técnica registrada para T10.15: `getApplicablePolicies` aún resuelve políticas por N+1,
