@@ -219,4 +219,69 @@ export class ClaimApplicationError extends ApplicationError {
       "ClaimExecutionReservationNotFoundError",
     );
   }
+
+  static replacementLineRequired(
+    claimId: string,
+    lineId: string,
+    kind: string,
+  ): ClaimApplicationError {
+    return new ClaimApplicationError(
+      `claim ${claimId} line ${lineId} kind ${kind} is not a replacement line`,
+      "ClaimReplacementLineRequiredError",
+    );
+  }
+
+  static replacementSuccessorExists(successorGrantId: string): ClaimApplicationError {
+    return new ClaimApplicationError(
+      `replacement successor grant ${successorGrantId} already exists`,
+      "ClaimReplacementSuccessorExistsError",
+    );
+  }
+
+  static replacementCycle(sourceGrantId: string, successorGrantId: string): ClaimApplicationError {
+    return new ClaimApplicationError(
+      `replacement successor grant ${successorGrantId} cannot repeat source grant ${sourceGrantId} or its ancestors`,
+      "ClaimReplacementCycleError",
+    );
+  }
+
+  static replacementContinuityRequired(claimId: string, field: string): ClaimApplicationError {
+    return new ClaimApplicationError(
+      `claim ${claimId} manual replacement continuity requires ${field}`,
+      "ClaimReplacementContinuityRequiredError",
+    );
+  }
+
+  static replacementContinuityOverrideNotAllowed(
+    claimId: string,
+    policy: string,
+    fields: readonly string[],
+  ): ClaimApplicationError {
+    return new ClaimApplicationError(
+      `claim ${claimId} ${policy} replacement continuity does not accept caller-supplied ` +
+        fields.join(", "),
+      "ClaimReplacementContinuityOverrideNotAllowedError",
+    );
+  }
+
+  static replacementGrantTerminal(grantId: string, status: string): ClaimApplicationError {
+    return new ClaimApplicationError(
+      `grant ${grantId} is in terminal status ${status} and cannot transfer replacement coverage`,
+      "ClaimReplacementGrantTerminalError",
+    );
+  }
+
+  static replacementSubjectMismatch(claimId: string, message: string): ClaimApplicationError {
+    return new ClaimApplicationError(
+      `claim ${claimId} replacement successor subject is invalid: ${message}`,
+      "ClaimReplacementSubjectMismatchError",
+    );
+  }
+
+  static coverageTransferExecutionNotFound(executionId: string): ClaimApplicationError {
+    return new ClaimApplicationError(
+      `coverage transfer execution ${executionId} was not found`,
+      "ClaimCoverageTransferExecutionNotFoundError",
+    );
+  }
 }

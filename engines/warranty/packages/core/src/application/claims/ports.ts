@@ -5,6 +5,7 @@ import type {
   ClaimTransition,
   CounterpartyId,
   CoverageReservation,
+  CoverageTransfer,
   EvidenceReference,
   GrantId,
   WarrantyClaim,
@@ -112,4 +113,8 @@ export interface ClaimRepository {
   insertExecution(execution: WarrantyExecution): Promise<void>;
   listExecutionsByClaim(claimId: ClaimId): Promise<readonly WarrantyExecution[]>;
   listExecutionsByGrant(grantId: GrantId): Promise<readonly WarrantyExecution[]>;
+  insertCoverageTransfer(transfer: CoverageTransfer): Promise<void>;
+  findCoverageTransferById(id: string): Promise<CoverageTransfer | null>;
+  listCoverageTransfersBySourceGrant(grantId: GrantId): Promise<readonly CoverageTransfer[]>;
+  listCoverageTransfersByClaim(claimId: ClaimId): Promise<readonly CoverageTransfer[]>;
 }

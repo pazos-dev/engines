@@ -4,6 +4,7 @@ import { EvidenceReference, EvidenceRules } from "../evidence/index.js";
 import type { WarrantyPolicySnapshot } from "../policies/index.js";
 import type { PolicyStartsOn } from "../policies/index.js";
 import { GrantError } from "./errors.js";
+import { ReplacementProvenance } from "./replacement-provenance.js";
 import { GrantRules } from "./rules.js";
 import type { GrantOrigin, HistoricalGrantState } from "./rules.js";
 import type { GrantSourceFact } from "./source-fact.js";
@@ -27,6 +28,7 @@ export interface WarrantyGrantProps {
   readonly historicalState?: unknown;
   readonly historicalFactVerified?: unknown;
   readonly evidence?: unknown;
+  readonly replacementProvenance?: unknown;
 }
 
 /**
@@ -48,6 +50,7 @@ export class WarrantyGrant {
   readonly historicalState?: HistoricalGrantState;
   readonly historicalFactVerified: boolean;
   readonly evidence: readonly EvidenceReference[];
+  readonly replacementProvenance?: ReplacementProvenance;
   readonly #recordedAt: Date;
   readonly #occurredAt: Date | undefined;
   readonly #startsAt: Date | undefined;
@@ -70,6 +73,7 @@ export class WarrantyGrant {
     readonly historicalState: HistoricalGrantState | undefined;
     readonly historicalFactVerified: boolean;
     readonly evidence: readonly EvidenceReference[];
+    readonly replacementProvenance: ReplacementProvenance | undefined;
   }) {
     this.id = args.id;
     this.direction = args.direction;
@@ -92,6 +96,9 @@ export class WarrantyGrant {
     }
     this.historicalFactVerified = args.historicalFactVerified;
     this.evidence = args.evidence;
+    if (args.replacementProvenance !== undefined) {
+      this.replacementProvenance = args.replacementProvenance;
+    }
     this.#recordedAt = args.recordedAt;
     this.#occurredAt = args.occurredAt;
     this.#startsAt = args.startsAt;
@@ -123,7 +130,25 @@ export class WarrantyGrant {
     const requestedEndsAt = GrantRules.optionalInstant(props.endsAt, () =>
       GrantError.invalidEndsAt(),
     );
-    const endsAt = resolveEndsAt(snapshot, startsAt, requestedEndsAt);
+    const replacementProvenance =
+      props.replacementProvenance === undefined || props.replacementProvenance === null
+        ? undefined
+        : ReplacementProvenance.from(props.replacementProvenance);
+    if (origin === "replacement") {
+      if (replacementProvenance === undefined) {
+        throw GrantError.invalidReplacementProvenance(
+          "replacement grant requires replacement provenance",
+        );
+      }
+      if (replacementProvenance.previousGrantId.equals(id)) {
+        throw GrantError.replacementCycle();
+      }
+    } else if (replacementProvenance !== undefined) {
+      throw GrantError.invalidReplacementProvenance(
+        "only replacement grants can carry replacement provenance",
+      );
+    }
+    const endsAt = resolveEndsAt(snapshot, startsAt, requestedEndsAt, origin);
     const sourceFact = GrantRules.resolveSourceFact(
       GrantRules.optionalSourceFact(props.sourceFact),
       subject,
@@ -168,7 +193,7 @@ export class WarrantyGrant {
       if (actorId === undefined) throw GrantError.invalidActorId();
       if (reason === undefined) throw GrantError.invalidReason();
     }
-    if (snapshot.policyId === undefined) {
+    if (snapshot.policyId === undefined && origin !== "replacement") {
       if (actorId === undefined) throw GrantError.invalidActorId();
       if (reason === undefined) throw GrantError.invalidReason();
     }
@@ -191,6 +216,7 @@ export class WarrantyGrant {
       historicalState,
       historicalFactVerified,
       evidence,
+      replacementProvenance,
     });
   }
 
@@ -251,6 +277,7 @@ export class WarrantyGrant {
       historicalState: this.historicalState,
       historicalFactVerified: this.historicalFactVerified,
       evidence: GrantRules.requireEvidenceList(evidence),
+      replacementProvenance: this.replacementProvenance,
     });
   }
 }
@@ -259,7 +286,24 @@ function resolveEndsAt(
   snapshot: WarrantyPolicySnapshot,
   startsAt: Date | undefined,
   requestedEndsAt: Date | undefined,
+  origin: GrantOrigin,
 ): Date | undefined {
+  if (origin === "replacement") {
+    if (startsAt === undefined || requestedEndsAt === undefined) {
+      throw GrantError.invalidReplacementDates(
+        "replacement grant requires explicit startsAt and endsAt",
+      );
+    }
+    if (
+      snapshot.replacementPolicy !== "remaining" &&
+      requestedEndsAt.getTime() <= startsAt.getTime()
+    ) {
+      throw GrantError.invalidReplacementDates(
+        "replacement grant coverage period must be positive",
+      );
+    }
+    return requestedEndsAt;
+  }
   if (startsAt === undefined) {
     if (requestedEndsAt !== undefined) {
       throw GrantError.invalidEndsAt("grant endsAt requires a known startsAt");

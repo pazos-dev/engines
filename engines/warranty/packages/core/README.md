@@ -180,3 +180,22 @@ benchmark ([`bench/`](../../bench/README.md)) están documentados en el
   capacidad que resta terminaciones globales al compromiso sin doble contar lo ejecutado, guardas
   de cancelación y consulta `getClaimExecutions`; `replacement` diferido a T10.13 y eventos de
   reclamo a T10.14.
+
+- Transferencia por reemplazo (T10.13): `CoverageTransfer`, `ReplacementProvenance` (con
+  `effectiveAt` persistido), `confirmReplacement` parcial/total con referencia opaca
+  `host/replacement-delivery`, sucesor `replacement` con snapshot congelado copiado, continuidad
+  contractual DW5 desde la entrega real (`remaining` arranca en `occurredAt` y conserva el `endsAt`
+  original; `restart` arranca en `occurredAt` con `term.endsAt(occurredAt)`; `manual` exige
+  `startsAt >= effectiveAt`) y disponibilidad efectiva combinada `effectiveStart =
+  max(startsAt corregido por ciclo de vida, effectiveAt)` con `effectiveEnd = endsAt corregido`
+  (`effectiveAt = max(occurredAt, recordedAt)` reduce la original en ese instante y deja la sucesora
+  `pending`/0 antes, `active`/completa dentro y `expired`/0 al vencer o con ventana vacía; una
+  cancelación prevalece y las correcciones de fechas se respetan históricamente), sucesoras
+  `startsOn: invoice` con cobertura derivada de la ventana de continuidad (sin slices, `pending =
+  0`, disponible total dentro de la ventana), original intacto con `transferred` incremental y
+  estado terminal `replaced`/`terminated` cuando `transferred + terminated` agota la cobertura
+  activa, capacidad de apertura/aprobación/revisión y reclamos tardíos descontando transferencias
+  efectivas (sin doble contar reservas ejecutadas), revalidación de saldo fuente en
+  `confirmReplacement`, guardas de cadena/ciclo, liquidación de reserva y eventos
+  `grant-registered` + `coverage-transferred` en la misma UoW; sin eventos de reclamo/ejecución
+  (T10.14).

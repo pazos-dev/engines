@@ -51,6 +51,21 @@ export interface GrantEvidenceDto {
   readonly actorId: string;
 }
 
+export interface ReplacementProvenanceDto {
+  readonly previousGrantId: string;
+  readonly claimId: string;
+  readonly resolutionRevision: number;
+  readonly lineId: string;
+  readonly executionId: string;
+  readonly transferId: string;
+  readonly effectiveAt: string;
+  readonly reference: {
+    readonly source: string;
+    readonly resourceType: string;
+    readonly resourceId: string;
+  };
+}
+
 export interface GrantDto {
   readonly id: string;
   readonly direction: Direction;
@@ -69,6 +84,7 @@ export interface GrantDto {
   readonly historicalState?: HistoricalGrantState;
   readonly historicalFactVerified: boolean;
   readonly evidence: readonly GrantEvidenceDto[];
+  readonly replacementProvenance?: ReplacementProvenanceDto;
 }
 
 export type GrantSubjectInput =
@@ -283,6 +299,7 @@ export interface GrantCoverageDto {
   readonly balance: CoverageBalanceDto;
   readonly cancelledAt?: string;
   readonly cancellationReason?: string;
+  readonly replacementProvenance?: ReplacementProvenanceDto;
   readonly history: GrantLifecycleHistoryDto;
 }
 

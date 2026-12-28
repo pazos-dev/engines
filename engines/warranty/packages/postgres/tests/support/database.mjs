@@ -37,6 +37,7 @@ const APPLICATION_TABLES = [
   "warranty.claim_resolution_revisions",
   "warranty.claim_resolution_lines",
   "warranty.claim_executions",
+  "warranty.claim_coverage_transfers",
   "warranty.grant_coverage_reservations",
   "warranty.grant_activations",
   "warranty.grant_date_corrections",

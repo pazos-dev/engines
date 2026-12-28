@@ -105,10 +105,47 @@ test("WarrantyExecution validates kind, effect snapshots, quantity, reference an
 
   const reject = rejection(() => WarrantyExecution.create(baseProps({ kind: "reject" })));
   assert.equal(reject.name, "ExecutionRejectLineError");
-  const replacement = rejection(() =>
-    WarrantyExecution.create(baseProps({ kind: "replacement", effect: "transfer" })),
+  const replacement = WarrantyExecution.create(
+    baseProps({
+      kind: "replacement",
+      effect: "transfer",
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "rd-1",
+      },
+    }),
   );
-  assert.equal(replacement.name, "ExecutionReplacementDeferredError");
+  assert.equal(replacement.kind, "replacement");
+  assert.equal(replacement.effect, "transfer");
+  const replacementPreserve = rejection(() =>
+    WarrantyExecution.create(
+      baseProps({
+        kind: "replacement",
+        effect: "preserve",
+        reference: {
+          source: "host",
+          resourceType: "replacement-delivery",
+          resourceId: "rd-2",
+        },
+      }),
+    ),
+  );
+  assert.equal(replacementPreserve.name, "ExecutionEffectNotAllowedError");
+  const replacementWrongContract = rejection(() =>
+    WarrantyExecution.create(
+      baseProps({
+        kind: "replacement",
+        effect: "transfer",
+        reference: {
+          source: "workorder",
+          resourceType: "work-order",
+          resourceId: "wo-replacement",
+        },
+      }),
+    ),
+  );
+  assert.equal(replacementWrongContract.name, "ExecutionReferenceContractError");
   const repairTransfer = rejection(() =>
     WarrantyExecution.create(baseProps({ kind: "repair", effect: "transfer" })),
   );

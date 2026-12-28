@@ -8,6 +8,11 @@ export type {
   GrantDateCorrectionProps,
   GrantLifecycle,
 } from "./lifecycle.js";
+export { ReplacementProvenance } from "./replacement-provenance.js";
+export type {
+  ReplacementProvenanceJSON,
+  ReplacementProvenanceProps,
+} from "./replacement-provenance.js";
 export { GrantSourceFact } from "./source-fact.js";
 export type { GrantSourceFactJSON, GrantSourceFactProps } from "./source-fact.js";
 export { GrantRules, GRANT_ORIGINS, GRANT_STATUSES, HISTORICAL_GRANT_STATES } from "./rules.js";

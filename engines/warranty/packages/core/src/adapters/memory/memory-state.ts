@@ -4,6 +4,7 @@ import type { OutboxPayload } from "../../application/shared/index.js";
 import type {
   ClaimResolution,
   CoverageReservation,
+  CoverageTransfer,
   EvidenceReference,
   GrantActivationFact,
   GrantCancellation,
@@ -73,6 +74,7 @@ export interface MemoryState {
   readonly claimResolutionRevisions: Map<string, readonly ClaimResolution[]>;
   readonly claimResolutionCurrent: Map<string, number>;
   readonly claimExecutions: Map<string, WarrantyExecution>;
+  readonly claimCoverageTransfers: Map<string, CoverageTransfer>;
   readonly grantCoverageReservations: Map<string, CoverageReservation>;
   readonly grantFingerprints: Map<string, string>;
   readonly grantEvidenceHistory: Map<string, GrantEvidenceHistoryEntry>;
@@ -97,6 +99,7 @@ export function emptyState(): MemoryState {
     claimResolutionRevisions: new Map(),
     claimResolutionCurrent: new Map(),
     claimExecutions: new Map(),
+    claimCoverageTransfers: new Map(),
     grantCoverageReservations: new Map(),
     grantFingerprints: new Map(),
     grantEvidenceHistory: new Map(),
@@ -158,6 +161,7 @@ export function cloneState(state: MemoryState): MemoryState {
     claimResolutionRevisions,
     claimResolutionCurrent: new Map(state.claimResolutionCurrent),
     claimExecutions: new Map(state.claimExecutions),
+    claimCoverageTransfers: new Map(state.claimCoverageTransfers),
     grantCoverageReservations,
     grantFingerprints: new Map(state.grantFingerprints),
     grantEvidenceHistory: new Map(state.grantEvidenceHistory),

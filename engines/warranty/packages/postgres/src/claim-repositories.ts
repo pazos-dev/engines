@@ -1,6 +1,7 @@
 import {
   ClaimApplicationError,
   ClaimError,
+  CoverageTransferError,
   ExecutionError,
   ResolutionError,
   type ClaimExternalAuthorization,
@@ -12,6 +13,7 @@ import {
   type ClaimSnapshot,
   type ClaimTransition,
   type CoverageReservation,
+  type CoverageTransfer,
   type WarrantyClaim,
   type WarrantyExecution,
 } from "@pazos-dev/warranty-core";
@@ -36,6 +38,11 @@ import {
   type CoverageReservationRow,
 } from "./resolution-rows.js";
 import { EXECUTION_COLUMNS, executionFromRow, type ClaimExecutionRow } from "./execution-rows.js";
+import {
+  TRANSFER_COLUMNS,
+  coverageTransferFromRow,
+  type CoverageTransferRow,
+} from "./coverage-transfer-rows.js";
 
 const CLAIM_COLUMNS =
   "c.id, c.grant_id, c.counterparty_id, c.quantity, c.description, c.status, c.actor_id, " +
@@ -459,6 +466,57 @@ export function createWarrantyClaimRepository(
         return result.rows.map(executionFromRow);
       });
     },
+    async insertCoverageTransfer(transfer) {
+      await session.withCompany(async (client) => {
+        try {
+          await client.query(
+            `insert into warranty.claim_coverage_transfers
+               (company_id, id, source_grant_id, successor_grant_id, claim_id, revision, line_id,
+                execution_id, quantity, occurred_at, recorded_at, continuity_policy,
+                successor_starts_at, successor_ends_at, actor_id, reason, reference_source,
+                reference_resource_type, reference_resource_id)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
+                     $17, $18, $19)`,
+            coverageTransferInsertValues(companyId, transfer),
+          );
+        } catch (error) {
+          throw translateCoverageTransferInsert(error, transfer);
+        }
+      });
+    },
+    async findCoverageTransferById(id) {
+      return session.withCompany(async (client) => {
+        const result = await client.query<CoverageTransferRow>(
+          `select ${TRANSFER_COLUMNS} from warranty.claim_coverage_transfers
+            where company_id = $1 and id = $2`,
+          [companyId, id],
+        );
+        const row = result.rows[0];
+        return row === undefined ? null : coverageTransferFromRow(row);
+      });
+    },
+    async listCoverageTransfersBySourceGrant(grantId) {
+      return session.withCompany(async (client) => {
+        const result = await client.query<CoverageTransferRow>(
+          `select ${TRANSFER_COLUMNS} from warranty.claim_coverage_transfers
+            where company_id = $1 and source_grant_id = $2
+            order by occurred_at asc, recorded_at asc, id collate "C" asc`,
+          [companyId, grantId.value],
+        );
+        return result.rows.map(coverageTransferFromRow);
+      });
+    },
+    async listCoverageTransfersByClaim(claimId) {
+      return session.withCompany(async (client) => {
+        const result = await client.query<CoverageTransferRow>(
+          `select ${TRANSFER_COLUMNS} from warranty.claim_coverage_transfers
+            where company_id = $1 and claim_id = $2
+            order by occurred_at asc, recorded_at asc, id collate "C" asc`,
+          [companyId, claimId.value],
+        );
+        return result.rows.map(coverageTransferFromRow);
+      });
+    },
   };
 }
 
@@ -805,6 +863,64 @@ function translateExecutionInsert(error: unknown, execution: WarrantyExecution):
   if (code === "23503" && constraint === "claim_executions_line_fk") {
     return ResolutionError.invalidLine(
       `execution line ${execution.lineId} was not found in the claim resolution revision`,
+    );
+  }
+  return error;
+}
+
+function coverageTransferInsertValues(companyId: string, transfer: CoverageTransfer): unknown[] {
+  return [
+    companyId,
+    transfer.id,
+    transfer.sourceGrantId.value,
+    transfer.successorGrantId.value,
+    transfer.claimId.value,
+    transfer.resolutionRevision,
+    transfer.lineId,
+    transfer.executionId,
+    transfer.quantity.toDecimal(),
+    transfer.occurredAt.toISOString(),
+    transfer.recordedAt.toISOString(),
+    transfer.continuityPolicy,
+    transfer.successorStartsAt.toISOString(),
+    transfer.successorEndsAt.toISOString(),
+    transfer.actorId,
+    transfer.reason ?? null,
+    transfer.reference.source,
+    transfer.reference.resourceType,
+    transfer.reference.resourceId,
+  ];
+}
+
+function translateCoverageTransferInsert(error: unknown, transfer: CoverageTransfer): unknown {
+  const { code, constraint } = sqlError(error);
+  if (code === "23505" && constraint === "claim_coverage_transfers_pkey") {
+    return CoverageTransferError.duplicateTransfer(transfer.id);
+  }
+  if (code === "23505" && constraint === "claim_coverage_transfers_successor_key") {
+    return CoverageTransferError.successorConflict(transfer.successorGrantId.value);
+  }
+  if (code === "23505" && constraint === "claim_coverage_transfers_execution_key") {
+    return CoverageTransferError.executionConflict(transfer.executionId);
+  }
+  if (code === "23505" && constraint === "claim_coverage_transfers_reference_key") {
+    return CoverageTransferError.referenceConflict(transfer.reference.toJSON());
+  }
+  if (code === "23503" && constraint === "claim_coverage_transfers_grant_fk") {
+    return ClaimApplicationError.grantNotFound(transfer.sourceGrantId.value);
+  }
+  if (code === "23503" && constraint === "claim_coverage_transfers_successor_grant_fk") {
+    return ClaimApplicationError.grantNotFound(transfer.successorGrantId.value);
+  }
+  if (code === "23503" && constraint === "claim_coverage_transfers_claim_fk") {
+    return ClaimApplicationError.claimNotFound(transfer.claimId.value);
+  }
+  if (code === "23503" && constraint === "claim_coverage_transfers_execution_fk") {
+    return ClaimApplicationError.coverageTransferExecutionNotFound(transfer.executionId);
+  }
+  if (code === "23503" && constraint === "claim_coverage_transfers_line_fk") {
+    return ResolutionError.invalidLine(
+      `transfer line ${transfer.lineId} was not found in the claim resolution revision`,
     );
   }
   return error;

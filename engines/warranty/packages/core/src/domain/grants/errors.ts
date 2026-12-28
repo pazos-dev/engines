@@ -48,6 +48,22 @@ export class GrantError extends DomainError {
     return new GrantError(message, "InvalidGrantActorIdError");
   }
 
+  static invalidReplacementProvenance(
+    message = "replacement grant provenance is invalid",
+  ): GrantError {
+    return new GrantError(message, "InvalidGrantReplacementProvenanceError");
+  }
+
+  static replacementCycle(
+    message = "replacement grant provenance cannot form a cycle",
+  ): GrantError {
+    return new GrantError(message, "GrantReplacementCycleError");
+  }
+
+  static invalidReplacementDates(message = "replacement grant dates are invalid"): GrantError {
+    return new GrantError(message, "InvalidGrantReplacementDatesError");
+  }
+
   static invalidReason(message = "grant reason must be a non-empty string"): GrantError {
     return new GrantError(message, "InvalidGrantReasonError");
   }
@@ -80,7 +96,7 @@ export class GrantError extends DomainError {
   }
 
   static invalidStatus(
-    message = "grant status must be pending, active, expired or cancelled",
+    message = "grant status must be pending, active, expired, cancelled, terminated or replaced",
   ): GrantError {
     return new GrantError(message, "InvalidGrantStatusError");
   }

@@ -7,10 +7,12 @@ import type {
   ClaimHistoryDto,
   ClaimHistoryEntryDto,
   ClaimResolutionDto,
+  CoverageTransferDto,
   ListClaimsFilter,
 } from "./dto.js";
 import {
   claimToDto,
+  coverageTransferToDto,
   evidenceToDto,
   executionToDto,
   resolutionToDto,
@@ -70,6 +72,49 @@ export class ClaimQueries {
       const executions = await this.#store.claims.listExecutionsByClaim(claimId);
       return executions.map(executionToDto);
     });
+  }
+
+  async getCoverageTransfer(transferIdInput: string): Promise<CoverageTransferDto | null> {
+    if (typeof transferIdInput !== "string" || transferIdInput.trim().length === 0) {
+      throw ClaimApplicationError.invalidQuery("transferId must be a non-empty string");
+    }
+    const transferId = transferIdInput;
+    return this.#store.run(this.#store.scope, async () => {
+      const transfer = await this.#store.claims.findCoverageTransferById(transferId);
+      return transfer === null ? null : coverageTransferToDto(transfer);
+    });
+  }
+
+  async listCoverageTransfersByGrant(
+    grantIdInput: string,
+  ): Promise<readonly CoverageTransferDto[]> {
+    const grantId = GrantId.from(grantIdInput);
+    return this.#store.run(this.#store.scope, async () => {
+      const transfers = await this.#store.claims.listCoverageTransfersBySourceGrant(grantId);
+      return transfers.map(coverageTransferToDto);
+    });
+  }
+
+  async listTransfersByGrant(grantIdInput: string): Promise<readonly CoverageTransferDto[]> {
+    return this.listCoverageTransfersByGrant(grantIdInput);
+  }
+
+  async getCoverageTransfers(grantIdInput: string): Promise<readonly CoverageTransferDto[]> {
+    return this.listCoverageTransfersByGrant(grantIdInput);
+  }
+
+  async listCoverageTransfersByClaim(
+    claimIdInput: string,
+  ): Promise<readonly CoverageTransferDto[]> {
+    const claimId = ClaimId.from(claimIdInput);
+    return this.#store.run(this.#store.scope, async () => {
+      const transfers = await this.#store.claims.listCoverageTransfersByClaim(claimId);
+      return transfers.map(coverageTransferToDto);
+    });
+  }
+
+  async listTransfersByClaim(claimIdInput: string): Promise<readonly CoverageTransferDto[]> {
+    return this.listCoverageTransfersByClaim(claimIdInput);
   }
 
   async getClaimHistory(claimIdInput: string): Promise<ClaimHistoryDto | null> {

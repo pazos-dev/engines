@@ -5,7 +5,7 @@ export interface ExecutionReferenceContract {
   readonly resourceType: string;
 }
 
-export type ExecutableExecutionKind = "repair" | "refund" | "other";
+export type ExecutableExecutionKind = "repair" | "replacement" | "refund" | "other";
 
 /**
  * Contratos de referencia opaca por tipo de linea ejecutable. Warranty no importa WorkOrder ni
@@ -15,6 +15,7 @@ export const EXECUTION_REFERENCE_CONTRACTS: Readonly<
   Record<ExecutableExecutionKind, ExecutionReferenceContract>
 > = Object.freeze({
   repair: Object.freeze({ source: "workorder", resourceType: "work-order" }),
+  replacement: Object.freeze({ source: "host", resourceType: "replacement-delivery" }),
   refund: Object.freeze({ source: "billing", resourceType: "refund-confirmation" }),
   other: Object.freeze({ source: "host", resourceType: "evidence" }),
 });
@@ -22,7 +23,7 @@ export const EXECUTION_REFERENCE_CONTRACTS: Readonly<
 export function isExecutableExecutionKind(
   kind: ResolutionLineKind,
 ): kind is ExecutableExecutionKind {
-  return kind === "repair" || kind === "refund" || kind === "other";
+  return kind === "repair" || kind === "replacement" || kind === "refund" || kind === "other";
 }
 
 export function executionReferenceContractFor(

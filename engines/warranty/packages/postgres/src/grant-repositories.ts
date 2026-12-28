@@ -17,7 +17,7 @@ const GRANT_COLUMNS =
   "id, direction, subject_kind, sellable_id, unit_id, quantity, physical_references, " +
   "counterparty_id, snapshot, origin, starts_on, recorded_at, occurred_at, starts_at, ends_at, " +
   "producer, fact_kind, fact_id, source_document_id, source_line_id, source_unit_id, actor_id, " +
-  "reason, historical_state, historical_fact_verified";
+  "reason, historical_state, historical_fact_verified, replacement_provenance";
 
 const EVIDENCE_COLUMNS = "grant_id, document_id, kind, description, added_at, actor_id";
 
@@ -42,9 +42,9 @@ function createGrantRepository(session: PgSession, companyId: string): WarrantyG
               physical_references, counterparty_id, snapshot, origin, starts_on, recorded_at,
               occurred_at, starts_at, ends_at, producer, fact_kind, fact_id, source_document_id,
               source_line_id, source_unit_id, actor_id, reason, historical_state,
-              historical_fact_verified, registration_fingerprint)
+              historical_fact_verified, registration_fingerprint, replacement_provenance)
            values ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10::jsonb, $11, $12, $13, $14,
-                   $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)
+                   $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28::jsonb)
            on conflict do nothing`,
           grantInsertValues(companyId, grant, registrationFingerprint),
         );
@@ -220,6 +220,9 @@ function grantInsertValues(
     grant.historicalState ?? null,
     grant.historicalFactVerified,
     registrationFingerprint,
+    grant.replacementProvenance === undefined
+      ? null
+      : JSON.stringify(grant.replacementProvenance.toJSON()),
   ];
 }
 

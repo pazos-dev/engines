@@ -1,7 +1,13 @@
-import { ClaimError, ExecutionError, ResolutionError } from "../../domain/index.js";
+import {
+  ClaimError,
+  CoverageTransferError,
+  ExecutionError,
+  ResolutionError,
+} from "../../domain/index.js";
 import type {
   ClaimResolution,
   CoverageReservation,
+  CoverageTransfer,
   WarrantyClaim,
   WarrantyExecution,
 } from "../../domain/index.js";
@@ -245,6 +251,50 @@ export function createMemoryClaimRepository(current: () => MemoryState): ClaimRe
         .filter((execution) => execution.grantId.equals(grantId))
         .toSorted(compareExecutions);
     },
+    async insertCoverageTransfer(transfer) {
+      const state = current();
+      const existingById = state.claimCoverageTransfers.get(transfer.id);
+      if (existingById !== undefined) {
+        throw CoverageTransferError.duplicateTransfer(transfer.id);
+      }
+      for (const existing of state.claimCoverageTransfers.values()) {
+        if (existing.successorGrantId.equals(transfer.successorGrantId)) {
+          throw CoverageTransferError.successorConflict(transfer.successorGrantId.value);
+        }
+        if (existing.executionId === transfer.executionId) {
+          throw CoverageTransferError.executionConflict(transfer.executionId);
+        }
+        if (existing.reference.equals(transfer.reference)) {
+          throw CoverageTransferError.referenceConflict(transfer.reference.toJSON());
+        }
+      }
+      if (!state.grants.has(transfer.sourceGrantId.value)) {
+        throw ClaimApplicationError.grantNotFound(transfer.sourceGrantId.value);
+      }
+      if (!state.grants.has(transfer.successorGrantId.value)) {
+        throw ClaimApplicationError.grantNotFound(transfer.successorGrantId.value);
+      }
+      if (!state.claims.has(transfer.claimId.value)) {
+        throw ClaimApplicationError.claimNotFound(transfer.claimId.value);
+      }
+      if (!state.claimExecutions.has(transfer.executionId)) {
+        throw ClaimApplicationError.coverageTransferExecutionNotFound(transfer.executionId);
+      }
+      state.claimCoverageTransfers.set(transfer.id, transfer);
+    },
+    async findCoverageTransferById(id) {
+      return current().claimCoverageTransfers.get(id) ?? null;
+    },
+    async listCoverageTransfersBySourceGrant(grantId) {
+      return [...current().claimCoverageTransfers.values()]
+        .filter((transfer) => transfer.sourceGrantId.equals(grantId))
+        .toSorted(compareTransfers);
+    },
+    async listCoverageTransfersByClaim(claimId) {
+      return [...current().claimCoverageTransfers.values()]
+        .filter((transfer) => transfer.claimId.equals(claimId))
+        .toSorted(compareTransfers);
+    },
   };
 }
 
@@ -267,6 +317,16 @@ function currentResolutionFor(state: MemoryState, claimId: string): ClaimResolut
 function compareExecutions(left: WarrantyExecution, right: WarrantyExecution): number {
   const difference = left.recordedAt.getTime() - right.recordedAt.getTime();
   if (difference !== 0) return difference;
+  if (left.id < right.id) return -1;
+  if (left.id > right.id) return 1;
+  return 0;
+}
+
+function compareTransfers(left: CoverageTransfer, right: CoverageTransfer): number {
+  const difference = left.occurredAt.getTime() - right.occurredAt.getTime();
+  if (difference !== 0) return difference;
+  const recorded = left.recordedAt.getTime() - right.recordedAt.getTime();
+  if (recorded !== 0) return recorded;
   if (left.id < right.id) return -1;
   if (left.id > right.id) return 1;
   return 0;

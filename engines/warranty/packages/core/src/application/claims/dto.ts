@@ -1,9 +1,11 @@
 import type {
   ClaimStatus,
   EvidenceKind,
+  ReplacementPolicy,
   ResolutionEffect,
   ResolutionLineKind,
 } from "../../domain/index.js";
+import type { CoverageBalanceDto, GrantDto } from "../grants/index.js";
 
 export interface ClaimEvidenceInput {
   readonly documentId: string;
@@ -209,6 +211,78 @@ export interface ClaimExecutionDto {
   readonly recordedAt: string;
   readonly actorId?: string;
   readonly process?: string;
+}
+
+export interface SuccessorSubjectInput {
+  readonly kind: "quantity" | "unit";
+  readonly sellableId: string;
+  readonly quantity?: string | null;
+  readonly unitId?: string | null;
+  readonly physicalReferences?:
+    | readonly {
+        readonly type: string;
+        readonly value: string;
+      }[]
+    | null;
+}
+
+export interface ReplacementContinuityInput {
+  readonly startsAt?: string | null;
+  readonly endsAt?: string | null;
+  readonly actorId?: string | null;
+  readonly reason?: string | null;
+  readonly term?: { readonly length: number; readonly unit: string } | null;
+}
+
+export interface ConfirmReplacementInput {
+  readonly claimId: string;
+  readonly expectedVersion: number;
+  readonly lineId: string;
+  readonly quantity: string;
+  readonly occurredAt?: string | null;
+  readonly executionDate?: string | null;
+  readonly recordedAt?: string | null;
+  readonly at?: string | null;
+  readonly reference: ExecutionReferenceInput;
+  readonly successorSubject: SuccessorSubjectInput;
+  readonly successorGrantId?: string | null;
+  readonly executionId?: string | null;
+  readonly transferId?: string | null;
+  readonly continuity?: ReplacementContinuityInput | null;
+  readonly startsAt?: string | null;
+  readonly endsAt?: string | null;
+  readonly term?: { readonly length: number; readonly unit: string } | null;
+  readonly actorId: string;
+  readonly process?: string | null;
+  readonly reason?: string | null;
+  readonly idempotencyKey: string;
+}
+
+export interface CoverageTransferDto {
+  readonly id: string;
+  readonly sourceGrantId: string;
+  readonly successorGrantId: string;
+  readonly claimId: string;
+  readonly resolutionRevision: number;
+  readonly lineId: string;
+  readonly executionId: string;
+  readonly quantity: string;
+  readonly occurredAt: string;
+  readonly recordedAt: string;
+  readonly continuityPolicy: ReplacementPolicy;
+  readonly successorStartsAt: string;
+  readonly successorEndsAt: string;
+  readonly actorId: string;
+  readonly reason?: string;
+  readonly reference: ExecutionReferenceDto;
+}
+
+export interface ReplacementResultDto {
+  readonly claim: ClaimDto;
+  readonly execution: ClaimExecutionDto;
+  readonly successorGrant: GrantDto;
+  readonly transfer: CoverageTransferDto;
+  readonly sourceBalance: CoverageBalanceDto;
 }
 
 export interface AddClaimEvidenceInput {

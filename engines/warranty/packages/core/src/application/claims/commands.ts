@@ -7,30 +7,42 @@ import {
   ClaimRules,
   CounterpartyId,
   CoverageReservation,
+  CoverageTransfer,
+  CoverageTransferRules,
   EvidenceReference,
   EvidenceRules,
   ExecutionError,
   ExecutionReference,
   ExecutionRules,
   GrantId,
+  PhysicalReference,
+  Quantity,
+  ReplacementProvenance,
   ResolutionError,
   ResolutionLine,
   ResolutionRules,
+  SellableId,
+  UnitId,
   WarrantyClaim,
   WarrantyExecution,
-} from "../../domain/index.js";
-import type {
-  DerivedGrantState,
-  EvidenceKind,
-  GrantLifecycle,
   WarrantyGrant,
+  WarrantySubject,
 } from "../../domain/index.js";
+import type { DerivedGrantState, EvidenceKind, GrantLifecycle } from "../../domain/index.js";
 import { grantCoverageToDto, resolveCoverageState } from "../grants/index.js";
+import { grantFingerprint } from "../grants/fingerprint.js";
+import {
+  buildCoverageTransferredEvent,
+  buildGrantRegisteredEvent,
+} from "../grants/grant-events.js";
+import { grantToDto } from "../grants/mappers.js";
 import type { GrantInvoiceSliceFact, WarrantyGrantStore } from "../grants/index.js";
 import {
   executionKnownAt,
   outstandingReservationQuantityAt,
+  sumOutstandingReservationsAt,
   sumTerminatedForGrantAt,
+  sumTransferredForGrantAt,
 } from "../grants/coverage-balance.js";
 import { IdempotencyError } from "../shared/index.js";
 import type { Clock, IdGenerator } from "../shared/index.js";
@@ -44,12 +56,15 @@ import type {
   ClaimResolutionDto,
   ClaimTransitionCommandInput,
   ConfirmExecutionInput,
+  ConfirmReplacementInput,
   OpenClaimInput,
   RemoveClaimEvidenceInput,
+  ReplacementContinuityInput,
+  ReplacementResultDto,
   ReviseResolutionInput,
   StartExecutionInput,
 } from "./dto.js";
-import { claimToDto, resolutionToDto } from "./mappers.js";
+import { claimToDto, coverageTransferToDto, executionToDto, resolutionToDto } from "./mappers.js";
 import {
   sumOtherCommittedOutstandingReservationsAt,
   subtractFloorZero,
@@ -71,6 +86,7 @@ const REMOVE_EVIDENCE = "remove-claim-evidence";
 const REVISE_RESOLUTION = "revise-claim-resolution";
 const START_EXECUTION = "start-claim-execution";
 const CONFIRM_EXECUTION = "confirm-claim-execution";
+const CONFIRM_REPLACEMENT = "confirm-claim-replacement";
 
 type TransitionTarget = "inReview" | "approved" | "rejected" | "inExecution" | "cancelled";
 
@@ -161,7 +177,7 @@ export class ClaimCommands {
           throw ClaimApplicationError.grantCancelled(grantId.value);
         }
         ClaimRules.requireQuantity(quantity, grant.subject.kind === "unit");
-        const atOpened = resolveCoverageState(grant, lifecycle, openedAt, slices);
+        const atOpened = resolveCoverageState(grant, lifecycle, openedAt, slices, executions);
         if (atOpened.status === "cancelled") {
           throw ClaimApplicationError.grantCancelled(grantId.value);
         }
@@ -180,7 +196,10 @@ export class ClaimCommands {
                 grantCoverageToDto(grant, lifecycle, openedAt, slices, [], []).balance.available,
               );
         const available = subtractFloorZero(
-          subtractFloorZero(anchored, sumTerminatedForGrantAt(grant.id, executions, openedAt)),
+          subtractFloorZero(
+            subtractFloorZero(anchored, sumTerminatedForGrantAt(grant.id, executions, openedAt)),
+            sumTransferredForGrantAt(grant.id, executions, openedAt),
+          ),
           sumOtherCommittedOutstandingReservationsAt(reservations, openedAt, undefined, executions),
         );
         if (requested.compare(available) > 0) {
@@ -422,6 +441,430 @@ export class ClaimCommands {
       },
       storedClaimResult,
     );
+  }
+
+  async confirmReplacement(input: ConfirmReplacementInput): Promise<ReplacementResultDto> {
+    requireCommandObject(input, "confirmReplacement");
+    const claimId = ClaimId.from(input.claimId);
+    const expectedVersion = requireExpectedVersion(input.expectedVersion);
+    const lineId = ExecutionRules.requireLineId(input.lineId);
+    const quantity = ExecutionRules.requireQuantity(input.quantity);
+    const occurredAt = parseExecutionOccurredAt(input.occurredAt, input.executionDate);
+    const explicitRecordedAt = parseExecutionRecordedAt(input.recordedAt, input.at);
+    const reference = ExecutionReference.create(input.reference);
+    ExecutionRules.assertReferenceContract("replacement", reference);
+    const actorId = ClaimRules.requireActorId(input.actorId);
+    const process =
+      input.process === undefined || input.process === null
+        ? undefined
+        : ExecutionRules.optionalText(input.process, () => ExecutionError.invalidProcess());
+    const reason = ClaimRules.optionalText(input.reason, () => ClaimError.invalidReason());
+    const successorSubject = parseSuccessorSubject(input.successorSubject, quantity, claimId.value);
+    const explicitSuccessorGrantId =
+      input.successorGrantId === undefined || input.successorGrantId === null
+        ? undefined
+        : GrantId.from(input.successorGrantId);
+    const explicitExecutionId =
+      input.executionId === undefined || input.executionId === null
+        ? undefined
+        : ExecutionRules.requireId(input.executionId);
+    const explicitTransferId =
+      input.transferId === undefined || input.transferId === null
+        ? undefined
+        : CoverageTransferRules.requireId(input.transferId);
+    const continuity = parseReplacementContinuity(input.continuity, {
+      startsAt: input.startsAt,
+      endsAt: input.endsAt,
+      term: input.term,
+    });
+    const idempotencyKey = requireIdempotencyKey(input.idempotencyKey);
+    const fingerprint = claimFingerprint({
+      claimId: claimId.value,
+      expectedVersion,
+      lineId,
+      quantity: normalizeDecimal(quantity.toDecimal()),
+      occurredAt: occurredAt.toISOString(),
+      recordedAt: explicitRecordedAt?.toISOString() ?? null,
+      reference: reference.toJSON(),
+      successorSubject: successorSubjectFingerprint(successorSubject),
+      continuity: {
+        startsAt: continuity.startsAt?.toISOString() ?? null,
+        endsAt: continuity.endsAt?.toISOString() ?? null,
+        actorId: continuity.actorId ?? null,
+        reason: continuity.reason ?? null,
+        term: continuity.term ?? null,
+      },
+      actorId,
+      process: process ?? null,
+      reason: reason ?? null,
+      ...(explicitSuccessorGrantId !== undefined
+        ? { successorGrantId: explicitSuccessorGrantId.value }
+        : {}),
+      ...(explicitExecutionId !== undefined ? { executionId: explicitExecutionId } : {}),
+      ...(explicitTransferId !== undefined ? { transferId: explicitTransferId } : {}),
+    });
+
+    return this.#runIdempotent(
+      CONFIRM_REPLACEMENT,
+      idempotencyKey,
+      fingerprint,
+      async () => {
+        const current = await this.#loadForVersion(claimId, expectedVersion);
+        if (current.status !== "approved" && current.status !== "inExecution") {
+          throw ClaimApplicationError.executionNotAllowed(claimId.value, current.status);
+        }
+        const resolution = await this.#requireCurrentResolution(claimId);
+        if (resolution.allRejected) {
+          throw ClaimApplicationError.effectiveLineRequired(claimId.value);
+        }
+        const currentLine = resolution.lines.find((item) => item.lineId === lineId);
+        if (currentLine === undefined) {
+          throw ClaimApplicationError.executionLineNotFound(
+            claimId.value,
+            lineId,
+            resolution.revision,
+          );
+        }
+        if (currentLine.kind !== "replacement" || currentLine.effect !== "transfer") {
+          throw ClaimApplicationError.replacementLineRequired(
+            claimId.value,
+            lineId,
+            currentLine.kind,
+          );
+        }
+        const grant = await this.#store.grants.findById(current.grantId);
+        if (grant === null) {
+          throw ClaimApplicationError.grantNotFound(current.grantId.value);
+        }
+        const lifecycle = await this.#store.lifecycle.loadForUpdate(current.grantId);
+        if (lifecycle.cancellation !== null || grant.historicalState === "annulled") {
+          throw ClaimApplicationError.grantCancelled(current.grantId.value);
+        }
+        if (grant.subject.kind === "unit" && !quantity.isOne) {
+          throw ClaimApplicationError.executionUnitQuantity(claimId.value, lineId);
+        }
+        if (
+          successorSubject.kind !== grant.subject.kind ||
+          successorSubject.kind !== grant.snapshot.tracking
+        ) {
+          throw ClaimApplicationError.replacementSubjectMismatch(
+            claimId.value,
+            `kind ${successorSubject.kind} does not match grant tracking ${grant.snapshot.tracking}`,
+          );
+        }
+        const executionsByClaim = await this.#store.claims.listExecutionsByClaim(claimId);
+        const executedByLine = sumExecutedByLine(executionsByClaim);
+        const zero = Decimal.fromDecimal("0");
+        const alreadyExecuted = executedByLine.get(lineId) ?? zero;
+        const requestedTotal = alreadyExecuted.add(Decimal.fromDecimal(quantity.toDecimal()));
+        const approvedQuantity = Decimal.fromDecimal(currentLine.quantity.toDecimal());
+        if (requestedTotal.compare(approvedQuantity) > 0) {
+          throw ClaimApplicationError.executionOverQuantity(
+            claimId.value,
+            lineId,
+            quantity.toDecimal(),
+            currentLine.quantity.toDecimal(),
+          );
+        }
+        const recordedAt = explicitRecordedAt ?? ExecutionRules.parseRecordedAt(this.#clock.now());
+        const effectiveAt = new Date(Math.max(occurredAt.getTime(), recordedAt.getTime()));
+        const executionsByGrant = await this.#store.claims.listExecutionsByGrant(current.grantId);
+        const slices = await this.#store.lifecycle.listInvoiceSlices(current.grantId);
+        const sourceState = resolveCoverageState(
+          grant,
+          lifecycle,
+          effectiveAt,
+          slices,
+          executionsByGrant,
+        );
+        if (sourceState.status === "cancelled") {
+          throw ClaimApplicationError.grantCancelled(current.grantId.value);
+        }
+        if (sourceState.status === "terminated" || sourceState.status === "replaced") {
+          throw ClaimApplicationError.replacementGrantTerminal(
+            current.grantId.value,
+            sourceState.status,
+          );
+        }
+        const continuityPlan = planReplacementContinuity({
+          claimId: claimId.value,
+          grant,
+          policy: grant.snapshot.replacementPolicy,
+          occurredAt,
+          sourceEndsAt: sourceState.endsAt ?? grant.endsAt,
+          continuity,
+          actorId,
+          reason,
+        });
+        const activeReservations = await this.#store.claims.listActiveReservationsByClaim(claimId);
+        const reservation = activeReservations.find(
+          (item) => item.revision === resolution.revision && item.lineId === lineId,
+        );
+        if (reservation === undefined) {
+          throw ClaimApplicationError.executionReservationNotFound(
+            claimId.value,
+            resolution.revision,
+            lineId,
+          );
+        }
+        let horizonMs = effectiveAt.getTime();
+        for (const recorded of executionsByClaim) {
+          if (recorded.lineId !== lineId) continue;
+          horizonMs = Math.max(horizonMs, recorded.effectiveAt.getTime());
+        }
+        const outstandingBefore = outstandingReservationQuantityAt(
+          reservation,
+          executionsByClaim,
+          new Date(horizonMs),
+        );
+        const requestedQuantity = Decimal.fromDecimal(quantity.toDecimal());
+        if (requestedQuantity.compare(outstandingBefore) > 0) {
+          throw ClaimApplicationError.insufficientCoverage(
+            grant.id.value,
+            quantity.toDecimal(),
+            outstandingBefore.toDecimal(),
+          );
+        }
+        const sourceBase = anchoredEntitlement(
+          grant,
+          lifecycle,
+          slices,
+          current,
+          executionsByGrant,
+        );
+        const transferredBefore = sumTransferredForGrantAt(
+          grant.id,
+          executionsByGrant,
+          effectiveAt,
+        );
+        const terminatedAt = sumTerminatedForGrantAt(grant.id, executionsByGrant, effectiveAt);
+        const reservationsByGrant = await this.#store.claims.listReservationsByGrant(
+          current.grantId,
+        );
+        const reservationsExcludingLine = reservationsByGrant.filter(
+          (item) =>
+            !(
+              item.claimId.equals(current.id) &&
+              item.revision === resolution.revision &&
+              item.lineId === lineId
+            ),
+        );
+        const otherCommitted = sumOutstandingReservationsAt(
+          reservationsExcludingLine,
+          executionsByGrant,
+          effectiveAt,
+        );
+        const remainingForLine = subtractFloorZero(
+          subtractFloorZero(subtractFloorZero(sourceBase, transferredBefore), terminatedAt),
+          otherCommitted,
+        );
+        const totalReservations = sumOutstandingReservationsAt(
+          reservationsByGrant,
+          executionsByGrant,
+          effectiveAt,
+        );
+        const totalCommitted = transferredBefore.add(terminatedAt).add(totalReservations);
+        if (
+          requestedQuantity.compare(remainingForLine) > 0 ||
+          totalCommitted.compare(sourceBase) > 0
+        ) {
+          throw ClaimApplicationError.insufficientCoverage(
+            grant.id.value,
+            quantity.toDecimal(),
+            remainingForLine.toDecimal(),
+          );
+        }
+        const successorGrantId =
+          explicitSuccessorGrantId ?? GrantId.from(this.#idGenerator.newId());
+        await this.#assertReplacementSuccessorAllowed(grant, successorGrantId);
+        const executionId = explicitExecutionId ?? this.#idGenerator.newId();
+        const execution = WarrantyExecution.create({
+          id: executionId,
+          grantId: current.grantId,
+          claimId: current.id,
+          revision: resolution.revision,
+          lineId: currentLine.lineId,
+          kind: "replacement",
+          effect: "transfer",
+          quantity,
+          reference,
+          occurredAt,
+          recordedAt,
+          actorId,
+          ...(process !== undefined ? { process } : {}),
+        });
+        const transferId = explicitTransferId ?? this.#idGenerator.newId();
+        const transfer = CoverageTransfer.create({
+          id: transferId,
+          sourceGrantId: current.grantId,
+          successorGrantId,
+          claimId: current.id,
+          resolutionRevision: resolution.revision,
+          lineId,
+          executionId: execution.id,
+          quantity,
+          occurredAt,
+          recordedAt,
+          continuityPolicy: grant.snapshot.replacementPolicy,
+          successorStartsAt: continuityPlan.startsAt,
+          successorEndsAt: continuityPlan.endsAt,
+          actorId: continuityPlan.actorId,
+          ...(continuityPlan.reason !== undefined ? { reason: continuityPlan.reason } : {}),
+          reference,
+        });
+        const provenance = ReplacementProvenance.create({
+          previousGrantId: current.grantId,
+          claimId: current.id,
+          resolutionRevision: resolution.revision,
+          lineId,
+          executionId: execution.id,
+          transferId: transfer.id,
+          effectiveAt,
+          reference,
+        });
+        const successor = WarrantyGrant.create({
+          id: successorGrantId,
+          direction: grant.direction,
+          subject: successorSubject,
+          counterpartyId: grant.counterpartyId,
+          snapshot: grant.snapshot,
+          origin: "replacement",
+          recordedAt,
+          occurredAt,
+          startsAt: continuityPlan.startsAt,
+          endsAt: continuityPlan.endsAt,
+          actorId: continuityPlan.actorId,
+          ...(continuityPlan.reason !== undefined ? { reason: continuityPlan.reason } : {}),
+          replacementProvenance: provenance,
+        });
+        await this.#store.claims.insertExecution(execution);
+        let inserted;
+        try {
+          inserted = await this.#store.grants.insert(
+            successor,
+            grantFingerprint(successor, { includeId: true }),
+          );
+        } catch (error) {
+          if (error instanceof Error && error.name === "GrantIdAlreadyExistsError") {
+            throw ClaimApplicationError.replacementSuccessorExists(successorGrantId.value);
+          }
+          throw error;
+        }
+        if (inserted.status !== "created") {
+          throw ClaimApplicationError.replacementSuccessorExists(successorGrantId.value);
+        }
+        await this.#store.claims.insertCoverageTransfer(transfer);
+        if (requestedTotal.compare(approvedQuantity) >= 0) {
+          let maxEffectiveMs = execution.effectiveAt.getTime();
+          for (const recorded of executionsByClaim) {
+            if (recorded.lineId !== lineId) continue;
+            maxEffectiveMs = Math.max(maxEffectiveMs, recorded.effectiveAt.getTime());
+          }
+          const settlementAt = new Date(Math.max(maxEffectiveMs, reservation.createdAt.getTime()));
+          const finalized = await this.#store.claims.finalizeReservation(
+            claimId,
+            resolution.revision,
+            lineId,
+            "consumed",
+            {
+              actorId,
+              reason: `execution ${execution.id} completed line ${lineId}`,
+              at: settlementAt,
+            },
+          );
+          if (finalized === null) {
+            throw ClaimApplicationError.executionReservationNotFound(
+              claimId.value,
+              resolution.revision,
+              lineId,
+            );
+          }
+        }
+        const nextExecutedByLine = new Map(executedByLine);
+        nextExecutedByLine.set(lineId, requestedTotal);
+        const effectiveLines = resolution.lines.filter((item) => !item.isReject);
+        const allComplete =
+          effectiveLines.length > 0 &&
+          effectiveLines.every((item) => {
+            const executed = nextExecutedByLine.get(item.lineId) ?? zero;
+            return executed.compare(Decimal.fromDecimal(item.quantity.toDecimal())) >= 0;
+          });
+        const transitionOptions = {
+          at: recordedAt,
+          actorId,
+          ...(reason !== undefined ? { reason } : {}),
+        };
+        let updated: WarrantyClaim;
+        let mutation: ClaimMutation;
+        if (current.status === "approved") {
+          updated = allComplete
+            ? current.resolve({ ...transitionOptions, immediateExecutionConfirmed: true })
+            : current.startExecution(transitionOptions);
+          mutation = {
+            kind: "transition",
+            transition: requireTransition(updated),
+          };
+        } else if (allComplete) {
+          updated = current.resolve(transitionOptions);
+          mutation = {
+            kind: "transition",
+            transition: requireTransition(updated),
+          };
+        } else {
+          updated = current.recordExecution(transitionOptions);
+          mutation = { kind: "executionRecorded" };
+        }
+        await this.#store.claims.update(updated, expectedVersion, mutation);
+        await this.#store.outbox.enqueue(buildGrantRegisteredEvent(successor));
+        await this.#store.outbox.enqueue(buildCoverageTransferredEvent(transfer));
+        const reservationsAfter = await this.#store.claims.listReservationsByGrant(current.grantId);
+        const executionsAfter = [...executionsByGrant, execution];
+        const sourceCoverage = grantCoverageToDto(
+          grant,
+          lifecycle,
+          execution.effectiveAt,
+          slices,
+          reservationsAfter,
+          executionsAfter,
+        );
+        return {
+          resultRef: transfer.id,
+          result: {
+            claim: claimToDto(updated, resolution.revision),
+            execution: executionToDto(execution),
+            successorGrant: grantToDto(successor),
+            transfer: coverageTransferToDto(transfer),
+            sourceBalance: sourceCoverage.balance,
+          },
+        };
+      },
+      storedReplacementResult,
+    );
+  }
+
+  async #assertReplacementSuccessorAllowed(
+    sourceGrant: WarrantyGrant,
+    successorGrantId: GrantId,
+  ): Promise<void> {
+    const visited = new Set<string>();
+    let cursor: GrantId | undefined = sourceGrant.id;
+    let node: WarrantyGrant | null = sourceGrant;
+    while (cursor !== undefined) {
+      if (cursor.equals(successorGrantId)) {
+        throw ClaimApplicationError.replacementCycle(sourceGrant.id.value, successorGrantId.value);
+      }
+      if (visited.has(cursor.value)) break;
+      visited.add(cursor.value);
+      const previous = node?.replacementProvenance?.previousGrantId;
+      if (previous === undefined) break;
+      cursor = previous;
+      node = await this.#store.grants.findById(previous);
+      if (node === null) break;
+    }
+    const existing = await this.#store.grants.findById(successorGrantId);
+    if (existing !== null) {
+      throw ClaimApplicationError.replacementSuccessorExists(successorGrantId.value);
+    }
   }
 
   async reviseResolution(input: ReviseResolutionInput): Promise<ClaimResolutionDto> {
@@ -779,7 +1222,7 @@ export class ClaimCommands {
     }
     const slices = await this.#store.lifecycle.listInvoiceSlices(grant.id);
     const executions = await this.#store.claims.listExecutionsByGrant(grant.id);
-    const anchored = anchoredEntitlement(grant, lifecycle, slices, claim);
+    const anchored = anchoredEntitlement(grant, lifecycle, slices, claim, executions);
     const reservations = await this.#store.claims.listReservationsByGrant(grant.id);
     const otherReserved = sumOtherCommittedOutstandingReservationsAt(
       reservations,
@@ -788,7 +1231,10 @@ export class ClaimCommands {
       executions,
     );
     const available = subtractFloorZero(
-      subtractFloorZero(anchored, sumTerminatedForGrantAt(grant.id, executions, at)),
+      subtractFloorZero(
+        subtractFloorZero(anchored, sumTerminatedForGrantAt(grant.id, executions, at)),
+        sumTransferredForGrantAt(grant.id, executions, at),
+      ),
       otherReserved,
     );
     if (requested.compare(available) > 0) {
@@ -1194,11 +1640,12 @@ function anchoredEntitlement(
   lifecycle: GrantLifecycle,
   slices: readonly GrantInvoiceSliceFact[],
   claim: WarrantyClaim,
+  executions: readonly WarrantyExecution[] = [],
 ): Decimal {
   if (grant.historicalState === "annulled" || lifecycle.cancellation !== null) {
     throw ClaimApplicationError.grantCancelled(grant.id.value);
   }
-  const atOpened = resolveCoverageState(grant, lifecycle, claim.openedAt, slices);
+  const atOpened = resolveCoverageState(grant, lifecycle, claim.openedAt, slices, executions);
   if (atOpened.status === "cancelled") {
     throw ClaimApplicationError.grantCancelled(grant.id.value);
   }
@@ -1228,7 +1675,9 @@ function requireTransition(updated: WarrantyClaim) {
  * Cobertura historica bruta de un reclamo tardio autorizado: para `startsOn: invoice` suma solo los
  * slices efectivamente facturados dentro de la vigencia (`occurredAt <= endsAt` efectivo y
  * `recordedAt <= openedAt`), sin reutilizar solo el bloque activo al vencimiento; una unidad cuenta
- * 1 si existe algun slice. Las garantias no-invoice usan la cantidad otorgada. No descuenta
+ * 1 si existe algun slice. Las garantias no-invoice usan la cantidad otorgada. Una sucesora por
+ * reemplazo solo conserva la cantidad otorgada si su ventana de continuidad fue valida y no vacia;
+ * una ventana vacia o invalida (`endsAt <= startsAt`) no otorga cobertura historica. No descuenta
  * terminaciones: quien compara capacidad resta las terminaciones globales efectivas al compromiso.
  */
 function expiredAuthorizedGrossCoverage(
@@ -1237,6 +1686,14 @@ function expiredAuthorizedGrossCoverage(
   state: DerivedGrantState,
   openedAt: Date,
 ): Decimal {
+  if (grant.origin === "replacement") {
+    const startsAt = state.startsAt;
+    const endsAt = state.endsAt;
+    if (startsAt === undefined || endsAt === undefined || endsAt.getTime() <= startsAt.getTime()) {
+      return Decimal.fromDecimal("0");
+    }
+    return Decimal.fromDecimal(grant.subject.quantity.toDecimal());
+  }
   if (grant.startsOn !== "invoice") {
     return Decimal.fromDecimal(grant.subject.quantity.toDecimal());
   }
@@ -1280,6 +1737,261 @@ function parseCancellationGuard(value: unknown): ClaimCancellationGuardInput | u
     nothingIrreversible: record.nothingIrreversible,
     pendingReleased: record.pendingReleased,
   };
+}
+
+function parseSuccessorSubject(
+  value: unknown,
+  transferredQuantity: Quantity,
+  claimId: string,
+): WarrantySubject {
+  if (!isObject(value)) {
+    throw ClaimApplicationError.replacementSubjectMismatch(
+      claimId,
+      "successorSubject must be an object",
+    );
+  }
+  try {
+    const sellableId = SellableId.from(value.sellableId);
+    const physicalReferences = parseSuccessorPhysicalReferences(value.physicalReferences, claimId);
+    if (value.kind === "quantity") {
+      if (typeof value.quantity !== "string") {
+        throw ClaimApplicationError.replacementSubjectMismatch(
+          claimId,
+          "quantity subject requires a decimal quantity",
+        );
+      }
+      const quantity = Quantity.fromDecimal(value.quantity);
+      if (!quantity.equals(transferredQuantity)) {
+        throw ClaimApplicationError.replacementSubjectMismatch(
+          claimId,
+          "quantity subject quantity must equal the transferred quantity",
+        );
+      }
+      return WarrantySubject.quantity({ sellableId, quantity, physicalReferences });
+    }
+    if (value.kind === "unit") {
+      if (value.quantity !== undefined && value.quantity !== null) {
+        if (typeof value.quantity !== "string") {
+          throw ClaimApplicationError.replacementSubjectMismatch(
+            claimId,
+            "unit subject has an implicit quantity of one",
+          );
+        }
+        const supplied = Quantity.fromDecimal(value.quantity);
+        if (!supplied.isOne) {
+          throw ClaimApplicationError.replacementSubjectMismatch(
+            claimId,
+            "unit subject has an implicit quantity of one",
+          );
+        }
+      }
+      return WarrantySubject.unit({
+        sellableId,
+        unitId: UnitId.from(value.unitId),
+        physicalReferences,
+      });
+    }
+    throw ClaimApplicationError.replacementSubjectMismatch(
+      claimId,
+      "kind must be quantity or unit",
+    );
+  } catch (error) {
+    if (error instanceof ClaimApplicationError) throw error;
+    throw ClaimApplicationError.replacementSubjectMismatch(
+      claimId,
+      error instanceof Error ? error.message : "invalid successor subject",
+    );
+  }
+}
+
+function parseSuccessorPhysicalReferences(
+  value: unknown,
+  claimId: string,
+): readonly PhysicalReference[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) {
+    throw ClaimApplicationError.replacementSubjectMismatch(
+      claimId,
+      "physicalReferences must be a list",
+    );
+  }
+  return value.map((item) => PhysicalReference.from(item));
+}
+
+function successorSubjectFingerprint(subject: WarrantySubject): Record<string, unknown> {
+  return {
+    kind: subject.kind,
+    sellableId: subject.sellableId.value,
+    quantity: normalizeDecimal(subject.quantity.toDecimal()),
+    ...(subject.unitId !== undefined ? { unitId: subject.unitId.value } : {}),
+    physicalReferences: subject.physicalReferences.map((reference) => reference.toJSON()),
+  };
+}
+
+interface ParsedReplacementContinuity {
+  readonly startsAt?: Date;
+  readonly endsAt?: Date;
+  readonly actorId?: string;
+  readonly reason?: string;
+  readonly term?: { readonly length?: unknown; readonly unit?: unknown };
+}
+
+function parseReplacementContinuity(
+  value: unknown,
+  fallback: Record<string, unknown> = {},
+): ParsedReplacementContinuity {
+  if (value !== undefined && value !== null && !isObject(value)) {
+    throw ClaimApplicationError.invalidCommand("continuity must be an object");
+  }
+  const source = isObject(value) ? value : {};
+  const raw = {
+    ...fallback,
+    ...source,
+  } as Partial<ReplacementContinuityInput> & Record<string, unknown>;
+  const startsAt =
+    raw.startsAt === undefined || raw.startsAt === null
+      ? undefined
+      : CoverageTransferRules.parseSuccessorStartsAt(raw.startsAt);
+  const endsAt =
+    raw.endsAt === undefined || raw.endsAt === null
+      ? undefined
+      : CoverageTransferRules.parseSuccessorEndsAt(raw.endsAt);
+  const actorId = parseOptionalContinuityText(raw.actorId, "continuity actorId");
+  const reason = parseOptionalContinuityText(raw.reason, "continuity reason");
+  let term: ParsedReplacementContinuity["term"];
+  if (raw.term !== undefined && raw.term !== null) {
+    if (!isObject(raw.term)) {
+      throw ClaimApplicationError.invalidCommand("continuity term must be an object");
+    }
+    term = {
+      length: raw.term.length,
+      unit: raw.term.unit,
+    };
+  }
+  return {
+    ...(startsAt !== undefined ? { startsAt } : {}),
+    ...(endsAt !== undefined ? { endsAt } : {}),
+    ...(actorId !== undefined ? { actorId } : {}),
+    ...(reason !== undefined ? { reason } : {}),
+    ...(term !== undefined ? { term } : {}),
+  };
+}
+
+function parseOptionalContinuityText(value: unknown, field: string): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "string" || value.trim().length === 0) {
+    throw ClaimApplicationError.invalidCommand(`${field} must be a non-empty string`);
+  }
+  return value;
+}
+
+interface ReplacementContinuityPlan {
+  readonly startsAt: Date;
+  readonly endsAt: Date;
+  readonly actorId: string;
+  readonly reason?: string;
+}
+
+function planReplacementContinuity(args: {
+  readonly claimId: string;
+  readonly grant: WarrantyGrant;
+  readonly policy: WarrantyGrant["snapshot"]["replacementPolicy"];
+  readonly occurredAt: Date;
+  readonly sourceEndsAt: Date | undefined;
+  readonly continuity: ParsedReplacementContinuity;
+  readonly actorId: string;
+  readonly reason: string | undefined;
+}): ReplacementContinuityPlan {
+  const { grant, policy, occurredAt, continuity } = args;
+  if (policy !== "manual") {
+    const overrides = suppliedContinuityOverrides(continuity);
+    if (overrides.length > 0) {
+      throw ClaimApplicationError.replacementContinuityOverrideNotAllowed(
+        args.claimId,
+        policy,
+        overrides,
+      );
+    }
+  }
+  if (policy === "remaining") {
+    if (args.sourceEndsAt === undefined) {
+      throw ClaimApplicationError.replacementContinuityRequired(
+        args.claimId,
+        "original effective endsAt",
+      );
+    }
+    return {
+      startsAt: occurredAt,
+      endsAt: args.sourceEndsAt,
+      actorId: args.actorId,
+      ...(args.reason !== undefined ? { reason: args.reason } : {}),
+    };
+  }
+  if (policy === "restart") {
+    // El reinicio contractual corre desde la entrega real; la disponibilidad efectiva espera al
+    // instante de transferencia (max occurredAt/recordedAt) en la capa de cobertura.
+    return {
+      startsAt: occurredAt,
+      endsAt: grant.snapshot.term.endsAt(occurredAt),
+      actorId: args.actorId,
+      ...(args.reason !== undefined ? { reason: args.reason } : {}),
+    };
+  }
+  if (continuity.startsAt === undefined) {
+    throw ClaimApplicationError.replacementContinuityRequired(args.claimId, "startsAt");
+  }
+  if (continuity.term !== undefined) {
+    if (
+      continuity.term.length !== grant.snapshot.term.length ||
+      continuity.term.unit !== grant.snapshot.term.unit
+    ) {
+      throw ClaimApplicationError.replacementContinuityRequired(
+        args.claimId,
+        "term matching the frozen snapshot term",
+      );
+    }
+  }
+  const endsAt =
+    continuity.endsAt ??
+    (continuity.term !== undefined ? grant.snapshot.term.endsAt(continuity.startsAt) : undefined);
+  if (endsAt === undefined) {
+    throw ClaimApplicationError.replacementContinuityRequired(args.claimId, "endsAt");
+  }
+  const actorId = continuity.actorId ?? args.actorId;
+  const reason = continuity.reason ?? args.reason;
+  if (reason === undefined) {
+    throw ClaimApplicationError.replacementContinuityRequired(args.claimId, "reason");
+  }
+  return {
+    startsAt: continuity.startsAt,
+    endsAt,
+    actorId,
+    reason,
+  };
+}
+
+function suppliedContinuityOverrides(continuity: ParsedReplacementContinuity): readonly string[] {
+  const fields: string[] = [];
+  if (continuity.startsAt !== undefined) fields.push("startsAt");
+  if (continuity.endsAt !== undefined) fields.push("endsAt");
+  if (continuity.term !== undefined) fields.push("term");
+  if (continuity.actorId !== undefined) fields.push("actorId");
+  if (continuity.reason !== undefined) fields.push("reason");
+  return fields;
+}
+
+function storedReplacementResult(result: unknown, operation: string): ReplacementResultDto {
+  if (
+    !isObject(result) ||
+    !isObject(result.claim) ||
+    !isObject(result.execution) ||
+    !isObject(result.successorGrant) ||
+    !isObject(result.transfer) ||
+    !isObject(result.sourceBalance)
+  ) {
+    throw IdempotencyError.recordIncomplete(operation);
+  }
+  return JSON.parse(JSON.stringify(result)) as ReplacementResultDto;
 }
 
 function storedClaimResult(result: unknown, operation: string): ClaimDto {

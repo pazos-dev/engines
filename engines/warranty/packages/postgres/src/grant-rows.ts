@@ -5,6 +5,7 @@ import {
   GrantSourceFact,
   PhysicalReference,
   Quantity,
+  ReplacementProvenance,
   SellableId,
   UnitId,
   WarrantyGrant,
@@ -39,6 +40,7 @@ export interface GrantRow {
   readonly reason: string | null;
   readonly historical_state: string | null;
   readonly historical_fact_verified: boolean;
+  readonly replacement_provenance: unknown;
 }
 
 export interface GrantEvidenceRow {
@@ -84,6 +86,9 @@ export function grantFromRow(
       ...(row.historical_state !== null ? { historicalState: row.historical_state } : {}),
       historicalFactVerified: row.historical_fact_verified,
       evidence: evidenceRows.map(grantEvidenceFromRow),
+      ...(row.replacement_provenance !== null && row.replacement_provenance !== undefined
+        ? { replacementProvenance: ReplacementProvenance.fromJSON(row.replacement_provenance) }
+        : {}),
     });
   } catch (error) {
     throw invalidRow("grant", row.id, error);

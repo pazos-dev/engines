@@ -136,6 +136,7 @@ export class GrantQueries {
         if (
           state.status === "cancelled" ||
           state.status === "terminated" ||
+          state.status === "replaced" ||
           state.endsAt === undefined
         ) {
           continue;
