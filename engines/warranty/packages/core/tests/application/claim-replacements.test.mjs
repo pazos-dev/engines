@@ -373,12 +373,17 @@ test("confirmReplacement fully transfers coverage, creates successor and emits b
   );
   assert.equal(registered.length, 1);
   assert.equal(registered[0].id, "grant-registered:successor-1");
-  assert.equal(
-    outbox.some(
-      (message) => message.topic.includes("claim") || message.topic.includes("execution"),
-    ),
-    false,
+  const executionEvent = outbox.find(
+    (message) => message.id === "claim-execution-confirmed:exec-replacement-1",
   );
+  assert.ok(executionEvent);
+  assert.equal(executionEvent.topic, "warranty.execution-confirmed");
+  assert.equal(executionEvent.payload.successorGrantId, "successor-1");
+  assert.equal(executionEvent.payload.transferId, "transfer-1");
+  const resolvedEvent = outbox.find((message) => message.id === `claim-resolved:${claim.id}:5`);
+  assert.ok(resolvedEvent);
+  assert.equal(resolvedEvent.topic, "warranty.claim-resolved");
+  assert.equal(resolvedEvent.payload.cause, "replacement");
 
   const replay = await ctx.claims.confirmReplacement(input);
   assert.deepEqual(replay, result);
