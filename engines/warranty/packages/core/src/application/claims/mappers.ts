@@ -1,3 +1,4 @@
+import { compareUtf8 } from "../shared/pagination/cursor.js";
 import type {
   ClaimExternalAuthorization,
   ClaimResolution,
@@ -146,7 +147,5 @@ export function authorizationToDto(
 }
 
 function compareText(left: string, right: string): number {
-  if (left < right) return -1;
-  if (left > right) return 1;
-  return 0;
+  return compareUtf8(left, right);
 }

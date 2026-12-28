@@ -1,5 +1,6 @@
 import { Decimal } from "@pazos-dev/money";
 import { GrantRules } from "../../domain/index.js";
+import { compareUtf8 } from "../shared/pagination/cursor.js";
 import type {
   CoverageReservation,
   DerivedGrantState,
@@ -131,9 +132,7 @@ function evidenceToDto(evidence: EvidenceReference): GrantEvidenceDto {
 }
 
 function compareText(left: string, right: string): number {
-  if (left < right) return -1;
-  if (left > right) return 1;
-  return 0;
+  return compareUtf8(left, right);
 }
 
 /** DTO de cobertura y vigencia derivadas en un instante explicito, con historial hasta ese instante. */

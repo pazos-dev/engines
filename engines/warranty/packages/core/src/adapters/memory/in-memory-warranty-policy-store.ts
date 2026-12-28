@@ -23,6 +23,7 @@ import type {
   WarrantyInboxMessageStore,
 } from "../../application/inbox/index.js";
 import type { IdempotencyStore, OutboxStore } from "../../application/shared/index.js";
+import type { WarrantyReadModel } from "../../application/read-models/index.js";
 import { cloneState, emptyState } from "./memory-state.js";
 import type { MemoryState } from "./memory-state.js";
 import { createMemoryClaimRepository } from "./in-memory-claim-repository.js";
@@ -31,6 +32,7 @@ import { createMemoryGrantRepository } from "./in-memory-grant-repository.js";
 import { createMemoryIdempotencyStore } from "./in-memory-idempotency-store.js";
 import { createMemoryInboxMessageStore } from "./in-memory-inbox-message-store.js";
 import { createMemoryOutboxStore } from "./in-memory-outbox-store.js";
+import { createMemoryReadModel } from "./in-memory-read-model.js";
 
 /**
  * Adaptador funcional en memoria del ambito de una empresa.
@@ -49,6 +51,7 @@ export class InMemoryWarrantyPolicyStore
   readonly idempotency: IdempotencyStore;
   readonly inbox: WarrantyInboxMessageStore;
   readonly outbox: OutboxStore;
+  readonly readModels: WarrantyReadModel;
   readonly #scope: CompanyScope;
   readonly #open = new AsyncLocalStorage<{ closed: boolean }>();
   #state: MemoryState;
@@ -69,6 +72,7 @@ export class InMemoryWarrantyPolicyStore
     this.idempotency = createMemoryIdempotencyStore(current);
     this.inbox = createMemoryInboxMessageStore(current);
     this.outbox = createMemoryOutboxStore(current, this.#scope.companyId);
+    this.readModels = createMemoryReadModel(current);
   }
 
   get scope(): CompanyScope {

@@ -21,3 +21,21 @@ export type {
   OutboxStore,
 } from "./outbox/index.js";
 export type { Clock, IdGenerator, UnitOfWork } from "./ports.js";
+export {
+  PAGE_DEFAULT_LIMIT,
+  PAGE_MAX_LIMIT,
+  PaginationError,
+  PaginationRules,
+  compareUtf8,
+  createPageWindow,
+  cursorPageFromEntries,
+} from "./pagination/index.js";
+export type {
+  CursorEntry,
+  CursorKeyKind,
+  CursorPage,
+  CursorPosition,
+  PageRequest,
+  PageWindow,
+  PaginationErrorCode,
+} from "./pagination/index.js";
