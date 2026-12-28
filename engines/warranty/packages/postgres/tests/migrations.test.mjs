@@ -716,6 +716,11 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
       /\(company_id, reference_source, reference_resource_type, reference_resource_id\)/,
     );
     assert.doesNotMatch(executionReferenceIndex.rows[0].indexdef, /UNIQUE/);
+    const singleUseIndex = await admin.query(
+      "select indexdef from pg_indexes where schemaname = 'warranty' and indexname = 'claim_executions_reference_single_use_key'",
+    );
+    assert.match(singleUseIndex.rows[0].indexdef, /UNIQUE INDEX/);
+    assert.match(singleUseIndex.rows[0].indexdef, /WHERE \(kind <> 'repair'/);
 
     const files = loadWarrantyMigrations();
     assert.deepEqual(
@@ -794,6 +799,10 @@ test("migrations: down reverts the schema objects safely and up recreates them",
       "select to_regclass('warranty.claim_executions_reference_idx') as name",
     );
     assert.equal(droppedExecutionReferenceIndex.rows[0].name, null);
+    const droppedSingleUseIndex = await admin.query(
+      "select to_regclass('warranty.claim_executions_reference_single_use_key') as name",
+    );
+    assert.equal(droppedSingleUseIndex.rows[0].name, null);
     assert.equal(await rollbackLastWarrantyMigration(admin), "0015");
     const restoredShapeCheck = await admin.query(
       `select pg_get_constraintdef(oid) as definition

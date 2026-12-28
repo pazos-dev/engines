@@ -128,10 +128,7 @@ cadena, continuidad, capacidad y saldo transferido, cobertura derivada de suceso
 correcciones de fechas, historial temporal, concurrencia, constraints e inserciones SQL inválidas,
 RLS, outbox y migraciones 0014/0015 up/down.
 
-La migración forward `0016_claim_execution_identity` elimina la constraint única
-`claim_executions_reference_key` y crea el índice no único `claim_executions_reference_idx`
-(`company_id, reference_source, reference_resource_type, reference_resource_id`), conservando la
-PK `(company_id, id)` como unicidad por `executionId`; su down restaura la constraint única previa
+La migración forward `0016_claim_execution_identity` reemplaza la constraint única `claim_executions_reference_key` por el índice único parcial `claim_executions_reference_single_use_key` (`where kind <> 'repair'`) y el índice no único `claim_executions_reference_idx`; conserva la PK `(company_id, id)` como identidad por `executionId` y su down restaura la constraint única previa
 sin borrar filas (si existieran referencias repetidas válidas, falla explícitamente). La correlación
 cross-flow de reembolsos/reemplazos con Billing usa el índice único parcial existente
 `grants_source_fact_key` sobre `sourceFact` de la garantía sucesora (`commercialFact` en

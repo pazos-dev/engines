@@ -171,10 +171,10 @@ benchmark ([`bench/`](../../bench/README.md)) están documentados en el
   `workorder`/`work-order`, `refund` usa `billing`/`refund-confirmation` y `other` usa
   `host`/`evidence`; una referencia de otro kind o fuente falla con
   `ExecutionReferenceContractError`. `startExecution`/`confirmExecution` son idempotentes, con
-  confirmación parcial por línea, cantidad exacta, identidad durable por `executionId` (la
-  referencia opaca puede repetirse entre parciales con distinto `executionId`; mismo
+  confirmación parcial por línea, cantidad exacta, `executionId` obligatorio y estable (mismo
   `executionId` con mismo payload es replay y con payload/referencia distinta es
-  `ExecutionFactConflictError`), efectos
+  `ExecutionFactConflictError`; solo la referencia `repair` `work-order` repite entre parciales,
+  mientras `refund-confirmation`/`evidence` son de uso único por empresa entre reclamos; los helpers `resolutionRevisedPayload`/`buildResolutionRevisedEvent` conservan el overload legado de 1 argumento y `confirmReplacement` omite `commercialFact` ausente en el fingerprint), efectos
   `preserve`/`terminate` sobre reservas, instante efectivo `max(occurredAt, recordedAt)`, liquidación
   de reservas hasta el máximo efectivo de todas las ejecuciones de la línea, progresión
   `approved→inExecution→resolved` (o resolución inmediata) solo al completar líneas efectivas,

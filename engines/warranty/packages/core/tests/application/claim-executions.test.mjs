@@ -163,6 +163,9 @@ function executionInput(claimId, lineId, quantity, overrides = {}) {
     },
     actorId: "actor-exec",
     idempotencyKey: `exec-${claimId}-${lineId}-${quantity}`,
+    executionId:
+      overrides.executionId ??
+      `id-${overrides.idempotencyKey ?? `${claimId}-${lineId}-${quantity}`}`,
     ...overrides,
   };
 }
@@ -264,6 +267,10 @@ test("confirmExecution validates lines, kind/effect, quantity, unit and referenc
     ctx.claims.confirmExecution(executionInput(claim.id, "1", "1", { occurredAt: undefined })),
   );
   assert.equal(noOccurred.name, "InvalidClaimCommandError");
+  const missingId = await rejection(
+    ctx.claims.confirmExecution(executionInput(claim.id, "1", "1", { executionId: undefined })),
+  );
+  assert.equal(missingId.name, "InvalidExecutionIdError");
   const stored = await ctx.claimQueries.getClaim(claim.id);
   assert.equal(stored.version, 4);
   assert.equal(stored.status, "approved");
@@ -699,6 +706,24 @@ test("execution idempotency replay, payload conflict, shared business reference 
   );
   assert.equal(retried.status, "resolved");
   assert.equal((await ctx.claimQueries.getClaimExecutions(thirdClaim.id)).length, 1);
+});
+
+test("non-repair references stay single-use across claims", async () => {
+  const ctx = setup();
+  const grant = await createActiveGrant(ctx);
+  const claims = await Promise.all(
+    ["a", "b"].map((suffix) => openReviewed(ctx, grant.id, "1", { id: `claim-r-${suffix}` })),
+  );
+  for (const claim of claims) {
+    await revise(ctx, claim.id, 2, [line("refund", "1", { effect: "terminate" })]);
+    await approve(ctx, claim.id, 3);
+  }
+  const reference = { source: "billing", resourceType: "refund-confirmation", resourceId: "r" };
+  const input = (claimId, executionId) =>
+    executionInput(claimId, "1", "1", { executionId, idempotencyKey: executionId, reference });
+  await ctx.claims.confirmExecution(input(claims[0].id, "exec-ra"));
+  const duplicate = await rejection(ctx.claims.confirmExecution(input(claims[1].id, "exec-rb")));
+  assert.equal(duplicate.name, "ExecutionReferenceConflictError");
 });
 
 test("confirmExecution identifies repeated work order partials by executionId and replays or conflicts on executionId", async () => {

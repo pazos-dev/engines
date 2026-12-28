@@ -862,6 +862,9 @@ function translateExecutionInsert(error: unknown, execution: WarrantyExecution):
   if (code === "23505" && constraint === "claim_executions_pkey") {
     return ExecutionError.duplicateId(execution.id);
   }
+  if (code === "23505" && constraint === "claim_executions_reference_single_use_key") {
+    return ExecutionError.referenceConflict(execution.reference.toJSON());
+  }
   if (code === "23503" && constraint === "claim_executions_claim_fk") {
     return ClaimApplicationError.claimNotFound(execution.claimId.value);
   }

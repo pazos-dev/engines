@@ -193,7 +193,7 @@ export interface ConfirmExecutionInput {
   readonly actorId: string;
   readonly process?: string | null;
   readonly reason?: string | null;
-  readonly executionId?: string | null;
+  readonly executionId: string;
   readonly idempotencyKey: string;
 }
 

@@ -817,6 +817,7 @@ async function combinedConsumptionScenario(store, prefix) {
       resourceId: `${prefix}-refund-mixed-term`,
     },
     actorId: "actor-exec",
+    executionId: `${prefix}-exec-mixed-term`,
     idempotencyKey: `${prefix}-exec-mixed-term`,
   });
   const mixedCoverage = await ctx.grantQueries.getCoverage({ grantId: mixed.id, at });
@@ -875,6 +876,7 @@ async function combinedConsumptionScenario(store, prefix) {
       resourceId: `${prefix}-refund-partial-term`,
     },
     actorId: "actor-exec",
+    executionId: `${prefix}-exec-partial-term`,
     idempotencyKey: `${prefix}-exec-partial-term`,
   });
   const partialCoverage = await ctx.grantQueries.getCoverage({ grantId: partial.id, at });
@@ -903,6 +905,7 @@ async function combinedConsumptionScenario(store, prefix) {
       resourceId: `${prefix}-refund-terminated`,
     },
     actorId: "actor-exec",
+    executionId: `${prefix}-exec-terminated`,
     idempotencyKey: `${prefix}-exec-terminated`,
   });
   const terminatedCoverage = await ctx.grantQueries.getCoverage({ grantId: terminated.id, at });
@@ -1792,6 +1795,7 @@ test("replacements: PostgreSQL enforces transferred capacity, successor invoice 
         resourceId: "f-refund-mix-terminate",
       },
       actorId: "actor-exec",
+      executionId: "f-exec-mix-terminate",
       idempotencyKey: "f-exec-mix-terminate",
     });
     const mixRepairClaim = await seedApprovedClaim(ctx, mixGrant.id, "1", "f-mix-repair", {
@@ -1811,6 +1815,7 @@ test("replacements: PostgreSQL enforces transferred capacity, successor invoice 
         resourceId: "f-wo-mix-repair",
       },
       actorId: "actor-exec",
+      executionId: "f-exec-mix-repair",
       idempotencyKey: "f-exec-mix-repair",
     });
     const mixCoverage = await ctx.grantQueries.getCoverage({

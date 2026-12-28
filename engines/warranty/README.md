@@ -282,8 +282,7 @@ T10.12 agrega confirmación de ejecuciones parciales:
   contratos se exportan como `EXECUTION_REFERENCE_CONTRACTS`/`executionReferenceContractFor` sin
   importar WorkOrder ni Billing. Cantidad exacta, fechas efectiva/registro con instante efectivo
   `max(occurredAt, recordedAt)` y efecto `preserve|terminate`; `ClaimCommands.startExecution` y
-  `confirmExecution` con idempotencia, versión esperada, identidad durable por `executionId`
-  (la referencia opaca identifica la orden/fuente y puede repetirse entre parciales distintos;
+  `confirmExecution` con idempotencia, versión esperada y `executionId` obligatorio y estable (solo la referencia `repair` `work-order` puede repetirse entre parciales; `refund-confirmation`/`evidence` son de uso único por empresa entre reclamos;
   mismo `executionId` con mismo payload es replay y con payload/referencia distinta es
   `ExecutionFactConflictError`), ejecuciones parciales acumuladas por línea y transición automática
   `approved→inExecution` o `approved→resolved` inmediata / `inExecution→resolved` solo al completar
@@ -309,8 +308,7 @@ T10.12 agrega confirmación de ejecuciones parciales:
   trigger de línea que exige kind/effect coincidentes con la resolución, trigger de inmutabilidad,
   índices y RLS forzada) y liquidación de reservas `released`/`consumed` en la misma UoW; `down`
   elimina solo lo agregado por 0012. La unicidad de `(company_id, reference_source,
-  reference_resource_type, reference_resource_id)` se elimina en la migración forward `0016` para
-  permitir parciales legítimos de una misma orden con distinto `executionId`; la identidad durable
+  reference_resource_type, reference_resource_id)` se reemplaza en `0016` por un índice único parcial `where kind <> 'repair'` (solo repair repite) más uno no único; la identidad durable
   queda en `(company_id, id)` más la idempotencia del comando. Los eventos outbox de
   reclamo/ejecución se agregan en T10.14.
 
@@ -411,8 +409,7 @@ T10.14 publica eventos de reclamo, resolución, ejecución y terminación de cob
   generan mensajes nuevos ni duplicados. `confirmReplacement` conserva en la misma transacción
   `grant-registered` del sucesor + `coverage-transferred` + `execution-confirmed` y, si completa,
   `claim-resolved`. Se reutiliza el outbox existente de la migración `0009`; la migración forward
-  `0016_claim_execution_identity` reemplaza la unicidad de referencia de `claim_executions` por la
-  identidad durable `(company_id, execution_id)` (PK) con índice no único de referencia, sin editar
+  `0016_claim_execution_identity` reemplaza la unicidad total de referencia por un índice único parcial `where kind <> 'repair'` más un índice no único, sin editar
   migraciones previas. La correlación cross-flow de entrega de reemplazo con Billing reutiliza el
   índice único parcial `grants_source_fact_key` sobre `sourceFact` de la garantía sucesora: un
   hecho genérico `consumeBillingFact`/`registerGrant` con la misma clave comercial choca con la

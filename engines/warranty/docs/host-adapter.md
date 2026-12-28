@@ -73,10 +73,7 @@ ignorando eventos más viejos que el estado confirmado. El payload es mínimo (s
   identidad durable de cada ejecución parcial/entrega es `executionId` (ID opaco estable, distinto
   de `workOrderId`, de `lineId` y de la cantidad) más `idempotencyKey` para el replay del comando.
   Una misma orden puede tener dos confirmaciones parciales con igual `lineId` y `quantity` si
-  `executionId` difiere; la unicidad de base de datos es `(company_id, executionId)` y la
-  referencia puede repetirse. El host **debe** suministrar `executionId` estable en cada
-  confirmación parcial/repetida de WorkOrder; nunca debe usar `workOrderId + línea + cantidad` como
-  identidad.
+  `executionId` difiere; solo la referencia `repair` `workorder`/`work-order` puede repetirse y `refund-confirmation`/`evidence` son de uso único por empresa entre reclamos. El host **debe** suministrar `executionId` obligatorio y estable en cada `confirmExecution`; nunca debe usar `workOrderId + línea + cantidad` como identidad.
 - Ejemplo para dos parciales de 2 sobre la misma orden:
   `executionId: "wo-100#partial-1"` / `executionId: "wo-100#partial-2"`, ambos con
   `reference.resourceId: "wo-100"`, `lineId: "1"`, `quantity: "2"`, `occurredAt` real e

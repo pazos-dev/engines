@@ -824,7 +824,7 @@ test("confirmReplacement validates lines, status, quantity, subject tracking and
       }),
     ),
   );
-  assert.equal(duplicateReference.name, "CoverageTransferReferenceConflictError");
+  assert.equal(duplicateReference.name, "ExecutionReferenceConflictError");
   assert.equal((await ctx.claimQueries.getClaim(remaining.id)).status, "approved");
   const existingSuccessor = await rejection(
     ctx.claims.confirmReplacement(
@@ -1010,7 +1010,14 @@ test("confirmReplacement is idempotent per key, rejects duplicate execution ids 
       resourceId: "rd-direction",
     },
   });
+  const original = ctx.store.idempotency;
+  let fingerprint;
+  ctx.store.idempotency = {
+    claim: (request) => ((fingerprint = request.fingerprint), original.claim(request)),
+    complete: (request) => original.complete(request),
+  };
   const result = await ctx.claims.confirmReplacement(input);
+  assert.equal(fingerprint, "89cce45cbbcec5f7573215b454ba8a050c97baa904e8133e10e0409dce5bb7f3");
   assert.equal(result.successorGrant.direction, "issued");
   assert.equal(result.successorGrant.counterpartyId, "counterparty-1");
   const receivedCoverage = await ctx.grantQueries.getCoverage({
@@ -1079,6 +1086,7 @@ test("coverage terminal status combines transferred and terminated consumption",
       resourceId: "refund-mixed-terminate",
     },
     actorId: "actor-exec",
+    executionId: "exec-mixed-terminate",
     idempotencyKey: "exec-mixed-terminate",
   });
   const mixedCoverage = await ctx.grantQueries.getCoverage({
@@ -1149,6 +1157,7 @@ test("coverage terminal status combines transferred and terminated consumption",
       resourceId: "refund-partial-terminate",
     },
     actorId: "actor-exec",
+    executionId: "exec-partial-terminate",
     idempotencyKey: "exec-partial-terminate",
   });
   const partialCoverage = await ctx.grantQueries.getCoverage({
@@ -1190,6 +1199,7 @@ test("coverage terminal status combines transferred and terminated consumption",
       resourceId: "refund-pure-terminated",
     },
     actorId: "actor-exec",
+    executionId: "exec-pure-terminated",
     idempotencyKey: "exec-pure-terminated",
   });
   const terminatedCoverage = await ctx.grantQueries.getCoverage({
@@ -1713,6 +1723,7 @@ test("partial preserve, terminate and transfer mixes keep exact balances", async
       resourceId: "refund-mix-terminate",
     },
     actorId: "actor-exec",
+    executionId: "exec-mix-terminate",
     idempotencyKey: "exec-mix-terminate",
   });
   const repairClaim = await prepareReplacementClaim(ctx, grant.id, "1", "claim-mix-repair", {
@@ -1737,6 +1748,7 @@ test("partial preserve, terminate and transfer mixes keep exact balances", async
       resourceId: "wo-mix-repair",
     },
     actorId: "actor-exec",
+    executionId: "exec-mix-repair",
     idempotencyKey: "exec-mix-repair",
   });
   const mixed = await ctx.grantQueries.getCoverage({

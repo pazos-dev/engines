@@ -113,21 +113,28 @@ export function claimResolvedPayload(
   };
 }
 
+export function resolutionRevisedPayload(resolution: ClaimResolution): OutboxPayload;
 export function resolutionRevisedPayload(
   claim: WarrantyClaim,
   resolution: ClaimResolution,
   executions: readonly WarrantyExecution[],
+): OutboxPayload;
+export function resolutionRevisedPayload(
+  claimOrResolution: WarrantyClaim | ClaimResolution,
+  resolved?: ClaimResolution,
+  executions?: readonly WarrantyExecution[],
 ): OutboxPayload {
-  if (!claim.id.equals(resolution.claimId)) {
+  const resolution = resolved ?? (claimOrResolution as ClaimResolution);
+  const claim = resolved === undefined ? undefined : (claimOrResolution as WarrantyClaim);
+  if (claim !== undefined && !claim.id.equals(resolution.claimId)) {
     throw new Error("invariant: resolution and claim must share claimId");
   }
-  const executedByLine = executedQuantityByLine(executions);
+  const executedByLine = executedQuantityByLine(executions ?? []);
   const zero = Decimal.fromDecimal("0");
   return {
     payloadVersion: CLAIM_EVENT_PAYLOAD_VERSION,
     claimId: resolution.claimId.value,
-    claimStatus: claim.status,
-    version: claim.version,
+    ...(claim !== undefined ? { claimStatus: claim.status, version: claim.version } : {}),
     revision: resolution.revision,
     lines: resolution.lines.map((line) => {
       const total = Decimal.fromDecimal(line.quantity.toDecimal());
@@ -139,8 +146,9 @@ export function resolutionRevisedPayload(
         kind: line.kind,
         quantity: line.quantity.toDecimal(),
         effect: line.effect,
-        executedQuantity: executed.toDecimal(),
-        pendingQuantity: pending.toDecimal(),
+        ...(claim !== undefined
+          ? { executedQuantity: executed.toDecimal(), pendingQuantity: pending.toDecimal() }
+          : {}),
         ...(line.description !== undefined ? { description: line.description } : {}),
       };
     }),
@@ -268,17 +276,31 @@ export function buildClaimResolvedEvent(
   };
 }
 
+export function buildResolutionRevisedEvent(resolution: ClaimResolution): OutboxMessageRequest;
 export function buildResolutionRevisedEvent(
   claim: WarrantyClaim,
   resolution: ClaimResolution,
   executions: readonly WarrantyExecution[],
+): OutboxMessageRequest;
+export function buildResolutionRevisedEvent(
+  claimOrResolution: WarrantyClaim | ClaimResolution,
+  resolution?: ClaimResolution,
+  executions?: readonly WarrantyExecution[],
 ): OutboxMessageRequest {
+  const target = resolution ?? (claimOrResolution as ClaimResolution);
   return {
-    id: `claim-resolution-revised:${resolution.claimId.value}:${resolution.revision}`,
+    id: `claim-resolution-revised:${target.claimId.value}:${target.revision}`,
     topic: RESOLUTION_REVISED_TOPIC,
-    aggregateId: resolution.claimId.value,
-    idempotencyKey: `claim:${resolution.claimId.value}:resolution:${resolution.revision}`,
-    payload: resolutionRevisedPayload(claim, resolution, executions),
+    aggregateId: target.claimId.value,
+    idempotencyKey: `claim:${target.claimId.value}:resolution:${target.revision}`,
+    payload:
+      resolution === undefined
+        ? resolutionRevisedPayload(target)
+        : resolutionRevisedPayload(
+            claimOrResolution as WarrantyClaim,
+            resolution,
+            executions ?? [],
+          ),
   };
 }
 

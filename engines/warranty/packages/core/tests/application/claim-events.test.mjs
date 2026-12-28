@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   ClaimCommands,
+  ClaimId,
   ClaimQueries,
   CompanyScope,
   GrantCommands,
@@ -9,6 +10,8 @@ import {
   InMemoryWarrantyPolicyStore,
   OutboxError,
   PolicyCommands,
+  buildResolutionRevisedEvent,
+  resolutionRevisedPayload,
 } from "../../dist/index.js";
 
 function createIds(prefix = "id") {
@@ -990,6 +993,15 @@ test("claim events: resolution-revised reports resulting claim status/version an
   });
   assertNoCompanyId(event.payload);
   assert.equal("history" in event.payload, false);
+  const legacyResolution = await ctx.store.claims.findCurrentResolution(ClaimId.from(claim.id));
+  const legacy = resolutionRevisedPayload(legacyResolution);
+  assert.equal(legacy.claimId, "claim-revise-partial");
+  assert.equal(legacy.revision, 2);
+  assert.equal("claimStatus" in legacy || "version" in legacy, false);
+  assert.equal(Object.keys(legacy).length, 9);
+  assert.equal(legacy.lines[1].description, "Sin cobertura");
+  assert.equal(Object.keys(legacy.lines[0]).join(","), "lineId,kind,quantity,effect");
+  assert.deepEqual(buildResolutionRevisedEvent(legacyResolution).payload, legacy);
   assert.equal(
     ctx.store.outbox.listMessages().filter((message) => message.topic === "warranty.claim-resolved")
       .length,

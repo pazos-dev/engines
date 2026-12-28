@@ -287,10 +287,7 @@ export class ClaimCommands {
         ? undefined
         : ExecutionRules.optionalText(input.process, () => ExecutionError.invalidProcess());
     const reason = ClaimRules.optionalText(input.reason, () => ClaimError.invalidReason());
-    const explicitExecutionId =
-      input.executionId === undefined || input.executionId === null
-        ? undefined
-        : ExecutionRules.requireId(input.executionId);
+    const explicitExecutionId = ExecutionRules.requireId(input.executionId);
     const idempotencyKey = requireIdempotencyKey(input.idempotencyKey);
     const fingerprint = claimFingerprint({
       claimId: claimId.value,
@@ -303,7 +300,7 @@ export class ClaimCommands {
       actorId,
       process: process ?? null,
       reason: reason ?? null,
-      ...(explicitExecutionId !== undefined ? { executionId: explicitExecutionId } : {}),
+      executionId: explicitExecutionId,
     });
 
     return this.#runIdempotent(
@@ -388,7 +385,7 @@ export class ClaimCommands {
         }
         const recordedAt = explicitRecordedAt ?? ExecutionRules.parseRecordedAt(this.#clock.now());
         const execution = WarrantyExecution.create({
-          id: explicitExecutionId ?? this.#idGenerator.newId(),
+          id: explicitExecutionId,
           grantId: current.grantId,
           claimId: current.id,
           revision: resolution.revision,
@@ -555,7 +552,7 @@ export class ClaimCommands {
         : {}),
       ...(explicitExecutionId !== undefined ? { executionId: explicitExecutionId } : {}),
       ...(explicitTransferId !== undefined ? { transferId: explicitTransferId } : {}),
-      commercialFact: commercialFact?.toJSON() ?? null,
+      ...(commercialFact !== undefined ? { commercialFact: commercialFact.toJSON() } : {}),
     });
 
     return this.#runIdempotent(

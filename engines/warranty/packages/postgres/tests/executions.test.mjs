@@ -12,6 +12,7 @@ import {
   GrantQueries,
   InMemoryWarrantyPolicyStore,
   PolicyCommands,
+  WarrantyExecution,
 } from "@pazos-dev/warranty-core";
 import { PostgresWarrantyPolicyStore } from "../dist/index.js";
 import { appRole, withDatabase } from "./support/database.mjs";
@@ -153,6 +154,9 @@ function executionInput(claimId, lineId, quantity, overrides = {}) {
     },
     actorId: "actor-exec",
     idempotencyKey: `exec-${claimId}-${lineId}-${quantity}`,
+    executionId:
+      overrides.executionId ??
+      `id-${overrides.idempotencyKey ?? `${claimId}-${lineId}-${quantity}`}`,
     ...overrides,
   };
 }
@@ -697,6 +701,24 @@ test("executions constraints: immutability, checks, composite FKs, RLS and cross
         }),
       );
       assert.equal(execution.status, "resolved");
+      const ref = { source: "billing", resourceType: "refund-confirmation", resourceId: "r" };
+      const refundBase = {
+        grantId: GrantId.from(grantA.id),
+        revision: 1,
+        lineId: "1",
+        kind: "refund",
+        quantity: "1",
+        reference: ref,
+        occurredAt: "2026-03-13T10:00:00.000Z",
+        recordedAt: "2026-03-13T10:05:00.000Z",
+      };
+      const buildRefund = (id, claimId, effect) =>
+        WarrantyExecution.create({ ...refundBase, id, claimId: ClaimId.from(claimId), effect });
+      await storeA.claims.insertExecution(buildRefund("ref-a", claimRefundTerm.id, "terminate"));
+      const duplicateRefund = await rejection(
+        storeA.claims.insertExecution(buildRefund("ref-b", claimRefundPreserve.id, "preserve")),
+      );
+      assert.equal(duplicateRefund.name, "ExecutionReferenceConflictError");
 
       const client = await app.connect();
       try {

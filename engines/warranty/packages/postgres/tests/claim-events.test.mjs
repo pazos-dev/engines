@@ -421,6 +421,7 @@ test("claim events: PostgreSQL rolls back claim and outbox atomically and invali
         ctx.claims.confirmExecution(
           executionInput(claim.id, "missing", "1", {
             expectedVersion: 2,
+            executionId: "cr-invalid-exec",
             idempotencyKey: "cr-invalid-exec",
           }),
         ),
