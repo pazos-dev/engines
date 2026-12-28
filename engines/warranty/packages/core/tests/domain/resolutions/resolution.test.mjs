@@ -9,7 +9,7 @@ import {
   RESOLUTION_LINE_KINDS,
   ResolutionError,
   ResolutionLine,
-} from "../../../dist/index.js";
+} from "../../../dist/internal.js";
 
 function lineInput(overrides = {}) {
   return {

@@ -6,7 +6,7 @@ import {
   CoverageTransferError,
   GrantId,
   ReplacementProvenance,
-} from "../../../dist/index.js";
+} from "../../../dist/internal.js";
 
 function transferInput(overrides = {}) {
   return {

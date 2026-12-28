@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DIRECTIONS, DirectionError, DirectionRules, DomainError } from "../../../dist/index.js";
+import { DIRECTIONS, DirectionError, DirectionRules, DomainError } from "../../../dist/internal.js";
 
 test("Direction: accepts only issued and received", () => {
   assert.deepEqual([...DIRECTIONS], ["issued", "received"]);

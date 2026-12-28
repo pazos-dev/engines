@@ -8,7 +8,7 @@ import {
   Term,
   WarrantyPolicy,
   WarrantyPolicySnapshot,
-} from "../../../dist/index.js";
+} from "../../../dist/internal.js";
 
 function coverage(overrides = {}) {
   return new PolicyCoverage({

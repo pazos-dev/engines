@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CompanyScope, InMemoryWarrantyPolicyStore, OutboxError } from "../../dist/index.js";
+import { CompanyScope, InMemoryWarrantyPolicyStore, OutboxError } from "../../dist/internal.js";
 
 const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 

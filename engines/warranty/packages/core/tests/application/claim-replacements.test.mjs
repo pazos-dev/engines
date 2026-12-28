@@ -11,7 +11,7 @@ import {
   InMemoryWarrantyPolicyStore,
   PolicyCommands,
   WarrantyFactCommands,
-} from "../../dist/index.js";
+} from "../../dist/internal.js";
 import { quantityDeliveryEnvelope } from "../support/billing-warranty-fixtures.mjs";
 
 function createIds(prefix = "id") {

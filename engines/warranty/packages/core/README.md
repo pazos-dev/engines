@@ -149,8 +149,30 @@ PostgreSQL en este paquete.
 
 La superficie pública completa se agrega por task según
 [`odd/tasks/warranty.md`](../../odd/tasks/warranty.md); las ejecuciones y transferencias llegan en
-T10.12–T10.14. La paginación por cursor de `listClaims` y los read models sin N+1 quedan como deuda
-registrada para T10.15.
+T10.12–T10.14 y la fachada/read models en T10.15.
+
+- **Fachada y API pública (T10.15)**: `Warranty` y `createWarrantyEngine({ store, clock, idGenerator })`
+  exponen grupos explícitos `policies`, `assignments`, `grants`, `claims` y `facts` que delegan en
+  comandos/queries existentes y en read models paginados. La raíz exporta sólo fachada, DTOs,
+  puertos públicos, catálogos literales, eventos, decoder Billing y errores; entidades, reglas,
+  comandos/queries, mappers, `InMemoryWarrantyPolicyStore` y helpers de proyección viven en el
+  barrel interno `@pazos-dev/warranty-core/internal` (`exports` reserva `"."` para la API pública y
+  `"./internal"` sólo para el adaptador PostgreSQL hermano/tests). Los tests
+  de API fijan la lista exacta de claves de runtime y prueban la fachada.
+- **Read models paginados**: `policies.listPolicies`, `policies.getApplicablePolicies`,
+  `grants.listGrants`, `grants.listCoverage`, `grants.listExpiringGrants` y `claims.listClaims`
+  aceptan `page { cursor?, limit?, total? }` (default 50, máximo 100, `total` opt-in) y devuelven
+  `CursorPage<T>` con `nextCursor` sólo si hay más filas. El cursor v1 es base64url opaco con
+  checksum y huella de colección/filtro normalizado; cursores alterados, de otra colección/orden o
+  de otro filtro fallan con `PaginationError` (`InvalidPageCursorError`), límites inválidos con
+  `InvalidPageLimitError` y páginas mal formadas con `InvalidPageRequestError`, sin modificar
+  estado. El orden es estable con comparación bytewise UTF-8 / `collate "C"`: `id` para políticas
+  y aplicables, `(recordedAt,id)` para grants/cobertura/expiración y `(openedAt,id)` para reclamos.
+  Las proyecciones de cobertura comparten una lógica pura entre memoria y PostgreSQL (sin
+  rehidratar agregados) y `getReplacementHistory({ grantId \| claimId })` consulta transferencias
+  por grant fuente o claim. Los DTOs de lectura no exponen `companyId` ni entidades; los métodos
+  históricos internos de `PolicyQueries`/`GrantQueries`/`ClaimQueries` conservan su
+  comportamiento.
 
 ## Tests
 
@@ -161,7 +183,8 @@ pnpm --filter @pazos-dev/warranty-core run build
 pnpm --filter @pazos-dev/warranty-core run test
 ```
 
-El hub del motor, el reporte de readiness de Fase 3
+El hub del motor, la guía de integración
+([`docs/integrator.md`](../../docs/integrator.md)), el reporte de readiness de Fase 3
 ([`docs/readiness.md`](../../docs/readiness.md)), el E2E real PostgreSQL del adaptador y el baseline de
 benchmark ([`bench/`](../../bench/README.md)) están documentados en el
 [README de Warranty](../../README.md).

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DomainError, PhysicalReference, PhysicalReferenceError } from "../../../dist/index.js";
+import { DomainError, PhysicalReference, PhysicalReferenceError } from "../../../dist/internal.js";
 
 function assertReferenceError(error, name) {
   assert.ok(

@@ -6,7 +6,7 @@ import {
   DomainError,
   PhysicalReference,
   Quantity,
-} from "../../../dist/index.js";
+} from "../../../dist/internal.js";
 
 test("CompanyScope: keeps opaque company and optional actor without normalizing", () => {
   const scope = CompanyScope.from({ companyId: "  company-a  " });

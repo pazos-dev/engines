@@ -1,4 +1,4 @@
-import { GrantCommands, GrantQueries } from "../../../packages/core/dist/index.js";
+import { GrantCommands, GrantQueries } from "../../../packages/core/dist/internal.js";
 import { PostgresWarrantyPolicyStore } from "../../../packages/postgres/dist/index.js";
 
 import { FIXED_CLOCK, QUERY_AT_ISO, createIds } from "../support/fixtures.mjs";

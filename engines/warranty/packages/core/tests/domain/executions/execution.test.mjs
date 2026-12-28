@@ -6,7 +6,7 @@ import {
   ExecutionReference,
   GrantId,
   WarrantyExecution,
-} from "../../../dist/index.js";
+} from "../../../dist/internal.js";
 
 function baseProps(overrides = {}) {
   return {

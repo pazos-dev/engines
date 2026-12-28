@@ -13,7 +13,7 @@ import {
   PolicyQueries,
   SellableIdError,
   TermError,
-} from "../../dist/index.js";
+} from "../../dist/internal.js";
 
 function createIds(prefix = "id") {
   let next = 0;

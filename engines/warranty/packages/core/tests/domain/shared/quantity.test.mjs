@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Decimal } from "@pazos-dev/money";
-import { DomainError, Quantity, QuantityError } from "../../../dist/index.js";
+import { DomainError, Quantity, QuantityError } from "../../../dist/internal.js";
 
 function assertQuantityError(error, name) {
   assert.ok(error instanceof QuantityError, `expected QuantityError, got ${error?.name}`);
