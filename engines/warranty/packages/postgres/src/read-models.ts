@@ -447,10 +447,12 @@ async function listExpiringGrants(
   return scanGrantChunks(client, filter, window, {
     needCoverageFacts: true,
     needReservations: true,
-    resolveAt: (grant, lifecycle) =>
-      filter.at !== undefined ? new Date(filter.at) : latestLifecycleInstant(grant, lifecycle),
+    resolveAt: (grant, lifecycle, slices, executions) =>
+      filter.at !== undefined
+        ? new Date(filter.at)
+        : latestLifecycleInstant(grant, lifecycle, slices, executions),
     matches: (grant, lifecycle, slices, executions, resolveAt) => {
-      const at = resolveAt ?? latestLifecycleInstant(grant, lifecycle);
+      const at = resolveAt ?? latestLifecycleInstant(grant, lifecycle, slices, executions);
       const resolved = resolveProjectedCoverageState(grant, lifecycle, at, slices, executions);
       if (
         resolved.status === "cancelled" ||
@@ -464,7 +466,7 @@ async function listExpiringGrants(
       return endsAt >= fromMs && endsAt <= toMs;
     },
     project: (grant, lifecycle, slices, reservations, executions, resolveAt) => {
-      const at = resolveAt ?? latestLifecycleInstant(grant, lifecycle);
+      const at = resolveAt ?? latestLifecycleInstant(grant, lifecycle, slices, executions);
       return projectGrantCoverageDto(grant, lifecycle, at, slices, reservations, executions);
     },
   });
@@ -480,7 +482,12 @@ async function scanGrantChunks<TItem>(
   options: {
     readonly needCoverageFacts: boolean;
     readonly needReservations: boolean;
-    readonly resolveAt?: (grant: GrantProjection, lifecycle: GrantLifecycleProjection) => Date;
+    readonly resolveAt?: (
+      grant: GrantProjection,
+      lifecycle: GrantLifecycleProjection,
+      slices: readonly ProjectedSlice[],
+      executions: readonly ProjectedExecution[],
+    ) => Date;
     readonly matches: (
       grant: GrantProjection,
       lifecycle: GrantLifecycleProjection,
@@ -525,7 +532,12 @@ async function scanGrantChunks<TItem>(
       if (facts === undefined) {
         throw WarrantyPostgresError.invalidRow(`grant ${row.id} projection metadata is missing`);
       }
-      const resolveAt = options.resolveAt?.(facts.grant, facts.lifecycle);
+      const resolveAt = options.resolveAt?.(
+        facts.grant,
+        facts.lifecycle,
+        facts.slices,
+        facts.executions,
+      );
       if (
         !options.matches(facts.grant, facts.lifecycle, facts.slices, facts.executions, resolveAt)
       ) {

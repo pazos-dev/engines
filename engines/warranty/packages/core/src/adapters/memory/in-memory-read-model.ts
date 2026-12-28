@@ -239,7 +239,9 @@ function listExpiringGrants(
       const slices = slicesFor(state, grant.id);
       const executions = executionsFor(state, grant.id);
       const deriveAt =
-        filter.at !== undefined ? new Date(filter.at) : latestLifecycleInstant(grant, lifecycle);
+        filter.at !== undefined
+          ? new Date(filter.at)
+          : latestLifecycleInstant(grant, lifecycle, slices, executions);
       const resolved = resolveProjectedCoverageState(
         grant,
         lifecycle,
@@ -263,7 +265,9 @@ function listExpiringGrants(
       const slices = slicesFor(state, grant.id);
       const executions = executionsFor(state, grant.id);
       const deriveAt =
-        filter.at !== undefined ? new Date(filter.at) : latestLifecycleInstant(grant, lifecycle);
+        filter.at !== undefined
+          ? new Date(filter.at)
+          : latestLifecycleInstant(grant, lifecycle, slices, executions);
       return projectGrantCoverageDto(
         grant,
         lifecycle,

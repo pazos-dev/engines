@@ -247,6 +247,8 @@ export function projectGrantDto(grant: GrantProjection): GrantDto {
 export function latestLifecycleInstant(
   grant: GrantProjection,
   lifecycle: GrantLifecycleProjection,
+  slices: readonly ProjectedSlice[] = [],
+  executions: readonly ProjectedExecution[] = [],
 ): Date {
   let max = grant.recordedAt.getTime();
   for (const fact of lifecycle.activations) {
@@ -257,6 +259,12 @@ export function latestLifecycleInstant(
   }
   if (lifecycle.cancellation !== null) {
     max = Math.max(max, lifecycle.cancellation.recordedAt.getTime());
+  }
+  for (const slice of slices) {
+    max = Math.max(max, slice.recordedAt.getTime());
+  }
+  for (const execution of executions) {
+    max = Math.max(max, execution.recordedAt.getTime());
   }
   return new Date(max);
 }
@@ -686,10 +694,12 @@ function outstandingReservation(
     if (effectiveAt(execution).getTime() > atMs) continue;
     effective = effective.add(Decimal.fromDecimal(execution.quantity));
   }
-  const consumed = effective.subtract(Decimal.fromDecimal(reservation.executedBaseline));
-  if (consumed.compare(ZERO) <= 0) return ZERO;
   const quantity = Decimal.fromDecimal(reservation.quantity);
-  return consumed.compare(quantity) > 0 ? quantity : consumed;
+  const consumed = effective.subtract(Decimal.fromDecimal(reservation.executedBaseline));
+  if (consumed.compare(ZERO) <= 0) return quantity;
+  const clamped = consumed.compare(quantity) > 0 ? quantity : consumed;
+  const remaining = quantity.subtract(clamped);
+  return remaining.compare(ZERO) < 0 ? ZERO : remaining;
 }
 
 function effectiveAt(execution: ProjectedExecution): Date {
