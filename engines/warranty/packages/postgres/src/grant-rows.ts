@@ -11,7 +11,7 @@ import {
   WarrantyGrant,
   WarrantyPolicySnapshot,
   WarrantySubject,
-} from "@pazos-dev/warranty-core";
+} from "@pazos-dev/warranty-core/internal";
 import { WarrantyPostgresError } from "./errors.js";
 
 export interface GrantRow {

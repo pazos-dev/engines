@@ -1,4 +1,4 @@
-import { ClaimId, GrantId, Quantity, WarrantyExecution } from "@pazos-dev/warranty-core";
+import { ClaimId, GrantId, Quantity, WarrantyExecution } from "@pazos-dev/warranty-core/internal";
 
 import { WarrantyPostgresError } from "./errors.js";
 

@@ -16,7 +16,7 @@ import {
   type CoverageTransfer,
   type WarrantyClaim,
   type WarrantyExecution,
-} from "@pazos-dev/warranty-core";
+} from "@pazos-dev/warranty-core/internal";
 import type { PoolClient } from "pg";
 
 import type { PgSession } from "./pg-session.js";

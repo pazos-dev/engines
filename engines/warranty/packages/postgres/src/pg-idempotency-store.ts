@@ -5,7 +5,7 @@ import {
   type IdempotencyClaimResult,
   type IdempotencyCompleteRequest,
   type IdempotencyStore,
-} from "@pazos-dev/warranty-core";
+} from "@pazos-dev/warranty-core/internal";
 import type { PoolClient } from "pg";
 
 import { WarrantyPostgresError } from "./errors.js";

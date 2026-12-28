@@ -10,7 +10,7 @@ import {
   type OutboxRenewLeaseRequest,
   type OutboxRequeueRequest,
   type OutboxStore,
-} from "@pazos-dev/warranty-core";
+} from "@pazos-dev/warranty-core/internal";
 
 import { WarrantyPostgresError } from "../errors.js";
 import type { PgSession } from "../pg-session.js";

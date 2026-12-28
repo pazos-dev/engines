@@ -1,4 +1,4 @@
-import type { ClaimedOutboxDelivery } from "@pazos-dev/warranty-core";
+import type { ClaimedOutboxDelivery } from "@pazos-dev/warranty-core/internal";
 import type { PoolClient } from "pg";
 
 import { OUTBOX_PRODUCER, payloadFromRow } from "./validation.js";

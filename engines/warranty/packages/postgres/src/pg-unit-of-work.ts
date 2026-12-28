@@ -1,4 +1,4 @@
-import { CompanyScope, type UnitOfWork } from "@pazos-dev/warranty-core";
+import { CompanyScope, type UnitOfWork } from "@pazos-dev/warranty-core/internal";
 
 import type { PgSession } from "./pg-session.js";
 

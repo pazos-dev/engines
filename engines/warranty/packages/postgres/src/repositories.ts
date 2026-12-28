@@ -9,7 +9,7 @@ import {
   type WarrantyPolicyRepository,
   type WarrantyPolicyRepositories,
   type WarrantyPolicySnapshotRepository,
-} from "@pazos-dev/warranty-core";
+} from "@pazos-dev/warranty-core/internal";
 
 import { WarrantyPostgresError } from "./errors.js";
 import type { PgSession } from "./pg-session.js";

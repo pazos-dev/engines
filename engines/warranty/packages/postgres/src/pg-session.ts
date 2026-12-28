@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { PolicyApplicationError } from "@pazos-dev/warranty-core";
-import type { CompanyScope } from "@pazos-dev/warranty-core";
+import { PolicyApplicationError } from "@pazos-dev/warranty-core/internal";
+import type { CompanyScope } from "@pazos-dev/warranty-core/internal";
 import type { Pool, PoolClient } from "pg";
 
 interface OpenTransaction {

@@ -5,7 +5,7 @@ import {
   GrantId,
   Quantity,
   ResolutionLine,
-} from "@pazos-dev/warranty-core";
+} from "@pazos-dev/warranty-core/internal";
 
 import { WarrantyPostgresError } from "./errors.js";
 

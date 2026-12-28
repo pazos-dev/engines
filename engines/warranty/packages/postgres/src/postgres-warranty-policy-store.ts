@@ -7,13 +7,14 @@ import {
   type IdempotencyStore,
   type OutboxStore,
   type WarrantyFactStore,
+  type WarrantyReadModel,
   type WarrantyGrantRepository,
   type WarrantyGrantStore,
   type WarrantyInboxMessageStore,
   type WarrantyPolicyRepository,
   type WarrantyPolicySnapshotRepository,
   type WarrantyPolicyStore,
-} from "@pazos-dev/warranty-core";
+} from "@pazos-dev/warranty-core/internal";
 import type { Pool } from "pg";
 
 import { WarrantyPostgresError } from "./errors.js";
@@ -26,6 +27,7 @@ import { createPgInboxMessageStore } from "./pg-inbox-message-store.js";
 import { PgSession } from "./pg-session.js";
 import { PgUnitOfWork } from "./pg-unit-of-work.js";
 import { createWarrantyPolicyRepositories } from "./repositories.js";
+import { createPgWarrantyReadModel } from "./read-models.js";
 
 /**
  * Almacen Postgres de politicas, asignaciones y snapshots para el ambito de una empresa.
@@ -47,6 +49,7 @@ export class PostgresWarrantyPolicyStore
   readonly idempotency: IdempotencyStore;
   readonly inbox: WarrantyInboxMessageStore;
   readonly outbox: OutboxStore;
+  readonly readModels: WarrantyReadModel;
   readonly #session: PgSession;
   readonly #unitOfWork: PgUnitOfWork;
 
@@ -64,6 +67,7 @@ export class PostgresWarrantyPolicyStore
     this.idempotency = createPgIdempotencyStore(this.#session, this.scope.companyId);
     this.inbox = createPgInboxMessageStore(this.#session, this.scope.companyId);
     this.outbox = new PgOutboxStore(this.#session, this.scope.companyId);
+    this.readModels = createPgWarrantyReadModel(this.#session);
   }
 
   async run<T>(scope: CompanyScope, work: () => Promise<T>): Promise<T> {

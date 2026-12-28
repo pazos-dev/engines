@@ -8,7 +8,7 @@ import {
   WarrantyPolicy,
   WarrantyPolicyAssignment,
   WarrantyPolicySnapshot,
-} from "@pazos-dev/warranty-core";
+} from "@pazos-dev/warranty-core/internal";
 
 import { WarrantyPostgresError } from "./errors.js";
 
