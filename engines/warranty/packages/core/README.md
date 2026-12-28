@@ -171,7 +171,10 @@ benchmark ([`bench/`](../../bench/README.md)) están documentados en el
   `workorder`/`work-order`, `refund` usa `billing`/`refund-confirmation` y `other` usa
   `host`/`evidence`; una referencia de otro kind o fuente falla con
   `ExecutionReferenceContractError`. `startExecution`/`confirmExecution` son idempotentes, con
-  confirmación parcial por línea, cantidad exacta, referencias de negocio únicas, efectos
+  confirmación parcial por línea, cantidad exacta, `executionId` obligatorio y estable (mismo
+  `executionId` con mismo payload es replay y con payload/referencia distinta es
+  `ExecutionFactConflictError`; solo la referencia `repair` `work-order` repite entre parciales,
+  mientras `refund-confirmation`/`evidence` son de uso único por empresa entre reclamos; los helpers `resolutionRevisedPayload`/`buildResolutionRevisedEvent` conservan el overload legado de 1 argumento y `confirmReplacement` omite `commercialFact` ausente en el fingerprint), efectos
   `preserve`/`terminate` sobre reservas, instante efectivo `max(occurredAt, recordedAt)`, liquidación
   de reservas hasta el máximo efectivo de todas las ejecuciones de la línea, progresión
   `approved→inExecution→resolved` (o resolución inmediata) solo al completar líneas efectivas,
@@ -197,5 +200,15 @@ benchmark ([`bench/`](../../bench/README.md)) están documentados en el
   activa, capacidad de apertura/aprobación/revisión y reclamos tardíos descontando transferencias
   efectivas (sin doble contar reservas ejecutadas), revalidación de saldo fuente en
   `confirmReplacement`, guardas de cadena/ciclo, liquidación de reserva y eventos
-  `grant-registered` + `coverage-transferred` en la misma UoW; sin eventos de reclamo/ejecución
-  (T10.14).
+  `grant-registered` + `coverage-transferred` en la misma UoW; `commercialFact` opcional se guarda
+  como `sourceFact` de la sucesora para correlacionar la entrega con un hecho comercial de Billing
+  (el hecho genérico con la misma clave choca con `IDEMPOTENCY_KEY_CONFLICT` y no duplica la
+  garantía; si el genérico ya existe, `confirmReplacement` falla con
+  `ClaimReplacementCommercialFactConflictError` y revierte todo).
+- Eventos de reclamos y ejecuciones (T10.14): `application/claims/claim-events.ts` publica
+  `warranty.claim-opened/approved/rejected/cancelled/resolved`, `warranty.resolution-revised`,
+  `warranty.execution-confirmed` y `warranty.coverage-terminated` con `payloadVersion: 1`,
+  ids/claves determinísticos y payload mínimo sin `companyId`; `resolution-revised` incluye
+  `claimStatus`/`version` y `executedQuantity`/`pendingQuantity` por línea, y
+  `coverage-terminated` identifica solo por `executionId` (`coverage-terminated:<executionId>` /
+  `execution:<executionId>:coverage-terminated`) para no colisionar IDs opacos con separadores.

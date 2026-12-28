@@ -163,6 +163,9 @@ function executionInput(claimId, lineId, quantity, overrides = {}) {
     },
     actorId: "actor-exec",
     idempotencyKey: `exec-${claimId}-${lineId}-${quantity}`,
+    executionId:
+      overrides.executionId ??
+      `id-${overrides.idempotencyKey ?? `${claimId}-${lineId}-${quantity}`}`,
     ...overrides,
   };
 }
@@ -264,6 +267,10 @@ test("confirmExecution validates lines, kind/effect, quantity, unit and referenc
     ctx.claims.confirmExecution(executionInput(claim.id, "1", "1", { occurredAt: undefined })),
   );
   assert.equal(noOccurred.name, "InvalidClaimCommandError");
+  const missingId = await rejection(
+    ctx.claims.confirmExecution(executionInput(claim.id, "1", "1", { executionId: undefined })),
+  );
+  assert.equal(missingId.name, "InvalidExecutionIdError");
   const stored = await ctx.claimQueries.getClaim(claim.id);
   assert.equal(stored.version, 4);
   assert.equal(stored.status, "approved");
@@ -616,7 +623,7 @@ test("terminate and preserve effects update reserved, terminated, available and 
   assert.equal(preserveCoverage.status, "active");
 });
 
-test("execution idempotency replay, payload conflict, business reference conflict and rollback", async () => {
+test("execution idempotency replay, payload conflict, shared business reference and rollback", async () => {
   const ctx = setup();
   const grant = await createActiveGrant(ctx);
   const claim = await openReviewed(ctx, grant.id, "2", { id: "claim-idem-exec" });
@@ -644,18 +651,17 @@ test("execution idempotency replay, payload conflict, business reference conflic
     idempotencyKey: "res-ref-conflict",
   });
   await approve(ctx, secondClaim.id, 3, { idempotencyKey: "approve-ref-conflict" });
-  const sameRef = await rejection(
-    ctx.claims.confirmExecution(
-      executionInput(secondClaim.id, "1", "1", {
-        expectedVersion: 4,
-        idempotencyKey: "exec-ref-conflict",
-        reference: input.reference,
-        recordedAt: "2026-03-13T10:06:00.000Z",
-      }),
-    ),
+  const sameRef = await ctx.claims.confirmExecution(
+    executionInput(secondClaim.id, "1", "1", {
+      expectedVersion: 4,
+      executionId: "exec-same-ref-other",
+      idempotencyKey: "exec-ref-shared",
+      reference: input.reference,
+      recordedAt: "2026-03-13T10:06:00.000Z",
+    }),
   );
-  assert.equal(sameRef.name, "ExecutionReferenceConflictError");
-  assert.equal((await ctx.claimQueries.getClaimExecutions(secondClaim.id)).length, 0);
+  assert.equal(sameRef.status, "resolved");
+  assert.equal((await ctx.claimQueries.getClaimExecutions(secondClaim.id)).length, 1);
 
   const thirdClaim = await openReviewed(ctx, grant.id, "1", {
     id: "claim-rollback-exec",
@@ -700,6 +706,114 @@ test("execution idempotency replay, payload conflict, business reference conflic
   );
   assert.equal(retried.status, "resolved");
   assert.equal((await ctx.claimQueries.getClaimExecutions(thirdClaim.id)).length, 1);
+});
+
+test("non-repair references stay single-use across claims", async () => {
+  const ctx = setup();
+  const grant = await createActiveGrant(ctx);
+  const claims = await Promise.all(
+    ["a", "b"].map((suffix) => openReviewed(ctx, grant.id, "1", { id: `claim-r-${suffix}` })),
+  );
+  for (const claim of claims) {
+    await revise(ctx, claim.id, 2, [line("refund", "1", { effect: "terminate" })]);
+    await approve(ctx, claim.id, 3);
+  }
+  const reference = { source: "billing", resourceType: "refund-confirmation", resourceId: "r" };
+  const input = (claimId, executionId) =>
+    executionInput(claimId, "1", "1", { executionId, idempotencyKey: executionId, reference });
+  await ctx.claims.confirmExecution(input(claims[0].id, "exec-ra"));
+  const duplicate = await rejection(ctx.claims.confirmExecution(input(claims[1].id, "exec-rb")));
+  assert.equal(duplicate.name, "ExecutionReferenceConflictError");
+});
+
+test("confirmExecution identifies repeated work order partials by executionId and replays or conflicts on executionId", async () => {
+  const ctx = setup();
+  const grant = await createActiveGrant(ctx, {
+    id: "grant-exec-identity",
+    subject: quantitySubject("4"),
+  });
+  const claim = await openReviewed(ctx, grant.id, "4", { id: "claim-exec-identity" });
+  await revise(ctx, claim.id, 2, [line("repair", "4", { lineId: "1" })], {
+    idempotencyKey: "res-exec-identity",
+  });
+  await approve(ctx, claim.id, 3, { idempotencyKey: "approve-exec-identity" });
+  const sharedReference = {
+    source: "workorder",
+    resourceType: "work-order",
+    resourceId: "wo-shared-partial",
+  };
+  const first = await ctx.claims.confirmExecution(
+    executionInput(claim.id, "1", "2", {
+      expectedVersion: 4,
+      executionId: "wo-exec-1",
+      reference: sharedReference,
+      idempotencyKey: "wo-key-1",
+    }),
+  );
+  assert.equal(first.status, "inExecution");
+  assert.equal(first.version, 5);
+  const second = await ctx.claims.confirmExecution(
+    executionInput(claim.id, "1", "2", {
+      expectedVersion: 5,
+      executionId: "wo-exec-2",
+      reference: sharedReference,
+      idempotencyKey: "wo-key-2",
+    }),
+  );
+  assert.equal(second.status, "resolved");
+  assert.equal(second.version, 6);
+  const executions = await ctx.claimQueries.getClaimExecutions(claim.id);
+  assert.deepEqual(
+    executions.map((execution) => [execution.id, execution.lineId, execution.quantity]),
+    [
+      ["wo-exec-1", "1", "2"],
+      ["wo-exec-2", "1", "2"],
+    ],
+  );
+  assert.deepEqual(
+    executions.map((execution) => execution.reference.resourceId),
+    ["wo-shared-partial", "wo-shared-partial"],
+  );
+  const confirmedEvents = ctx.store.outbox
+    .listMessages()
+    .filter((message) => message.topic === "warranty.execution-confirmed");
+  assert.deepEqual(confirmedEvents.map((message) => message.id).toSorted(), [
+    "claim-execution-confirmed:wo-exec-1",
+    "claim-execution-confirmed:wo-exec-2",
+  ]);
+
+  const beforeReplay = ctx.store.outbox.listMessages().length;
+  const replay = await ctx.claims.confirmExecution(
+    executionInput(claim.id, "1", "2", {
+      expectedVersion: 4,
+      executionId: "wo-exec-1",
+      reference: sharedReference,
+      idempotencyKey: "wo-key-1-replay",
+    }),
+  );
+  assert.equal(replay.status, "resolved");
+  assert.equal(replay.version, 6);
+  assert.equal((await ctx.claimQueries.getClaimExecutions(claim.id)).length, 2);
+  assert.equal(ctx.store.outbox.listMessages().length, beforeReplay);
+
+  const conflict = await rejection(
+    ctx.claims.confirmExecution(
+      executionInput(claim.id, "1", "2", {
+        expectedVersion: 6,
+        executionId: "wo-exec-1",
+        reference: {
+          source: "workorder",
+          resourceType: "work-order",
+          resourceId: "wo-other",
+        },
+        idempotencyKey: "wo-key-conflict",
+      }),
+    ),
+  );
+  assert.equal(conflict.name, "ExecutionFactConflictError");
+  assert.equal(conflict.instance instanceof ExecutionError, true);
+  assert.equal((await ctx.claimQueries.getClaimExecutions(claim.id)).length, 2);
+  assert.equal(ctx.store.outbox.listMessages().length, beforeReplay);
 });
 
 test("revision after partial execution preserves executions and reserves only pending quantity", async () => {

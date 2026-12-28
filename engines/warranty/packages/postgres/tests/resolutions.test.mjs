@@ -787,10 +787,15 @@ test("resolutions repository: concurrent approvals on the same grant reserve onc
     const claims = await ctx.claimQueries.listClaims({ grantId: grant.id });
     assert.deepEqual(claims.map((claim) => claim.status).toSorted(), ["approved", "inReview"]);
     const outbox = await _admin.query(
-      `select count(*)::int as count from warranty.outbox_message
-        where topic like 'warranty.claim%' or topic like 'warranty.resolution%'`,
+      `select distinct topic from warranty.outbox_message
+        where company_id = 'company-a'
+          and (topic like 'warranty.claim%' or topic like 'warranty.resolution%')
+        order by topic`,
     );
-    assert.equal(outbox.rows[0].count, 0);
+    assert.deepEqual(
+      outbox.rows.map((row) => row.topic),
+      ["warranty.claim-approved", "warranty.claim-opened", "warranty.resolution-revised"],
+    );
   });
 });
 

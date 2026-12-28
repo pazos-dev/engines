@@ -8,6 +8,23 @@ garantías otorgadas/recibidas, vigencia, consumo de hechos de Billing y outbox 
 implementada** y se documenta como límite explícito; ver T10.10–T10.16 en
 [`odd/tasks/warranty.md`](../odd/tasks/warranty.md).
 
+> **Actualización T10.14 (Fase 5, posterior a este reporte de Fase 3):** los eventos de reclamo,
+> resolución, ejecución y terminación de cobertura ya están disponibles en el outbox transaccional
+> (`warranty.claim-opened`, `warranty.claim-approved`, `warranty.claim-rejected`,
+> `warranty.claim-cancelled`, `warranty.claim-resolved`, `warranty.resolution-revised`,
+> `warranty.execution-confirmed`, `warranty.coverage-terminated`, `payloadVersion: 1`, con
+> `producer = 'warranty'`). `resolution-revised` agrega estado/versión del reclamo y cantidades
+> ejecutadas/pendientes por línea; `coverage-terminated` usa solo `executionId` en id/clave para
+> evitar colisiones de IDs opacos; `confirmReplacement` acepta `commercialFact` estable para
+> correlacionar entregas de reemplazo con Billing y evitar doble garantía; `confirmExecution`
+> identifica parciales de WorkOrder por `executionId` (la migración forward `0016` reemplaza la
+> unicidad de referencia por la identidad por ejecución). El contrato de adaptación/traducción del
+> host para WorkOrder/Billing/Documents vive en [`host-adapter.md`](host-adapter.md). No hay
+> broker, worker ni importación de otros motores: el host debe implementar el enrutamiento
+> `topic → consumidores`, el inbox durable y los reintentos/reconciliación reales. Este documento
+> conserva el reporte observado al cierre de Fase 3 (T10.1–T10.9); las métricas de Fase 5
+> corresponden a T10.16.
+
 ## Estado de tareas
 
 | Task | Estado | Evidencia principal |
@@ -122,14 +139,20 @@ T10.16.
 
 ## Límites y contratos no reales
 
-- **Sin reclamos ni WorkOrder**: Warranty no crea `Claim`, `WarrantyResolution`, `WarrantyExecution`,
-  revisiones, reservas ni transferencias de reemplazo en esta fase; no ejecuta reparaciones, movimientos
-  de stock, dinero, impuestos ni facturas.
+- **Límites al cierre de Fase 3 (superados por T10.10–T10.14)**: en aquel corte Warranty no creaba
+  `Claim`, `WarrantyResolution`, `WarrantyExecution`, revisiones, reservas ni transferencias de
+  reemplazo; posteriormente T10.14 publica los eventos de reclamo/resolución/ejecución/terminación
+  y documenta los contratos de host en [`host-adapter.md`](host-adapter.md). Warranty sigue sin
+  ejecutar reparaciones, movimientos de stock, dinero, impuestos ni facturas.
 - **Integraciones híbridas vía host**: Billing no se importa; el tópico v1 de entrada se valida con
   fixtures de su forma real y el host traduce hechos. `activateFromInvoiceFact` y
   `activateFromActivationFact` son contratos explícitos del host para hechos que Billing no emite hoy.
   No hay broker, coordinador de outbox ni worker de entrega implementados en el monorepo; el host/coordinador
-  es dueño del enrutamiento `topic → consumidores` y del wiring real.
+  es dueño del enrutamiento `topic → consumidores` y del wiring real. Los contratos v1 de salida de
+  reclamos/resoluciones/ejecuciones/terminación y las traducciones WorkOrder/Billing/Documents se
+  documentan en [`host-adapter.md`](host-adapter.md); los consumidores deben aplicar inbox durable,
+  dedupe por `messageId`/clave de negocio, tratar `payloadVersion` desconocido como fallo permanente
+  y reconciliar antes de reintentar acciones monetarias o físicas.
 - **Documentos y permisos**: `EvidenceReference` guarda IDs opacos; binarios, OCR, acceso documental y
   permisos de usuario son responsabilidad de Documents/host.
 - **Deuda técnica registrada para T10.15**: `getApplicablePolicies` con N+1, listados sin cursor

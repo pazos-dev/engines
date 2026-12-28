@@ -7,9 +7,12 @@ import {
   CompanyScope,
   GrantCommands,
   GrantQueries,
+  IdempotencyError,
   InMemoryWarrantyPolicyStore,
   PolicyCommands,
+  WarrantyFactCommands,
 } from "../../dist/index.js";
+import { quantityDeliveryEnvelope } from "../support/billing-warranty-fixtures.mjs";
 
 function createIds(prefix = "id") {
   let next = 0;
@@ -373,12 +376,17 @@ test("confirmReplacement fully transfers coverage, creates successor and emits b
   );
   assert.equal(registered.length, 1);
   assert.equal(registered[0].id, "grant-registered:successor-1");
-  assert.equal(
-    outbox.some(
-      (message) => message.topic.includes("claim") || message.topic.includes("execution"),
-    ),
-    false,
+  const executionEvent = outbox.find(
+    (message) => message.id === "claim-execution-confirmed:exec-replacement-1",
   );
+  assert.ok(executionEvent);
+  assert.equal(executionEvent.topic, "warranty.execution-confirmed");
+  assert.equal(executionEvent.payload.successorGrantId, "successor-1");
+  assert.equal(executionEvent.payload.transferId, "transfer-1");
+  const resolvedEvent = outbox.find((message) => message.id === `claim-resolved:${claim.id}:5`);
+  assert.ok(resolvedEvent);
+  assert.equal(resolvedEvent.topic, "warranty.claim-resolved");
+  assert.equal(resolvedEvent.payload.cause, "replacement");
 
   const replay = await ctx.claims.confirmReplacement(input);
   assert.deepEqual(replay, result);
@@ -846,6 +854,139 @@ test("confirmReplacement validates lines, status, quantity, subject tracking and
   assert.equal(recovered.claim.status, "resolved");
 });
 
+test("confirmReplacement correlates commercial fact with sourceFact and blocks generic Billing duplicates", async () => {
+  const fact = {
+    producer: "billing",
+    factKind: "product-delivery",
+    factId: "del-repl-shared",
+    sourceDocumentId: "sale-repl",
+    sourceLineId: "l1",
+  };
+  const envelope = quantityDeliveryEnvelope(
+    {
+      deliveryId: "del-repl-shared",
+      sourceDocumentId: "sale-repl",
+      sourceLineId: "l1",
+      sellableId: "sellable-2",
+      quantity: "2",
+      partyId: "counterparty-1",
+    },
+    { messageId: "billing:repl-shared" },
+  );
+
+  // Orden 1: confirmReplacement primero; un hecho Billing generico con la misma clave no duplica.
+  const ctx = setup();
+  const factCommands = new WarrantyFactCommands(ctx.store, {
+    idGenerator: createIds("fact"),
+    clock: fixedClock(),
+  });
+  const grant = await createActiveGrant(ctx, {
+    id: "grant-commercial-1",
+    policyId: "policy-commercial-1",
+    subject: quantitySubject("2"),
+  });
+  const claim = await prepareReplacementClaim(ctx, grant.id, "2", "claim-commercial-1");
+  const replacement = await ctx.claims.confirmReplacement(
+    replacementInput(claim.id, "2", {
+      expectedVersion: 4,
+      successorGrantId: "successor-commercial-1",
+      executionId: "exec-commercial-1",
+      transferId: "transfer-commercial-1",
+      commercialFact: fact,
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "rd-commercial-1",
+      },
+      idempotencyKey: "replace-commercial-1",
+    }),
+  );
+  assert.deepEqual(replacement.successorGrant.sourceFact, fact);
+  const factGrants = async () =>
+    (await ctx.grantQueries.listGrants()).filter((item) => item.sourceFact?.factId === fact.factId);
+  assert.equal((await factGrants()).length, 1);
+  const beforeGeneric = ctx.store.outbox.listMessages().length;
+  await assert.rejects(
+    () => factCommands.consumeBillingFact(envelope),
+    (error) => error instanceof IdempotencyError && error.code === "IDEMPOTENCY_KEY_CONFLICT",
+  );
+  assert.equal((await factGrants()).length, 1);
+  assert.equal(ctx.store.outbox.listMessages().length, beforeGeneric);
+  assert.equal(
+    await ctx.store.inbox.find({
+      producer: "billing",
+      consumer: "warranty",
+      messageId: "billing:repl-shared",
+    }),
+    null,
+  );
+  await assert.rejects(
+    () =>
+      ctx.grants.registerGrant({
+        id: "generic-duplicate-1",
+        direction: "issued",
+        subject: quantitySubject("2", "sellable-2"),
+        counterpartyId: "counterparty-1",
+        snapshot: { source: "snapshot", snapshot: replacement.successorGrant.snapshot },
+        sourceFact: fact,
+        recordedAt: "2026-03-13T10:10:00.000Z",
+      }),
+    (error) => error instanceof IdempotencyError && error.code === "IDEMPOTENCY_KEY_CONFLICT",
+  );
+  assert.equal((await factGrants()).length, 1);
+  assert.equal(ctx.store.outbox.listMessages().length, beforeGeneric);
+  assert.equal((await ctx.grantQueries.listGrants({ origin: "replacement" })).length, 1);
+
+  // Orden 2: hecho Billing generico primero; confirmReplacement choca y revierte todo.
+  const second = setup();
+  const secondFactCommands = new WarrantyFactCommands(second.store, {
+    idGenerator: createIds("fact2"),
+    clock: fixedClock(),
+  });
+  const generic = await secondFactCommands.consumeBillingFact(envelope);
+  assert.equal(generic.outcome, "grant");
+  assert.deepEqual((await second.grantQueries.getGrant(generic.grantId)).sourceFact, fact);
+  const secondGrant = await createActiveGrant(second, {
+    id: "grant-commercial-2",
+    policyId: "policy-commercial-2",
+    subject: quantitySubject("2"),
+  });
+  const secondClaim = await prepareReplacementClaim(
+    second,
+    secondGrant.id,
+    "2",
+    "claim-commercial-2",
+  );
+  const beforeConflict = second.store.outbox.listMessages().length;
+  const conflict = await rejection(
+    second.claims.confirmReplacement(
+      replacementInput(secondClaim.id, "2", {
+        expectedVersion: 4,
+        successorGrantId: "successor-commercial-2",
+        executionId: "exec-commercial-2",
+        transferId: "transfer-commercial-2",
+        commercialFact: fact,
+        reference: {
+          source: "host",
+          resourceType: "replacement-delivery",
+          resourceId: "rd-commercial-2",
+        },
+        idempotencyKey: "replace-commercial-2",
+      }),
+    ),
+  );
+  assert.equal(conflict.name, "ClaimReplacementCommercialFactConflictError");
+  const secondFactGrants = (await second.grantQueries.listGrants()).filter(
+    (item) => item.sourceFact?.factId === fact.factId,
+  );
+  assert.equal(secondFactGrants.length, 1);
+  assert.equal((await second.grantQueries.listGrants({ origin: "replacement" })).length, 0);
+  assert.deepEqual(await second.claimQueries.getClaimExecutions(secondClaim.id), []);
+  assert.deepEqual(await second.claimQueries.listCoverageTransfersByClaim(secondClaim.id), []);
+  assert.equal((await second.claimQueries.getClaim(secondClaim.id)).status, "approved");
+  assert.equal(second.store.outbox.listMessages().length, beforeConflict);
+});
+
 test("confirmReplacement is idempotent per key, rejects duplicate execution ids and leaves opposite direction untouched", async () => {
   const ctx = setup();
   const issued = await createActiveGrant(ctx, {
@@ -869,7 +1010,14 @@ test("confirmReplacement is idempotent per key, rejects duplicate execution ids 
       resourceId: "rd-direction",
     },
   });
+  const original = ctx.store.idempotency;
+  let fingerprint;
+  ctx.store.idempotency = {
+    claim: (request) => ((fingerprint = request.fingerprint), original.claim(request)),
+    complete: (request) => original.complete(request),
+  };
   const result = await ctx.claims.confirmReplacement(input);
+  assert.equal(fingerprint, "89cce45cbbcec5f7573215b454ba8a050c97baa904e8133e10e0409dce5bb7f3");
   assert.equal(result.successorGrant.direction, "issued");
   assert.equal(result.successorGrant.counterpartyId, "counterparty-1");
   const receivedCoverage = await ctx.grantQueries.getCoverage({
@@ -938,6 +1086,7 @@ test("coverage terminal status combines transferred and terminated consumption",
       resourceId: "refund-mixed-terminate",
     },
     actorId: "actor-exec",
+    executionId: "exec-mixed-terminate",
     idempotencyKey: "exec-mixed-terminate",
   });
   const mixedCoverage = await ctx.grantQueries.getCoverage({
@@ -1008,6 +1157,7 @@ test("coverage terminal status combines transferred and terminated consumption",
       resourceId: "refund-partial-terminate",
     },
     actorId: "actor-exec",
+    executionId: "exec-partial-terminate",
     idempotencyKey: "exec-partial-terminate",
   });
   const partialCoverage = await ctx.grantQueries.getCoverage({
@@ -1049,6 +1199,7 @@ test("coverage terminal status combines transferred and terminated consumption",
       resourceId: "refund-pure-terminated",
     },
     actorId: "actor-exec",
+    executionId: "exec-pure-terminated",
     idempotencyKey: "exec-pure-terminated",
   });
   const terminatedCoverage = await ctx.grantQueries.getCoverage({
@@ -1572,6 +1723,7 @@ test("partial preserve, terminate and transfer mixes keep exact balances", async
       resourceId: "refund-mix-terminate",
     },
     actorId: "actor-exec",
+    executionId: "exec-mix-terminate",
     idempotencyKey: "exec-mix-terminate",
   });
   const repairClaim = await prepareReplacementClaim(ctx, grant.id, "1", "claim-mix-repair", {
@@ -1596,6 +1748,7 @@ test("partial preserve, terminate and transfer mixes keep exact balances", async
       resourceId: "wo-mix-repair",
     },
     actorId: "actor-exec",
+    executionId: "exec-mix-repair",
     idempotencyKey: "exec-mix-repair",
   });
   const mixed = await ctx.grantQueries.getCoverage({

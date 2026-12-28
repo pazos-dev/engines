@@ -440,12 +440,22 @@ test("claims repository: Postgres matches memory for lifecycle, evidence, histor
       memory.listPaged.map((claim) => claim.id),
     );
 
-    // No hay eventos de outbox de reclamos en T10.10 (diferidos a T10.14).
     const outbox = await _admin.query(
-      `select count(*)::int as count from warranty.outbox_message
-        where topic like 'warranty.claim%'`,
+      `select distinct topic from warranty.outbox_message
+        where company_id = 'company-a'
+          and (topic like 'warranty.claim%' or topic like 'warranty.resolution%')
+        order by topic`,
     );
-    assert.equal(outbox.rows[0].count, 0);
+    assert.deepEqual(
+      outbox.rows.map((row) => row.topic),
+      [
+        "warranty.claim-approved",
+        "warranty.claim-cancelled",
+        "warranty.claim-opened",
+        "warranty.claim-rejected",
+        "warranty.resolution-revised",
+      ],
+    );
   });
 });
 

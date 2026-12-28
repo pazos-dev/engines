@@ -1,5 +1,32 @@
 export { ClaimApplicationError } from "./errors.js";
 export { ClaimCommands } from "./commands.js";
+export {
+  CLAIM_APPROVED_TOPIC,
+  CLAIM_CANCELLED_TOPIC,
+  CLAIM_OPENED_TOPIC,
+  CLAIM_REJECTED_TOPIC,
+  CLAIM_RESOLVED_TOPIC,
+  COVERAGE_TERMINATED_TOPIC,
+  EXECUTION_CONFIRMED_TOPIC,
+  RESOLUTION_REVISED_TOPIC,
+  buildClaimApprovedEvent,
+  buildClaimCancelledEvent,
+  buildClaimOpenedEvent,
+  buildClaimRejectedEvent,
+  buildClaimResolvedEvent,
+  buildCoverageTerminatedEvent,
+  buildExecutionConfirmedEvent,
+  buildResolutionRevisedEvent,
+  claimApprovedPayload,
+  claimCancelledPayload,
+  claimOpenedPayload,
+  claimRejectedPayload,
+  claimResolvedPayload,
+  coverageTerminatedPayload,
+  executionConfirmedPayload,
+  resolutionRevisedPayload,
+} from "./claim-events.js";
+export type { ClaimResolvedCause, ReplacementExecutionEventLink } from "./claim-events.js";
 export type { ClaimCommandsOptions } from "./commands.js";
 export { ClaimQueries } from "./queries.js";
 export type {

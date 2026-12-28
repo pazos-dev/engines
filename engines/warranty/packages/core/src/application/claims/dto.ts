@@ -5,7 +5,7 @@ import type {
   ResolutionEffect,
   ResolutionLineKind,
 } from "../../domain/index.js";
-import type { CoverageBalanceDto, GrantDto } from "../grants/index.js";
+import type { CoverageBalanceDto, GrantDto, GrantSourceFactInput } from "../grants/index.js";
 
 export interface ClaimEvidenceInput {
   readonly documentId: string;
@@ -193,7 +193,7 @@ export interface ConfirmExecutionInput {
   readonly actorId: string;
   readonly process?: string | null;
   readonly reason?: string | null;
-  readonly executionId?: string | null;
+  readonly executionId: string;
   readonly idempotencyKey: string;
 }
 
@@ -248,6 +248,7 @@ export interface ConfirmReplacementInput {
   readonly successorGrantId?: string | null;
   readonly executionId?: string | null;
   readonly transferId?: string | null;
+  readonly commercialFact?: GrantSourceFactInput | null;
   readonly continuity?: ReplacementContinuityInput | null;
   readonly startsAt?: string | null;
   readonly endsAt?: string | null;
