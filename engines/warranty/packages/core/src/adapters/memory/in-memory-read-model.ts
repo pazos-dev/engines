@@ -171,14 +171,14 @@ function listGrants(
     sorted,
     (grant) => {
       if (filter.status !== undefined) {
-        const at = new Date(filter.at ?? "");
-        const status = resolveProjectedCoverageState(
-          grant,
-          lifecycleFor(state, grant.id),
-          at,
-          slicesFor(state, grant.id),
-          executionsFor(state, grant.id),
-        ).status;
+        const lifecycle = lifecycleFor(state, grant.id);
+        const slices = slicesFor(state, grant.id);
+        const executions = executionsFor(state, grant.id);
+        const at =
+          filter.at !== undefined
+            ? new Date(filter.at)
+            : latestLifecycleInstant(grant, lifecycle, slices, executions);
+        const status = resolveProjectedCoverageState(grant, lifecycle, at, slices, executions).status;
         return status === filter.status;
       }
       return true;

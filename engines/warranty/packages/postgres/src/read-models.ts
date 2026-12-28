@@ -378,9 +378,18 @@ async function listGrants(
   return scanGrantChunks(client, filter, window, {
     needCoverageFacts: true,
     needReservations: false,
-    matches: (grant, lifecycle, slices, executions) =>
-      resolveProjectedCoverageState(grant, lifecycle, new Date(filter.at ?? ""), slices, executions)
-        .status === filter.status,
+    resolveAt: (grant, lifecycle, slices, executions) =>
+      filter.at !== undefined
+        ? new Date(filter.at)
+        : latestLifecycleInstant(grant, lifecycle, slices, executions),
+    matches: (grant, lifecycle, slices, executions, resolveAt) =>
+      resolveProjectedCoverageState(
+        grant,
+        lifecycle,
+        resolveAt ?? latestLifecycleInstant(grant, lifecycle, slices, executions),
+        slices,
+        executions,
+      ).status === filter.status,
     project: (grant) => projectGrantDto(grant),
   });
 }
@@ -404,7 +413,7 @@ async function listCoverage(
     const total = window.includeTotal
       ? await countGrants(client, buildGrantQuery(filter, null))
       : undefined;
-    const facts = await loadGrantFacts(client, ids, true);
+    const facts = await loadGrantFacts(client, ids, true, true);
     const entries = result.rows.map((row) => {
       const loaded = facts.get(row.id);
       if (loaded === undefined) {
