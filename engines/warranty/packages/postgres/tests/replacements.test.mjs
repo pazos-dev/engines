@@ -377,6 +377,11 @@ test("replacements: PostgreSQL persists provenance, transfer rows and both outbo
     assert.deepEqual(
       messages.rows.map((row) => [row.id, row.topic]),
       [
+        ["claim-approved:o-claim:4", "warranty.claim-approved"],
+        ["claim-execution-confirmed:o-exec", "warranty.execution-confirmed"],
+        ["claim-opened:o-claim", "warranty.claim-opened"],
+        ["claim-resolution-revised:o-claim:1", "warranty.resolution-revised"],
+        ["claim-resolved:o-claim:5", "warranty.claim-resolved"],
         ["coverage-transferred:o-transfer", "warranty.coverage-transferred"],
         ["grant-registered:o-grant", "warranty.grant-registered"],
         ["grant-registered:o-successor", "warranty.grant-registered"],
@@ -407,8 +412,12 @@ test("replacements: PostgreSQL persists provenance, transfer rows and both outbo
       },
     });
     assert.equal(
-      messages.rows.some((row) => row.topic.includes("claim") || row.topic.includes("execution")),
-      false,
+      messages.rows.some((row) => row.topic === "warranty.execution-confirmed"),
+      true,
+    );
+    assert.equal(
+      messages.rows.some((row) => row.topic === "warranty.claim-resolved"),
+      true,
     );
   });
 });

@@ -347,11 +347,23 @@ test("executions repository: Postgres matches memory for partial executions, rev
       ["consumed"],
     );
     const outbox = await admin.query(
-      `select count(*)::int as count from warranty.outbox_message
-        where topic like 'warranty.claim%' or topic like 'warranty.execution%'
-           or topic like 'warranty.resolution%'`,
+      `select distinct topic from warranty.outbox_message
+        where company_id = 'company-a'
+          and (topic like 'warranty.claim%' or topic like 'warranty.execution%'
+               or topic like 'warranty.resolution%' or topic like 'warranty.coverage%')
+        order by topic`,
     );
-    assert.equal(outbox.rows[0].count, 0);
+    assert.deepEqual(
+      outbox.rows.map((row) => row.topic),
+      [
+        "warranty.claim-approved",
+        "warranty.claim-opened",
+        "warranty.claim-resolved",
+        "warranty.coverage-terminated",
+        "warranty.execution-confirmed",
+        "warranty.resolution-revised",
+      ],
+    );
   });
 });
 
