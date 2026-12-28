@@ -120,4 +120,11 @@ export class ExecutionError extends DomainError {
       "ExecutionReferenceConflictError",
     );
   }
+
+  static factConflict(executionId: string): ExecutionError {
+    return new ExecutionError(
+      `execution ${executionId} was already confirmed with a different payload or reference`,
+      "ExecutionFactConflictError",
+    );
+  }
 }

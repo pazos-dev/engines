@@ -1,3 +1,4 @@
+import { Decimal } from "@pazos-dev/money";
 import type { ClaimResolution, WarrantyClaim, WarrantyExecution } from "../../domain/index.js";
 import type { OutboxMessageRequest, OutboxPayload } from "../shared/index.js";
 
@@ -112,18 +113,37 @@ export function claimResolvedPayload(
   };
 }
 
-export function resolutionRevisedPayload(resolution: ClaimResolution): OutboxPayload {
+export function resolutionRevisedPayload(
+  claim: WarrantyClaim,
+  resolution: ClaimResolution,
+  executions: readonly WarrantyExecution[],
+): OutboxPayload {
+  if (!claim.id.equals(resolution.claimId)) {
+    throw new Error("invariant: resolution and claim must share claimId");
+  }
+  const executedByLine = executedQuantityByLine(executions);
+  const zero = Decimal.fromDecimal("0");
   return {
     payloadVersion: CLAIM_EVENT_PAYLOAD_VERSION,
     claimId: resolution.claimId.value,
+    claimStatus: claim.status,
+    version: claim.version,
     revision: resolution.revision,
-    lines: resolution.lines.map((line) => ({
-      lineId: line.lineId,
-      kind: line.kind,
-      quantity: line.quantity.toDecimal(),
-      effect: line.effect,
-      ...(line.description !== undefined ? { description: line.description } : {}),
-    })),
+    lines: resolution.lines.map((line) => {
+      const total = Decimal.fromDecimal(line.quantity.toDecimal());
+      const executed = line.isReject ? zero : (executedByLine.get(line.lineId) ?? zero);
+      const rawPending = total.subtract(executed);
+      const pending = line.isReject || rawPending.compare(zero) < 0 ? zero : rawPending;
+      return {
+        lineId: line.lineId,
+        kind: line.kind,
+        quantity: line.quantity.toDecimal(),
+        effect: line.effect,
+        executedQuantity: executed.toDecimal(),
+        pendingQuantity: pending.toDecimal(),
+        ...(line.description !== undefined ? { description: line.description } : {}),
+      };
+    }),
     effectiveQuantity: resolution.effectiveQuantity().toDecimal(),
     allRejected: resolution.allRejected,
     actorId: resolution.actorId,
@@ -248,13 +268,17 @@ export function buildClaimResolvedEvent(
   };
 }
 
-export function buildResolutionRevisedEvent(resolution: ClaimResolution): OutboxMessageRequest {
+export function buildResolutionRevisedEvent(
+  claim: WarrantyClaim,
+  resolution: ClaimResolution,
+  executions: readonly WarrantyExecution[],
+): OutboxMessageRequest {
   return {
     id: `claim-resolution-revised:${resolution.claimId.value}:${resolution.revision}`,
     topic: RESOLUTION_REVISED_TOPIC,
     aggregateId: resolution.claimId.value,
     idempotencyKey: `claim:${resolution.claimId.value}:resolution:${resolution.revision}`,
-    payload: resolutionRevisedPayload(resolution),
+    payload: resolutionRevisedPayload(claim, resolution, executions),
   };
 }
 
@@ -274,12 +298,21 @@ export function buildExecutionConfirmedEvent(
 
 export function buildCoverageTerminatedEvent(execution: WarrantyExecution): OutboxMessageRequest {
   return {
-    id: `coverage-terminated:${execution.grantId.value}:${execution.id}`,
+    id: `coverage-terminated:${execution.id}`,
     topic: COVERAGE_TERMINATED_TOPIC,
     aggregateId: execution.grantId.value,
-    idempotencyKey: `grant:${execution.grantId.value}:terminated:${execution.id}`,
+    idempotencyKey: `execution:${execution.id}:coverage-terminated`,
     payload: coverageTerminatedPayload(execution),
   };
+}
+
+function executedQuantityByLine(executions: readonly WarrantyExecution[]): Map<string, Decimal> {
+  const byLine = new Map<string, Decimal>();
+  for (const execution of executions) {
+    const current = byLine.get(execution.lineId) ?? Decimal.fromDecimal("0");
+    byLine.set(execution.lineId, current.add(Decimal.fromDecimal(execution.quantity.toDecimal())));
+  }
+  return byLine;
 }
 
 function requireLastTransition(

@@ -287,6 +287,8 @@ test("claim events: decisions emit approved, rejected and cancelled facts withou
   assert.deepEqual(revised.payload, {
     payloadVersion: 1,
     claimId: "claim-approve",
+    claimStatus: "inReview",
+    version: 3,
     revision: 1,
     lines: [
       {
@@ -294,6 +296,8 @@ test("claim events: decisions emit approved, rejected and cancelled facts withou
         kind: "repair",
         quantity: "1.50",
         effect: "preserve",
+        executedQuantity: "0",
+        pendingQuantity: "1.50",
       },
       {
         lineId: "2",
@@ -301,6 +305,8 @@ test("claim events: decisions emit approved, rejected and cancelled facts withou
         quantity: "1",
         effect: "preserve",
         description: "Sin cobertura",
+        executedQuantity: "0",
+        pendingQuantity: "0",
       },
     ],
     effectiveQuantity: "1.50",
@@ -481,11 +487,11 @@ test("claim events: execution confirmation emits execution, terminate and resolv
   });
   assertNoCompanyId(termConfirmed.payload);
 
-  const terminated = messageOf(ctx, "coverage-terminated:grant-exec:exec-term-1");
+  const terminated = messageOf(ctx, "coverage-terminated:exec-term-1");
   assert.ok(terminated);
   assert.equal(terminated.topic, "warranty.coverage-terminated");
   assert.equal(terminated.aggregateId, "grant-exec");
-  assert.equal(terminated.idempotencyKey, "grant:grant-exec:terminated:exec-term-1");
+  assert.equal(terminated.idempotencyKey, "execution:exec-term-1:coverage-terminated");
   assert.deepEqual(terminated.payload, {
     payloadVersion: 1,
     grantId: "grant-exec",
@@ -607,7 +613,7 @@ test("claim events: execution confirmation emits execution, terminate and resolv
   const immediateConfirmed = messageOf(ctx, "claim-execution-confirmed:exec-other-term");
   assert.equal(immediateConfirmed.payload.claimStatus, "resolved");
   assert.equal(immediateConfirmed.payload.claimVersion, 5);
-  const otherTerminated = messageOf(ctx, "coverage-terminated:grant-other-term:exec-other-term");
+  const otherTerminated = messageOf(ctx, "coverage-terminated:exec-other-term");
   assert.ok(otherTerminated);
   assert.equal(otherTerminated.payload.kind, "other");
   assert.equal(otherTerminated.payload.effect, "terminate");
@@ -836,6 +842,8 @@ test("claim events: revising an inExecution claim to resolved emits revised and 
   assert.deepEqual(revisedEvent.payload, {
     payloadVersion: 1,
     claimId: "claim-revise-events",
+    claimStatus: "resolved",
+    version: 6,
     revision: 2,
     lines: [
       {
@@ -843,6 +851,8 @@ test("claim events: revising an inExecution claim to resolved emits revised and 
         kind: "refund",
         quantity: "2",
         effect: "terminate",
+        executedQuantity: "2",
+        pendingQuantity: "0",
       },
       {
         lineId: "2",
@@ -850,6 +860,8 @@ test("claim events: revising an inExecution claim to resolved emits revised and 
         quantity: "1",
         effect: "preserve",
         description: "Pendiente rechazado",
+        executedQuantity: "0",
+        pendingQuantity: "0",
       },
     ],
     effectiveQuantity: "2",
@@ -903,6 +915,141 @@ test("claim events: revising an inExecution claim to resolved emits revised and 
     },
   );
   assert.equal(ctx.store.outbox.listMessages().length, beforeReplay);
+});
+
+test("claim events: resolution-revised reports resulting claim status/version and per-line executed/pending", async () => {
+  const ctx = setup();
+  const grant = await createActiveGrant(ctx, {
+    id: "grant-revise-partial",
+    subject: quantitySubject("6"),
+  });
+  const claim = await openReviewed(ctx, grant.id, "6", { id: "claim-revise-partial" });
+  await revise(ctx, claim.id, 2, [
+    line("repair", "5", { lineId: "1" }),
+    line("reject", "1", { lineId: "2", description: "Sin cobertura" }),
+  ]);
+  await approve(ctx, claim.id, 3);
+  await ctx.claims.confirmExecution(
+    executionInput(claim.id, "1", "2", {
+      expectedVersion: 4,
+      executionId: "exec-partial-revise",
+      recordedAt: "2026-03-13T10:05:00.000Z",
+      idempotencyKey: "exec-partial-revise",
+    }),
+  );
+  const revised = await revise(
+    ctx,
+    claim.id,
+    5,
+    [
+      line("repair", "5", { lineId: "1" }),
+      line("reject", "1", { lineId: "2", description: "Sin cobertura" }),
+    ],
+    {
+      recordedAt: "2026-03-14T10:00:00.000Z",
+      reason: "Mantener pendiente",
+      idempotencyKey: "res-partial-revise-2",
+    },
+  );
+  assert.equal(revised.revision, 2);
+  const event = messageOf(ctx, "claim-resolution-revised:claim-revise-partial:2");
+  assert.ok(event);
+  assert.equal(event.topic, "warranty.resolution-revised");
+  assert.equal(event.aggregateId, claim.id);
+  assert.equal(event.idempotencyKey, "claim:claim-revise-partial:resolution:2");
+  assert.deepEqual(event.payload, {
+    payloadVersion: 1,
+    claimId: "claim-revise-partial",
+    claimStatus: "inExecution",
+    version: 6,
+    revision: 2,
+    lines: [
+      {
+        lineId: "1",
+        kind: "repair",
+        quantity: "5",
+        effect: "preserve",
+        executedQuantity: "2",
+        pendingQuantity: "3",
+      },
+      {
+        lineId: "2",
+        kind: "reject",
+        quantity: "1",
+        effect: "preserve",
+        description: "Sin cobertura",
+        executedQuantity: "0",
+        pendingQuantity: "0",
+      },
+    ],
+    effectiveQuantity: "5",
+    allRejected: false,
+    actorId: "actor-resolution",
+    reason: "Mantener pendiente",
+    recordedAt: "2026-03-14T10:00:00.000Z",
+  });
+  assertNoCompanyId(event.payload);
+  assert.equal("history" in event.payload, false);
+  assert.equal(
+    ctx.store.outbox.listMessages().filter((message) => message.topic === "warranty.claim-resolved")
+      .length,
+    0,
+  );
+});
+
+test("claim events: coverage-terminated ids and keys isolate opaque ids containing separators", async () => {
+  const ctx = setup();
+  const pairs = [
+    {
+      grantId: "grant:a:b",
+      execId: "exec-c",
+      policyId: "policy-colon-a",
+      claimId: "claim-colon-a",
+      refundId: "refund-colon-a",
+    },
+    {
+      grantId: "grant:a",
+      execId: "b:exec-c",
+      policyId: "policy-colon-b",
+      claimId: "claim-colon-b",
+      refundId: "refund-colon-b",
+    },
+  ];
+  for (const pair of pairs) {
+    const grant = await createActiveGrant(ctx, {
+      id: pair.grantId,
+      policyId: pair.policyId,
+      subject: quantitySubject("1"),
+    });
+    const claim = await openReviewed(ctx, grant.id, "1", { id: pair.claimId });
+    await revise(ctx, claim.id, 2, [line("refund", "1", { lineId: "1", effect: "terminate" })], {
+      idempotencyKey: `res-${pair.claimId}`,
+    });
+    await approve(ctx, claim.id, 3, { idempotencyKey: `approve-${pair.claimId}` });
+    await ctx.claims.confirmExecution(
+      executionInput(claim.id, "1", "1", {
+        expectedVersion: 4,
+        executionId: pair.execId,
+        reference: {
+          source: "billing",
+          resourceType: "refund-confirmation",
+          resourceId: pair.refundId,
+        },
+        idempotencyKey: `exec-${pair.claimId}`,
+      }),
+    );
+  }
+  const terminated = ctx.store.outbox
+    .listMessages()
+    .filter((message) => message.topic === "warranty.coverage-terminated");
+  assert.equal(terminated.length, 2);
+  assert.deepEqual(terminated.map((message) => [message.id, message.idempotencyKey]).toSorted(), [
+    ["coverage-terminated:b:exec-c", "execution:b:exec-c:coverage-terminated"],
+    ["coverage-terminated:exec-c", "execution:exec-c:coverage-terminated"],
+  ]);
+  const byExecution = new Map(terminated.map((message) => [message.payload.executionId, message]));
+  assert.equal(byExecution.get("exec-c").payload.grantId, "grant:a:b");
+  assert.equal(byExecution.get("b:exec-c").payload.grantId, "grant:a");
 });
 
 test("claim events: failed command rolls back claim, idempotency and outbox atomically", async () => {

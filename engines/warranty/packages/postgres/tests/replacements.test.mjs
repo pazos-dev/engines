@@ -6,11 +6,14 @@ import {
   CompanyScope,
   GrantCommands,
   GrantQueries,
+  IdempotencyError,
   InMemoryWarrantyPolicyStore,
   PolicyCommands,
+  WarrantyFactCommands,
 } from "@pazos-dev/warranty-core";
 import { PostgresWarrantyPolicyStore } from "../dist/index.js";
 import { withDatabase } from "./support/database.mjs";
+import { quantityDeliveryEnvelope } from "../../core/tests/support/billing-warranty-fixtures.mjs";
 
 function createIds(prefix = "id") {
   let next = 0;
@@ -3074,5 +3077,165 @@ test("replacements: PostgreSQL successor coverage follows audited date correctio
     });
     assert.equal(afterCancel.status, "cancelled");
     assert.equal(afterCancel.balance.available, "0");
+  });
+});
+
+test("replacements: commercial fact correlation prevents duplicate generic grants in PostgreSQL", async () => {
+  await withDatabase(async (admin, app) => {
+    const company = "company-commercial-fact";
+    const scope = new CompanyScope(company, "scope-actor");
+    const store = new PostgresWarrantyPolicyStore(app, scope);
+    const ctx = commandsFor(store, "cf");
+    const factCommands = new WarrantyFactCommands(store, {
+      idGenerator: createIds("cff"),
+      clock: fixedClock(),
+    });
+    const factA = {
+      producer: "billing",
+      factKind: "product-delivery",
+      factId: "cf-del-a",
+      sourceDocumentId: "cf-sale-a",
+      sourceLineId: "l1",
+    };
+    const envelopeA = quantityDeliveryEnvelope(
+      {
+        deliveryId: "cf-del-a",
+        sourceDocumentId: "cf-sale-a",
+        sourceLineId: "l1",
+        sellableId: "sellable-2",
+        quantity: "2",
+        partyId: "counterparty-1",
+      },
+      { messageId: "cf:del-a", companyId: company },
+    );
+    await seedGrant(ctx, { id: "cf-grant-a", policyId: "cf-policy-a", quantity: "2" });
+    const claimA = await seedApprovedReplacement(ctx, "cf-grant-a", "2", "cf-claim-a");
+    const replacement = await ctx.claims.confirmReplacement({
+      claimId: claimA.id,
+      expectedVersion: 4,
+      lineId: "1",
+      quantity: "2",
+      occurredAt: "2026-03-13T10:00:00.000Z",
+      recordedAt: "2026-03-13T10:05:00.000Z",
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "cf-rd-a",
+      },
+      successorSubject: {
+        kind: "quantity",
+        sellableId: "sellable-2",
+        quantity: "2",
+        physicalReferences: [],
+      },
+      successorGrantId: "cf-successor-a",
+      executionId: "cf-exec-a",
+      transferId: "cf-transfer-a",
+      commercialFact: factA,
+      actorId: "actor-exec",
+      idempotencyKey: "cf-replace-a",
+    });
+    assert.deepEqual(replacement.successorGrant.sourceFact, factA);
+    await assert.rejects(
+      () => factCommands.consumeBillingFact(envelopeA),
+      (error) => error instanceof IdempotencyError && error.code === "IDEMPOTENCY_KEY_CONFLICT",
+    );
+    const countsA = await admin.query(
+      `select
+         (select count(*)::int from warranty.grants
+           where company_id = $1 and producer = 'billing' and fact_id = $2) as fact_grants,
+         (select count(*)::int from warranty.grants
+           where company_id = $1 and origin = 'replacement') as successors,
+         (select count(*)::int from warranty.outbox_message
+           where company_id = $1 and topic = 'warranty.grant-registered'
+             and aggregate_id = 'cf-successor-a') as successor_events,
+         (select count(*)::int from warranty.inbox_message
+           where company_id = $1 and message_id = $3) as inbox_rows`,
+      [company, factA.factId, "cf:del-a"],
+    );
+    assert.deepEqual(countsA.rows[0], {
+      fact_grants: 1,
+      successors: 1,
+      successor_events: 1,
+      inbox_rows: 0,
+    });
+
+    const factB = {
+      producer: "billing",
+      factKind: "product-delivery",
+      factId: "cf-del-b",
+      sourceDocumentId: "cf-sale-b",
+      sourceLineId: "l1",
+    };
+    const envelopeB = quantityDeliveryEnvelope(
+      {
+        deliveryId: "cf-del-b",
+        sourceDocumentId: "cf-sale-b",
+        sourceLineId: "l1",
+        sellableId: "sellable-2",
+        quantity: "2",
+        partyId: "counterparty-1",
+      },
+      { messageId: "cf:del-b", companyId: company },
+    );
+    const generic = await factCommands.consumeBillingFact(envelopeB);
+    assert.equal(generic.outcome, "grant");
+    await seedGrant(ctx, { id: "cf-grant-b", policyId: "cf-policy-b", quantity: "2" });
+    const claimB = await seedApprovedReplacement(ctx, "cf-grant-b", "2", "cf-claim-b");
+    const outboxBefore = await admin.query(
+      "select count(*)::int as count from warranty.outbox_message where company_id = $1",
+      [company],
+    );
+    const conflict = await rejection(
+      ctx.claims.confirmReplacement({
+        claimId: claimB.id,
+        expectedVersion: 4,
+        lineId: "1",
+        quantity: "2",
+        occurredAt: "2026-03-13T10:00:00.000Z",
+        recordedAt: "2026-03-13T10:05:00.000Z",
+        reference: {
+          source: "host",
+          resourceType: "replacement-delivery",
+          resourceId: "cf-rd-b",
+        },
+        successorSubject: {
+          kind: "quantity",
+          sellableId: "sellable-2",
+          quantity: "2",
+          physicalReferences: [],
+        },
+        successorGrantId: "cf-successor-b",
+        executionId: "cf-exec-b",
+        transferId: "cf-transfer-b",
+        commercialFact: factB,
+        actorId: "actor-exec",
+        idempotencyKey: "cf-replace-b",
+      }),
+    );
+    assert.equal(conflict.name, "ClaimReplacementCommercialFactConflictError");
+    const after = await admin.query(
+      `select
+         (select count(*)::int from warranty.grants
+           where company_id = $1 and producer = 'billing' and fact_id = $2) as fact_grants,
+         (select count(*)::int from warranty.grants
+           where company_id = $1 and id = 'cf-successor-b') as successor_b,
+         (select count(*)::int from warranty.claim_executions
+           where company_id = $1 and claim_id = 'cf-claim-b') as executions_b,
+         (select count(*)::int from warranty.claim_coverage_transfers
+           where company_id = $1 and claim_id = 'cf-claim-b') as transfers_b,
+         (select version from warranty.claims
+           where company_id = $1 and id = 'cf-claim-b') as claim_version,
+         (select count(*)::int from warranty.outbox_message where company_id = $1) as outbox`,
+      [company, factB.factId],
+    );
+    assert.deepEqual(after.rows[0], {
+      fact_grants: 1,
+      successor_b: 0,
+      executions_b: 0,
+      transfers_b: 0,
+      claim_version: 4,
+      outbox: outboxBefore.rows[0].count,
+    });
   });
 });

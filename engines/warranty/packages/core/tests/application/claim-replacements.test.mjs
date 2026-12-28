@@ -7,9 +7,12 @@ import {
   CompanyScope,
   GrantCommands,
   GrantQueries,
+  IdempotencyError,
   InMemoryWarrantyPolicyStore,
   PolicyCommands,
+  WarrantyFactCommands,
 } from "../../dist/index.js";
+import { quantityDeliveryEnvelope } from "../support/billing-warranty-fixtures.mjs";
 
 function createIds(prefix = "id") {
   let next = 0;
@@ -821,7 +824,7 @@ test("confirmReplacement validates lines, status, quantity, subject tracking and
       }),
     ),
   );
-  assert.equal(duplicateReference.name, "ExecutionReferenceConflictError");
+  assert.equal(duplicateReference.name, "CoverageTransferReferenceConflictError");
   assert.equal((await ctx.claimQueries.getClaim(remaining.id)).status, "approved");
   const existingSuccessor = await rejection(
     ctx.claims.confirmReplacement(
@@ -849,6 +852,139 @@ test("confirmReplacement validates lines, status, quantity, subject tracking and
     }),
   );
   assert.equal(recovered.claim.status, "resolved");
+});
+
+test("confirmReplacement correlates commercial fact with sourceFact and blocks generic Billing duplicates", async () => {
+  const fact = {
+    producer: "billing",
+    factKind: "product-delivery",
+    factId: "del-repl-shared",
+    sourceDocumentId: "sale-repl",
+    sourceLineId: "l1",
+  };
+  const envelope = quantityDeliveryEnvelope(
+    {
+      deliveryId: "del-repl-shared",
+      sourceDocumentId: "sale-repl",
+      sourceLineId: "l1",
+      sellableId: "sellable-2",
+      quantity: "2",
+      partyId: "counterparty-1",
+    },
+    { messageId: "billing:repl-shared" },
+  );
+
+  // Orden 1: confirmReplacement primero; un hecho Billing generico con la misma clave no duplica.
+  const ctx = setup();
+  const factCommands = new WarrantyFactCommands(ctx.store, {
+    idGenerator: createIds("fact"),
+    clock: fixedClock(),
+  });
+  const grant = await createActiveGrant(ctx, {
+    id: "grant-commercial-1",
+    policyId: "policy-commercial-1",
+    subject: quantitySubject("2"),
+  });
+  const claim = await prepareReplacementClaim(ctx, grant.id, "2", "claim-commercial-1");
+  const replacement = await ctx.claims.confirmReplacement(
+    replacementInput(claim.id, "2", {
+      expectedVersion: 4,
+      successorGrantId: "successor-commercial-1",
+      executionId: "exec-commercial-1",
+      transferId: "transfer-commercial-1",
+      commercialFact: fact,
+      reference: {
+        source: "host",
+        resourceType: "replacement-delivery",
+        resourceId: "rd-commercial-1",
+      },
+      idempotencyKey: "replace-commercial-1",
+    }),
+  );
+  assert.deepEqual(replacement.successorGrant.sourceFact, fact);
+  const factGrants = async () =>
+    (await ctx.grantQueries.listGrants()).filter((item) => item.sourceFact?.factId === fact.factId);
+  assert.equal((await factGrants()).length, 1);
+  const beforeGeneric = ctx.store.outbox.listMessages().length;
+  await assert.rejects(
+    () => factCommands.consumeBillingFact(envelope),
+    (error) => error instanceof IdempotencyError && error.code === "IDEMPOTENCY_KEY_CONFLICT",
+  );
+  assert.equal((await factGrants()).length, 1);
+  assert.equal(ctx.store.outbox.listMessages().length, beforeGeneric);
+  assert.equal(
+    await ctx.store.inbox.find({
+      producer: "billing",
+      consumer: "warranty",
+      messageId: "billing:repl-shared",
+    }),
+    null,
+  );
+  await assert.rejects(
+    () =>
+      ctx.grants.registerGrant({
+        id: "generic-duplicate-1",
+        direction: "issued",
+        subject: quantitySubject("2", "sellable-2"),
+        counterpartyId: "counterparty-1",
+        snapshot: { source: "snapshot", snapshot: replacement.successorGrant.snapshot },
+        sourceFact: fact,
+        recordedAt: "2026-03-13T10:10:00.000Z",
+      }),
+    (error) => error instanceof IdempotencyError && error.code === "IDEMPOTENCY_KEY_CONFLICT",
+  );
+  assert.equal((await factGrants()).length, 1);
+  assert.equal(ctx.store.outbox.listMessages().length, beforeGeneric);
+  assert.equal((await ctx.grantQueries.listGrants({ origin: "replacement" })).length, 1);
+
+  // Orden 2: hecho Billing generico primero; confirmReplacement choca y revierte todo.
+  const second = setup();
+  const secondFactCommands = new WarrantyFactCommands(second.store, {
+    idGenerator: createIds("fact2"),
+    clock: fixedClock(),
+  });
+  const generic = await secondFactCommands.consumeBillingFact(envelope);
+  assert.equal(generic.outcome, "grant");
+  assert.deepEqual((await second.grantQueries.getGrant(generic.grantId)).sourceFact, fact);
+  const secondGrant = await createActiveGrant(second, {
+    id: "grant-commercial-2",
+    policyId: "policy-commercial-2",
+    subject: quantitySubject("2"),
+  });
+  const secondClaim = await prepareReplacementClaim(
+    second,
+    secondGrant.id,
+    "2",
+    "claim-commercial-2",
+  );
+  const beforeConflict = second.store.outbox.listMessages().length;
+  const conflict = await rejection(
+    second.claims.confirmReplacement(
+      replacementInput(secondClaim.id, "2", {
+        expectedVersion: 4,
+        successorGrantId: "successor-commercial-2",
+        executionId: "exec-commercial-2",
+        transferId: "transfer-commercial-2",
+        commercialFact: fact,
+        reference: {
+          source: "host",
+          resourceType: "replacement-delivery",
+          resourceId: "rd-commercial-2",
+        },
+        idempotencyKey: "replace-commercial-2",
+      }),
+    ),
+  );
+  assert.equal(conflict.name, "ClaimReplacementCommercialFactConflictError");
+  const secondFactGrants = (await second.grantQueries.listGrants()).filter(
+    (item) => item.sourceFact?.factId === fact.factId,
+  );
+  assert.equal(secondFactGrants.length, 1);
+  assert.equal((await second.grantQueries.listGrants({ origin: "replacement" })).length, 0);
+  assert.deepEqual(await second.claimQueries.getClaimExecutions(secondClaim.id), []);
+  assert.deepEqual(await second.claimQueries.listCoverageTransfersByClaim(secondClaim.id), []);
+  assert.equal((await second.claimQueries.getClaim(secondClaim.id)).status, "approved");
+  assert.equal(second.store.outbox.listMessages().length, beforeConflict);
 });
 
 test("confirmReplacement is idempotent per key, rejects duplicate execution ids and leaves opposite direction untouched", async () => {

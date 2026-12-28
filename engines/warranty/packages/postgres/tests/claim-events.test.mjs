@@ -247,10 +247,10 @@ test("claim events: PostgreSQL persists claim, resolution, execution and termina
           "claim:ce-claim:resolved:6",
         ],
         [
-          "coverage-terminated:ce-grant:ce-exec-refund",
+          "coverage-terminated:ce-exec-refund",
           "warranty.coverage-terminated",
           "ce-grant",
-          "grant:ce-grant:terminated:ce-exec-refund",
+          "execution:ce-exec-refund:coverage-terminated",
         ],
         [
           "grant-registered:ce-grant",
@@ -276,7 +276,7 @@ test("claim events: PostgreSQL persists claim, resolution, execution and termina
     assert.equal(resolvedPayload.cause, "execution");
     assert.equal(resolvedPayload.executionId, "ce-exec-repair");
     const terminatedPayload = parsePayload(
-      rows.find((row) => row.id === "coverage-terminated:ce-grant:ce-exec-refund"),
+      rows.find((row) => row.id === "coverage-terminated:ce-exec-refund"),
     );
     assert.equal(terminatedPayload.effect, "terminate");
     assert.equal(terminatedPayload.kind, "refund");
@@ -626,5 +626,263 @@ test("claim events: PostgreSQL persists replacement events atomically and suppor
       { message_id: "claim-execution-confirmed:re-exec", status: "done", attempts: 2 },
       { message_id: "claim-opened:re-claim", status: "done", attempts: 1 },
     ]);
+  });
+});
+
+test("claim events: PostgreSQL persists resolution-revised status/version and per-line executed/pending", async () => {
+  await withDatabase(async (admin, app) => {
+    const company = "company-resolution-fields";
+    const scope = new CompanyScope(company, "scope-actor");
+    const store = new PostgresWarrantyPolicyStore(app, scope);
+    const ctx = commandsFor(store, "rf");
+    const grant = await seedGrant(ctx, {
+      grantId: "rf-grant",
+      policyId: "rf-policy",
+      quantity: "6",
+    });
+    const claim = await openReviewed(ctx, grant.id, "6", "rf-claim");
+    await ctx.claims.reviseResolution({
+      claimId: claim.id,
+      expectedVersion: 2,
+      actorId: "actor-resolution",
+      reason: "Inicial",
+      lines: [
+        line("repair", "5", { lineId: "1" }),
+        line("reject", "1", { lineId: "2", description: "Sin cobertura" }),
+      ],
+      recordedAt: "2026-03-11T10:00:00.000Z",
+      idempotencyKey: "rf-res-1",
+    });
+    await ctx.claims.approveClaim({
+      claimId: claim.id,
+      expectedVersion: 3,
+      actorId: "actor-approve",
+      at: "2026-03-12T10:00:00.000Z",
+      idempotencyKey: "rf-approve",
+    });
+    await ctx.claims.confirmExecution(
+      executionInput(claim.id, "1", "2", {
+        expectedVersion: 4,
+        executionId: "rf-exec-partial",
+        idempotencyKey: "rf-exec-partial",
+      }),
+    );
+    await ctx.claims.reviseResolution({
+      claimId: claim.id,
+      expectedVersion: 5,
+      actorId: "actor-resolution",
+      reason: "Mantener pendiente",
+      lines: [
+        line("repair", "5", { lineId: "1" }),
+        line("reject", "1", { lineId: "2", description: "Sin cobertura" }),
+      ],
+      recordedAt: "2026-03-14T10:00:00.000Z",
+      idempotencyKey: "rf-res-2",
+    });
+    const partialRow = (
+      await admin.query(
+        `select payload from warranty.outbox_message
+          where company_id = $1 and id = 'claim-resolution-revised:rf-claim:2'`,
+        [company],
+      )
+    ).rows[0];
+    assert.ok(partialRow);
+    const partialPayload = parsePayload(partialRow);
+    assert.deepEqual(partialPayload, {
+      payloadVersion: 1,
+      claimId: "rf-claim",
+      claimStatus: "inExecution",
+      version: 6,
+      revision: 2,
+      lines: [
+        {
+          lineId: "1",
+          kind: "repair",
+          quantity: "5",
+          effect: "preserve",
+          executedQuantity: "2",
+          pendingQuantity: "3",
+        },
+        {
+          lineId: "2",
+          kind: "reject",
+          quantity: "1",
+          effect: "preserve",
+          description: "Sin cobertura",
+          executedQuantity: "0",
+          pendingQuantity: "0",
+        },
+      ],
+      effectiveQuantity: "5",
+      allRejected: false,
+      actorId: "actor-resolution",
+      reason: "Mantener pendiente",
+      recordedAt: "2026-03-14T10:00:00.000Z",
+    });
+    assertNoCompanyId(partialPayload);
+    assert.equal("history" in partialPayload, false);
+
+    const secondGrant = await seedGrant(ctx, {
+      grantId: "rf2-grant",
+      policyId: "rf2-policy",
+      quantity: "3",
+    });
+    const secondClaim = await openReviewed(ctx, secondGrant.id, "3", "rf2-claim");
+    await ctx.claims.reviseResolution({
+      claimId: secondClaim.id,
+      expectedVersion: 2,
+      actorId: "actor-resolution",
+      reason: "Devolucion y reparacion",
+      lines: [
+        line("refund", "2", { lineId: "1", effect: "terminate" }),
+        line("repair", "1", { lineId: "2" }),
+      ],
+      recordedAt: "2026-03-11T10:00:00.000Z",
+      idempotencyKey: "rf2-res-1",
+    });
+    await ctx.claims.approveClaim({
+      claimId: secondClaim.id,
+      expectedVersion: 3,
+      actorId: "actor-approve",
+      at: "2026-03-12T10:00:00.000Z",
+      idempotencyKey: "rf2-approve",
+    });
+    await ctx.claims.confirmExecution(
+      executionInput(secondClaim.id, "1", "2", {
+        expectedVersion: 4,
+        executionId: "rf2-exec",
+        idempotencyKey: "rf2-exec",
+        reference: {
+          source: "billing",
+          resourceType: "refund-confirmation",
+          resourceId: "rf2-refund",
+        },
+      }),
+    );
+    await ctx.claims.reviseResolution({
+      claimId: secondClaim.id,
+      expectedVersion: 5,
+      actorId: "actor-resolution",
+      reason: "Rechazar pendiente",
+      lines: [
+        line("refund", "2", { lineId: "1", effect: "terminate" }),
+        line("reject", "1", { lineId: "2", description: "Sin cobertura" }),
+      ],
+      recordedAt: "2026-03-14T10:00:00.000Z",
+      idempotencyKey: "rf2-res-2",
+    });
+    const resolvedRow = (
+      await admin.query(
+        `select payload from warranty.outbox_message
+          where company_id = $1 and id = 'claim-resolution-revised:rf2-claim:2'`,
+        [company],
+      )
+    ).rows[0];
+    const resolvedPayload = parsePayload(resolvedRow);
+    assert.equal(resolvedPayload.claimStatus, "resolved");
+    assert.equal(resolvedPayload.version, 6);
+    assert.deepEqual(resolvedPayload.lines, [
+      {
+        lineId: "1",
+        kind: "refund",
+        quantity: "2",
+        effect: "terminate",
+        executedQuantity: "2",
+        pendingQuantity: "0",
+      },
+      {
+        lineId: "2",
+        kind: "reject",
+        quantity: "1",
+        effect: "preserve",
+        description: "Sin cobertura",
+        executedQuantity: "0",
+        pendingQuantity: "0",
+      },
+    ]);
+  });
+});
+
+test("claim events: PostgreSQL isolates coverage-terminated ids for opaque ids with separators", async () => {
+  await withDatabase(async (admin, app) => {
+    const company = "company-colon-events";
+    const scope = new CompanyScope(company, "scope-actor");
+    const store = new PostgresWarrantyPolicyStore(app, scope);
+    const ctx = commandsFor(store, "cl");
+    const pairs = [
+      {
+        grantId: "grant:a:b",
+        execId: "exec-c",
+        policyId: "cl-policy-a",
+        claimId: "cl-claim-a",
+        refundId: "cl-refund-a",
+      },
+      {
+        grantId: "grant:a",
+        execId: "b:exec-c",
+        policyId: "cl-policy-b",
+        claimId: "cl-claim-b",
+        refundId: "cl-refund-b",
+      },
+    ];
+    for (const pair of pairs) {
+      await seedGrant(ctx, {
+        grantId: pair.grantId,
+        policyId: pair.policyId,
+        quantity: "1",
+      });
+      const claim = await openReviewed(ctx, pair.grantId, "1", pair.claimId);
+      await ctx.claims.reviseResolution({
+        claimId: claim.id,
+        expectedVersion: 2,
+        actorId: "actor-resolution",
+        reason: "Terminar",
+        lines: [line("refund", "1", { lineId: "1", effect: "terminate" })],
+        recordedAt: "2026-03-11T10:00:00.000Z",
+        idempotencyKey: `cl-res-${pair.claimId}`,
+      });
+      await ctx.claims.approveClaim({
+        claimId: claim.id,
+        expectedVersion: 3,
+        actorId: "actor-approve",
+        at: "2026-03-12T10:00:00.000Z",
+        idempotencyKey: `cl-approve-${pair.claimId}`,
+      });
+      await ctx.claims.confirmExecution(
+        executionInput(claim.id, "1", "1", {
+          expectedVersion: 4,
+          executionId: pair.execId,
+          idempotencyKey: `cl-exec-${pair.claimId}`,
+          reference: {
+            source: "billing",
+            resourceType: "refund-confirmation",
+            resourceId: pair.refundId,
+          },
+        }),
+      );
+    }
+    const rows = (
+      await admin.query(
+        `select id, idempotency_key, payload from warranty.outbox_message
+          where company_id = $1 and topic = 'warranty.coverage-terminated'
+          order by id collate "C"`,
+        [company],
+      )
+    ).rows;
+    assert.deepEqual(
+      rows.map((row) => [row.id, row.idempotency_key]),
+      [
+        ["coverage-terminated:b:exec-c", "execution:b:exec-c:coverage-terminated"],
+        ["coverage-terminated:exec-c", "execution:exec-c:coverage-terminated"],
+      ],
+    );
+    const payloads = rows.map((row) => parsePayload(row));
+    assert.deepEqual(
+      payloads.map((payload) => [payload.executionId, payload.grantId]),
+      [
+        ["b:exec-c", "grant:a"],
+        ["exec-c", "grant:a:b"],
+      ],
+    );
   });
 });

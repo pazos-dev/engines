@@ -439,7 +439,7 @@ test("executions repository: concurrent confirmations on one claim let one versi
   });
 });
 
-test("executions repository: concurrent same business reference across claims lets one win", async () => {
+test("executions repository: same business reference across claims is allowed with distinct execution ids", async () => {
   await withDatabase(async (_admin, app) => {
     const store = new PostgresWarrantyPolicyStore(app, new CompanyScope("company-a", "actor-1"));
     const ctx = commandsFor(store);
@@ -469,6 +469,7 @@ test("executions repository: concurrent same business reference across claims le
       ctx.claims.confirmExecution(
         executionInput(claimA.id, "1", "1", {
           expectedVersion: 4,
+          executionId: "race-ref-exec-a",
           idempotencyKey: "race-ref-a",
           reference: sharedReference,
           recordedAt: "2026-03-13T10:05:00.000Z",
@@ -477,38 +478,133 @@ test("executions repository: concurrent same business reference across claims le
       ctx.claims.confirmExecution(
         executionInput(claimB.id, "1", "1", {
           expectedVersion: 4,
+          executionId: "race-ref-exec-b",
           idempotencyKey: "race-ref-b",
           reference: sharedReference,
           recordedAt: "2026-03-13T10:05:00.000Z",
         }),
       ),
     ]);
-    const fulfilled = results.filter((result) => result.status === "fulfilled");
-    const rejected = results.filter((result) => result.status === "rejected");
-    assert.equal(fulfilled.length, 1);
-    assert.equal(rejected.length, 1);
-    assert.equal(rejected[0].reason.name, "ExecutionReferenceConflictError");
+    assert.equal(results.filter((result) => result.status === "fulfilled").length, 2);
+    assert.equal(results.filter((result) => result.status === "rejected").length, 0);
     const claims = [
       await ctx.claimQueries.getClaim(claimA.id),
       await ctx.claimQueries.getClaim(claimB.id),
     ];
-    assert.deepEqual(claims.map((claim) => claim.status).toSorted(), ["approved", "resolved"]);
-    const loser = claims.find((claim) => claim.status === "approved");
-    assert.equal(loser.version, 4);
+    assert.deepEqual(
+      claims.map((claim) => [claim.status, claim.version]),
+      [
+        ["resolved", 5],
+        ["resolved", 5],
+      ],
+    );
     const executions = await store.claims.listExecutionsByGrant(GrantId.from(grant.id));
-    assert.equal(executions.length, 1);
-    const loserExecutions = await ctx.claimQueries.getClaimExecutions(loser.id);
-    assert.deepEqual(loserExecutions, []);
-    const winner = claims.find((claim) => claim.status === "resolved");
-    const winnerReservations = await store.claims.listReservationsByGrant(GrantId.from(grant.id));
-    assert.equal(
-      winnerReservations.find((item) => item.claimId.value === loser.id).status,
-      "active",
+    assert.deepEqual(executions.map((execution) => execution.id).toSorted(), [
+      "race-ref-exec-a",
+      "race-ref-exec-b",
+    ]);
+    const reservations = await store.claims.listReservationsByGrant(GrantId.from(grant.id));
+    assert.deepEqual(
+      reservations.map((reservation) => reservation.status),
+      ["released", "released"],
     );
-    assert.equal(
-      winnerReservations.find((item) => item.claimId.value === winner.id).status,
-      "released",
+  });
+});
+
+test("executions repository: work order partials are identified by executionId for replay and conflict", async () => {
+  await withDatabase(async (admin, app) => {
+    const store = new PostgresWarrantyPolicyStore(app, new CompanyScope("company-a", "actor-1"));
+    const ctx = commandsFor(store);
+    const grant = await seedGrant(ctx, { grantId: "grant-exec-identity", quantity: "4" });
+    const claim = await openReviewed(ctx, grant.id, "4", "claim-exec-identity");
+    await ctx.claims.reviseResolution(
+      reviseInput(claim.id, 2, [line("repair", "4", { lineId: "1" })], {
+        idempotencyKey: "res-exec-identity",
+      }),
     );
+    await ctx.claims.approveClaim({
+      claimId: claim.id,
+      expectedVersion: 3,
+      actorId: "actor-approve",
+      at: "2026-03-12T10:00:00.000Z",
+      idempotencyKey: "approve-exec-identity",
+    });
+    const sharedReference = {
+      source: "workorder",
+      resourceType: "work-order",
+      resourceId: "wo-shared-partial",
+    };
+    const first = await ctx.claims.confirmExecution(
+      executionInput(claim.id, "1", "2", {
+        expectedVersion: 4,
+        executionId: "wo-exec-1",
+        reference: sharedReference,
+        idempotencyKey: "wo-key-1",
+      }),
+    );
+    assert.deepEqual([first.status, first.version], ["inExecution", 5]);
+    const second = await ctx.claims.confirmExecution(
+      executionInput(claim.id, "1", "2", {
+        expectedVersion: 5,
+        executionId: "wo-exec-2",
+        reference: sharedReference,
+        idempotencyKey: "wo-key-2",
+      }),
+    );
+    assert.deepEqual([second.status, second.version], ["resolved", 6]);
+    const executions = await ctx.claimQueries.getClaimExecutions(claim.id);
+    assert.deepEqual(
+      executions.map((execution) => [
+        execution.id,
+        execution.quantity,
+        execution.reference.resourceId,
+      ]),
+      [
+        ["wo-exec-1", "2", "wo-shared-partial"],
+        ["wo-exec-2", "2", "wo-shared-partial"],
+      ],
+    );
+    const beforeReplay = await admin.query(
+      `select count(*)::int as count from warranty.outbox_message
+        where company_id = 'company-a' and topic = 'warranty.execution-confirmed'`,
+    );
+    assert.equal(beforeReplay.rows[0].count, 2);
+    const replay = await ctx.claims.confirmExecution(
+      executionInput(claim.id, "1", "2", {
+        expectedVersion: 4,
+        executionId: "wo-exec-1",
+        reference: sharedReference,
+        idempotencyKey: "wo-key-1-replay",
+      }),
+    );
+    assert.deepEqual([replay.status, replay.version], ["resolved", 6]);
+    assert.equal((await ctx.claimQueries.getClaimExecutions(claim.id)).length, 2);
+    const afterReplay = await admin.query(
+      `select count(*)::int as count from warranty.outbox_message
+        where company_id = 'company-a' and topic = 'warranty.execution-confirmed'`,
+    );
+    assert.equal(afterReplay.rows[0].count, 2);
+    const conflict = await rejection(
+      ctx.claims.confirmExecution(
+        executionInput(claim.id, "1", "2", {
+          expectedVersion: 6,
+          executionId: "wo-exec-1",
+          reference: {
+            source: "workorder",
+            resourceType: "work-order",
+            resourceId: "wo-other",
+          },
+          idempotencyKey: "wo-key-conflict",
+        }),
+      ),
+    );
+    assert.equal(conflict.name, "ExecutionFactConflictError");
+    assert.equal((await ctx.claimQueries.getClaimExecutions(claim.id)).length, 2);
+    const afterConflict = await admin.query(
+      `select count(*)::int as count from warranty.outbox_message
+        where company_id = 'company-a' and topic = 'warranty.execution-confirmed'`,
+    );
+    assert.equal(afterConflict.rows[0].count, 2);
   });
 });
 
@@ -649,12 +745,19 @@ test("executions constraints: immutability, checks, composite FKs, RLS and cross
           [claimA.id],
           (error) => error.code === "55000",
         );
+        await client.query("savepoint same_reference");
+        const sameReference = await client.query(insertSql, [
+          ...valid.slice(0, 11),
+          "wo-claim-exec-ca-1-1",
+          ...valid.slice(12),
+        ]);
+        assert.equal(sameReference.rowCount, 1);
         await expectSqlError(
           insertSql,
-          [...valid.slice(0, 11), "wo-claim-exec-ca-1-1", ...valid.slice(12)],
-          (error) =>
-            error.code === "23505" && error.constraint === "claim_executions_reference_key",
+          [...valid.slice(0, 11), "wo-same-id-other-ref", ...valid.slice(12)],
+          (error) => error.code === "23505" && error.constraint === "claim_executions_pkey",
         );
+        await client.query("rollback to savepoint same_reference");
         await expectSqlError(
           insertSql,
           [...valid.slice(0, 6), "unknown", "preserve", ...valid.slice(8)],

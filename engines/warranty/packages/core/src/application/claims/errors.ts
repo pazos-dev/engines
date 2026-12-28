@@ -284,4 +284,14 @@ export class ClaimApplicationError extends ApplicationError {
       "ClaimCoverageTransferExecutionNotFoundError",
     );
   }
+
+  static replacementCommercialFactConflict(
+    factId: string,
+    existingGrantId: string,
+  ): ClaimApplicationError {
+    return new ClaimApplicationError(
+      `replacement commercial fact ${factId} is already registered by grant ${existingGrantId}`,
+      "ClaimReplacementCommercialFactConflictError",
+    );
+  }
 }

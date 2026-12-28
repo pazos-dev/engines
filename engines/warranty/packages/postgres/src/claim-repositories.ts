@@ -444,6 +444,17 @@ export function createWarrantyClaimRepository(
         }
       });
     },
+    async findExecutionById(id) {
+      return session.withCompany(async (client) => {
+        const result = await client.query<ClaimExecutionRow>(
+          `select ${EXECUTION_COLUMNS} from warranty.claim_executions
+            where company_id = $1 and id = $2`,
+          [companyId, id],
+        );
+        const row = result.rows[0];
+        return row === undefined ? null : executionFromRow(row);
+      });
+    },
     async listExecutionsByClaim(claimId) {
       return session.withCompany(async (client) => {
         const result = await client.query<ClaimExecutionRow>(
@@ -850,9 +861,6 @@ function translateExecutionInsert(error: unknown, execution: WarrantyExecution):
   const { code, constraint } = sqlError(error);
   if (code === "23505" && constraint === "claim_executions_pkey") {
     return ExecutionError.duplicateId(execution.id);
-  }
-  if (code === "23505" && constraint === "claim_executions_reference_key") {
-    return ExecutionError.referenceConflict(execution.reference.toJSON());
   }
   if (code === "23503" && constraint === "claim_executions_claim_fk") {
     return ClaimApplicationError.claimNotFound(execution.claimId.value);

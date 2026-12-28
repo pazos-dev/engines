@@ -218,11 +218,6 @@ export function createMemoryClaimRepository(current: () => MemoryState): ClaimRe
       if (state.claimExecutions.has(execution.id)) {
         throw ExecutionError.duplicateId(execution.id);
       }
-      for (const existing of state.claimExecutions.values()) {
-        if (existing.reference.equals(execution.reference)) {
-          throw ExecutionError.referenceConflict(execution.reference.toJSON());
-        }
-      }
       const claim = state.claims.get(execution.claimId.value);
       if (claim === undefined) {
         throw ClaimApplicationError.claimNotFound(execution.claimId.value);
@@ -240,6 +235,9 @@ export function createMemoryClaimRepository(current: () => MemoryState): ClaimRe
         );
       }
       state.claimExecutions.set(execution.id, execution);
+    },
+    async findExecutionById(id) {
+      return current().claimExecutions.get(id) ?? null;
     },
     async listExecutionsByClaim(claimId) {
       return [...current().claimExecutions.values()]

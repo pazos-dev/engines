@@ -15,6 +15,7 @@ import {
   ExecutionReference,
   ExecutionRules,
   GrantId,
+  GrantSourceFact,
   PhysicalReference,
   Quantity,
   ReplacementProvenance,
@@ -310,6 +311,34 @@ export class ClaimCommands {
       idempotencyKey,
       fingerprint,
       async () => {
+        if (explicitExecutionId !== undefined) {
+          const existingExecution = await this.#store.claims.findExecutionById(explicitExecutionId);
+          if (existingExecution !== null) {
+            const samePayload =
+              existingExecution.claimId.equals(claimId) &&
+              existingExecution.lineId === lineId &&
+              existingExecution.quantity.equals(quantity) &&
+              existingExecution.reference.equals(reference) &&
+              existingExecution.occurredAt.getTime() === occurredAt.getTime() &&
+              existingExecution.actorId === actorId &&
+              existingExecution.process === process;
+            const sameRecordedAt =
+              explicitRecordedAt === undefined ||
+              existingExecution.recordedAt.getTime() === explicitRecordedAt.getTime();
+            if (!samePayload || !sameRecordedAt) {
+              throw ExecutionError.factConflict(explicitExecutionId);
+            }
+            const existingClaim = await this.#store.claims.findById(claimId);
+            if (existingClaim === null) {
+              throw ClaimApplicationError.claimNotFound(claimId.value);
+            }
+            const revision = await this.#store.claims.currentResolutionRevision(claimId);
+            return {
+              resultRef: existingClaim.id.value,
+              result: claimToDto(existingClaim, revision ?? undefined),
+            };
+          }
+        }
         const current = await this.#loadForVersion(claimId, expectedVersion);
         if (current.status !== "approved" && current.status !== "inExecution") {
           throw ClaimApplicationError.executionNotAllowed(claimId.value, current.status);
@@ -492,6 +521,10 @@ export class ClaimCommands {
       input.transferId === undefined || input.transferId === null
         ? undefined
         : CoverageTransferRules.requireId(input.transferId);
+    const commercialFact =
+      input.commercialFact === undefined || input.commercialFact === null
+        ? undefined
+        : parseCommercialFact(input.commercialFact);
     const continuity = parseReplacementContinuity(input.continuity, {
       startsAt: input.startsAt,
       endsAt: input.endsAt,
@@ -522,6 +555,7 @@ export class ClaimCommands {
         : {}),
       ...(explicitExecutionId !== undefined ? { executionId: explicitExecutionId } : {}),
       ...(explicitTransferId !== undefined ? { transferId: explicitTransferId } : {}),
+      commercialFact: commercialFact?.toJSON() ?? null,
     });
 
     return this.#runIdempotent(
@@ -697,6 +731,15 @@ export class ClaimCommands {
         const successorGrantId =
           explicitSuccessorGrantId ?? GrantId.from(this.#idGenerator.newId());
         await this.#assertReplacementSuccessorAllowed(grant, successorGrantId);
+        if (commercialFact !== undefined) {
+          const existingByFact = await this.#store.grants.findBySourceFact(commercialFact);
+          if (existingByFact !== null) {
+            throw ClaimApplicationError.replacementCommercialFactConflict(
+              commercialFact.factId,
+              existingByFact.id.value,
+            );
+          }
+        }
         const executionId = explicitExecutionId ?? this.#idGenerator.newId();
         const execution = WarrantyExecution.create({
           id: executionId,
@@ -755,6 +798,7 @@ export class ClaimCommands {
           endsAt: continuityPlan.endsAt,
           actorId: continuityPlan.actorId,
           ...(continuityPlan.reason !== undefined ? { reason: continuityPlan.reason } : {}),
+          ...(commercialFact !== undefined ? { sourceFact: commercialFact } : {}),
           replacementProvenance: provenance,
         });
         await this.#store.claims.insertExecution(execution);
@@ -771,6 +815,18 @@ export class ClaimCommands {
           throw error;
         }
         if (inserted.status !== "created") {
+          if (inserted.grant.id.equals(successorGrantId)) {
+            throw ClaimApplicationError.replacementSuccessorExists(successorGrantId.value);
+          }
+          if (
+            commercialFact !== undefined &&
+            inserted.grant.sourceFact?.hasSameDurableIdentity(commercialFact) === true
+          ) {
+            throw ClaimApplicationError.replacementCommercialFactConflict(
+              commercialFact.factId,
+              inserted.grant.id.value,
+            );
+          }
           throw ClaimApplicationError.replacementSuccessorExists(successorGrantId.value);
         }
         await this.#store.claims.insertCoverageTransfer(transfer);
@@ -1008,7 +1064,9 @@ export class ClaimCommands {
             }),
           );
         }
-        await this.#store.outbox.enqueue(buildResolutionRevisedEvent(revision));
+        await this.#store.outbox.enqueue(
+          buildResolutionRevisedEvent(updated, revision, executions),
+        );
         if (updated.status === "resolved") {
           await this.#store.outbox.enqueue(
             buildClaimResolvedEvent(updated, revision.revision, "resolution-revised"),
@@ -1778,6 +1836,31 @@ function parseCancellationGuard(value: unknown): ClaimCancellationGuardInput | u
     nothingIrreversible: record.nothingIrreversible,
     pendingReleased: record.pendingReleased,
   };
+}
+
+function parseCommercialFact(value: unknown): GrantSourceFact {
+  if (!isObject(value)) {
+    throw ClaimApplicationError.invalidCommand("commercialFact must be an object");
+  }
+  if (value.producer === undefined || value.factKind === undefined || value.factId === undefined) {
+    throw ClaimApplicationError.invalidCommand(
+      "commercialFact requires producer, factKind and factId",
+    );
+  }
+  try {
+    return GrantSourceFact.create({
+      producer: value.producer,
+      factKind: value.factKind,
+      factId: value.factId,
+      ...(value.sourceDocumentId !== undefined ? { sourceDocumentId: value.sourceDocumentId } : {}),
+      ...(value.sourceLineId !== undefined ? { sourceLineId: value.sourceLineId } : {}),
+      ...(value.unitId !== undefined ? { unitId: value.unitId } : {}),
+    });
+  } catch (error) {
+    throw ClaimApplicationError.invalidCommand(
+      error instanceof Error ? error.message : "invalid commercialFact",
+    );
+  }
 }
 
 function parseSuccessorSubject(

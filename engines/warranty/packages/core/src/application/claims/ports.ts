@@ -111,6 +111,7 @@ export interface ClaimRepository {
   listReservationsByGrant(grantId: GrantId): Promise<readonly CoverageReservation[]>;
   insertReservations(reservations: readonly CoverageReservation[]): Promise<void>;
   insertExecution(execution: WarrantyExecution): Promise<void>;
+  findExecutionById(id: string): Promise<WarrantyExecution | null>;
   listExecutionsByClaim(claimId: ClaimId): Promise<readonly WarrantyExecution[]>;
   listExecutionsByGrant(grantId: GrantId): Promise<readonly WarrantyExecution[]>;
   insertCoverageTransfer(transfer: CoverageTransfer): Promise<void>;
