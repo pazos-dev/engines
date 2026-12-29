@@ -29,7 +29,7 @@ quedan del lado del dueño/padre. Tampoco se inventan SLO ni presupuestos de pro
 | T10.13 Transferencia por reemplazo  | Hecho                                                                                                                                                                                | `0014`–`0015`, continuidad remaining/restart/manual, sucesores, cadena, provenance                                                                                                                                                                                                                                                                                                                                                                                    |
 | T10.14 Eventos de reclamo/ejecución | Hecho                                                                                                                                                                                | Eventos v1 atómicos en outbox, contratos host WorkOrder/Billing/Documents, replay/retry                                                                                                                                                                                                                                                                                                                                                                               |
 | T10.15 API pública y read models    | Hecho                                                                                                                                                                                | Fachada `Warranty`/`createWarrantyEngine`, DTOs, cursor opaco, SQL sin N+1, paridad memoria/PG                                                                                                                                                                                                                                                                                                                                                                        |
-| T10.16 Readiness de release         | Hecho (gates locales y benchmarks ampliados observados; 1M sin verificar por espacio; CI bloqueado por billing GitHub; optimización read models post-revisión del dueño en worktree) | E2E core/PG `release-readiness.test.mjs` + `ttl-idempotency.test.mjs`, `0017` de índices de cursor, harness de 7 escenarios con EXPLAIN/historias hijas/worst-case y pushdown SQL de estado, reportes finales full 10k y 100k del commit `81b2ce7` (histórico pre-optimización), paridad PG/memoria `read-model-pushdown.test.mjs`, matriz E2E, límites (TTL host-owned verificado post-purga y CI bloqueado por billing GitHub) y checklist; sin publicar ni mergear |
+| T10.16 Readiness de release         | Hecho (gates locales y benchmarks finales optimizados observados; 1M sin verificar por espacio; CI bloqueado por billing GitHub) | E2E core/PG `release-readiness.test.mjs` + `ttl-idempotency.test.mjs`, `0017` de índices de cursor, harness de 7 escenarios con EXPLAIN/historias hijas/worst-case y pushdown SQL de estado, reportes finales full 10k y 100k del commit `d513aee`, paridad PG/memoria `read-model-pushdown.test.mjs`, matriz E2E, límites (TTL host-owned verificado post-purga y CI bloqueado por billing GitHub) y checklist; sin publicar ni mergear |
 
 ## Mapa E2E de mínimos del plan
 
@@ -132,7 +132,7 @@ lockfile. Se amplió de 5 a 7 escenarios:
 
 ### Evidencia local de smoke (no es el reporte final)
 
-Corrida ejecutada en el worktree de trabajo (sin commit) con cluster descartable local
+Corrida ejecutada durante el desarrollo (worktree previo al commit) con cluster descartable local
 `fsync=off/full_page_writes=off/synchronous_commit=off` (durabilidad **experimental/no durable**)
 sobre la versión previa del harness:
 
@@ -180,11 +180,11 @@ SQL descrito abajo (con tests de paridad) y no agregó una migración `0018`: lo
 más los de `0017` alcanzan. El overhead de escritura de los índices nuevos queda para la medición
 final.
 
-### Optimización de read models (revisión del dueño, worktree actual)
+### Optimización de read models (evidencia de desarrollo; resultado final en tablas de abajo)
 
 El dueño reportó el peor caso 100k de empresa completa (`listGrants`/`listCoverage` con
 `status+at+total` y `listExpiringGrants` ventana normal+total) en ~24 s p50 por consultas en chunks
-de 250 con carga multi-query de hechos por chunk. La solución aplicada en el worktree actual sin
+de 250 con carga multi-query de hechos por chunk. La solución incluida en el commit `d513aee` sin
 dependencias ni infraestructura nueva:
 
 - `packages/postgres/src/read-model-grant-state.ts` empuja a PostgreSQL el estado/vigencia derivado
@@ -209,7 +209,7 @@ dependencias ni infraestructura nueva:
   cuenta todos los matches sin cursor y la página aplica el cursor keyset, ambos con la misma
   condición de estado/vigencia pushdown.
 
-Medición observada en worktree (cluster descartable `experimental`, seed 42, sin commit; **no
+Medición observada durante el desarrollo en worktree (cluster descartable `experimental`, seed 42, antes del commit; **no
 reemplaza** la corrida final limpia del padre). Comandos exactos, ambos exit 0, 0 errores
 inesperados/conflictos y 0 fallas de invariantes:
 
@@ -285,22 +285,17 @@ Si el host es lento y se necesita acotar aún más la corrida final 100k, bajar 
 `1,8` y/o `--iterations` a `128` (documentando en el reporte que son muestras acotadas); no reducir
 la semilla ni ocultar casos/errores. Los casos worst-case siguen acotados a `maxCalls=4`.
 
-### Resultados finales observados (commit limpio `569a645`, harness previo)
+### Resultados finales observados (commit limpio `d513aee`, optimización pushdown incluida)
 
-> Estos reportes corresponden a la versión previa del harness de `pg-read-models` (sin historias
-> hijas ni casos worst-case de empresa completa/paginación profunda). Se conservan como evidencia
-> histórica, pero **no cubren la cobertura ampliada**; el padre debe regenerar los reportes sobre un
-> commit limpio con el harness actual y actualizar esta sección con los números observados.
+| Corrida | Reporte generado | Estado y resultado observado |
+| --- | --- | --- |
+| Full 10k ampliado (7 escenarios, c=1/8/16/32, r=3) | [`bench/results/2026-12-29-d513aee-full.md`](../bench/results/2026-12-29-d513aee-full.md) | Hecho sobre commit limpio, 0 errores inesperados e invariantes OK en los 7 escenarios. Medianas: `pg-register-grants` 470.8 ops/s (p50 17.7/p95 54.4/p99 77.0 ms); `pg-activate-grants` 81.8 (81.1/338.1/473.5 ms); `pg-claims-executions` 17.6 (372.5/1339.4/1397.4 ms); `pg-queries` 385.1 (16.8/82.8/116.5 ms); `pg-read-models` 98.7 (50.8/224.0/321.9 ms, warmup 12.4 s/medido 32.4 s); `pg-inbox-consume` 428.5 (14.0/81.0/107.0 ms, 512 conflictos esperados); `pg-outbox-protocol` 228.6 (29.4/99.7/128.5 ms). |
+| 100k query/read ampliado (c=1/8/16/32, r=1) | [`bench/results/2026-12-29-d513aee-100k.md`](../bench/results/2026-12-29-d513aee-100k.md) | Hecho sobre commit limpio, 0 errores inesperados. `pg-queries`: 75.2 ops/s, p50 44.1/p95 609.8/p99 776.4 ms. `pg-read-models`: agregado 68.9 ops/s, p50 45.0/p95 209.3/p99 1085.0 ms (warmup 61.5 s/medido 113.3 s). Casos worst-case c=1: `listGrants` empresa completa status+total p50 1.30 s; `listCoverage` status+total 1.37 s; `listExpiringGrants` ventana normal+total 1.37 s; ventana estrecha 1.08 s (20 ítems); `listCoverage` terminated 1.19 s (20 ítems); `listClaims` all+total 38.0 ms; cursor profundo `listGrants` 195.0 ms y `listClaims` 126.5 ms (40 páginas/4000 ítems sin duplicados/huecos). Con perfil c=8/16/32 los casos acotados se ejecutan como sustituto `effective-4` (4 muestras/warmup 4): peores p50 ~1.4–2.0 s (c=8), ~1.4–2.1 s (c=16), ~2.4–2.9 s (c=32); **no** son mediciones reales a esas concurrencias. `EXPLAIN ANALYZE` capturado para unfiltered/filtered, SQL pushdown de status/expiring, cursor de claims, reservas hijas, ventana estrecha y count con total. |
+| 1M query/read ampliado (c=1/8, r=1) | [`bench/results/2026-12-29-569a645-1m-sin-verificar.md`](../bench/results/2026-12-29-569a645-1m-sin-verificar.md) | **Sin verificar**. Los intentos sobre `569a645` fallaron al sembrar `pg-read-models` con PostgreSQL `53100` `No space left on device` en `/tmp` (tmpfs 5.7G, ~3.6G libres); no se reintentó sobre `d513aee` por la misma limitación de espacio y no se reportan cifras 1M. El harness soporta el dataset si el host/servidor tiene espacio suficiente. |
 
-| Corrida                                            | Reporte generado                                                                                                  | Estado y resultado observado                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Full 10k ampliado (7 escenarios, c=1/8/16/32, r=3) | [`bench/results/2026-12-29-81b2ce7-full.md`](../bench/results/2026-12-29-81b2ce7-full.md)                         | Hecho sobre commit limpio, 0 errores inesperados e invariantes OK (incluye historias hijas verificadas). Medianas: `pg-register-grants` 432.2 ops/s (p50 19.3/p95 55.5/p99 71.8 ms); `pg-activate-grants` 73.2 (92.6/421.5/540.6 ms); `pg-claims-executions` 20.0 (296.1/1093.8/1118.0 ms); `pg-queries` 309.3 (20.3/89.7/124.5 ms); `pg-read-models` 38.3 (30.5/114.3/3710.5 ms agregado con worst-case acotado, warmup 227.7 s/medido 83.6 s); `pg-inbox-consume` 505.0 (11.5/73.0/98.0 ms, 512 conflictos esperados); `pg-outbox-protocol` 284.1 (21.7/79.9/96.1 ms).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| 100k query/read ampliado (c=1/8/16/32, r=1)        | [`bench/results/2026-12-29-81b2ce7-100k.md`](../bench/results/2026-12-29-81b2ce7-100k.md)                         | Hecho sobre commit limpio, 0 errores inesperados. `pg-queries`: 84.2 ops/s, p50 37.8/p95 549.9/p99 686.4 ms. `pg-read-models`: agregado 10.3 ops/s, p50 33.2/p95 118.5/p99 290.4 ms (warmup 2243 s/medido 755 s por los casos worst-case de 4 muestras). Casos worst-case c=1: `listGrants` empresa completa status+total p50 23.8 s; `listCoverage` status+total p50 24.7 s; `listExpiringGrants` ventana normal+total p50 24.5 s; ventana estrecha 837.6 ms (20 ítems); `listCoverage` terminated 100.4 ms (20 ítems); `listClaims` all+total 37.0 ms; cursor profundo `listGrants` 187.4 ms y `listClaims` 125.0 ms (40 páginas/4000 ítems sin duplicados/huecos). Los casos worst-case se ejecutaron como sustitutos acotados: con perfil c=8/16/32 la concurrencia efectiva fue `min(perfil, 4)=4` y 4 muestras, con `profileConcurrency` nominal en parámetros y nombre histórico `.../concurrency=N`; los ~45–47 s p50 corresponden a ese sustituto c=4, **no** a una medición real a c=8. El warmup histórico de esos casos se escaló por error a la concurrencia nominal del perfil (de ahí los ~2243 s); el harness actual lo acota y nombra `profile-N/effective-M`. `EXPLAIN ANALYZE` capturado para unfiltered/filtered/cursor/pushdown SQL/ventana estrecha/count de claims. |
-| 1M query/read ampliado (c=1/8, r=1)                | [`bench/results/2026-12-29-569a645-1m-sin-verificar.md`](../bench/results/2026-12-29-569a645-1m-sin-verificar.md) | **Sin verificar**. Los intentos sobre `569a645` fallaron al sembrar `pg-read-models` con PostgreSQL `53100` `No space left on device` en `/tmp` (tmpfs 5.7G, ~3.6G libres); no se reintentó sobre `81b2ce7` por la misma limitación de espacio y no se reportan cifras 1M. El harness soporta el dataset si el host/servidor tiene espacio suficiente.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-
-Los reportes `2026-12-25-b46e6d0*.md` corresponden al baseline de Fase 3 (5 escenarios, sin reclamos/
-read models/EXPLAIN) y `2026-12-29-569a645-*.md` al harness previo a la ampliación worst-case; se
-conservan como historia y no reemplazan los reportes finales `2026-12-29-81b2ce7-*.md`.
+Los reportes `2026-12-25-b46e6d0*.md` (Fase 3), `2026-12-29-569a645-*.md` (harness previo) y
+`2026-12-29-81b2ce7-*.md` (pre-optimización de read models) se conservan como evidencia histórica;
+los reportes finales de release son `2026-12-29-d513aee-{full,100k}.md`.
 
 ## Límites y deuda final
 
@@ -320,18 +315,18 @@ conservan como historia y no reemplazan los reportes finales `2026-12-29-81b2ce7
   estado/vigencia (`status`, ventana de expiración) empujados a PostgreSQL con las reglas equivalentes
   a la proyección de dominio y paridad cubierta por `read-model-pushdown.test.mjs`; el `total`
   opcional y la página keyset se resuelven en el mismo SQL (el conteo no carga hechos de todas las
-  filas al proceso Node) y sólo se proyectan los DTOs de la página. En el worktree los peores casos
-  100k de empresa completa bajaron de ~24 s p50 a ~1.21–1.24 s p50 a c=1 (10k ~105–111 ms); la
-  ventana estrecha quedó ~698 ms y el cursor profundo ~199 ms (`listGrants`) / ~123 ms (`listClaims`)
-  a 100k. No se agregó migración `0018` (índices existentes + `0017` alcanzan). Trade-off conocido:
-  status raro sin `total` (`terminated`) pasó de ~100 ms a ~937 ms a 100k porque evalúa el estado SQL
-  completo en vez de cortar al primer chunk, pero un status vacío evita el scan completo de ~24 s.
-  Los casos worst-case siguen acotados a 4 muestras y concurrencia efectiva `min(perfil, 4)` (los
-  valores c=8/16/32 de reportes viejos son sustitutos c=4, no mediciones reales), y el warmup de
-  esos casos también se acota. Las cifras finales del harness ampliado deben regenerarse sobre
-  commit limpio por el padre (`81b2ce7` es la evidencia histórica pre-optimización); **1M sigue Sin
-  verificar** por espacio temporal del host. El overhead de escritura de `0017` no se aisló como
-  benchmark dedicado y los datasets de claims en el bench están acotados a 100k.
+  filas al proceso Node) y sólo se proyectan los DTOs de la página. En el commit limpio `d513aee` los
+  peores casos 100k de empresa completa bajaron de ~24 s p50 a ~1.30–1.37 s p50 a c=1 (10k ~51 ms
+  agregado `pg-read-models`); la ventana estrecha quedó ~1.08 s y el cursor profundo ~195 ms
+  (`listGrants`) / ~126 ms (`listClaims`) a 100k. No se agregó migración `0018` (los índices
+  existentes + `0017` alcanzan con el pushdown). Trade-off conocido: status raro sin `total`
+  (`terminated`) pasó de ~100 ms histórico a ~1.19 s a 100k porque evalúa el estado SQL completo en
+  vez de cortar al primer chunk, pero un status vacío evita el scan completo de ~24 s. Los casos
+  worst-case siguen acotados a 4 muestras y concurrencia efectiva `min(perfil, 4)` (los valores
+  c=8/16/32 son sustitutos `effective-4`, no mediciones reales a esas concurrencias), y el warmup de
+  esos casos también se acota. **1M sigue Sin verificar** por espacio temporal del host. El overhead
+  de escritura de `0017` no se aisló como benchmark dedicado y los datasets de claims en el bench
+  están acotados a 100k.
 - **Durabilidad y entorno**: el clúster descartable del bench es `experimental` (no durable:
   `fsync=off`, `synchronous_commit=off`, `full_page_writes=off`). Con servidor explícito el reporte
   muestra los settings efectivos; no se define SLO ni presupuesto de producción.
@@ -361,17 +356,14 @@ conservan como historia y no reemplazan los reportes finales `2026-12-29-81b2ce7
 | Prettier archivos cambiados   | `pnpm exec prettier --write <archivos cambiados de engines/warranty>`        | exit 0; `format:check` posterior verde                                                                                                                                                                 |
 | Lint raíz                     | `pnpm lint`                                                                  | exit 0 (sólo avisos advisory preexistentes/nuevos de `max-lines`; sin errores)                                                                                                                         |
 | Format raíz                   | `pnpm format:check`                                                          | exit 0 · "All matched files use Prettier code style!"                                                                                                                                                  |
-| Bench finales ampliados       | full 10k y 100k query/read sobre commit limpio `81b2ce7`                     | exit 0 · 0 errores inesperados/fallas de invariantes; reportes `bench/results/2026-12-29-81b2ce7-{full,100k}.md`; 1M Sin verificar por disco                                                           |
-| `EXPLAIN` smoke 10k           | `pg-read-models` sobre cluster temporal                                      | observado con harness actual: unfiltered/filtered, pushdown SQL de status/expiring, reservas hijas, ventana estrecha y count de claims; 0 errores                                                      |
-| Bench local post-optimización | `pg-read-models` 10k y 100k c=1, r=1, warmup=4, iterations=128, `--no-write` | exit 0 en ambas; 0 errores inesperados/conflictos/fallas de invariantes; 100k worst-case p50 ~1.21–1.24 s; 1M sigue **Sin verificar**                                                                  |
+| Bench finales optimizados     | full 10k y 100k query/read sobre commit limpio `d513aee` | exit 0 · 0 errores inesperados/fallas de invariantes; reportes `bench/results/2026-12-29-d513aee-{full,100k}.md`; 1M Sin verificar por disco |
+| `EXPLAIN` finales             | `pg-read-models` sobre cluster temporal | capturado en reporte 100k: unfiltered/filtered, pushdown SQL de status/expiring, reservas hijas, ventana estrecha y count de claims; 0 errores |
 
 Notas: `pnpm lint` reporta avisos advisory de `max-lines` en archivos históricos y en los nuevos
 tests/harness (mismo patrón del repo; no son errores). Los gates raíz finales se registran en el Log
-L67/L69 de `odd/tasks/warranty.md`; los benchmarks finales ampliados 10k/100k se corrieron sobre el
-commit limpio `81b2ce7` (pre-optimización) y 1M quedó explicitado como Sin verificar por espacio
-temporal del host. La optimización de read models post-revisión del dueño se verificó en worktree
-con los gates core 213/213, postgres real 117/117, lint y format:check verdes; las corridas finales
-limpias de benchmark quedan del lado del padre.
+L67/L69/L71 de `odd/tasks/warranty.md`; los benchmarks finales optimizados 10k/100k se corrieron
+sobre el commit limpio `d513aee` y 1M quedó explicitado como Sin verificar por espacio temporal del
+host.
 
 ## Checklist de release
 
@@ -387,12 +379,12 @@ limpias de benchmark quedan del lado del padre.
 - [x] Bench harness de 7 escenarios con seed 42, perfiles, `EXPLAIN ANALYZE`, captura y comandos
       reproducibles; smoke sin errores ni invariantes rotas; casos worst-case acotados documentados
       como sustitutos `profile-N/effective-M` con warmup acotado.
-- [x] Read models PostgreSQL optimizados post-revisión del dueño (pushdown SQL de estado/vigencia con
-      paridad memoria/PostgreSQL en `read-model-pushdown.test.mjs`, sin migración `0018`), medidos en
-      worktree a 10k/100k c=1; 1M sigue **Sin verificar**.
+- [x] Read models PostgreSQL optimizados (pushdown SQL de estado/vigencia con paridad
+      memoria/PostgreSQL en `read-model-pushdown.test.mjs`, sin migración `0018`), con benchmarks
+      finales 10k/100k sobre commit limpio `d513aee`; 1M sigue **Sin verificar**.
 - [x] Gates locales core/postgres build+typecheck+test, prettier, lint y format:check verdes.
-- [x] Corridas finales ampliadas de benchmark 10k full y 100k query/read sobre commit limpio
-      `81b2ce7` con reportes generados, casos worst-case/historias hijas y 0 errores inesperados; 1M
+- [x] Corridas finales optimizadas de benchmark 10k full y 100k query/read sobre commit limpio
+      `d513aee` con reportes generados, casos worst-case/historias hijas y 0 errores inesperados; 1M
       declarado **Sin verificar** por falta de espacio temporal (sin números inventados).
 - [ ] CI remoto verde: **bloqueado por facturación/límite de gasto de la cuenta de GitHub**
       (anotación de check run de `1210e69`: job no iniciado, sin pasos de runner); no es fallo de
@@ -406,9 +398,9 @@ limpias de benchmark quedan del lado del padre.
 1. Revisar el diff de `engines/warranty/**` (tests core/PG, harness bench, optimización read models
    con `read-model-grant-state.ts` + `read-model-pushdown.test.mjs`, docs y READMEs); no hay cambios
    fuera de `engines/warranty/**` ni se tocó la migración `0017`/anteriores (no se agregó `0018`).
-2. Regenerar los benchmarks finales sobre commit limpio con el harness actual (pushdown SQL y warmup
-   acotado); `81b2ce7` queda como evidencia histórica pre-optimización y c=8/16/32 como sustitutos
-   acotados c=4, no mediciones reales a esa concurrencia. 1M sigue **Sin verificar** por espacio
+2. Los benchmarks finales optimizados ya están corridos sobre `d513aee` y enlazados arriba; los
+   reportes `81b2ce7` quedan como historia pre-optimización y c=8/16/32 como sustitutos acotados
+   `effective-4`, no mediciones reales a esas concurrencias. 1M sigue **Sin verificar** por espacio
    temporal del host y CI remoto espera regularización de billing de GitHub.
 3. Mantener como límites explícitos: integraciones reales host-owned, retención TTL sin purge,
    trade-off de status raro sin total a 100k (~937 ms vs ~100 ms histórico, con peor caso vacío
