@@ -1,7 +1,6 @@
 import type { PoolClient } from "pg";
 import {
   GrantApplicationError,
-  compareUtf8,
   cursorPageFromEntries,
   prepareApplicablePoliciesQuery,
   prepareListClaimsQuery,
@@ -11,19 +10,16 @@ import {
   prepareListPoliciesQuery,
   projectGrantCoverageDto,
   projectGrantDto,
-  resolveProjectedCoverageState,
 } from "@pazos-dev/warranty-core/internal";
 import type {
   ApplicablePolicyDto,
   ClaimDto,
   ClaimStatus,
-  CursorEntry,
   CursorPage,
   GrantCoverageDto,
   GrantDto,
   GrantLifecycleProjection,
   GrantProjection,
-  GrantStatus,
   NormalizedGrantSearchFilter,
   PageWindow,
   PolicyDto,
@@ -34,6 +30,8 @@ import type {
 } from "@pazos-dev/warranty-core/internal";
 
 import { WarrantyPostgresError } from "./errors.js";
+import { appendGrantSearchConditions, buildGrantStatePageQuery } from "./read-model-grant-state.js";
+import type { GrantStateMatch } from "./read-model-grant-state.js";
 import type { PgSession } from "./pg-session.js";
 
 const POLICY_COLUMNS =
@@ -45,7 +43,6 @@ const GRANT_COLUMNS =
   "g.occurred_at, g.starts_at, g.ends_at, g.producer, g.fact_kind, g.fact_id, " +
   "g.source_document_id, g.source_line_id, g.source_unit_id, g.actor_id, g.reason, " +
   "g.historical_state, g.historical_fact_verified, g.replacement_provenance";
-const GRANT_CHUNK_SIZE = 250;
 
 interface PolicyRow {
   readonly id: string;
@@ -384,15 +381,24 @@ async function listGrants(
   if (filter.at === undefined) {
     throw GrantApplicationError.invalidQuery("listGrants status filter requires an at instant");
   }
-  const at = new Date(filter.at);
-  return scanGrantChunks(client, filter, window, {
-    needCoverageFacts: true,
-    needReservations: false,
-    matches: (grant, lifecycle, slices, executions) =>
-      resolveProjectedCoverageState(grant, lifecycle, at, slices, executions).status ===
-      filter.status,
-    project: (grant) => projectGrantDto(grant),
+  const page = await queryGrantStatePage(client, filter, filter.at, window, {
+    kind: "status",
+    status: filter.status,
   });
+  const rows = await loadGrantRowsByIds(client, page.ids);
+  const evidence = await loadGrantEvidence(
+    client,
+    rows.map((row) => row.id),
+  );
+  const entries = rows.map((row) => {
+    const grant = grantProjectionFromRow(row, evidence.get(row.id) ?? []);
+    return {
+      item: projectGrantDto(grant),
+      keys: [grant.recordedAt.toISOString()],
+      id: grant.id,
+    };
+  });
+  return cursorPageFromEntries(window, entries, window.includeTotal ? page.total : undefined);
 }
 
 async function listCoverage(
@@ -411,41 +417,31 @@ async function listCoverage(
         limit $${pageValues.length}`,
       pageValues,
     );
-    const ids = result.rows.map((row) => row.id);
     const total = window.includeTotal
       ? await countGrants(client, buildGrantQuery(filter, null))
       : undefined;
-    const facts = await loadGrantFacts(client, ids, true, true);
-    const entries = result.rows.map((row) => {
-      const loaded = facts.get(row.id);
-      if (loaded === undefined) {
-        throw WarrantyPostgresError.invalidRow(`grant ${row.id} projection metadata is missing`);
-      }
-      const item = projectGrantCoverageDto(
-        loaded.grant,
-        loaded.lifecycle,
-        at,
-        loaded.slices,
-        loaded.reservations,
-        loaded.executions,
-      );
-      return {
-        item,
-        keys: [loaded.grant.recordedAt.toISOString()],
-        id: loaded.grant.id,
-      };
+    const facts = await loadFactsForRows(client, result.rows, {
+      needCoverageFacts: true,
+      needReservations: true,
+      needEvidence: false,
     });
-    return cursorPageFromEntries(window, entries, total);
+    return cursorPageFromEntries(window, coverageEntries(result.rows, facts, at), total);
   }
-  return scanGrantChunks(client, filter, window, {
+  const page = await queryGrantStatePage(client, filter, filter.at, window, {
+    kind: "status",
+    status: filter.status,
+  });
+  const rows = await loadGrantRowsByIds(client, page.ids);
+  const facts = await loadFactsForRows(client, rows, {
     needCoverageFacts: true,
     needReservations: true,
-    matches: (grant, lifecycle, slices, executions) =>
-      resolveProjectedCoverageState(grant, lifecycle, at, slices, executions).status ===
-      filter.status,
-    project: (grant, lifecycle, slices, reservations, executions) =>
-      projectGrantCoverageDto(grant, lifecycle, at, slices, reservations, executions),
+    needEvidence: false,
   });
+  return cursorPageFromEntries(
+    window,
+    coverageEntries(rows, facts, at),
+    window.includeTotal ? page.total : undefined,
+  );
 }
 
 async function listExpiringGrants(
@@ -454,126 +450,147 @@ async function listExpiringGrants(
   input: Parameters<WarrantyReadModel["listExpiringGrants"]>[0],
 ): Promise<CursorPage<GrantCoverageDto>> {
   const { filter, window } = prepareListExpiringGrantsQuery(input, companyId);
-  const fromMs = new Date(filter.from).getTime();
-  const toMs = new Date(filter.to).getTime();
   const at = new Date(filter.at);
-  return scanGrantChunks(client, filter, window, {
+  const page = await queryGrantStatePage(client, filter, filter.at, window, {
+    kind: "expiring",
+    from: filter.from,
+    to: filter.to,
+  });
+  const rows = await loadGrantRowsByIds(client, page.ids);
+  const facts = await loadFactsForRows(client, rows, {
     needCoverageFacts: true,
     needReservations: true,
-    matches: (grant, lifecycle, slices, executions) => {
-      const resolved = resolveProjectedCoverageState(grant, lifecycle, at, slices, executions);
-      if (
-        resolved.status === "cancelled" ||
-        resolved.status === "terminated" ||
-        resolved.status === "replaced" ||
-        resolved.endsAt === undefined
-      ) {
-        return false;
-      }
-      const endsAt = resolved.endsAt.getTime();
-      return endsAt >= fromMs && endsAt <= toMs;
-    },
-    project: (grant, lifecycle, slices, reservations, executions) =>
-      projectGrantCoverageDto(grant, lifecycle, at, slices, reservations, executions),
+    needEvidence: false,
   });
+  return cursorPageFromEntries(
+    window,
+    coverageEntries(rows, facts, at),
+    window.includeTotal ? page.total : undefined,
+  );
 }
 
-async function scanGrantChunks<TItem>(
+interface LoadedGrantFacts {
+  readonly grant: GrantProjection;
+  readonly lifecycle: GrantLifecycleProjection;
+  readonly slices: readonly ProjectedSlice[];
+  readonly reservations: readonly ProjectedReservation[];
+  readonly executions: readonly ProjectedExecution[];
+}
+
+interface GrantStatePageResult {
+  readonly ids: readonly string[];
+  readonly total?: number;
+}
+
+async function queryGrantStatePage(
   client: PoolClient,
-  filter: NormalizedGrantSearchFilter & {
-    readonly status?: GrantStatus;
-    readonly at?: string;
-  },
+  filter: NormalizedGrantSearchFilter,
+  at: string,
   window: PageWindow,
+  match: GrantStateMatch,
+): Promise<GrantStatePageResult> {
+  const query = buildGrantStatePageQuery({
+    filter,
+    at,
+    match,
+    after: window.after,
+    limit: window.limit + 1,
+    includeTotal: window.includeTotal,
+  });
+  const result = await client.query<{
+    readonly total?: number;
+    readonly page_ids: unknown;
+  }>(query.text, query.values);
+  const row = result.rows[0];
+  if (row === undefined) {
+    return window.includeTotal ? { ids: [], total: 0 } : { ids: [] };
+  }
+  if (
+    !Array.isArray(row.page_ids) ||
+    !row.page_ids.every((id): id is string => typeof id === "string")
+  ) {
+    throw WarrantyPostgresError.invalidRow("grant state page ids must be a string array");
+  }
+  return window.includeTotal ? { ids: row.page_ids, total: row.total ?? 0 } : { ids: row.page_ids };
+}
+
+async function loadGrantRowsByIds(
+  client: PoolClient,
+  ids: readonly string[],
+): Promise<readonly GrantRow[]> {
+  if (ids.length === 0) return [];
+  const result = await client.query<GrantRow>(
+    `select ${GRANT_COLUMNS} from warranty.grants g
+      where g.id = any($1::text[])
+      order by g.recorded_at asc, g.id collate "C" asc`,
+    [ids],
+  );
+  return result.rows;
+}
+
+async function loadFactsForRows(
+  client: PoolClient,
+  rows: readonly GrantRow[],
   options: {
     readonly needCoverageFacts: boolean;
     readonly needReservations: boolean;
-    readonly matches: (
-      grant: GrantProjection,
-      lifecycle: GrantLifecycleProjection,
-      slices: readonly ProjectedSlice[],
-      executions: readonly ProjectedExecution[],
-    ) => boolean;
-    readonly project: (
-      grant: GrantProjection,
-      lifecycle: GrantLifecycleProjection,
-      slices: readonly ProjectedSlice[],
-      reservations: readonly ProjectedReservation[],
-      executions: readonly ProjectedExecution[],
-    ) => TItem;
+    readonly needEvidence: boolean;
   },
-): Promise<CursorPage<TItem>> {
-  const entries: CursorEntry<TItem>[] = [];
-  let total = 0;
-  let scanAfter = window.includeTotal ? null : window.after;
-  const chunkLimit = Math.max(window.limit + 1, GRANT_CHUNK_SIZE);
-  for (;;) {
-    const { where, values } = buildGrantQuery(filter, scanAfter);
-    values.push(chunkLimit);
-    const result = await client.query<GrantRow>(
-      `select ${GRANT_COLUMNS} from warranty.grants g${where}
-        order by g.recorded_at asc, g.id collate "C" asc
-        limit $${values.length}`,
-      values,
-    );
-    if (result.rows.length === 0) break;
-    const ids = result.rows.map((row) => row.id);
-    const loaded = await loadGrantFacts(
-      client,
-      ids,
-      options.needCoverageFacts,
-      options.needReservations,
-    );
-    let stop = false;
-    for (const row of result.rows) {
-      const facts = loaded.get(row.id);
-      if (facts === undefined) {
-        throw WarrantyPostgresError.invalidRow(`grant ${row.id} projection metadata is missing`);
-      }
-      if (!options.matches(facts.grant, facts.lifecycle, facts.slices, facts.executions)) {
-        continue;
-      }
-      total += 1;
-      const after = window.after;
-      if (
-        after !== null &&
-        compareOrderTuple(
-          facts.grant.recordedAt.toISOString(),
-          facts.grant.id,
-          after.keys[0] ?? "",
-          after.id,
-        ) <= 0
-      ) {
-        continue;
-      }
-      if (entries.length <= window.limit) {
-        entries.push({
-          item: options.project(
-            facts.grant,
-            facts.lifecycle,
-            facts.slices,
-            facts.reservations,
-            facts.executions,
-          ),
-          keys: [facts.grant.recordedAt.toISOString()],
-          id: facts.grant.id,
-        });
-      }
-      if (!window.includeTotal && entries.length > window.limit) {
-        stop = true;
-        break;
-      }
-    }
-    if (stop) break;
-    const last = result.rows[result.rows.length - 1];
-    if (last === undefined) break;
-    scanAfter = {
-      keys: [toDate(last.recorded_at, "grant recorded_at", last.id).toISOString()],
-      id: last.id,
-    };
-    if (result.rows.length < chunkLimit) break;
+): Promise<Map<string, LoadedGrantFacts>> {
+  const facts = new Map<string, LoadedGrantFacts>();
+  if (rows.length === 0) return facts;
+  const ids = rows.map((row) => row.id);
+  const evidence = options.needEvidence
+    ? await loadGrantEvidence(client, ids)
+    : new Map<string, readonly EvidenceRow[]>();
+  const lifecycles = options.needCoverageFacts
+    ? await loadLifecycles(client, ids)
+    : new Map<string, GrantLifecycleProjection>();
+  const slices = options.needCoverageFacts
+    ? await loadSlices(client, ids)
+    : new Map<string, readonly ProjectedSlice[]>();
+  const reservations = options.needReservations
+    ? await loadReservations(client, ids)
+    : new Map<string, readonly ProjectedReservation[]>();
+  const executions = options.needCoverageFacts
+    ? await loadExecutions(client, ids)
+    : new Map<string, readonly ProjectedExecution[]>();
+  for (const row of rows) {
+    const grant = grantProjectionFromRow(row, evidence.get(row.id) ?? []);
+    facts.set(grant.id, {
+      grant,
+      lifecycle: lifecycles.get(grant.id) ?? emptyLifecycle(),
+      slices: slices.get(grant.id) ?? [],
+      reservations: reservations.get(grant.id) ?? [],
+      executions: executions.get(grant.id) ?? [],
+    });
   }
-  return cursorPageFromEntries(window, entries, window.includeTotal ? total : undefined);
+  return facts;
+}
+
+function coverageEntries(
+  rows: readonly GrantRow[],
+  facts: ReadonlyMap<string, LoadedGrantFacts>,
+  at: Date,
+) {
+  return rows.map((row) => {
+    const loaded = facts.get(row.id);
+    if (loaded === undefined) {
+      throw WarrantyPostgresError.invalidRow(`grant ${row.id} projection metadata is missing`);
+    }
+    return {
+      item: projectGrantCoverageDto(
+        loaded.grant,
+        loaded.lifecycle,
+        at,
+        loaded.slices,
+        loaded.reservations,
+        loaded.executions,
+      ),
+      keys: [loaded.grant.recordedAt.toISOString()],
+      id: loaded.grant.id,
+    };
+  });
 }
 
 function buildGrantQuery(
@@ -582,35 +599,17 @@ function buildGrantQuery(
 ): { readonly where: string; readonly values: unknown[] } {
   const conditions: string[] = [];
   const values: unknown[] = [];
-  const add = (sql: string, value: unknown): void => {
+  const bind = (value: unknown): string => {
     values.push(value);
-    conditions.push(sql.replace("$?", `$${values.length}`));
+    return `$${String(values.length)}`;
   };
-  if (filter.direction !== undefined) add("g.direction = $?", filter.direction);
-  if (filter.sellableId !== undefined) add("g.sellable_id = $?", filter.sellableId);
-  if (filter.counterpartyId !== undefined) add("g.counterparty_id = $?", filter.counterpartyId);
-  if (filter.unitId !== undefined) add("g.unit_id = $?", filter.unitId);
-  if (filter.origin !== undefined) add("g.origin = $?", filter.origin);
-  if (filter.sourceDocumentId !== undefined) {
-    add("g.source_document_id = $?", filter.sourceDocumentId);
-  }
-  if (filter.physicalReference !== undefined) {
-    values.push(filter.physicalReference.type, filter.physicalReference.value);
-    const typeIndex = values.length - 1;
-    const valueIndex = values.length;
-    conditions.push(
-      `exists (select 1 from jsonb_array_elements(g.physical_references) elem ` +
-        `where elem->>'type' = $${typeIndex} and elem->>'value' = $${valueIndex})`,
-    );
-  }
+  appendGrantSearchConditions(filter, conditions, bind);
   if (after !== null) {
-    values.push(after.keys[0] ?? "");
-    const dateIndex = values.length;
-    values.push(after.id);
-    const idIndex = values.length;
+    const dateSql = `${bind(after.keys[0] ?? "")}::timestamptz`;
+    const idSql = bind(after.id);
     conditions.push(
-      `(g.recorded_at > $${dateIndex}::timestamptz ` +
-        `or (g.recorded_at = $${dateIndex}::timestamptz and g.id collate "C" > $${idIndex}))`,
+      `(g.recorded_at > ${dateSql} or (g.recorded_at = ${dateSql} ` +
+        `and g.id collate "C" > ${idSql}))`,
     );
   }
   return {
@@ -628,65 +627,6 @@ async function countGrants(
     query.values,
   );
   return result.rows[0]?.count ?? 0;
-}
-
-async function loadGrantFacts(
-  client: PoolClient,
-  ids: readonly string[],
-  needCoverageFacts: boolean,
-  needReservations = false,
-): Promise<
-  Map<
-    string,
-    {
-      readonly grant: GrantProjection;
-      readonly lifecycle: GrantLifecycleProjection;
-      readonly slices: readonly ProjectedSlice[];
-      readonly reservations: readonly ProjectedReservation[];
-      readonly executions: readonly ProjectedExecution[];
-    }
-  >
-> {
-  const evidence = await loadGrantEvidence(client, ids);
-  const facts = new Map<
-    string,
-    {
-      grant: GrantProjection;
-      lifecycle: GrantLifecycleProjection;
-      slices: readonly ProjectedSlice[];
-      reservations: readonly ProjectedReservation[];
-      executions: readonly ProjectedExecution[];
-    }
-  >();
-  if (ids.length === 0) return facts;
-  const rows = await client.query<GrantRow>(
-    `select ${GRANT_COLUMNS} from warranty.grants g
-      where g.id = any($1::text[]) order by g.recorded_at asc, g.id collate "C" asc`,
-    [ids],
-  );
-  const lifecycles = needCoverageFacts
-    ? await loadLifecycles(client, ids)
-    : new Map<string, GrantLifecycleProjection>();
-  const slices = needCoverageFacts
-    ? await loadSlices(client, ids)
-    : new Map<string, readonly ProjectedSlice[]>();
-  const reservations = needReservations
-    ? await loadReservations(client, ids)
-    : new Map<string, readonly ProjectedReservation[]>();
-  const executions = needCoverageFacts
-    ? await loadExecutions(client, ids)
-    : new Map<string, readonly ProjectedExecution[]>();
-  for (const row of rows.rows) {
-    const grant = grantProjectionFromRow(row, evidence.get(row.id) ?? []);
-    facts.set(grant.id, {
-      grant,
-      lifecycle: lifecycles.get(grant.id) ?? emptyLifecycle(),
-      slices: slices.get(grant.id) ?? [],
-      reservations: reservations.get(grant.id) ?? [],
-      executions: executions.get(grant.id) ?? [],
-    });
-  }
-  return facts;
 }
 
 function emptyLifecycle(): GrantLifecycleProjection {
@@ -1329,21 +1269,6 @@ function dateFromValue(value: Date | string, field: string, id: string): Date {
     throw WarrantyPostgresError.invalidRow(`${field} for ${id} must be a valid instant`);
   }
   return date;
-}
-
-function toDate(value: Date | string, field: string, id: string): Date {
-  return dateFromValue(value, field, id);
-}
-
-function compareOrderTuple(
-  leftDateIso: string,
-  leftId: string,
-  rightDateIso: string,
-  rightId: string,
-): number {
-  const difference = new Date(leftDateIso).getTime() - new Date(rightDateIso).getTime();
-  if (difference !== 0) return difference;
-  return compareUtf8(leftId, rightId);
 }
 
 export type { GrantDto, GrantCoverageDto };

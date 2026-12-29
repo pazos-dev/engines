@@ -12,24 +12,24 @@ quedan del lado del dueño/padre. Tampoco se inventan SLO ni presupuestos de pro
 
 ## Estado de tareas (T10.1–T10.16)
 
-| Task                                | Estado                                                                                                                         | Evidencia principal                                                                                                                                                                                                                                                                                             |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| T10.1 Scaffold                      | Hecho                                                                                                                          | Paquetes `@pazos-dev/warranty-core` y `@pazos-dev/warranty-postgres`, skill local, gates                                                                                                                                                                                                                        |
-| T10.2 Fundamentos                   | Hecho                                                                                                                          | IDs opacos, errores, `Quantity`/`Decimal`, `Term` UTC/bisiesto, `CompanyScope`, puertos                                                                                                                                                                                                                         |
-| T10.3 Políticas y asignaciones      | Hecho                                                                                                                          | Políticas versionadas, asignaciones, snapshots congelados, CQRS y memoria                                                                                                                                                                                                                                       |
-| T10.4 Persistencia multiempresa     | Hecho                                                                                                                          | Migración `0001`–`0004`/RLS forzada, UoW, stores PostgreSQL, reintentos concurrentes                                                                                                                                                                                                                            |
-| T10.5 Registro de garantías         | Hecho                                                                                                                          | `0002`–`0004`, alta billing/manual/custom/import, evidencia, idempotencia durable                                                                                                                                                                                                                               |
-| T10.6 Activación y vigencia         | Hecho                                                                                                                          | `0005`–`0006`, activación diferida, correcciones, anulación, cobertura derivada                                                                                                                                                                                                                                 |
-| T10.7 Consumo de hechos Billing     | Hecho                                                                                                                          | `0007`–`0008`, decoder v1, inbox durable, slices parciales, RLS                                                                                                                                                                                                                                                 |
-| T10.8 Outbox y eventos              | Hecho                                                                                                                          | `0009`, outbox transaccional, lease/backoff/requeue, eventos v1 de grants                                                                                                                                                                                                                                       |
-| T10.9 Readiness Fase 3              | Hecho                                                                                                                          | E2E PostgreSQL `e2e-grant-readiness.test.mjs`, docs y baseline de benchmark                                                                                                                                                                                                                                     |
-| T10.10 Ciclo de reclamos            | Hecho                                                                                                                          | `0010`, siete estados, transiciones, evidencia, autorización externa, PG real                                                                                                                                                                                                                                   |
-| T10.11 Resoluciones y reservas      | Hecho                                                                                                                          | `0011`, revisiones inmutables, líneas, reservas por grant y aprobación/rechazo                                                                                                                                                                                                                                  |
-| T10.12 Ejecuciones parciales        | Hecho                                                                                                                          | `0012`–`0013`, confirmación parcial, efectos preserve/terminate, revisión tras ejecución                                                                                                                                                                                                                        |
-| T10.13 Transferencia por reemplazo  | Hecho                                                                                                                          | `0014`–`0015`, continuidad remaining/restart/manual, sucesores, cadena, provenance                                                                                                                                                                                                                              |
-| T10.14 Eventos de reclamo/ejecución | Hecho                                                                                                                          | Eventos v1 atómicos en outbox, contratos host WorkOrder/Billing/Documents, replay/retry                                                                                                                                                                                                                         |
-| T10.15 API pública y read models    | Hecho                                                                                                                          | Fachada `Warranty`/`createWarrantyEngine`, DTOs, cursor opaco, SQL sin N+1, paridad memoria/PG                                                                                                                                                                                                                  |
-| T10.16 Readiness de release         | Hecho (gates locales y benchmarks ampliados observados; 1M sin verificar por espacio; CI bloqueado por billing GitHub) | E2E core/PG `release-readiness.test.mjs` + `ttl-idempotency.test.mjs`, `0017` de índices de cursor, harness de 7 escenarios con EXPLAIN/historias hijas/worst-case, reportes finales full 10k y 100k del commit `81b2ce7`, matriz E2E, límites (TTL host-owned verificado post-purga y CI bloqueado por billing GitHub) y checklist; sin publicar ni mergear |
+| Task                                | Estado                                                                                                                                                                               | Evidencia principal                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| T10.1 Scaffold                      | Hecho                                                                                                                                                                                | Paquetes `@pazos-dev/warranty-core` y `@pazos-dev/warranty-postgres`, skill local, gates                                                                                                                                                                                                                                                                                                                                                                              |
+| T10.2 Fundamentos                   | Hecho                                                                                                                                                                                | IDs opacos, errores, `Quantity`/`Decimal`, `Term` UTC/bisiesto, `CompanyScope`, puertos                                                                                                                                                                                                                                                                                                                                                                               |
+| T10.3 Políticas y asignaciones      | Hecho                                                                                                                                                                                | Políticas versionadas, asignaciones, snapshots congelados, CQRS y memoria                                                                                                                                                                                                                                                                                                                                                                                             |
+| T10.4 Persistencia multiempresa     | Hecho                                                                                                                                                                                | Migración `0001`–`0004`/RLS forzada, UoW, stores PostgreSQL, reintentos concurrentes                                                                                                                                                                                                                                                                                                                                                                                  |
+| T10.5 Registro de garantías         | Hecho                                                                                                                                                                                | `0002`–`0004`, alta billing/manual/custom/import, evidencia, idempotencia durable                                                                                                                                                                                                                                                                                                                                                                                     |
+| T10.6 Activación y vigencia         | Hecho                                                                                                                                                                                | `0005`–`0006`, activación diferida, correcciones, anulación, cobertura derivada                                                                                                                                                                                                                                                                                                                                                                                       |
+| T10.7 Consumo de hechos Billing     | Hecho                                                                                                                                                                                | `0007`–`0008`, decoder v1, inbox durable, slices parciales, RLS                                                                                                                                                                                                                                                                                                                                                                                                       |
+| T10.8 Outbox y eventos              | Hecho                                                                                                                                                                                | `0009`, outbox transaccional, lease/backoff/requeue, eventos v1 de grants                                                                                                                                                                                                                                                                                                                                                                                             |
+| T10.9 Readiness Fase 3              | Hecho                                                                                                                                                                                | E2E PostgreSQL `e2e-grant-readiness.test.mjs`, docs y baseline de benchmark                                                                                                                                                                                                                                                                                                                                                                                           |
+| T10.10 Ciclo de reclamos            | Hecho                                                                                                                                                                                | `0010`, siete estados, transiciones, evidencia, autorización externa, PG real                                                                                                                                                                                                                                                                                                                                                                                         |
+| T10.11 Resoluciones y reservas      | Hecho                                                                                                                                                                                | `0011`, revisiones inmutables, líneas, reservas por grant y aprobación/rechazo                                                                                                                                                                                                                                                                                                                                                                                        |
+| T10.12 Ejecuciones parciales        | Hecho                                                                                                                                                                                | `0012`–`0013`, confirmación parcial, efectos preserve/terminate, revisión tras ejecución                                                                                                                                                                                                                                                                                                                                                                              |
+| T10.13 Transferencia por reemplazo  | Hecho                                                                                                                                                                                | `0014`–`0015`, continuidad remaining/restart/manual, sucesores, cadena, provenance                                                                                                                                                                                                                                                                                                                                                                                    |
+| T10.14 Eventos de reclamo/ejecución | Hecho                                                                                                                                                                                | Eventos v1 atómicos en outbox, contratos host WorkOrder/Billing/Documents, replay/retry                                                                                                                                                                                                                                                                                                                                                                               |
+| T10.15 API pública y read models    | Hecho                                                                                                                                                                                | Fachada `Warranty`/`createWarrantyEngine`, DTOs, cursor opaco, SQL sin N+1, paridad memoria/PG                                                                                                                                                                                                                                                                                                                                                                        |
+| T10.16 Readiness de release         | Hecho (gates locales y benchmarks ampliados observados; 1M sin verificar por espacio; CI bloqueado por billing GitHub; optimización read models post-revisión del dueño en worktree) | E2E core/PG `release-readiness.test.mjs` + `ttl-idempotency.test.mjs`, `0017` de índices de cursor, harness de 7 escenarios con EXPLAIN/historias hijas/worst-case y pushdown SQL de estado, reportes finales full 10k y 100k del commit `81b2ce7` (histórico pre-optimización), paridad PG/memoria `read-model-pushdown.test.mjs`, matriz E2E, límites (TTL host-owned verificado post-purga y CI bloqueado por billing GitHub) y checklist; sin publicar ni mergear |
 
 ## Mapa E2E de mínimos del plan
 
@@ -118,8 +118,14 @@ lockfile. Se amplió de 5 a 7 escenarios:
   activaciones, slices `4+6`, reservas activas/consumidas, ejecuciones `repair`/`refund-terminate`/
   `replacement-transfer`, cancelaciones y grants replacement; los invariantes verifican conteos
   exactos de cada tabla hija (no vacíos). Los casos worst-case usan un tope de 4 muestras por caso y
-  concurrencia `min(perfil, 4)` documentado en parámetros; captura `EXPLAIN (ANALYZE, BUFFERS, FORMAT
-JSON)` del SQL realmente emitido con RLS activa, incluyendo unfiltered/worst-case, chunk scans,
+  se ejecutan como **sustitutos acotados** de la concurrencia del perfil: concurrencia efectiva
+  `min(concurrencia_perfil, maxCalls=4)` (máximo 4), nunca la concurrencia nominal; el nombre del
+  caso distingue `profile-N/effective-M`, los parámetros declaran `concurrency`, `profileConcurrency`
+  (cuando se acota), `maxCalls`, `calls`, `warmupCalls` y `sampleMode: "capped-worst-case"`, y el
+  warmup también se acota a `min(muestras, max(configurado, concurrencia_efectiva))`. Captura
+  `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` del SQL realmente emitido con RLS activa, incluyendo
+  unfiltered/worst-case, SQL pushdown de estado (`grants-status-sql-pushdown`,
+  `coverage-status-sql-pushdown`, `expiring-window-sql-pushdown`, `expiring-narrow-sql-pushdown`),
   carga de reservas hijas, cursor de claims y count con `total`.
 - Perfiles `quick/full/stress`, args y reporte Markdown/consola actualizados para los 7 escenarios y
   la sección de planes; datasets configurados en `pg-queries`/`pg-read-models`.
@@ -150,7 +156,8 @@ históricos de abajo no cubren esa cobertura ampliada y requieren nueva corrida 
 
 `EXPLAIN ANALYZE` histórico del smoke local con dataset 10k (medido antes/después de `0017` en la
 misma máquina; cifras indicativas de plan, no benchmark final; el harness actual captura además
-unfiltered/worst-case, chunk scan de status, reservas hijas, ventana estrecha y count de claims):
+unfiltered/worst-case, SQL pushdown de status/expiring, reservas hijas, ventana estrecha y count de
+claims):
 
 | Muestra representativa (`pg-read-models`) |                                Antes de `0017` (exec) | Después de `0017` (exec) | Plan observado después                                      |
 | ----------------------------------------- | ----------------------------------------------------: | -----------------------: | ----------------------------------------------------------- |
@@ -167,10 +174,72 @@ con `grants_recorded_cursor_idx (company_id, recorded_at, id COLLATE "C")`,
 `claims_opened_cursor_idx (company_id, opened_at, id COLLATE "C")`; `down` elimina sólo esos
 índices. El `COLLATE "C"` es necesario para alinear el orden del índice con el `ORDER BY` bytewise;
 sin él el planner seguía ordenando el conjunto. Los índices de filtros existentes siguen cubriendo
-`counterparty`/`unit`/`sellable`/`direction` y los filtros seguros se mantienen empujados en SQL;
-las reglas de `status`/vigencia permanecen en la proyección de dominio por chunks (sin duplicar
-reglas en SQL). `total: true` sigue siendo opt-in y puede rescanear por página; el overhead de
-escritura de los índices nuevos queda para la medición final.
+`counterparty`/`unit`/`sellable`/`direction` y los filtros seguros se mantienen empujados en SQL.
+La revisión posterior del dueño reemplazó el scan por chunks de `status`/vigencia por el pushdown
+SQL descrito abajo (con tests de paridad) y no agregó una migración `0018`: los índices existentes
+más los de `0017` alcanzan. El overhead de escritura de los índices nuevos queda para la medición
+final.
+
+### Optimización de read models (revisión del dueño, worktree actual)
+
+El dueño reportó el peor caso 100k de empresa completa (`listGrants`/`listCoverage` con
+`status+at+total` y `listExpiringGrants` ventana normal+total) en ~24 s p50 por consultas en chunks
+de 250 con carga multi-query de hechos por chunk. La solución aplicada en el worktree actual sin
+dependencias ni infraestructura nueva:
+
+- `packages/postgres/src/read-model-grant-state.ts` empuja a PostgreSQL el estado/vigencia derivado
+  (eventos de activación/corrección, slices de factura, reemplazos con `effectiveAt`, cancelaciones,
+  ejecuciones `terminate`/`transfer` y saldo efectivo) con las mismas reglas de
+  `resolveProjectedCoverageState`/`deriveBaseState`; la consulta devuelve en un solo statement el
+  `total` opcional (cuando `total: true`) y los IDs ordenados de la página keyset con cursor, y luego
+  carga sólo las filas de la página y sus hechos para proyectar DTOs con la proyección de dominio.
+- Se eliminaron el re-fetch redundante de grants y la carga de evidencia innecesaria para
+  `listCoverage`; las consultas de hechos de una página usan arreglos (`= any($1)`), se analizan
+  también `grant_date_corrections`/`grant_cancellations`/`grant_evidence` en el bench y el warmup de
+  casos acotados ahora se limita a `min(muestras, max(configurado, concurrencia_efectiva))`.
+- Paridad memoria/PostgreSQL: nuevo `packages/postgres/tests/read-model-pushdown.test.mjs` (2 tests)
+  barre los 6 estados en múltiples instantes contra la memoria (fuente de las reglas) y cubre
+  correcciones de fechas, slices quantity/unit, ejecuciones/terminaciones/reemplazos, cancelaciones,
+  reservas activas/consumidas/liberadas, históricos `expired`/`annulled`, clamp de término
+  día/mes/año bisiesto y reemplazo con `effectiveAt` diferido, además de búsqueda combinada y
+  cursor. La suite existente de proyección y paridad sigue verde.
+- Migración `0018`: no se agregó porque el pushdown usa los índices existentes (incluidos los de
+  `0017`); no se editó `0017` ni anteriores.
+- Garantía de contrato: `CursorPage` mantiene `items`, `nextCursor` y `total` exactos; `total: true`
+  cuenta todos los matches sin cursor y la página aplica el cursor keyset, ambos con la misma
+  condición de estado/vigencia pushdown.
+
+Medición observada en worktree (cluster descartable `experimental`, seed 42, sin commit; **no
+reemplaza** la corrida final limpia del padre). Comandos exactos, ambos exit 0, 0 errores
+inesperados/conflictos y 0 fallas de invariantes:
+
+```bash
+node engines/warranty/bench/src/main.mjs --scenarios=pg-read-models \
+  --datasets=10000 --concurrencies=1 --runs=1 --warmup=4 --iterations=128 --no-write
+node engines/warranty/bench/src/main.mjs --scenarios=pg-read-models \
+  --datasets=100000 --concurrencies=1 --runs=1 --warmup=4 --iterations=128 --no-write
+```
+
+| Caso `pg-read-models` (empresa completa salvo aclaración) |           100k antes (head `3c92fe9`/reporte `81b2ce7` c=1) |                                                                     100k después c=1 (worktree) | 10k después c=1 (worktree) |
+| --------------------------------------------------------- | ----------------------------------------------------------: | ----------------------------------------------------------------------------------------------: | -------------------------: |
+| `listGrants` status activo + total (p50)                  | ~23.8 s (perfil local base: 76.3 s primera llamada en frío) |                                                                          **1.23 s** (1229.5 ms) |               **104.8 ms** |
+| `listCoverage` status activo + total (p50)                |                         ~24.7 s (perfil local base: 24.9 s) |                                                                          **1.21 s** (1210.8 ms) |               **108.2 ms** |
+| `listExpiringGrants` ventana normal + total (p50)         |                         ~24.5 s (perfil local base: 29.8 s) |                                                                          **1.24 s** (1243.4 ms) |               **110.8 ms** |
+| `listExpiringGrants` ventana estrecha sin total (p50)     |                       ~837.6 ms (perfil local base: 1.01 s) |                                                                         **698.0 ms** (20 ítems) |                **88.7 ms** |
+| `listCoverage` status terminado sin total (p50)           |                                                   ~100.4 ms | **936.7 ms** (ahora calcula estado completo en SQL; antes cortaba al primer chunk con matching) |                **95.2 ms** |
+| `listClaims` sin filtros + total (p50)                    |                                                    ~37.0 ms |                                                                                     **38.7 ms** |                 **7.6 ms** |
+| cursor profundo `listGrants` (40 páginas/4000 ítems)      |                                                   ~187.4 ms |                                                                                    **198.9 ms** |               **107.1 ms** |
+| cursor profundo `listClaims` (40 páginas/4000 ítems)      |                                                   ~125.0 ms |                                                                                    **122.7 ms** |                **99.4 ms** |
+
+`EXPLAIN ANALYZE` del worktree a 100k: `grants-status-sql-pushdown` ~1.20 s exec,
+`coverage-status-sql-pushdown` ~1.15 s, `expiring-window-sql-pushdown` ~1.16 s,
+`expiring-narrow-sql-pushdown` ~0.93 s, con `Result` sobre el CTE `resolved` y RLS activa. Antes,
+el perfil local de base a 100k ejecutaba ~3204–3604 statements por llamada (40 chunks × ~8–9
+queries) y ~24–30 s por llamada; ahora son ~3–11 statements por llamada. La ventana estrecha y el
+cursor profundo se midieron para controlar regresiones; el único trade-off observado es el status
+raro sin `total` (`terminated`) que pasó de ~100 ms a ~937 ms a 100k porque ahora evalúa el estado
+completo en SQL en vez de cortar al primer chunk, pero el peor caso de un status vacío mejora de
+~24 s a ~1 s. **1M sigue Sin verificar** (espacio temporal del host); no se inventan cifras 1M.
 
 ### Corridas finales que debe ejecutar el padre (commit limpio)
 
@@ -201,6 +270,21 @@ verificar" en el reporte generado, sin inventar números. Para medir durabilidad
 `WARRANTY_BENCH_DATABASE_URL` con un servidor explícito y settings durables; el reporte clasifica
 `experimental` vs `production-like` (esto último no es presupuesto de producción). No hay SLO.
 
+Recomendación de runtime tras la optimización (el warmup acotado ya no multiplica por la
+concurrencia nominal del perfil en los worst-case): el full 10k completo ronda unos pocos minutos y
+el 100k con `--concurrencies=1,8,16,32` queda en el orden de minutos (antes el warmup de los casos
+worst-case dominaba ~2243 s). Para una verificación enfocada de read models 100k a c=1 como la
+reportada arriba (≈100 s totales, incluye siembra) usar:
+
+```bash
+node engines/warranty/bench/src/main.mjs --scenarios=pg-read-models \
+  --datasets=100000 --concurrencies=1 --runs=1 --warmup=4 --iterations=128 --no-write
+```
+
+Si el host es lento y se necesita acotar aún más la corrida final 100k, bajar `--concurrencies` a
+`1,8` y/o `--iterations` a `128` (documentando en el reporte que son muestras acotadas); no reducir
+la semilla ni ocultar casos/errores. Los casos worst-case siguen acotados a `maxCalls=4`.
+
 ### Resultados finales observados (commit limpio `569a645`, harness previo)
 
 > Estos reportes corresponden a la versión previa del harness de `pg-read-models` (sin historias
@@ -208,11 +292,11 @@ verificar" en el reporte generado, sin inventar números. Para medir durabilidad
 > histórica, pero **no cubren la cobertura ampliada**; el padre debe regenerar los reportes sobre un
 > commit limpio con el harness actual y actualizar esta sección con los números observados.
 
-| Corrida                                   | Reporte generado                                                                                                  | Estado y resultado observado                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Full 10k ampliado (7 escenarios, c=1/8/16/32, r=3) | [`bench/results/2026-12-29-81b2ce7-full.md`](../bench/results/2026-12-29-81b2ce7-full.md)                         | Hecho sobre commit limpio, 0 errores inesperados e invariantes OK (incluye historias hijas verificadas). Medianas: `pg-register-grants` 432.2 ops/s (p50 19.3/p95 55.5/p99 71.8 ms); `pg-activate-grants` 73.2 (92.6/421.5/540.6 ms); `pg-claims-executions` 20.0 (296.1/1093.8/1118.0 ms); `pg-queries` 309.3 (20.3/89.7/124.5 ms); `pg-read-models` 38.3 (30.5/114.3/3710.5 ms agregado con worst-case acotado, warmup 227.7 s/medido 83.6 s); `pg-inbox-consume` 505.0 (11.5/73.0/98.0 ms, 512 conflictos esperados); `pg-outbox-protocol` 284.1 (21.7/79.9/96.1 ms). |
-| 100k query/read ampliado (c=1/8/16/32, r=1) | [`bench/results/2026-12-29-81b2ce7-100k.md`](../bench/results/2026-12-29-81b2ce7-100k.md)                         | Hecho sobre commit limpio, 0 errores inesperados. `pg-queries`: 84.2 ops/s, p50 37.8/p95 549.9/p99 686.4 ms. `pg-read-models`: agregado 10.3 ops/s, p50 33.2/p95 118.5/p99 290.4 ms (warmup 2243 s/medido 755 s por los casos worst-case de 4 muestras). Casos worst-case c=1: `listGrants` empresa completa status+total p50 23.8 s; `listCoverage` status+total p50 24.7 s; `listExpiringGrants` ventana normal+total p50 24.5 s; ventana estrecha 837.6 ms (20 ítems); `listCoverage` terminated 100.4 ms (20 ítems); `listClaims` all+total 37.0 ms; cursor profundo `listGrants` 187.4 ms y `listClaims` 125.0 ms (40 páginas/4000 ítems sin duplicados/huecos). Con c=8 los peores casos de empresa completa quedan ~45–47 s p50. `EXPLAIN ANALYZE` capturado para unfiltered/filtered/cursor/chunks/ventana estrecha/count de claims. |
-| 1M query/read ampliado (c=1/8, r=1) | [`bench/results/2026-12-29-569a645-1m-sin-verificar.md`](../bench/results/2026-12-29-569a645-1m-sin-verificar.md) | **Sin verificar**. Los intentos sobre `569a645` fallaron al sembrar `pg-read-models` con PostgreSQL `53100` `No space left on device` en `/tmp` (tmpfs 5.7G, ~3.6G libres); no se reintentó sobre `81b2ce7` por la misma limitación de espacio y no se reportan cifras 1M. El harness soporta el dataset si el host/servidor tiene espacio suficiente. |
+| Corrida                                            | Reporte generado                                                                                                  | Estado y resultado observado                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Full 10k ampliado (7 escenarios, c=1/8/16/32, r=3) | [`bench/results/2026-12-29-81b2ce7-full.md`](../bench/results/2026-12-29-81b2ce7-full.md)                         | Hecho sobre commit limpio, 0 errores inesperados e invariantes OK (incluye historias hijas verificadas). Medianas: `pg-register-grants` 432.2 ops/s (p50 19.3/p95 55.5/p99 71.8 ms); `pg-activate-grants` 73.2 (92.6/421.5/540.6 ms); `pg-claims-executions` 20.0 (296.1/1093.8/1118.0 ms); `pg-queries` 309.3 (20.3/89.7/124.5 ms); `pg-read-models` 38.3 (30.5/114.3/3710.5 ms agregado con worst-case acotado, warmup 227.7 s/medido 83.6 s); `pg-inbox-consume` 505.0 (11.5/73.0/98.0 ms, 512 conflictos esperados); `pg-outbox-protocol` 284.1 (21.7/79.9/96.1 ms).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| 100k query/read ampliado (c=1/8/16/32, r=1)        | [`bench/results/2026-12-29-81b2ce7-100k.md`](../bench/results/2026-12-29-81b2ce7-100k.md)                         | Hecho sobre commit limpio, 0 errores inesperados. `pg-queries`: 84.2 ops/s, p50 37.8/p95 549.9/p99 686.4 ms. `pg-read-models`: agregado 10.3 ops/s, p50 33.2/p95 118.5/p99 290.4 ms (warmup 2243 s/medido 755 s por los casos worst-case de 4 muestras). Casos worst-case c=1: `listGrants` empresa completa status+total p50 23.8 s; `listCoverage` status+total p50 24.7 s; `listExpiringGrants` ventana normal+total p50 24.5 s; ventana estrecha 837.6 ms (20 ítems); `listCoverage` terminated 100.4 ms (20 ítems); `listClaims` all+total 37.0 ms; cursor profundo `listGrants` 187.4 ms y `listClaims` 125.0 ms (40 páginas/4000 ítems sin duplicados/huecos). Los casos worst-case se ejecutaron como sustitutos acotados: con perfil c=8/16/32 la concurrencia efectiva fue `min(perfil, 4)=4` y 4 muestras, con `profileConcurrency` nominal en parámetros y nombre histórico `.../concurrency=N`; los ~45–47 s p50 corresponden a ese sustituto c=4, **no** a una medición real a c=8. El warmup histórico de esos casos se escaló por error a la concurrencia nominal del perfil (de ahí los ~2243 s); el harness actual lo acota y nombra `profile-N/effective-M`. `EXPLAIN ANALYZE` capturado para unfiltered/filtered/cursor/pushdown SQL/ventana estrecha/count de claims. |
+| 1M query/read ampliado (c=1/8, r=1)                | [`bench/results/2026-12-29-569a645-1m-sin-verificar.md`](../bench/results/2026-12-29-569a645-1m-sin-verificar.md) | **Sin verificar**. Los intentos sobre `569a645` fallaron al sembrar `pg-read-models` con PostgreSQL `53100` `No space left on device` en `/tmp` (tmpfs 5.7G, ~3.6G libres); no se reintentó sobre `81b2ce7` por la misma limitación de espacio y no se reportan cifras 1M. El harness soporta el dataset si el host/servidor tiene espacio suficiente.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
 Los reportes `2026-12-25-b46e6d0*.md` corresponden al baseline de Fase 3 (5 escenarios, sin reclamos/
 read models/EXPLAIN) y `2026-12-29-569a645-*.md` al harness previo a la ampliación worst-case; se
@@ -232,19 +316,22 @@ conservan como historia y no reemplazan los reportes finales `2026-12-29-81b2ce7
   ni eventos `grant-registered`/`grant-activated`, rechaza conflictos con
   `IDEMPOTENCY_KEY_CONFLICT` y permite hechos nuevos; la paridad memoria cubre la identidad durable
   por hecho de origen con nueva clave porque el adaptador en memoria no tiene tabla TTL.
-- **Rendimiento de read models (deuda medida)**: filtros SQL-seguros empujados; las reglas de
-  `status`/vigencia siguen en la proyección de dominio por chunks de 250 (no duplicadas en SQL);
-  `total: true` es opt-in y puede rescanear por página; los índices de cursor `0017` aceleran orden y
-  scans keyset; el harness ampliado mide casos worst-case de empresa completa (status/coverage/
-  expiring sin counterparty, ventana normal y estrecha, `total: true`, status poco frecuente),
-  paginación profunda y proyección con historias hijas no vacías, con tope documentado de 4 muestras
-  y concurrencia `min(perfil, 4)` en esos casos para mantener corridas razonables. Los casos
-  worst-case de empresa completa a 100k midieron p50 ~24 s con `total: true` (listGrants/listCoverage/
-  listExpiringGrants) y ~45–47 s con c=8; es una limitación conocida de los scans por chunks de reglas
-  de dominio y queda como deuda de optimización futura, no bloqueante para el alcance T10.16. Las
-  cifras finales del harness ampliado están en los reportes `81b2ce7` (1M **Sin verificar** por
-  espacio temporal del host). El overhead de escritura de `0017` no se aisló como benchmark dedicado
-  y los datasets de claims en el bench están acotados a 100k.
+- **Rendimiento de read models (optimizado en revisión del dueño)**: filtros SQL-seguros empujados y
+  estado/vigencia (`status`, ventana de expiración) empujados a PostgreSQL con las reglas equivalentes
+  a la proyección de dominio y paridad cubierta por `read-model-pushdown.test.mjs`; el `total`
+  opcional y la página keyset se resuelven en el mismo SQL (el conteo no carga hechos de todas las
+  filas al proceso Node) y sólo se proyectan los DTOs de la página. En el worktree los peores casos
+  100k de empresa completa bajaron de ~24 s p50 a ~1.21–1.24 s p50 a c=1 (10k ~105–111 ms); la
+  ventana estrecha quedó ~698 ms y el cursor profundo ~199 ms (`listGrants`) / ~123 ms (`listClaims`)
+  a 100k. No se agregó migración `0018` (índices existentes + `0017` alcanzan). Trade-off conocido:
+  status raro sin `total` (`terminated`) pasó de ~100 ms a ~937 ms a 100k porque evalúa el estado SQL
+  completo en vez de cortar al primer chunk, pero un status vacío evita el scan completo de ~24 s.
+  Los casos worst-case siguen acotados a 4 muestras y concurrencia efectiva `min(perfil, 4)` (los
+  valores c=8/16/32 de reportes viejos son sustitutos c=4, no mediciones reales), y el warmup de
+  esos casos también se acota. Las cifras finales del harness ampliado deben regenerarse sobre
+  commit limpio por el padre (`81b2ce7` es la evidencia histórica pre-optimización); **1M sigue Sin
+  verificar** por espacio temporal del host. El overhead de escritura de `0017` no se aisló como
+  benchmark dedicado y los datasets de claims en el bench están acotados a 100k.
 - **Durabilidad y entorno**: el clúster descartable del bench es `experimental` (no durable:
   `fsync=off`, `synchronous_commit=off`, `full_page_writes=off`). Con servidor explícito el reporte
   muestra los settings efectivos; no se define SLO ni presupuesto de producción.
@@ -263,24 +350,28 @@ conservan como historia y no reemplazan los reportes finales `2026-12-29-81b2ce7
 
 ## Gates observados (worktree local)
 
-| Gate                        | Comando                                                                                                                                                 | Resultado observado                                                                                                                                        |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Core build                  | `pnpm --filter @pazos-dev/warranty-core run build`                                                                                                      | exit 0                                                                                                                                                     |
-| Core typecheck              | `pnpm --filter @pazos-dev/warranty-core run typecheck`                                                                                                  | exit 0                                                                                                                                                     |
-| Core tests                  | `pnpm --filter @pazos-dev/warranty-core run test`                                                                                                       | exit 0 · **213/213** tests (incluye 4 nuevos de `release-readiness.test.mjs`)                                                                              |
-| Postgres build              | `pnpm --filter @pazos-dev/warranty-postgres run build`                                                                                                  | exit 0                                                                                                                                                     |
-| Postgres typecheck          | `pnpm --filter @pazos-dev/warranty-postgres run typecheck`                                                                                              | exit 0                                                                                                                                                     |
-| Postgres tests reales       | `pnpm --filter @pazos-dev/warranty-postgres run test`                                                                                                   | exit 0 · **115/115** tests reales (incluye 4 de `release-readiness.test.mjs`, 3 de `ttl-idempotency.test.mjs` y migraciones `0001`–`0017` up/down/reapply) |
-| Prettier archivos cambiados | `pnpm exec prettier --write <mjs cambiados de engines/warranty>`                                                                                        | exit 0; `format:check` posterior verde                                                                                                                     |
-| Lint raíz                   | `pnpm lint`                                                                                                                                             | exit 0 (sólo avisos advisory preexistentes/nuevos de `max-lines`; sin errores)                                                                             |
-| Format raíz                 | `pnpm format:check`                                                                                                                                     | exit 0 · "All matched files use Prettier code style!"                                                                                                      |
-| Bench finales ampliados     | full 10k y 100k query/read sobre commit limpio `81b2ce7` | exit 0 · 0 errores inesperados/fallas de invariantes; reportes `bench/results/2026-12-29-81b2ce7-{full,100k}.md`; 1M Sin verificar por disco |
-| `EXPLAIN` smoke 10k         | `pg-read-models` sobre cluster temporal                                                                                                                 | capturado histórico; el harness actual agrega unfiltered/worst-case, chunk scan de status, reservas hijas, ventana estrecha y count de claims              |
+| Gate                          | Comando                                                                      | Resultado observado                                                                                                                                                                                    |
+| ----------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Core build                    | `pnpm --filter @pazos-dev/warranty-core run build`                           | exit 0                                                                                                                                                                                                 |
+| Core typecheck                | `pnpm --filter @pazos-dev/warranty-core run typecheck`                       | exit 0                                                                                                                                                                                                 |
+| Core tests                    | `pnpm --filter @pazos-dev/warranty-core run test`                            | exit 0 · **213/213** tests (incluye 4 nuevos de `release-readiness.test.mjs`)                                                                                                                          |
+| Postgres build                | `pnpm --filter @pazos-dev/warranty-postgres run build`                       | exit 0                                                                                                                                                                                                 |
+| Postgres typecheck            | `pnpm --filter @pazos-dev/warranty-postgres run typecheck`                   | exit 0                                                                                                                                                                                                 |
+| Postgres tests reales         | `pnpm --filter @pazos-dev/warranty-postgres run test`                        | exit 0 · **117/117** tests reales (incluye 2 nuevos de `read-model-pushdown.test.mjs`, 4 de `release-readiness.test.mjs`, 3 de `ttl-idempotency.test.mjs` y migraciones `0001`–`0017` up/down/reapply) |
+| Prettier archivos cambiados   | `pnpm exec prettier --write <archivos cambiados de engines/warranty>`        | exit 0; `format:check` posterior verde                                                                                                                                                                 |
+| Lint raíz                     | `pnpm lint`                                                                  | exit 0 (sólo avisos advisory preexistentes/nuevos de `max-lines`; sin errores)                                                                                                                         |
+| Format raíz                   | `pnpm format:check`                                                          | exit 0 · "All matched files use Prettier code style!"                                                                                                                                                  |
+| Bench finales ampliados       | full 10k y 100k query/read sobre commit limpio `81b2ce7`                     | exit 0 · 0 errores inesperados/fallas de invariantes; reportes `bench/results/2026-12-29-81b2ce7-{full,100k}.md`; 1M Sin verificar por disco                                                           |
+| `EXPLAIN` smoke 10k           | `pg-read-models` sobre cluster temporal                                      | observado con harness actual: unfiltered/filtered, pushdown SQL de status/expiring, reservas hijas, ventana estrecha y count de claims; 0 errores                                                      |
+| Bench local post-optimización | `pg-read-models` 10k y 100k c=1, r=1, warmup=4, iterations=128, `--no-write` | exit 0 en ambas; 0 errores inesperados/conflictos/fallas de invariantes; 100k worst-case p50 ~1.21–1.24 s; 1M sigue **Sin verificar**                                                                  |
 
 Notas: `pnpm lint` reporta avisos advisory de `max-lines` en archivos históricos y en los nuevos
 tests/harness (mismo patrón del repo; no son errores). Los gates raíz finales se registran en el Log
 L67/L69 de `odd/tasks/warranty.md`; los benchmarks finales ampliados 10k/100k se corrieron sobre el
-commit limpio `81b2ce7` y 1M quedó explicitado como Sin verificar por espacio temporal del host.
+commit limpio `81b2ce7` (pre-optimización) y 1M quedó explicitado como Sin verificar por espacio
+temporal del host. La optimización de read models post-revisión del dueño se verificó en worktree
+con los gates core 213/213, postgres real 117/117, lint y format:check verdes; las corridas finales
+limpias de benchmark quedan del lado del padre.
 
 ## Checklist de release
 
@@ -294,7 +385,11 @@ commit limpio `81b2ce7` y 1M quedó explicitado como Sin verificar por espacio t
       nuevos operativos; paridad memoria de identidad durable por hecho de origen.
 - [x] Migraciones `0001`–`0017` up/down/reapply y `down` seguro de `0017` verificados.
 - [x] Bench harness de 7 escenarios con seed 42, perfiles, `EXPLAIN ANALYZE`, captura y comandos
-      reproducibles; smoke sin errores ni invariantes rotas.
+      reproducibles; smoke sin errores ni invariantes rotas; casos worst-case acotados documentados
+      como sustitutos `profile-N/effective-M` con warmup acotado.
+- [x] Read models PostgreSQL optimizados post-revisión del dueño (pushdown SQL de estado/vigencia con
+      paridad memoria/PostgreSQL en `read-model-pushdown.test.mjs`, sin migración `0018`), medidos en
+      worktree a 10k/100k c=1; 1M sigue **Sin verificar**.
 - [x] Gates locales core/postgres build+typecheck+test, prettier, lint y format:check verdes.
 - [x] Corridas finales ampliadas de benchmark 10k full y 100k query/read sobre commit limpio
       `81b2ce7` con reportes generados, casos worst-case/historias hijas y 0 errores inesperados; 1M
@@ -308,11 +403,14 @@ commit limpio `81b2ce7` y 1M quedó explicitado como Sin verificar por espacio t
 
 ## Handoff al padre
 
-1. Revisar el diff de `engines/warranty/**` (tests core/PG, harness bench, migración `0017`, docs y
-   READMEs); no hay cambios fuera de `engines/warranty/**`.
-2. Los benchmarks finales ampliados ya están corridos sobre `81b2ce7` y enlazados en la tabla; 1M
-   sigue **Sin verificar** por espacio temporal del host y CI remoto espera regularización de billing
-   de GitHub.
+1. Revisar el diff de `engines/warranty/**` (tests core/PG, harness bench, optimización read models
+   con `read-model-grant-state.ts` + `read-model-pushdown.test.mjs`, docs y READMEs); no hay cambios
+   fuera de `engines/warranty/**` ni se tocó la migración `0017`/anteriores (no se agregó `0018`).
+2. Regenerar los benchmarks finales sobre commit limpio con el harness actual (pushdown SQL y warmup
+   acotado); `81b2ce7` queda como evidencia histórica pre-optimización y c=8/16/32 como sustitutos
+   acotados c=4, no mediciones reales a esa concurrencia. 1M sigue **Sin verificar** por espacio
+   temporal del host y CI remoto espera regularización de billing de GitHub.
 3. Mantener como límites explícitos: integraciones reales host-owned, retención TTL sin purge,
-   overhead/deuda de read models medida pero no optimizada más allá de `0017`, durabilidad
-   experimental por defecto y ausencia de SLO/publicación/merge hasta aprobación.
+   trade-off de status raro sin total a 100k (~937 ms vs ~100 ms histórico, con peor caso vacío
+   bajando de ~24 s a ~1 s), durabilidad experimental por defecto y ausencia de
+   SLO/publicación/merge hasta aprobación.

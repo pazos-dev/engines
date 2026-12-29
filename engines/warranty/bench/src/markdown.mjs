@@ -58,7 +58,8 @@ function environmentMarkdown(env) {
       `activate=${String(options.warmups.activate)}, claims=${String(options.warmups.claims)}, ` +
       `queries=${String(options.warmups.query)}, readModels=${String(options.warmups.readModels)}, ` +
       `inbox=${String(options.warmups.inbox)}, outbox=${String(options.warmups.outbox)} ` +
-      "(se escala a max(configurado, concurrencia) por worker)",
+      "(se escala a max(configurado, concurrencia); en casos worst-case acotados se acota a " +
+      "min(muestras, max(configurado, concurrencia efectiva)))",
     "",
     "## Metodología y límites",
     "",
@@ -74,7 +75,9 @@ function environmentMarkdown(env) {
       ">=320 muestras por caso en `pg-queries` y >=128 en los demás escenarios; `quick` es sanity con menos " +
       "muestras y `stress` usa los conteos declarados arriba.",
     "- El warmup separado se escala a `max(configurado, concurrencia)` para cubrir a todos los workers y " +
-      "conexiones del pool; no entra en percentiles ni ops/s medidos. Las muestras que agotan la cola " +
+      "conexiones del pool; en los casos worst-case acotados se acota a " +
+      "`min(muestras, max(configurado, concurrencia efectiva))` y el parámetro `warmupCalls` declara cuántas " +
+      "tareas de warmup se ejecutaron. No entra en percentiles ni ops/s medidos. Las muestras que agotan la cola " +
       "(claims vacíos de outbox) se cuentan como llamadas medidas del caso y se reflejan en `muestras`.",
     `- Se reportan ${String(options.runs)} repeticiones con mediana y rango; no se fijan umbrales ni SLO. ` +
       "El bench solo falla ante errores inesperados, conflictos no previstos o fallas de invariantes, nunca " +
@@ -97,14 +100,18 @@ function environmentMarkdown(env) {
       "tablas hijas no vacías. Los casos worst-case de empresa completa (status/coverage/expiring sin " +
       "counterparty/direction, `total: true`, ventana normal y ventana estrecha con pocos resultados) y la " +
       "paginación profunda (cursor desde offset profundo verificando continuidad sin duplicados/huecos) usan " +
-      "un tope de 4 muestras por caso y perfil de concurrencia; la concurrencia solicitada de esos casos se " +
-      "limita a `min(concurrencia_perfil, muestras)` y se declara en parámetros para evitar corridas absurdas " +
-      "en 10k/100k/1M.",
+      "un tope de 4 muestras por caso y se ejecutan como **sustitutos acotados** de la concurrencia del " +
+      "perfil: la concurrencia efectiva solicitada es `min(concurrencia_perfil, maxCalls)` (máximo 4), no la " +
+      "concurrencia nominal del perfil. El nombre del caso usa `profile-N/effective-M`, y los parámetros " +
+      "declaran `concurrency` (efectiva), `profileConcurrency` (nominal cuando se acota), `maxCalls`, " +
+      '`warmupCalls`, `sampleMode: "capped-worst-case"` y `calls`; no debe leerse como una medición real a ' +
+      "N conexiones. El warmup de esos casos también se acota (ver arriba).",
     "- `pg-read-models` captura `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` del SQL realmente emitido por la " +
-      "fachada para aplicables, orden de grants sin filtro y con filtro, scans por chunks de status/coverage/ " +
-      "expiring (incluida la ventana estrecha), carga de reservas hijas, cursor de claims con y sin filtro y " +
-      "count de `listClaims` con `total`; los planes son evidencia de la corrida, no reglas de negocio " +
-      "duplicadas en SQL.",
+      "fachada para aplicables, orden de grants sin filtro y con filtro, SQL de estado pushdown para " +
+      "status/coverage/expiring (incluida la ventana estrecha), carga de reservas hijas, cursor de claims con y " +
+      "sin filtro y count de `listClaims` con `total`; el estado/vigencia se empuja a PostgreSQL con las reglas " +
+      "de dominio replicadas en la consulta y verificadas por tests de paridad memoria/PostgreSQL. Los planes " +
+      "son evidencia de la corrida, no reglas de negocio duplicadas fuera de ese pushdown.",
     "- Los escenarios de activación/inbox/outbox y `pg-claims-executions` usan comandos, queries, fachada, " +
       "eventos y stores públicos sobre PostgreSQL real; los fixtures v1 de Billing replican la forma del " +
       "mensaje real sin importar el motor Billing. `pg-claims-executions` mide flujos completos " +

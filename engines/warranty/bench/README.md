@@ -75,15 +75,20 @@ pasadas de mensaje por caso). En `quick` los conteos son `16/16/8/32/16/16/32`; 
 por muestra (no una sola llamada); sus contadores reportan `flows`, `commands`, `executions` y
 `transfers`. `--iterations=N` pisa todos los conteos de trabajo (incluidos `claims` y `readModels`)
 y `--warmup=N` pisa todos los warmups; los warmups efectivos por caso son
-`max(configurado, concurrencia)` para cubrir a todos los workers y conexiones del pool.
+`max(configurado, concurrencia)` para cubrir a todos los workers y conexiones del pool. En los casos
+worst-case acotados de `pg-read-models` el warmup se acota a
+`min(muestras, max(configurado, concurrencia_efectiva))` y el parámetro `warmupCalls` declara las
+tareas ejecutadas.
 
 En `pg-read-models`, los casos worst-case de empresa completa y la paginación profunda tienen un
 tope de **4 muestras por caso** (`sampleMode: "capped-worst-case"`, `maxCalls: 4` en parámetros),
-incluso si `--iterations` es mayor. Su concurrencia solicitada se limita a
-`min(concurrencia_perfil, 4)` y el parámetro `profileConcurrency` conserva la concurrencia original
-del perfil cuando fue recortada; así el reporte no declara concurrencia no alcanzada ni corridas
-absurdas sobre 10k/100k/1M. El resto de los casos de `pg-read-models` mantiene `readModels`
-llamadas y la concurrencia completa del perfil.
+incluso si `--iterations` es mayor. Se ejecutan como **sustitutos acotados** de la concurrencia del
+perfil: la concurrencia efectiva solicitada es `min(concurrencia_perfil, 4)` (nunca la nominal del
+perfil), el nombre del caso usa `profile-N/effective-M`, y los parámetros declaran `concurrency`
+(efectiva), `profileConcurrency` (nominal cuando se recorta), `maxCalls`, `calls`, `warmupCalls` y
+`sampleMode`; así el reporte no declara concurrencia no alcanzada ni corridas absurdas sobre
+10k/100k/1M. El resto de los casos de `pg-read-models` mantiene `readModels` llamadas y la
+concurrencia completa del perfil.
 
 Los datasets configurables son `10000`, `100000` y `1000000`. `pg-queries` y `pg-read-models`
 siembran grants de 10k/100k/1M; `pg-read-models` agrega políticas/asignaciones y claims por SQL
@@ -178,7 +183,8 @@ fachada pública (`createWarrantyEngine`).
 
 Cada caso ejecuta warmup separado antes de la medición; el warmup no entra en percentiles ni ops/s
 medidos. La cantidad de tareas/grants de warmup por caso es `max(configurado, concurrencia)` para
-tener al menos trabajo para todos los workers y calentar todas las conexiones del pool de aplicación.
+tener al menos trabajo para todos los workers y calentar todas las conexiones del pool de aplicación;
+en casos worst-case acotados se acota a `min(muestras, max(configurado, concurrencia_efectiva))`.
 Cada escenario pasa la concurrencia solicitada y sus operaciones; el runner crea exactamente
 `min(concurrencia_solicitada, operaciones)` workers y los mantiene tomando trabajo de la cola hasta
 agotarla (en `pg-outbox-protocol` la cola son los mensajes/claim del outbox).
@@ -187,10 +193,10 @@ agotarla (en `pg-outbox-protocol` la cola son los mensajes/claim del outbox).
 
 `pg-read-models` intercepta el SQL que la fachada ejecuta con un pool envolvente y, para cada dataset
 y repetición, corre `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` con `app.company_id` fijado y RLS activa
-sobre muestras representativas: políticas aplicables; orden de grants sin filtro y con filtro; scan
-por chunks de `listGrants`/`listCoverage` con estado sobre empresa completa; carga de reservas hijas;
-scan por chunks de expiración en ventana normal y ventana estrecha; cursor de claims con y sin filtro;
-y count de `listClaims` con `total`. El reporte Markdown agrega una tabla con tiempos de
+sobre muestras representativas: políticas aplicables; orden de grants sin filtro y con filtro; SQL de
+estado pushdown de `listGrants`/`listCoverage` con estado sobre empresa completa; carga de reservas
+hijas; SQL pushdown de expiración en ventana normal y ventana estrecha; cursor de claims con y sin
+filtro; y count de `listClaims` con `total`. El reporte Markdown agrega una tabla con tiempos de
 planning/ejecución y nodo raíz, más el árbol de nodos con relaciones/índices, filas estimadas/reales,
 tiempos y buffers. Son planes del SQL realmente emitido por la fachada (sin duplicar reglas de dominio
 en el harness); no se fijan umbrales con ellos.
@@ -282,3 +288,19 @@ evidencia final de T10.16 debe regenerarse sobre commit limpio con los comandos 
 `docs/readiness.md` y conservar el Markdown con todos los números crudos, entorno, parámetros,
 datasets ejecutados/no ejecutados, durabilidad efectiva, planes EXPLAIN y cualquier falla de
 invariantes.
+
+Los reportes históricos `2026-12-29-81b2ce7-{full,100k}.md` fueron generados con el harness previo
+al recorte de warmup y al pushdown SQL. En esos archivos las filas de casos worst-case con
+`profileConcurrency: 8/16/32` muestran `concurrency: 4` en sus parámetros: son sustitutos acotados a
+concurrencia efectiva 4 y 4 muestras, **no** mediciones reales a c=8/16/32; el warmup histórico de
+esos casos se escaló por error a la concurrencia nominal del perfil (de ahí los ~2243 s de warmup en
+100k). El harness actual acota también el warmup y nombra `profile-N/effective-M`; esos reportes se
+conservan como evidencia histórica y no reemplazan una corrida limpia con el harness actual.
+
+Medición local post-optimización en worktree (sin commit, cluster experimental; detalle y comandos
+en `docs/readiness.md`): las corridas `pg-read-models` a 10k y 100k con `--concurrencies=1 --runs=1
+--warmup=4 --iterations=128 --no-write` terminaron exit 0, con 0 errores inesperados/conflictos y 0
+fallas de invariantes. En 100k los casos worst-case de empresa completa con `total: true` quedaron
+p50 ~1.21–1.24 s (antes ~24 s), la ventana estrecha ~0.70 s y los cursores profundos ~0.20 s
+(grants) / ~0.12 s (claims); 10k quedó ~105–111 ms en los tres totales peores. **1M sigue Sin
+verificar** (espacio temporal del host); no se inventan cifras 1M.

@@ -922,6 +922,9 @@ export const pgReadModels = {
         await database.adminPool.query("analyze warranty.grants");
         await database.adminPool.query("analyze warranty.claims");
         await database.adminPool.query("analyze warranty.grant_activations");
+        await database.adminPool.query("analyze warranty.grant_date_corrections");
+        await database.adminPool.query("analyze warranty.grant_cancellations");
+        await database.adminPool.query("analyze warranty.grant_evidence");
         await database.adminPool.query("analyze warranty.grant_invoice_slices");
         await database.adminPool.query("analyze warranty.grant_coverage_reservations");
         await database.adminPool.query("analyze warranty.claim_executions");
@@ -1090,7 +1093,7 @@ export const pgReadModels = {
           pool,
           capture,
           companyId,
-          label: "grants-status-chunk-scan",
+          label: "grants-status-sql-pushdown",
           datasetSize: size,
           run: () =>
             wrappedEngine.grants.listGrants({
@@ -1106,7 +1109,7 @@ export const pgReadModels = {
           pool,
           capture,
           companyId,
-          label: "coverage-status-chunk-scan",
+          label: "coverage-status-sql-pushdown",
           datasetSize: size,
           run: () =>
             wrappedEngine.grants.listCoverage({
@@ -1138,7 +1141,7 @@ export const pgReadModels = {
           pool,
           capture,
           companyId,
-          label: "expiring-chunk-scan",
+          label: "expiring-window-sql-pushdown",
           datasetSize: size,
           run: () =>
             wrappedEngine.grants.listExpiringGrants({
@@ -1155,7 +1158,7 @@ export const pgReadModels = {
           pool,
           capture,
           companyId,
-          label: "expiring-narrow-chunk-scan",
+          label: "expiring-narrow-sql-pushdown",
           datasetSize: size,
           run: () =>
             wrappedEngine.grants.listExpiringGrants({
@@ -1201,11 +1204,13 @@ export const pgReadModels = {
         }),
       );
       for (const concurrency of options.concurrencies) {
-        const warmCount = warmupCount(options.warmups.readModels, concurrency);
         for (const spec of specs) {
           const callCount = callsForSpec(spec, options);
-          const caseConcurrency =
-            spec.maxCalls === undefined ? concurrency : Math.min(concurrency, callCount);
+          const capped = spec.maxCalls !== undefined;
+          const caseConcurrency = capped ? Math.min(concurrency, callCount) : concurrency;
+          const warmCount = capped
+            ? Math.min(callCount, warmupCount(options.warmups.readModels, caseConcurrency))
+            : warmupCount(options.warmups.readModels, concurrency);
           const warmupTasks = Array.from({ length: warmCount }, () => async () => {
             await spec.run();
           });
@@ -1220,15 +1225,18 @@ export const pgReadModels = {
             }
           };
           const raw = await measureCase({
-            name: `dataset=${String(size)}/${spec.name}/concurrency=${String(concurrency)}`,
+            name: capped
+              ? `dataset=${String(size)}/${spec.name}/profile-${String(concurrency)}/effective-${String(caseConcurrency)}`
+              : `dataset=${String(size)}/${spec.name}/concurrency=${String(concurrency)}`,
             params: {
               datasetSize: size,
               ...spec.params,
               concurrency: caseConcurrency,
               ...(caseConcurrency === concurrency ? {} : { profileConcurrency: concurrency }),
               calls: callCount,
-              sampleMode: spec.maxCalls === undefined ? "profile" : "capped-worst-case",
-              ...(spec.maxCalls === undefined ? {} : { maxCalls: spec.maxCalls }),
+              warmupCalls: warmCount,
+              sampleMode: capped ? "capped-worst-case" : "profile",
+              ...(capped ? { maxCalls: spec.maxCalls } : {}),
             },
             concurrency: caseConcurrency,
             operations: callCount,
