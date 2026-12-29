@@ -91,10 +91,20 @@ function environmentMarkdown(env) {
       "mide la fachada pública con cursor opaco v1, `total` opt-in, filtros `status`/`at`, " +
       "`listExpiringGrants` con `at` obligatorio, `listClaims` y políticas aplicables. Ambos siembran grants " +
       "por lotes SQL con snapshots construidos por la API pública de core para escalar a 10k/100k/1M; " +
-      "`pg-read-models` agrega políticas/asignaciones y claims (claims acotados a 100k) por SQL masivo.",
+      "`pg-read-models` agrega políticas/asignaciones, claims (acotados a 100k) e historias hijas " +
+      "deterministas por módulo (activaciones, slices de factura, reservas activas/consumidas, ejecuciones " +
+      "repair/refund-terminate/replacement-transfer, cancelaciones y grants replacement) para proyectar " +
+      "tablas hijas no vacías. Los casos worst-case de empresa completa (status/coverage/expiring sin " +
+      "counterparty/direction, `total: true`, ventana normal y ventana estrecha con pocos resultados) y la " +
+      "paginación profunda (cursor desde offset profundo verificando continuidad sin duplicados/huecos) usan " +
+      "un tope de 4 muestras por caso y perfil de concurrencia; la concurrencia solicitada de esos casos se " +
+      "limita a `min(concurrencia_perfil, muestras)` y se declara en parámetros para evitar corridas absurdas " +
+      "en 10k/100k/1M.",
     "- `pg-read-models` captura `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` del SQL realmente emitido por la " +
-      "fachada para aplicables, búsqueda/orden de grants, scan por chunks de cobertura/status y expiración, " +
-      "y cursor de claims; los planes son evidencia de la corrida, no reglas de negocio duplicadas en SQL.",
+      "fachada para aplicables, orden de grants sin filtro y con filtro, scans por chunks de status/coverage/ " +
+      "expiring (incluida la ventana estrecha), carga de reservas hijas, cursor de claims con y sin filtro y " +
+      "count de `listClaims` con `total`; los planes son evidencia de la corrida, no reglas de negocio " +
+      "duplicadas en SQL.",
     "- Los escenarios de activación/inbox/outbox y `pg-claims-executions` usan comandos, queries, fachada, " +
       "eventos y stores públicos sobre PostgreSQL real; los fixtures v1 de Billing replican la forma del " +
       "mensaje real sin importar el motor Billing. `pg-claims-executions` mide flujos completos " +
@@ -147,7 +157,9 @@ export function buildMarkdownReport({ env, summaries, failures }) {
     }${datasetsNote}`,
     "- Tamaños, concurrencias o repeticiones no listados arriba.",
     "- Planes `EXPLAIN ANALYZE` de cada combinación de filtro/cursor fuera de las muestras representativas.",
-    "- Purga/retensión TTL de claves de idempotencia (no implementada; se documenta como brecha).",
+    "- Purga/retensión TTL de claves de idempotencia: el job sigue siendo del host y no existe en Warranty; " +
+      "la idempotencia durable post-TTL (source fact/inbox/slices) se verifica con PostgreSQL real en " +
+      "`ttl-idempotency.test.mjs` y no es una métrica de este bench.",
     "- Integraciones reales con otros motores, broker o red; servidores PostgreSQL separados, procesos/hosts " +
       "múltiples, presupuesto de producción y SLO (no definidos).",
     "",

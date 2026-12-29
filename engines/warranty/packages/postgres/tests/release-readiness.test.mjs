@@ -16,11 +16,11 @@ import {
   quantityDeliveryEnvelope,
 } from "../../core/tests/support/billing-warranty-fixtures.mjs";
 
-// Limite explicito de release: las claves de idempotencia tienen expiracion SQL pero no existe purge
-// TTL ni job de retencion implementado; la identidad durable por hecho de origen sigue evitando
-// duplicados. Se documenta como brecha en docs/readiness.md y no se simula con un test falso.
-// La cobertura completa up/down/reapply de 0001-0016 vive en migrations.test.mjs; las suites
-// existentes de constraints/RLS/outbox/inbox/replacements cubren el resto del mapa E2E.
+// Limite explicito de release: las claves de idempotencia tienen expiracion SQL pero el purge/job
+// TTL sigue siendo del host y no existe en Warranty. La identidad durable post-TTL (source fact/
+// inbox/slices) se verifica en ttl-idempotency.test.mjs con purga SQL de claves vencidas y replay
+// sin duplicados. La cobertura completa up/down/reapply de 0001-0017 vive en migrations.test.mjs;
+// las suites de constraints/RLS/outbox/inbox/replacements cubren el resto del mapa E2E.
 
 function createIds(prefix = "id") {
   let next = 0;
