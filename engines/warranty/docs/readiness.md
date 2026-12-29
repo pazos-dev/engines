@@ -29,7 +29,7 @@ quedan del lado del dueño/padre. Tampoco se inventan SLO ni presupuestos de pro
 | T10.13 Transferencia por reemplazo  | Hecho                                                                                                                          | `0014`–`0015`, continuidad remaining/restart/manual, sucesores, cadena, provenance                                                                                                                                                                                                                              |
 | T10.14 Eventos de reclamo/ejecución | Hecho                                                                                                                          | Eventos v1 atómicos en outbox, contratos host WorkOrder/Billing/Documents, replay/retry                                                                                                                                                                                                                         |
 | T10.15 API pública y read models    | Hecho                                                                                                                          | Fachada `Warranty`/`createWarrantyEngine`, DTOs, cursor opaco, SQL sin N+1, paridad memoria/PG                                                                                                                                                                                                                  |
-| T10.16 Readiness de release         | Hecho (gates locales y correcciones de revisión; nuevas corridas benchmark pendientes del padre; 1M sin verificar por espacio) | E2E core/PG `release-readiness.test.mjs` + `ttl-idempotency.test.mjs`, `0017` de índices de cursor, harness de 7 escenarios con EXPLAIN/historias hijas/worst-case, reportes previos full 10k/100k, matriz E2E, límites (TTL host-owned y CI bloqueado por billing GitHub) y checklist; sin publicar ni mergear |
+| T10.16 Readiness de release         | Hecho (gates locales y benchmarks ampliados observados; 1M sin verificar por espacio; CI bloqueado por billing GitHub) | E2E core/PG `release-readiness.test.mjs` + `ttl-idempotency.test.mjs`, `0017` de índices de cursor, harness de 7 escenarios con EXPLAIN/historias hijas/worst-case, reportes finales full 10k y 100k del commit `81b2ce7`, matriz E2E, límites (TTL host-owned verificado post-purga y CI bloqueado por billing GitHub) y checklist; sin publicar ni mergear |
 
 ## Mapa E2E de mínimos del plan
 
@@ -210,23 +210,13 @@ verificar" en el reporte generado, sin inventar números. Para medir durabilidad
 
 | Corrida                                   | Reporte generado                                                                                                  | Estado y resultado observado                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Full 10k (7 escenarios, c=1/8/16/32, r=3) | [`bench/results/2026-12-29-569a645-full.md`](../bench/results/2026-12-29-569a645-full.md)                         | Hecho con harness previo. 3 repeticiones, 0 errores inesperados e invariantes OK en los 7 escenarios. Medianas: `pg-register-grants` 484.9 ops/s (p50 16.3/p95 48.1/p99 70.7 ms, 0 esperados); `pg-activate-grants` 86.7 ops/s (76.6/313.5/434.3 ms); `pg-claims-executions` 21.0 ops/s (288.4/1051.2/1089.8 ms); `pg-queries` 443.5 ops/s (14.0/63.4/92.4 ms); `pg-read-models` 256.1 ops/s (26.4/96.4/113.5 ms); `pg-inbox-consume` 516.5 ops/s (11.1/70.5/93.6 ms, 512 conflictos esperados); `pg-outbox-protocol` 312.6 ops/s (18.7/72.3/84.8 ms). |
-| 100k query/read (c=1/8/16/32, r=1)        | [`bench/results/2026-12-29-569a645-100k.md`](../bench/results/2026-12-29-569a645-100k.md)                         | Hecho con harness previo. 0 errores inesperados. `pg-queries`: 86.0 ops/s, p50 35.1/p95 488.5/p99 692.2 ms, 6400 muestras; `pg-read-models`: 242.5 ops/s, p50 30.6/p95 111.4/p99 142.8 ms, 6 specs de cursor/read models con `EXPLAIN ANALYZE` (planes usan `grants_recorded_cursor_idx`/`claims_opened_cursor_idx` y `grants_counterparty_idx`).                                                                                                                                                                                                      |
-| 1M query/read (c=1/8, r=1)                | [`bench/results/2026-12-29-569a645-1m-sin-verificar.md`](../bench/results/2026-12-29-569a645-1m-sin-verificar.md) | **Sin verificar**. Dos intentos fallaron al sembrar `pg-read-models` con PostgreSQL `53100` `No space left on device` en `/tmp` (tmpfs 5.7G, ~3.6G libres); no se reportan cifras 1M. El harness soporta el dataset si el host/servidor tiene espacio suficiente.                                                                                                                                                                                                                                                                                      |
+| Full 10k ampliado (7 escenarios, c=1/8/16/32, r=3) | [`bench/results/2026-12-29-81b2ce7-full.md`](../bench/results/2026-12-29-81b2ce7-full.md)                         | Hecho sobre commit limpio, 0 errores inesperados e invariantes OK (incluye historias hijas verificadas). Medianas: `pg-register-grants` 432.2 ops/s (p50 19.3/p95 55.5/p99 71.8 ms); `pg-activate-grants` 73.2 (92.6/421.5/540.6 ms); `pg-claims-executions` 20.0 (296.1/1093.8/1118.0 ms); `pg-queries` 309.3 (20.3/89.7/124.5 ms); `pg-read-models` 38.3 (30.5/114.3/3710.5 ms agregado con worst-case acotado, warmup 227.7 s/medido 83.6 s); `pg-inbox-consume` 505.0 (11.5/73.0/98.0 ms, 512 conflictos esperados); `pg-outbox-protocol` 284.1 (21.7/79.9/96.1 ms). |
+| 100k query/read ampliado (c=1/8/16/32, r=1) | [`bench/results/2026-12-29-81b2ce7-100k.md`](../bench/results/2026-12-29-81b2ce7-100k.md)                         | Hecho sobre commit limpio, 0 errores inesperados. `pg-queries`: 84.2 ops/s, p50 37.8/p95 549.9/p99 686.4 ms. `pg-read-models`: agregado 10.3 ops/s, p50 33.2/p95 118.5/p99 290.4 ms (warmup 2243 s/medido 755 s por los casos worst-case de 4 muestras). Casos worst-case c=1: `listGrants` empresa completa status+total p50 23.8 s; `listCoverage` status+total p50 24.7 s; `listExpiringGrants` ventana normal+total p50 24.5 s; ventana estrecha 837.6 ms (20 ítems); `listCoverage` terminated 100.4 ms (20 ítems); `listClaims` all+total 37.0 ms; cursor profundo `listGrants` 187.4 ms y `listClaims` 125.0 ms (40 páginas/4000 ítems sin duplicados/huecos). Con c=8 los peores casos de empresa completa quedan ~45–47 s p50. `EXPLAIN ANALYZE` capturado para unfiltered/filtered/cursor/chunks/ventana estrecha/count de claims. |
+| 1M query/read ampliado (c=1/8, r=1) | [`bench/results/2026-12-29-569a645-1m-sin-verificar.md`](../bench/results/2026-12-29-569a645-1m-sin-verificar.md) | **Sin verificar**. Los intentos sobre `569a645` fallaron al sembrar `pg-read-models` con PostgreSQL `53100` `No space left on device` en `/tmp` (tmpfs 5.7G, ~3.6G libres); no se reintentó sobre `81b2ce7` por la misma limitación de espacio y no se reportan cifras 1M. El harness soporta el dataset si el host/servidor tiene espacio suficiente. |
 
-### Resultados pendientes de nueva corrida (commit limpio posterior, harness ampliado)
-
-Placeholders para que el padre complete tras correr los comandos de arriba sobre el commit limpio:
-
-| Corrida                                            | Reporte esperado                             | Estado                                                                                                                                                                                                                         |
-| -------------------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Full 10k ampliado (7 escenarios, c=1/8/16/32, r=3) | `bench/results/<fecha-utc>-<commit>-full.md` | **Pendiente de ejecutar por el padre**. Debe incluir 14 casos de `pg-read-models` (6 selectivos + 8 worst-case/paginación profunda), historias hijas verificadas por invariante, `EXPLAIN` representativos y 0 errores/fallas. |
-| 100k query/read ampliado (c=1/8/16/32, r=1)        | `bench/results/<fecha-utc>-<commit>-100k.md` | **Pendiente de ejecutar por el padre**. Completar métricas p50/p95/p99, ops/s, contadores (`total`, `items`, `pages`) y planes de los casos worst-case acotados.                                                               |
-| 1M query/read ampliado (c=1/8, r=1)                | `bench/results/<fecha-utc>-<commit>-1m.md`   | **Pendiente de ejecutar por el padre** si el host tiene espacio; si no, declarar **Sin verificar** sin inventar números.                                                                                                       |
-
-Los reportes históricos `bench/results/2026-12-25-b46e6d0*.md` corresponden al baseline de Fase 3
-(5 escenarios, sin reclamos/read models/EXPLAIN) y se conservan sólo como historia; no se presentan
-como resultados de T10.16.
+Los reportes `2026-12-25-b46e6d0*.md` corresponden al baseline de Fase 3 (5 escenarios, sin reclamos/
+read models/EXPLAIN) y `2026-12-29-569a645-*.md` al harness previo a la ampliación worst-case; se
+conservan como historia y no reemplazan los reportes finales `2026-12-29-81b2ce7-*.md`.
 
 ## Límites y deuda final
 
@@ -248,11 +238,13 @@ como resultados de T10.16.
   scans keyset; el harness ampliado mide casos worst-case de empresa completa (status/coverage/
   expiring sin counterparty, ventana normal y estrecha, `total: true`, status poco frecuente),
   paginación profunda y proyección con historias hijas no vacías, con tope documentado de 4 muestras
-  y concurrencia `min(perfil, 4)` en esos casos para mantener corridas razonables. Las cifras finales
-  previas 10k/100k corresponden al harness anterior (1M **Sin verificar** por espacio temporal del
-  host); las nuevas cifras quedan pendientes de la corrida del padre sobre commit limpio. El
-  overhead de escritura de `0017` no se aisló como benchmark dedicado y los datasets de claims en el
-  bench están acotados a 100k.
+  y concurrencia `min(perfil, 4)` en esos casos para mantener corridas razonables. Los casos
+  worst-case de empresa completa a 100k midieron p50 ~24 s con `total: true` (listGrants/listCoverage/
+  listExpiringGrants) y ~45–47 s con c=8; es una limitación conocida de los scans por chunks de reglas
+  de dominio y queda como deuda de optimización futura, no bloqueante para el alcance T10.16. Las
+  cifras finales del harness ampliado están en los reportes `81b2ce7` (1M **Sin verificar** por
+  espacio temporal del host). El overhead de escritura de `0017` no se aisló como benchmark dedicado
+  y los datasets de claims en el bench están acotados a 100k.
 - **Durabilidad y entorno**: el clúster descartable del bench es `experimental` (no durable:
   `fsync=off`, `synchronous_commit=off`, `full_page_writes=off`). Con servidor explícito el reporte
   muestra los settings efectivos; no se define SLO ni presupuesto de producción.
@@ -282,13 +274,13 @@ como resultados de T10.16.
 | Prettier archivos cambiados | `pnpm exec prettier --write <mjs cambiados de engines/warranty>`                                                                                        | exit 0; `format:check` posterior verde                                                                                                                     |
 | Lint raíz                   | `pnpm lint`                                                                                                                                             | exit 0 (sólo avisos advisory preexistentes/nuevos de `max-lines`; sin errores)                                                                             |
 | Format raíz                 | `pnpm format:check`                                                                                                                                     | exit 0 · "All matched files use Prettier code style!"                                                                                                      |
-| Smoke bench nuevo           | `node engines/warranty/bench/src/main.mjs --scenarios=pg-read-models --datasets=1000 --concurrencies=1,2 --runs=1 --iterations=8 --warmup=2 --no-write` | exit 0 · 0 errores inesperados, 0 fallas de invariantes; casos worst-case acotados a 4 muestras y concurrencia `min(perfil,4)`                             |
+| Bench finales ampliados     | full 10k y 100k query/read sobre commit limpio `81b2ce7` | exit 0 · 0 errores inesperados/fallas de invariantes; reportes `bench/results/2026-12-29-81b2ce7-{full,100k}.md`; 1M Sin verificar por disco |
 | `EXPLAIN` smoke 10k         | `pg-read-models` sobre cluster temporal                                                                                                                 | capturado histórico; el harness actual agrega unfiltered/worst-case, chunk scan de status, reservas hijas, ventana estrecha y count de claims              |
 
 Notas: `pnpm lint` reporta avisos advisory de `max-lines` en archivos históricos y en los nuevos
-tests/harness (mismo patrón del repo; no son errores). El gate raíz completo del padre se registra en
-el Log L67 de `odd/tasks/warranty.md`; los benchmarks finales 10k/100k se corrieron sobre el commit
-limpio `569a645` y 1M quedó explicitado como Sin verificar por espacio temporal del host.
+tests/harness (mismo patrón del repo; no son errores). Los gates raíz finales se registran en el Log
+L67/L69 de `odd/tasks/warranty.md`; los benchmarks finales ampliados 10k/100k se corrieron sobre el
+commit limpio `81b2ce7` y 1M quedó explicitado como Sin verificar por espacio temporal del host.
 
 ## Checklist de release
 
@@ -304,25 +296,23 @@ limpio `569a645` y 1M quedó explicitado como Sin verificar por espacio temporal
 - [x] Bench harness de 7 escenarios con seed 42, perfiles, `EXPLAIN ANALYZE`, captura y comandos
       reproducibles; smoke sin errores ni invariantes rotas.
 - [x] Gates locales core/postgres build+typecheck+test, prettier, lint y format:check verdes.
-- [x] Corridas finales previas de benchmark 10k full y 100k sobre commit limpio con reportes
-      generados (harness previo); 1M declarado **Sin verificar** por falta de espacio temporal (sin
-      números inventados).
-- [ ] Nuevas corridas finales del harness ampliado (10k full, 100k y 1M si el host lo permite) sobre
-      commit limpio: **pendientes del padre**; reemplazar los placeholders con los números/reportes
-      observados sin editar cifras a mano.
+- [x] Corridas finales ampliadas de benchmark 10k full y 100k query/read sobre commit limpio
+      `81b2ce7` con reportes generados, casos worst-case/historias hijas y 0 errores inesperados; 1M
+      declarado **Sin verificar** por falta de espacio temporal (sin números inventados).
 - [ ] CI remoto verde: **bloqueado por facturación/límite de gasto de la cuenta de GitHub**
       (anotación de check run de `1210e69`: job no iniciado, sin pasos de runner); no es fallo de
       código/tests y requiere acción del dueño. Sin cambios de workflow.
 - [ ] Revisión/aprobación del dueño, merge y publicación de paquetes **no realizados**; no se publica
       versión ni se declara release sin esa aprobación.
-- [ ] Tablero/issue del ERP modular: actualizados al cierre de la task por el padre; espera revisión/merge del dueño.
+- [x] Tablero/issue del ERP modular actualizados al cierre de la task por el padre; espera revisión/merge del dueño.
 
 ## Handoff al padre
 
 1. Revisar el diff de `engines/warranty/**` (tests core/PG, harness bench, migración `0017`, docs y
    READMEs); no hay cambios fuera de `engines/warranty/**`.
-2. Correr en commit limpio los comandos de benchmark de la sección correspondiente y conservar los
-   reportes generados; completar la tabla de resultados y actualizar el estado del tablero/issue.
+2. Los benchmarks finales ampliados ya están corridos sobre `81b2ce7` y enlazados en la tabla; 1M
+   sigue **Sin verificar** por espacio temporal del host y CI remoto espera regularización de billing
+   de GitHub.
 3. Mantener como límites explícitos: integraciones reales host-owned, retención TTL sin purge,
    overhead/deuda de read models medida pero no optimizada más allá de `0017`, durabilidad
    experimental por defecto y ausencia de SLO/publicación/merge hasta aprobación.
