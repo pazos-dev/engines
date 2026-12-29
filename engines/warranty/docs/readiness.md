@@ -29,7 +29,7 @@ quedan del lado del dueño/padre. Tampoco se inventan SLO ni presupuestos de pro
 | T10.13 Transferencia por reemplazo | Hecho | `0014`–`0015`, continuidad remaining/restart/manual, sucesores, cadena, provenance |
 | T10.14 Eventos de reclamo/ejecución | Hecho | Eventos v1 atómicos en outbox, contratos host WorkOrder/Billing/Documents, replay/retry |
 | T10.15 API pública y read models | Hecho | Fachada `Warranty`/`createWarrantyEngine`, DTOs, cursor opaco, SQL sin N+1, paridad memoria/PG |
-| T10.16 Readiness de release | Hecho (gates locales; benchmarks finales pendientes del padre) | E2E core/PG `release-readiness.test.mjs`, `0017` de índices de cursor, harness de 7 escenarios con EXPLAIN, matriz E2E, límites y checklist; sin publicar ni mergear |
+| T10.16 Readiness de release | Hecho (gates y benchmarks finales observados; 1M sin verificar por espacio) | E2E core/PG `release-readiness.test.mjs`, `0017` de índices de cursor, harness de 7 escenarios con EXPLAIN, reportes full 10k/100k, matriz E2E, límites y checklist; sin publicar ni mergear |
 
 ## Mapa E2E de mínimos del plan
 
@@ -180,13 +180,13 @@ verificar" en el reporte generado, sin inventar números. Para medir durabilidad
 `WARRANTY_BENCH_DATABASE_URL` con un servidor explícito y settings durables; el reporte clasifica
 `experimental` vs `production-like` (esto último no es presupuesto de producción). No hay SLO.
 
-### Resultados finales (pendientes de completar por el padre con los reportes generados)
+### Resultados finales observados (commit limpio `569a645`)
 
-| Corrida | Reporte generado | Estado |
+| Corrida | Reporte generado | Estado y resultado observado |
 | --- | --- | --- |
-| Full 10k (7 escenarios, c=1/8/16/32, r=3) | `bench/results/...-full.md` | Pendiente de corrida sobre commit limpio |
-| 100k query/read (c=1/8/16/32, r=1) | `bench/results/...-100k.md` | Pendiente de corrida sobre commit limpio |
-| 1M query/read (c=1/8, r=1) | `bench/results/...-1m.md` | Pendiente de corrida si el host lo permite; si no, declarar "Sin verificar" |
+| Full 10k (7 escenarios, c=1/8/16/32, r=3) | [`bench/results/2026-12-29-569a645-full.md`](../bench/results/2026-12-29-569a645-full.md) | Hecho. 3 repeticiones, 0 errores inesperados e invariantes OK en los 7 escenarios. Medianas: `pg-register-grants` 484.9 ops/s (p50 16.3/p95 48.1/p99 70.7 ms, 0 esperados); `pg-activate-grants` 86.7 ops/s (76.6/313.5/434.3 ms); `pg-claims-executions` 21.0 ops/s (288.4/1051.2/1089.8 ms); `pg-queries` 443.5 ops/s (14.0/63.4/92.4 ms); `pg-read-models` 256.1 ops/s (26.4/96.4/113.5 ms); `pg-inbox-consume` 516.5 ops/s (11.1/70.5/93.6 ms, 512 conflictos esperados); `pg-outbox-protocol` 312.6 ops/s (18.7/72.3/84.8 ms). |
+| 100k query/read (c=1/8/16/32, r=1) | [`bench/results/2026-12-29-569a645-100k.md`](../bench/results/2026-12-29-569a645-100k.md) | Hecho. 0 errores inesperados. `pg-queries`: 86.0 ops/s, p50 35.1/p95 488.5/p99 692.2 ms, 6400 muestras; `pg-read-models`: 242.5 ops/s, p50 30.6/p95 111.4/p99 142.8 ms, 6 specs de cursor/read models con `EXPLAIN ANALYZE` (planes usan `grants_recorded_cursor_idx`/`claims_opened_cursor_idx` y `grants_counterparty_idx`). |
+| 1M query/read (c=1/8, r=1) | [`bench/results/2026-12-29-569a645-1m-sin-verificar.md`](../bench/results/2026-12-29-569a645-1m-sin-verificar.md) | **Sin verificar**. Dos intentos fallaron al sembrar `pg-read-models` con PostgreSQL `53100` `No space left on device` en `/tmp` (tmpfs 5.7G, ~3.6G libres); no se reportan cifras 1M. El harness soporta el dataset si el host/servidor tiene espacio suficiente. |
 
 Los reportes históricos `bench/results/2026-12-25-b46e6d0*.md` corresponden al baseline de Fase 3
 (5 escenarios, sin reclamos/read models/EXPLAIN) y se conservan sólo como historia; no se presentan
@@ -206,17 +206,19 @@ como resultados de T10.16.
 - **Rendimiento de read models (deuda medida)**: filtros SQL-seguros empujados; las reglas de
   `status`/vigencia siguen en la proyección de dominio por chunks de 250 (no duplicadas en SQL);
   `total: true` es opt-in y puede rescanear por página; los índices de cursor `0017` aceleran orden y
-  scans keyset (`EXPLAIN` del smoke), pero el overhead de escritura y las cifras finales 10k/100k/1M
-  quedan para las corridas del padre. Los datasets de claims en el bench están acotados a 100k.
+  scans keyset (`EXPLAIN` observado en smoke y en el reporte 100k); las cifras finales 10k/100k se
+  midieron con 0 errores inesperados y 1M quedó **Sin verificar** por falta de espacio temporal del
+  host. El overhead de escritura de `0017` no se aisló como benchmark dedicado y los datasets de
+  claims en el bench están acotados a 100k.
 - **Durabilidad y entorno**: el clúster descartable del bench es `experimental` (no durable:
   `fsync=off`, `synchronous_commit=off`, `full_page_writes=off`). Con servidor explícito el reporte
   muestra los settings efectivos; no se define SLO ni presupuesto de producción.
 - **Alcance no cubierto**: sin HTTP/auth/RBAC/ACL, sin scheduler de vencimientos, sin eventos de
   vencimiento derivado, sin re-ejecución ciega de acciones físicas/monetarias, sin almacenamiento de
   binarios/OCR. Todo eso es responsabilidad del host/Documents/WorkOrder/Billing/Inventory.
-- **Estado de entrega**: cambios locales sin commit/push/merge; no se publicó ninguna versión y no se
-  declaró release. El padre debe correr benches en commit limpio, completar esta tabla con enlaces a
-  los reportes, actualizar tablero/issue y pedir aprobación del dueño.
+- **Estado de entrega**: cambios en rama `feat/warranty-t10-16` (PR pendiente de revisión/orden de
+  merge del dueño); no se publicó ninguna versión y no se declaró release. Los reportes finales de
+  benchmark están enlazados arriba; tablero/issue actualizados al cierre de la task.
 
 ## Gates observados (worktree local)
 
@@ -235,10 +237,9 @@ como resultados de T10.16.
 | `EXPLAIN` smoke 10k | `pg-read-models` sobre cluster temporal | capturado; planes usan `grants_recorded_cursor_idx` y `claims_opened_cursor_idx` |
 
 Notas: `pnpm lint` reporta avisos advisory de `max-lines` en archivos históricos y en los nuevos
-tests/harness (mismo patrón del repo; no son errores). No se ejecutó `pnpm check` raíz completo de
-todos los motores en esta slice; los gates pedidos de core+postgres reales, lint y format se
-ejecutaron individualmente. Las corridas de benchmark finales 10k/100k/1M no se ejecutaron en esta
-task (por diseño, las corre el padre sobre commit limpio).
+tests/harness (mismo patrón del repo; no son errores). El gate raíz completo del padre se registra en
+el Log L67 de `odd/tasks/warranty.md`; los benchmarks finales 10k/100k se corrieron sobre el commit
+limpio `569a645` y 1M quedó explicitado como Sin verificar por espacio temporal del host.
 
 ## Checklist de release
 
@@ -251,11 +252,11 @@ task (por diseño, las corre el padre sobre commit limpio).
 - [x] Bench harness de 7 escenarios con seed 42, perfiles, `EXPLAIN ANALYZE`, captura y comandos
       reproducibles; smoke sin errores ni invariantes rotas.
 - [x] Gates locales core/postgres build+typecheck+test, prettier, lint y format:check verdes.
-- [ ] Corridas finales de benchmark 10k full y 100k/1M sobre commit limpio, con reportes generados
-      por el padre y tabla de resultados completada (sin números inventados).
-- [ ] Revisión/aprobación del dueño, commit/merge y publicación de paquetes **no realizados**; no se
-      publica versión ni se declara release sin esa aprobación.
-- [ ] Tablero/issue del ERP modular actualizados por el padre al cerrar la task.
+- [x] Corridas finales de benchmark 10k full y 100k sobre commit limpio con reportes generados; 1M
+      declarado **Sin verificar** por falta de espacio temporal (sin números inventados).
+- [ ] Revisión/aprobación del dueño, merge y publicación de paquetes **no realizados**; no se publica
+      versión ni se declara release sin esa aprobación.
+- [ ] Tablero/issue del ERP modular: actualizados al cierre de la task por el padre; espera revisión/merge del dueño.
 
 ## Handoff al padre
 
