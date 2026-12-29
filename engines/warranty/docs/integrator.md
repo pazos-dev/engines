@@ -178,19 +178,24 @@ cursor incluye el filtro normalizado con `at`, así que reutilizarlo con otro `a
 `InvalidPageCursorError`. La falta de `at` falla con `GrantApplicationError`
 (`InvalidGrantQueryError`) sin modificar estado.
 
-### Límites de rendimiento de read models (deuda T10.16)
+### Límites de rendimiento de read models (medición T10.16)
 
-Los read models de PostgreSQL ya empujan a SQL los filtros seguros (`direction`, `sellableId`,
-`counterpartyId`, `unitId`, `origin`, `sourceDocumentId`, `physicalReference` y el cursor keyset de
-`recordedAt`/`id`). Los listados con estado derivado (`listGrants` con `status`, `listCoverage` con
-`status` y `listExpiringGrants`) todavía recorren los grants elegibles en chunks de 250 filas y
-evalúan estado/vigencia/reservas con la misma proyección de dominio que memoria, sin duplicar reglas
-de negocio en SQL. `total: true` es opt-in y puede volver a recorrer el conjunto en cada página.
+Los read models de PostgreSQL empujan a SQL los filtros seguros (`direction`, `sellableId`,
+`counterpartyId`, `unitId`, `origin`, `sourceDocumentId`, `physicalReference`, `status` de claims y
+el cursor keyset de `recordedAt`/`id` o `openedAt`/`id`). Los listados con estado derivado
+(`listGrants` con `status`, `listCoverage` con `status` y `listExpiringGrants`) recorren los grants
+elegibles en chunks de 250 filas y evalúan estado/vigencia/reservas con la misma proyección de
+dominio que memoria, sin duplicar reglas de negocio en SQL. `total: true` es opt-in y puede volver a
+recorrer el conjunto en cada página.
 
-T10.16 debe medir datasets de 10k/100k/1M, capturar `EXPLAIN ANALYZE` de estos listados y empujar a
-PostgreSQL los filtros seguros que sigan siendo costo-dominantes sin duplicar reglas de dominio;
-las reglas de `status` y vigencia permanecen en la proyección por chunks hasta contar con esa
-medición y evidencia registrada.
+T10.16 agregó la migración forward `0017_read_model_cursor_indexes` con índices de orden/cursor
+(`grants_recorded_cursor_idx`, `grants_direction_recorded_cursor_idx`, `claims_opened_cursor_idx`,
+con `id COLLATE "C"` para alinear el `ORDER BY` bytewise) tras observar en el smoke de `EXPLAIN
+ANALYZE` que el scan por chunks y el cursor de claims ordenaban el conjunto completo; la captura
+reproducible y los comandos para datasets 10k/100k/1M viven en [`bench/README.md`](../bench/README.md)
+y la evidencia final/pendientes en [`readiness.md`](readiness.md). Las reglas de `status` y vigencia
+siguen en la proyección de dominio por chunks, sin duplicarse en SQL, y `total: true` continúa siendo
+opt-in con posible rescan por página.
 
 Los errores de filtro reutilizan los errores de aplicación existentes
 (`PolicyApplicationError`, `GrantApplicationError`, `ClaimApplicationError`) con nombres
@@ -268,13 +273,14 @@ El adaptador publica el esquema `warranty` y sus migraciones `NNNN_nombre.{up,do
 | `0005`–`0009` | Hechos append-only de ciclo de vida (`grant_activations`, `grant_date_corrections`, `grant_cancellations`); slices de factura (`grant_invoice_slices`); inbox (`inbox_message`); outbox (`outbox_message`, `outbox_delivery`). |
 | `0010`–`0012` | `claims`, `claim_transitions`, `claim_evidence`; `claim_resolutions`, revisiones/líneas y `grant_coverage_reservations`; `claim_executions`. |
 | `0013`–`0016` | Baseline de reservas; `claim_coverage_transfers`, `replacement_provenance`; cobertura efectiva de sucesoras; identidad de ejecución por `executionId` y unicidad parcial de referencias. |
+| `0017` | Índices de orden/cursor para read models (`grants` por `recorded_at,id` y `direction,recorded_at,id`; `claims` por `opened_at,id`, con `id COLLATE "C"`), con `down` seguro que sólo elimina esos índices. |
 
 Todas las tablas de negocio tienen `company_id text not null`, PK/unique/FK compuestas por
 empresa, checks/triggers de inmutabilidad y RLS `ENABLE` + `FORCE` con política `tenant_isolation`
 contra `current_setting('app.company_id', true)`. El rol de aplicación no debe ser propietario ni
 tener `BYPASSRLS`; sin `app.company_id` fijado por transacción la lectura/escritura queda denegada
 por defecto. La política/rol condicional `erp_outbox_coordinator` sólo habilita acceso de
-lectura/escritura a las tablas de outbox sin `BYPASSRLS`. Las migraciones `0001`–`0016` son
+lectura/escritura a las tablas de outbox sin `BYPASSRLS`. Las migraciones `0001`–`0017` son
 inmutables y se aplican en orden; los cambios futuros agregan migraciones nuevas sin editar las
 anteriores. El `down` de cada migración elimina sólo lo agregado por ella y no usa `DROP SCHEMA`
 (la de `0016` falla explícitamente si no puede restaurar la unicidad previa sin perder filas).

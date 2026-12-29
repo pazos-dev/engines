@@ -10,7 +10,7 @@ físicas. Las condiciones configuradas no sustituyen obligaciones legales.
 El diseño consolidado, las doce decisiones aprobadas (DW1–DW12), las specs y las tasks
 T10.1–T10.16 viven en [`odd/tasks/warranty.md`](odd/tasks/warranty.md).
 
-## Estado actual (T10.15)
+## Estado actual (T10.16)
 
 T10.1 crea la estructura publicable del motor: los paquetes `core` y `postgres`, sus barriles, la
 skill local de ingeniería pragmática, este README y la documentación mínima del motor.
@@ -464,23 +464,52 @@ T10.15 completa la API pública y los read models paginados:
   consulta transferencias por grant fuente o por claim. Las consultas históricas internas
   (`PolicyQueries.listPolicies`, `GrantQueries.listGrants`, etc.) conservan su comportamiento para
   los tests existentes, salvo que `listExpiringGrants` también exige `at` en `GrantQueries`.
-- **Límite de rendimiento registrado (T10.16)**: los listados PostgreSQL con estado derivado
+- **Rendimiento de read models (medido en T10.16)**: los listados PostgreSQL con estado derivado
   (`listGrants` con `status`, `listCoverage` con `status` y `listExpiringGrants`) usan scan por
   chunks de 250 filas; los filtros SQL-seguros ya se empujan y `status`/vigencia permanecen en la
-  proyección de dominio compartida. `total: true` puede rescanear el conjunto por página. La
-  medición 10k/100k/1M con `EXPLAIN ANALYZE` y la eventual optimización SQL quedan para T10.16; ver
-  [`docs/integrator.md`](docs/integrator.md) y [`docs/readiness.md`](docs/readiness.md).
+  proyección de dominio compartida. `total: true` puede rescanear el conjunto por página. T10.16
+  capturó `EXPLAIN ANALYZE` con `bench/src/scenarios/pg-read-models.mjs` y agregó la migración
+  forward `0017` con índices de orden/cursor (`id COLLATE "C"`) para grants y claims; ver
+  [`docs/integrator.md`](docs/integrator.md), [`bench/README.md`](bench/README.md) y
+  [`docs/readiness.md`](docs/readiness.md).
 - **Documentación de integrador**: [`docs/integrator.md`](docs/integrator.md) reúne composición
   core+memoria (tests internos) y PostgreSQL real, DI, grupos/métodos, convenciones de DTOs,
   filtros/cursor/límites/total y mapeo de errores, matriz de permisos del host (autenticación,
   actor auditado, evidencia/tenencia documental, `externalAuthorization`, coordinador outbox),
-  resumen de migraciones `0001`–`0016`/RLS/roles/outbox y no-goals. El contrato de eventos y
+  resumen de migraciones `0001`–`0017`/RLS/roles/outbox y no-goals. El contrato de eventos y
   traducciones sigue en [`docs/host-adapter.md`](docs/host-adapter.md) y
   [`docs/readiness.md`](docs/readiness.md) se actualiza con la deuda resuelta.
 
 Tests nuevos: fachada/cursor/read models en core y paridad real memoria/PostgreSQL con filtros,
 recorrido de páginas con empates, `nextCursor` agotado, `total` opt-in, cursores alterados o de otro
 filtro/colección, límites inválidos, aislamiento cross-tenant y ausencia de `companyId`.
+
+T10.16 verifica el readiness final de release (sin publicar versión ni mergear):
+- **E2E de release**: `packages/core/tests/application/release-readiness.test.mjs` (flujo consolidado
+  por la fachada pública y fake en memoria: 5 unidades mixtas con reparación/reembolso
+  terminate/preserve/reemplazo/rechazo, revisión tras ejecución, cadena y cambio de unidad,
+  vencimiento previo a entrega, snapshots congelados, misma unidad issued/received, bisiesto,
+  caducidad durante reclamo, factura/activación/pendiente/manual/import, devolución sin grant,
+  inbox/outbox duplicado/fuera de orden/conflicto/rollback, concurrencia serializada e identidad
+  durable de negocio) y `packages/postgres/tests/release-readiness.test.mjs` (mismos flujos
+  cruzados contra PostgreSQL real/RLS, concurrencia entre reclamos, pérdida de ack/requeue, pool
+  reutilizado sin fuga, FK compuestas/empresa y rol de aplicación). Los mínimos del plan quedan
+  mapeados en [`docs/readiness.md`](docs/readiness.md); la retención TTL de idempotencia sin purge
+  queda documentada como brecha explícita.
+- **Benchmarks**: `bench/` suma `pg-claims-executions` (flujos end-to-end de reclamos,
+  resoluciones, ejecuciones parciales y cadena de reemplazo con verificación de outbox) y
+  `pg-read-models` (fachada pública paginada con cursor, `total` opt-in, filtros `status`/`at`,
+  `listExpiringGrants` con `at` obligatorio, `listClaims` y aplicables) con captura de
+  `EXPLAIN ANALYZE`. La migración forward `0017_read_model_cursor_indexes` agrega índices de
+  orden/cursor para grants y claims con `down` seguro tras la evidencia de planes; las corridas
+  finales 10k/100k/1M se generan sobre commit limpio con los comandos publicados en
+  [`bench/README.md`](bench/README.md) y [`docs/readiness.md`](docs/readiness.md), sin SLO ni
+  números inventados.
+- **Documentación final**: [`docs/readiness.md`](docs/readiness.md) reúne la matriz T10.1–T10.16, el
+  mapa E2E de mínimos, gates observados, límites de integraciones reales/TTL/rendimiento y checklist
+  de release; [`docs/integrator.md`](docs/integrator.md) suma el esquema `0001`–`0017` y la
+  evidencia de read models; [`docs/host-adapter.md`](docs/host-adapter.md) mantiene los contratos del
+  host. **No se publicó versión, no se declaró release y no se mergeó nada.**
 
 T10.10 incorpora el reclamo de garantía (`WarrantyClaim`) con siete estados, transiciones
 explícitas, terminales sin reapertura, `closedAt` solo en terminales, versión optimista,
@@ -523,7 +552,7 @@ Los tests de `@pazos-dev/warranty-postgres` corren contra PostgreSQL real (clust
 o `WARRANTY_TEST_DATABASE_URL`) con rol de aplicación sin `BYPASSRLS` y cubren migraciones
 up/down/reapply, constraints compuestas y cross-company, RLS sobre conexión reutilizada, rollback
 transaccional, concurrencia de claves idempotentes y de versiones, y paridad con memoria para
-políticas, grants, evidencia, ciclo de vida, inbox, outbox (lease, backoff, requeue y resumen del padre), eventos de reclamo/resolución/ejecución/reemplazo, reservas de cobertura, read models paginados memoria/PostgreSQL y E2E de readiness de Fase 3.
+políticas, grants, evidencia, ciclo de vida, inbox, outbox (lease, backoff, requeue y resumen del padre), eventos de reclamo/resolución/ejecución/reemplazo, reservas de cobertura, read models paginados memoria/PostgreSQL, E2E de readiness de Fase 3 y E2E de release readiness (`tests/release-readiness.test.mjs`) con migraciones `0001`–`0017`.
 
 La guía de integración completa para hosts está en [`docs/integrator.md`](docs/integrator.md).
 
@@ -533,7 +562,7 @@ La guía de integración completa para hosts está en [`docs/integrator.md`](doc
 | --- | --- | --- |
 | `@pazos-dev/warranty-core` | `packages/core` | Núcleo embebible: dominio puro y aplicación CQRS, sin framework, I/O ni base de datos |
 | `@pazos-dev/warranty-postgres` | `packages/postgres` | Adaptador PostgreSQL con schema `warranty`, migraciones versionadas, RLS y store de políticas, asignaciones, snapshots, grants, evidencia, ciclo de vida, inbox y outbox |
-| `@pazos-dev/warranty-bench` (privado) | `bench` | Benchmark reproducible de Fase 3 (seed 42, clúster descartable, reportes Markdown) |
+| `@pazos-dev/warranty-bench` (privado) | `bench` | Benchmark reproducible de 7 escenarios de Fase 3/5 (seed 42, clúster descartable, planes EXPLAIN y reportes Markdown) |
 
 `@pazos-dev/warranty-core` depende de `@pazos-dev/money` para cantidades exactas; `@pazos-dev/warranty-postgres`
 depende del core y de `pg`.
@@ -571,7 +600,9 @@ El detalle de cada decisión, los límites y los criterios de aceptación por ta
 - [`docs/outbox-inbox.md`](../../docs/outbox-inbox.md) — outbox transaccional, inbox, lease y
   coordinación durable del host.
 - [`docs/integrator.md`](docs/integrator.md) — composición de la fachada, DI, DTOs, filtros/cursor,
-  matriz de permisos del host, mapeo de errores, esquema y superficie pública exportada.
+  matriz de permisos del host, mapeo de errores, esquema `0001`–`0017` y superficie pública exportada.
+- [`docs/readiness.md`](docs/readiness.md) — matriz final T10.1–T10.16, mapa E2E de mínimos,
+  benchmarks reproducibles, límites y checklist de release (sin publicar ni mergear).
 
 ## Skill local
 

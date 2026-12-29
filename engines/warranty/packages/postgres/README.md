@@ -1,10 +1,11 @@
 # @pazos-dev/warranty-postgres
 
-Adaptador PostgreSQL del motor de garantías Warranty: schema `warranty` con migraciones versionadas,
-RLS forzada por empresa y persistencia de políticas, asignaciones, snapshots, garantías, evidencia,
-ciclo de vida (activación, correcciones y anulación), reclamos con transiciones, evidencia auditada,
-resoluciones y reservas de cobertura, idempotencia local, inbox de hechos externos y outbox
-transaccional de eventos de garantías. Usa `@pazos-dev/warranty-core` y `pg`.
+Adaptador PostgreSQL del motor de garantías Warranty: schema `warranty` con migraciones versionadas
+`0001`–`0017`, RLS forzada por empresa y persistencia de políticas, asignaciones, snapshots,
+garantías, evidencia, ciclo de vida (activación, correcciones y anulación), reclamos con
+transiciones, evidencia auditada, resoluciones y reservas de cobertura, ejecuciones parciales,
+transferencias de reemplazo, idempotencia local, inbox de hechos externos, outbox transaccional de
+eventos de garantías/reclamos y read models paginados. Usa `@pazos-dev/warranty-core` y `pg`.
 
 Exporta desde la raíz únicamente (sin repositorios, sesión ni implementaciones internas):
 
@@ -154,10 +155,18 @@ La paginación keyset usa el cursor opaco v1 del core atado a empresa/filtro/col
 empresa y límites inválidos. `listExpiringGrants` exige `at` explícito y proyecta el saldo con las
 reservas activas en ese instante; los listados con estado derivado (`listGrants` con `status`,
 `listCoverage` con `status` y `listExpiringGrants`) recorren chunks de 250 filas empujando los
-filtros SQL-seguros, con la medición y eventual optimización SQL registradas para T10.16. El test
-real `tests/read-models.test.mjs` verifica paridad completa memoria/PostgreSQL, recorrido de páginas
-con empates y Unicode, `nextCursor` agotado, `total`, aislamiento cross-tenant por RLS, rechazo de
-cursor de otra empresa y errores sin cambios de estado.
+filtros SQL-seguros, con la medición T10.16 y los índices de cursor/orden agregados en la migración forward
+`0017_read_model_cursor_indexes` (`grants_recorded_cursor_idx`,
+`grants_direction_recorded_cursor_idx`, `claims_opened_cursor_idx`, con `id COLLATE "C"` y un
+`down` seguro que sólo elimina esos índices). El test real `tests/read-models.test.mjs` verifica
+paridad completa memoria/PostgreSQL, recorrido de páginas con empates y Unicode, `nextCursor`
+agotado, `total`, aislamiento cross-tenant por RLS, rechazo de cursor de otra empresa y errores sin
+cambios de estado.
 
-El modelo completo, el esquema, los errores y la relación con el plan están en la
+La verificación final de release vive en `tests/release-readiness.test.mjs` (flujos cruzados
+reales conclaims/resoluciones/ejecuciones/reemplazos, inbox/outbox, concurrencia, RLS/pool
+reutilizado y FK compuestas/empresa); el mapa E2E completo, los planes medidos y los comandos de
+benchmark están en [`docs/readiness.md`](../../docs/readiness.md). La retención TTL/purge de claves
+de idempotencia no está implementada y se documenta como brecha abierta. El modelo completo, el
+esquema, los errores y la relación con el plan están en la
 [README del motor](../../README.md) y en el [plan](../../odd/tasks/warranty.md).

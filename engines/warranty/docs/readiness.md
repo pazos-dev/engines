@@ -1,212 +1,268 @@
-# Warranty — readiness de Fase 3 (T10.9)
+# Warranty — readiness final de release (T10.16)
 
-Fecha: 2026-12-25 · Rama: `feat/warranty-t10-9` · Base: `main` (`b46e6d0`) · Spec: S8 (DW1–DW12, Fase 3).
+Fecha: 2026-12-29 · Rama de trabajo: `feat/warranty-t10-16` · Base: `main` · Spec: DW1–DW12 y
+T10.1–T10.16 de [`odd/tasks/warranty.md`](../odd/tasks/warranty.md).
 
-Este documento reporta el estado observado de la Fase 3 de Warranty (T10.1–T10.9: políticas, asignaciones,
-garantías otorgadas/recibidas, vigencia, consumo de hechos de Billing y outbox de eventos). **La Fase 5
-(reclamos, resoluciones, ejecuciones, transferencias, fachada completa y readiness final) no está
-implementada** y se documenta como límite explícito; ver T10.10–T10.16 en
-[`odd/tasks/warranty.md`](../odd/tasks/warranty.md).
+Este documento verifica el readiness de release de Warranty al cierre de T10.16: matriz final de
+tasks, mapa E2E de todos los mínimos del plan, cruces de concurrencia/idempotencia/RLS/rollback/
+migraciones, harness de benchmark reproducible con captura `EXPLAIN ANALYZE`, límites explícitos y
+checklist. **No se publicó ninguna versión, no se declaró release y no se mergeó nada**: la
+aprobación, el commit limpio, las corridas finales de benchmark y la actualización de tablero/issue
+quedan del lado del dueño/padre. Tampoco se inventan SLO ni presupuestos de producción.
 
-> **Actualización T10.14 (Fase 5, posterior a este reporte de Fase 3):** los eventos de reclamo,
-> resolución, ejecución y terminación de cobertura ya están disponibles en el outbox transaccional
-> (`warranty.claim-opened`, `warranty.claim-approved`, `warranty.claim-rejected`,
-> `warranty.claim-cancelled`, `warranty.claim-resolved`, `warranty.resolution-revised`,
-> `warranty.execution-confirmed`, `warranty.coverage-terminated`, `payloadVersion: 1`, con
-> `producer = 'warranty'`). `resolution-revised` agrega estado/versión del reclamo y cantidades
-> ejecutadas/pendientes por línea; `coverage-terminated` usa solo `executionId` en id/clave para
-> evitar colisiones de IDs opacos; `confirmReplacement` acepta `commercialFact` estable para
-> correlacionar entregas de reemplazo con Billing y evitar doble garantía; `confirmExecution`
-> identifica parciales de WorkOrder por `executionId` (la migración forward `0016` reemplaza la
-> unicidad de referencia por la identidad por ejecución). El contrato de adaptación/traducción del
-> host para WorkOrder/Billing/Documents vive en [`host-adapter.md`](host-adapter.md). No hay
-> broker, worker ni importación de otros motores: el host debe implementar el enrutamiento
-> `topic → consumidores`, el inbox durable y los reintentos/reconciliación reales. Este documento
-> conserva el reporte observado al cierre de Fase 3 (T10.1–T10.9); las métricas de Fase 5
-> corresponden a T10.16.
->
-> **Actualización T10.15 (API pública y read models):** la fachada `Warranty`/
-> `createWarrantyEngine` y la superficie pública mínima están implementadas; los listados paginados
-> (`listPolicies`, `getApplicablePolicies`, `listGrants`, `listCoverage`, `listExpiringGrants`,
-> `listClaims`) usan contrato `PageRequest`/`CursorPage`, cursor opaco v1 con checksum y huella de
-> colección/filtro/empresa autorizada, orden estable con comparación bytewise/C, límite 50–100 y
-> `total` opt-in. El cursor está atado al `CompanyScope` y no es portable entre empresas;
-> `listExpiringGrants` exige `at` explícito (sin instante derivado) y su saldo refleja reservas
-> activas en ese instante, con paridad memoria/PostgreSQL. La deuda N+1 y de paginación registrada
-> al cierre de Fase 3 queda resuelta: PostgreSQL proyecta DTOs con SQL parametrizado/RLS (JOIN para
-> aplicabilidad y proyección en lotes para estado derivado) y memoria tiene paridad real verificada.
-> Los listados con estado derivado (`listGrants` con `status`, `listCoverage` con `status` y
-> `listExpiringGrants`) aún recorren chunks de 250 filas; los filtros SQL-seguros ya se empujan
-> (`direction`, `sellableId`, `counterpartyId`, `unitId`, `origin`, `sourceDocumentId`,
-> `physicalReference` y cursor keyset `recordedAt`/`id`) y las reglas de `status`/vigencia quedan en
-> la proyección de dominio sin duplicarse en SQL. `total: true` es opt-in y puede rescanear el
-> conjunto por página. T10.16 debe medir 10k/100k/1M, capturar `EXPLAIN ANALYZE` y empujar los
-> filtros SQL-seguros que correspondan con evidencia registrada. La guía de host, permisos, errores y
-> esquema está en [`integrator.md`](integrator.md); los eventos siguen en
-> [`host-adapter.md`](host-adapter.md).
-> Gates observados en esta task: `pnpm check` raíz exit 0 (core 209/209, postgres real 108/108
-> incluyendo `read-models.test.mjs`), `pnpm lint` exit 0 (sólo avisos advisory `max-lines`) y
-> `pnpm format:check` exit 0. No se declaró release ni se tocó el tablero fuera de `engines/warranty`.
-
-## Estado de tareas
+## Estado de tareas (T10.1–T10.16)
 
 | Task | Estado | Evidencia principal |
 | --- | --- | --- |
-| T10.1 Scaffold | Hecho | Paquetes `@pazos-dev/warranty-core` y `@pazos-dev/warranty-postgres`, skill local y gates |
-| T10.2 Fundamentos | Hecho | IDs opacos, errores, `Quantity`/`Decimal`, `Term` UTC, `CompanyScope`, puertos |
-| T10.3 Políticas y asignaciones | Hecho | Políticas versionadas, asignaciones, snapshots congelados y CQRS |
-| T10.4 Persistencia multiempresa | Hecho | Migración `0001_init`, RLS forzada, UoW y stores PostgreSQL |
-| T10.5 Registro de garantías | Hecho | Migraciones `0002`–`0004`, alta billing/manual/custom/import, evidencia, idempotencia durable |
-| T10.6 Activación y vigencia | Hecho | Migraciones `0005`–`0006`, activación diferida, correcciones, anulación, cobertura derivada |
-| T10.7 Consumo de hechos Billing | Hecho | Migración `0007`–`0008`, decoder v1, inbox, slices parciales de factura, RLS |
-| T10.8 Outbox y eventos | Hecho | Migración `0009`, outbox transaccional, eventos versionados de grants, lease/backoff/requeue |
-| T10.9 Readiness Fase 3 | Este documento | E2E real PostgreSQL, documentación parcial y baseline de benchmark |
+| T10.1 Scaffold | Hecho | Paquetes `@pazos-dev/warranty-core` y `@pazos-dev/warranty-postgres`, skill local, gates |
+| T10.2 Fundamentos | Hecho | IDs opacos, errores, `Quantity`/`Decimal`, `Term` UTC/bisiesto, `CompanyScope`, puertos |
+| T10.3 Políticas y asignaciones | Hecho | Políticas versionadas, asignaciones, snapshots congelados, CQRS y memoria |
+| T10.4 Persistencia multiempresa | Hecho | Migración `0001`–`0004`/RLS forzada, UoW, stores PostgreSQL, reintentos concurrentes |
+| T10.5 Registro de garantías | Hecho | `0002`–`0004`, alta billing/manual/custom/import, evidencia, idempotencia durable |
+| T10.6 Activación y vigencia | Hecho | `0005`–`0006`, activación diferida, correcciones, anulación, cobertura derivada |
+| T10.7 Consumo de hechos Billing | Hecho | `0007`–`0008`, decoder v1, inbox durable, slices parciales, RLS |
+| T10.8 Outbox y eventos | Hecho | `0009`, outbox transaccional, lease/backoff/requeue, eventos v1 de grants |
+| T10.9 Readiness Fase 3 | Hecho | E2E PostgreSQL `e2e-grant-readiness.test.mjs`, docs y baseline de benchmark |
+| T10.10 Ciclo de reclamos | Hecho | `0010`, siete estados, transiciones, evidencia, autorización externa, PG real |
+| T10.11 Resoluciones y reservas | Hecho | `0011`, revisiones inmutables, líneas, reservas por grant y aprobación/rechazo |
+| T10.12 Ejecuciones parciales | Hecho | `0012`–`0013`, confirmación parcial, efectos preserve/terminate, revisión tras ejecución |
+| T10.13 Transferencia por reemplazo | Hecho | `0014`–`0015`, continuidad remaining/restart/manual, sucesores, cadena, provenance |
+| T10.14 Eventos de reclamo/ejecución | Hecho | Eventos v1 atómicos en outbox, contratos host WorkOrder/Billing/Documents, replay/retry |
+| T10.15 API pública y read models | Hecho | Fachada `Warranty`/`createWarrantyEngine`, DTOs, cursor opaco, SQL sin N+1, paridad memoria/PG |
+| T10.16 Readiness de release | Hecho (gates locales; benchmarks finales pendientes del padre) | E2E core/PG `release-readiness.test.mjs`, `0017` de índices de cursor, harness de 7 escenarios con EXPLAIN, matriz E2E, límites y checklist; sin publicar ni mergear |
 
-## Cobertura observada de S8 / Fase 3
+## Mapa E2E de mínimos del plan
 
-- **Políticas y snapshots (DW4)**: políticas versionadas con baja/reactivación lógica, asignaciones por
-  sellable/tercero, snapshots congelados por política+versión+tracking o custom autorizados; una política
-  desactivada no impide usar snapshots ya congelados en garantías existentes ni elegir candidatos
-  inactivos.
-- **Sujeto y participantes (DW1–DW2)**: garantías por cantidad exacta (`Decimal`, sin flotantes) o unidad
-  física opaca; la misma unidad puede tener garantía `issued` y `received` independientes sin efecto
-  cruzado; referencias físicas opcionales; contraparte y evidencia auditada.
-- **Registro y orígenes (DW3, DW8)**: orígenes `billing`, `manual`, `replacement` (reservado a T10.13) e
-  `import`; alta manual/custom con actor/motivo, importación con fechas históricas separadas de
-  `recordedAt` y hecho verificado para `expired`/`annulled`; dedupe durable por hecho de origen e
-  idempotencia con replay exacto/conflicto tipado.
-- **Activación y vigencia (DW3)**: fechas desconocidas/null quedan `pending` sin inventar `now()`; inicio
-  diferido, correcciones auditadas, anulación append-only, intervalo UTC `[startsAt, endsAt)` con clamp de
-  mes bisiesto; activaciones parciales por factura derivan cobertura efectiva `pending`/`available` y estado
-  por bloque individual `[fechaFactura, finSegunTermino]` (factura de 4 el 5-abr sobre 10 → `pending: 6`,
-  `available: 4`; factura de 6 el 6-abr → `pending: 0`, `available: 10`; al vencer el 5-may el primer
-  bloque deja 6 disponibles y el 6-may vence el segundo, `available: 0`). Cada `warranty.grant-activated`
-  publica el `endsAt` de su propio slice; una garantía anulada rechaza nuevos slices con
-  `GrantCancelledError` sin emitir eventos, conservando el replay de hechos ya procesados.
-- **Integración Billing por host (DW10)**: decoder puro v1 del tópico
-  `billing.warranty-grant-requested` sin importar Billing; entregas/recepción crean `issued`/`received`;
-  devoluciones no crean garantía; falta de sellable/snapshot/fecha queda pendiente con error tipado; inbox
-  durable con fingerprint y efecto atómico; replay/conflicto/rollback y validación de `companyId` contra
-  el `CompanyScope`.
-- **Outbox y eventos (DW10)**: `warranty.grant-registered`, `warranty.grant-activated` (incluye cada slice
-  parcial con `quantity`/`factId`) y `warranty.grant-cancelled`, con `payloadVersion: 1`, claves
-  determinísticas y escritura en la misma UoW que el hecho; sin serializar el agregado ni el snapshot
-  completo. Protocolo de entregas con `FOR UPDATE SKIP LOCKED`, lease renovable, backoff exponencial,
-  máximo de intentos, requeue manual y resumen derivado del padre; `addDelivery` bloquea el padre antes de
-  insertar; entregas `pending` con intentos agotados pasan a `failed` y son recuperables por `requeue`.
-- **Persistencia multiempresa (DW9)**: PostgreSQL real con migraciones `0001`–`0009` up/down/reapply,
-  schema `warranty`, PK/únicos/FK compuestas por empresa, RLS `ENABLE` + `FORCE`, rol de aplicación sin
-  `BYPASSRLS`, rechazo de escrituras cruzadas y pool reutilizado sin fuga de ámbito; coordinador de outbox
-  con permisos acotados y sin `BYPASSRLS`.
-- **CQRS y DTO (DW11)**: comandos y queries explícitos, DTO planos sin `companyId` (ámbito solo en
-  `CompanyScope` del adaptador), fechas ISO UTC y cantidades decimales string; errores tipados por
-  concepto; barrel de exports con named exports.
+Los tests nuevos consolidan los flujos de release sin duplicar las suites existentes:
 
-## Gates observados
+- Core (fachada pública + DTOs + fake en memoria):
+  [`packages/core/tests/application/release-readiness.test.mjs`](../packages/core/tests/application/release-readiness.test.mjs)
+  con 4 tests nombrados (líneas 155, 395, 577, 1104).
+- PostgreSQL real + RLS:
+  [`packages/postgres/tests/release-readiness.test.mjs`](../packages/postgres/tests/release-readiness.test.mjs)
+  con 4 tests nombrados (líneas 131, 597, 808, 956).
+- E2E previo de Fase 3:
+  [`packages/postgres/tests/e2e-grant-readiness.test.mjs`](../packages/postgres/tests/e2e-grant-readiness.test.mjs).
+- Suites de apoyo: `packages/core/tests/application/{claims,claim-resolutions,claim-executions,claim-replacements,claim-events,grant-lifecycle,grants,warranty-fact-inbox,warranty-fact-decoder,outbox,facade-read-models}.test.mjs`,
+  `packages/postgres/tests/{claims,resolutions,executions,replacements,claim-events,grants,lifecycle,inbox,outbox,read-models,repository,constraints,grant-constraints,rls,migrations}.test.mjs`.
 
-Comandos ejecutados sobre la rama, previo al commit documental final:
+| Mínimo E2E del plan | Core (archivo:línea/caso) | PostgreSQL real (archivo:línea/caso) | Apoyo / notas |
+| --- | --- | --- | --- |
+| `issued` y `received` sobre la misma unidad independientes | `release-readiness.test.mjs:577` (`frozen snapshots...`) | `release-readiness.test.mjs:131` (`frozen snapshots...`) | `e2e-grant-readiness` política/snapshots; dominio `grant.test.mjs` |
+| Política desactivada respeta snapshot congelado y no crea snapshots nuevos | `release-readiness.test.mjs:577` | `release-readiness.test.mjs:131` | `policies.test.mjs`, `repository.test.mjs` (inactiva rechaza snapshot) |
+| Sujeto por cantidad exacta y por unidad física | `release-readiness.test.mjs:155,577` | `release-readiness.test.mjs:131` | `grant.test.mjs`, `claims.test.mjs`, `claim-resolutions.test.mjs` |
+| Entrega parcial, `occurredAt` nulo pendiente, factura y activación | `release-readiness.test.mjs:577` | `e2e-grant-readiness.test.mjs:396,673` y `lifecycle.test.mjs` | `grant-fact-contracts.test.mjs`, `grant-lifecycle.test.mjs`, `warranty-fact-inbox.test.mjs` |
+| Alta manual e importación histórica verificada | `release-readiness.test.mjs:577` | `e2e-grant-readiness.test.mjs:396` | `grants.test.mjs`, `grant-constraints.test.mjs` |
+| Calendario bisiesto/clamp y caducidad durante un reclamo abierto | `release-readiness.test.mjs:577` | `e2e-grant-readiness.test.mjs:1811` (calendario) | `grant-lifecycle.test.mjs`, `claims.test.mjs`; el core prueba apertura vigente + aprobación/ejecución posterior al vencimiento |
+| Apertura fuera de vigencia controlada (autorización externa/motivo/evidencia) | `release-readiness.test.mjs:395,577` | `replacements.test.mjs` (reclamos tardíos autorizados), `claims.test.mjs` | `claims.test.mjs`, `claim-replacements.test.mjs` |
+| Cinco unidades con reparación/reemplazo/reembolso terminate y preserve, parcial y rechazo | `release-readiness.test.mjs:155` (`mixed 5-unit...`) | `release-readiness.test.mjs:131` (`mixed 5-unit...`) | `claim-resolutions.test.mjs`, `claim-executions.test.mjs`, `claim-replacements.test.mjs` |
+| Revisar resolución tras ejecución conservando ejecutadas y reservando sólo pendiente | `release-readiness.test.mjs:155` | `release-readiness.test.mjs:131` | `claim-executions.test.mjs:819` y `executions.test.mjs` |
+| Reemplazo a unidad distinta, cadena de sucesores y vencimiento previo a entrega | `release-readiness.test.mjs:395` | `release-readiness.test.mjs:131` (cadena) y `replacements.test.mjs` (unidad/vencimiento) | `claim-replacements.test.mjs`, `domain/coverage/coverage-transfer.test.mjs` |
+| Devolución no crea garantía (outcome `no-grant` guardado en inbox) | `release-readiness.test.mjs:577` | `e2e-grant-readiness.test.mjs:963` y `inbox.test.mjs:82` | `warranty-fact-inbox.test.mjs:175` |
+| Evento duplicado/fuera de orden, conflicto, rollback, replay | `release-readiness.test.mjs:1104` | `release-readiness.test.mjs:597` | `warranty-fact-inbox.test.mjs`, `inbox.test.mjs`, `outbox.test.mjs`, `claim-events.test.mjs` |
+| Pérdida de ack y recuperación por lease/requeue | `outbox.test.mjs` (lease/ack/requeue core) | `release-readiness.test.mjs:597` (lease vencido + ack viejo falla + requeue) | `outbox.test.mjs:276,384,469` |
+| Concurrencia entre dos reclamos sobre el mismo grant/cobertura | `release-readiness.test.mjs:1104` (store serializa; un ganador y rollback reintentable) | `release-readiness.test.mjs:808` (concurrencia real; una reserva activa; reintento) | `resolutions.test.mjs:742`, `executions.test.mjs:2066` |
+| RLS deny-by-default y pool reutilizado sin fuga de ámbito | memoria aislada por scope (tests core) | `release-readiness.test.mjs:956` | `rls.test.mjs:42`, `claims.test.mjs:567`, `inbox.test.mjs:239`, `outbox.test.mjs:1134` |
+| Relación cruzada y FK compuesta rechazadas | `constraints`/dominio de ids | `release-readiness.test.mjs:956` (`claims_grant_fk`, `claim_transitions_claim_fk`) | `constraints.test.mjs:58`, `grant-constraints.test.mjs:72`, `claims.test.mjs:731`, `executions.test.mjs:615`, `resolutions.test.mjs:889`, `replacements.test.mjs:428` |
+| Idempotencia durable por negocio (`sourceFact`) | `release-readiness.test.mjs:1104` (duplicado semántico con otro `messageId` no crea otro grant/evento) | `release-readiness.test.mjs:597` (mismo hecho semántico mantiene grants/outbox) | `grants.test.mjs:875`, `grant-constraints.test.mjs:72`; **retención TTL/purge no implementada, ver límites** |
+| Migraciones up/down/reapply completas | n/a | `migrations.test.mjs:789` (0001–0017 down/reapply), `:37` build/idempotencia, `:1142` concurrencia, `:1199/:1434/:1605` casos especiales | La migración `0017` agrega índices de cursor con `down` seguro y se prueba en el up/down completo |
 
-| Gate | Resultado observado |
-| --- | --- |
-| `pnpm --filter @pazos-dev/warranty-core run build/typecheck/test` | exit 0 · **96/96** tests |
-| `pnpm --filter @pazos-dev/warranty-postgres run build/typecheck/test` | exit 0 · **57/57** tests reales PostgreSQL (incluye 8 E2E con subtests) |
-| `pnpm exec oxlint engines/warranty` | exit 0 (solo avisos advisory de `max-lines` preexistentes) |
-| `pnpm format:check` | exit 0 |
-| `pnpm check` raíz | exit 0 en intento 3 con `workspace-concurrency=1` (intentos 1–2 con flakes ajenos de billing-postgres/catalog; core 96/96 y postgres 57/57 verdes) |
+## Cruces de verificación
 
-El E2E de readiness vive en
-[`packages/postgres/tests/e2e-grant-readiness.test.mjs`](../packages/postgres/tests/e2e-grant-readiness.test.mjs)
-y cubre en una suite serial contra PostgreSQL real: políticas/asignaciones/snapshots con evidencia,
-alta billing/manual/custom/import con idempotencia y eventos, slices parciales cantidad/unidad con
-cobertura y eventos, inbox v1 real (atomicidad, replay, conflicto, rollback, `companyId`, devoluciones),
-RLS/sin contexto/coordinador, outbox de grant (claim/lease/ack y anulación) y bordes de calendario
-(bisiesto/clamp/expiración). Los flujos de Fase 5 listados como brechas quedan explícitamente fuera.
+- **Concurrencia**: memoria serializa `store.run` con cola y rollback por copia; PostgreSQL usa
+  bloqueo por grant y versiones optimistas. Cubierto por `core/release-readiness.test.mjs:1104`,
+  `postgres/release-readiness.test.mjs:808`, y las carreras reales de
+  `claims/resolutions/executions/replacements/outbox/repository` (aprobaciones, revisiones,
+  cancelaciones, referencias, lease y claves idempotentes).
+- **Idempotencia y rollback**: fingerprints canónicos + replay exacto/conflicto tipado
+  (`IDEMPOTENCY_KEY_CONFLICT`); las pruebas nuevas verifican rollback de efectos y outbox, retry de
+  la misma clave tras liberar capacidad, y que un fallo de comando no deje grant/inbox/outbox. La
+  **retención TTL** de claves (`expires_at` SQL) no tiene purge ni job; la identidad durable por
+  hecho de origen (`grants_source_fact_key`, inbox por `messageId`/fingerprint) evita duplicación y
+  se prueba; la brecha TTL se declara abierta en lugar de simularse con un test falso.
+- **Outbox/inbox**: escritura atómica en la misma UoW, `payloadVersion: 1`, `claim` con
+  `FOR UPDATE SKIP LOCKED`, lease/renovación, backoff, `failed` recuperable por `requeue`, replay sin
+  reintentos ciegos y sin duplicar eventos. Cubierto en `release-readiness.test.mjs:597` y en
+  `outbox.test.mjs`/`claim-events.test.mjs`/`inbox.test.mjs`.
+- **RLS y multiempresa**: todas las tablas de dominio tienen `company_id`, RLS `ENABLE` + `FORCE`,
+  rol de aplicación sin `BYPASSRLS` ni ownership; sin `app.company_id` lecturas 0 y escrituras
+  rechazadas; cursor atado a empresa; pool reutilizado sin fuga. Cubierto por
+  `postgres/release-readiness.test.mjs:956`, `rls.test.mjs` y `read-models.test.mjs`.
+- **Migraciones**: `0001`–`0017` inmutables, checksum SHA-256, up/down/reapply completo, casos
+  legacy 0013/0015 y rechazo de checksum/versión faltante en `migrations.test.mjs`; `0017` sólo crea
+  índices de cursor con `COLLATE "C"` y su `down` los elimina sin tocar datos.
+- **Sin imports entre motores**: `e2e-grant-readiness.test.mjs:1806` verifica estáticamente que
+  Warranty no importa Billing; los contratos WorkOrder/Billing/Documents son del host en
+  [`host-adapter.md`](host-adapter.md).
 
-## Baseline de benchmark
+## Benchmarks (T10.16)
 
-Paquete reproducible en [`bench/`](../bench/README.md), sin dependencias nuevas y con reportes
-regenerados el 2026-12-26 sobre este worktree (commit base `c911357` con fixes sin commit):
-`bench/results/2026-12-25-b46e6d0.md` (full, dataset 10k, concurrencias 1/8/16/32, 3 repeticiones,
-320 muestras/caso en queries y >=128 en el resto) y `bench/results/2026-12-25-b46e6d0-100k.md`
-(query-only 100k, 1 repetición, 320 muestras/caso). Comando observado:
+Paquete reproducible en [`bench/`](../bench/README.md), sin dependencias nuevas ni cambios de
+lockfile. Se amplió de 5 a 7 escenarios:
+
+- `pg-claims-executions`: flujos end-to-end por la fachada pública (`mixed-5-unit`,
+  `repair-partial`, `replacement-chain`) con open/startReview/revise/approve/executions parciales/
+  refund terminate/replacement, concurrencia, contadores de comandos/ejecuciones/transferencias y
+  verificación de invariantes de saldo y topics de outbox.
+- `pg-read-models`: fachada pública con `getApplicablePolicies` (cursor+total), `listGrants` (cursor
+  keyset y `status`+`at`+total), `listCoverage` (`status`+`at`+total), `listExpiringGrants`
+  (`at` obligatorio+total), `listClaims` (cursor), validación de rechazo sin `at`, datasets
+  10k/100k/1M (grants; claims con tope 100k) y captura de `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`
+  del SQL realmente emitido por la fachada con RLS activa.
+- Perfiles `quick/full/stress`, args y reporte Markdown/consola actualizados para los 7 escenarios y
+  la sección de planes; datasets configurados en `pg-queries`/`pg-read-models`.
+
+### Evidencia local de smoke (no es el reporte final)
+
+Corrida ejecutada en el worktree de trabajo (sin commit) con cluster descartable local
+`fsync=off/full_page_writes=off/synchronous_commit=off` (durabilidad **experimental/no durable**):
 
 ```bash
-node engines/warranty/bench/src/main.mjs --profile=full
-node engines/warranty/bench/src/main.mjs --profile=full --scenarios=pg-queries \
-  --datasets=100000 --runs=1 --output=engines/warranty/bench/results/2026-12-25-b46e6d0-100k.md
+node engines/warranty/bench/src/main.mjs --profile=quick \
+  --scenarios=pg-claims-executions,pg-read-models --datasets=1000 \
+  --concurrencies=1,2 --iterations=8 --warmup=2 --runs=1 --no-write
 ```
 
-Entorno observado: host 8 vCPU / 11.2 GB RAM, Node v26.13.0, PostgreSQL 18.6, semilla PRNG 42,
-`fsync=off`, `synchronous_commit=off`, `full_page_writes=off` en clúster descartable local. **Durabilidad
-efectiva: no durable (experimental)**; las cifras no representan presupuestos de producción. El reporte
-detalla CPU/RAM, versión de PostgreSQL, commit base `c911357` con cambios sin commit del worktree,
-método, calentamiento separado, memorias RSS/heap/maxRSS, contención de locks muestreada y **concurrencia
-efectiva/workers** verificada por caso (el runner falla como invariante si no alcanza la concurrencia
-solicitada). `full` tardó ~3m02s y `100k query-only` ~1m13s.
+Resultado observado: exit 0, 0 errores inesperados/conflictos, 0 fallas de invariantes; 48 flujos
+de reclamos en 3 casos (`mixed-5-unit`, `repair-partial`, `replacement-chain`) y 96 llamadas de read
+models en 6 specs; concurrencia efectiva 1/2 y workers 1/2 en todos los casos. Este smoke sólo
+prueba que el harness corre limpio; **no es evidencia de performance final**.
 
-Resumen de medianas observadas (dataset 10k, concurrencias efectivas 1/8/16/32, 3 repeticiones):
+`EXPLAIN ANALYZE` del smoke local con dataset 10k (medido antes/después de `0017` en la misma
+máquina; cifras indicativas de plan, no benchmark final):
 
-| Escenario | muestras/caso | ops/s mediana [rango] | p50 ms | p95 ms | p99 ms | errores inesperados |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `pg-register-grants` (billing/manual/import + outbox) | >=128 | 334.9 [282.7–341.2] | 21.061 | 68.632 | 94.794 | 0 |
-| `pg-activate-grants` (slices 4+6/10 + evento) | >=128 | 85.5 [76.7–87.8] | 73.489 | 383.959 | 481.316 | 0 |
-| `pg-queries` (coverage/listados sobre 10k) | 320 | 495.2 [154.2–530.3] | 13.733 | 58.169 | 86.800 | 0 |
-| `pg-inbox-consume` (consume/replay/conflicto esperado) | >=128 | 272.4 [220.2–311.2] | 21.181 | 122.978 | 164.775 | 0 (512 conflictos esperados/rep) |
-| `pg-outbox-protocol` (claim/lease/ack/requeue) | 129–160 | 229.0 [226.0–233.6] | 26.761 | 99.538 | 122.477 | 0 |
-| `pg-queries` (100k query-only, 1 rep) | 320 | 118.5 | 29.427 | 317.291 | 446.251 | 0 |
+| Muestra representativa (`pg-read-models`) | Antes de `0017` (exec) | Después de `0017` (exec) | Plan observado después |
+| --- | ---: | ---: | --- |
+| `coverage-status-chunk-scan` | ~16.1 ms (`Bitmap/Seq` + `Sort` de 10k) | ~0.33 ms | `Index Scan` con `grants_recorded_cursor_idx` (limit 250) |
+| `expiring-chunk-scan` | ~15.7–17.9 ms (`Seq`/`Bitmap` + `Sort` de 10k) | ~0.33 ms | `Index Scan` con `grants_recorded_cursor_idx` |
+| `claims-cursor` | ~5.5–6.2 ms (`Sort`/`Hash Join` o `Incremental Sort`) | ~0.68 ms | `Index Scan` con `claims_opened_cursor_idx` |
+| `grants-search-order` | ~0.08 ms | ~0.08 ms | `grants_counterparty_idx` + `Sort` del subconjunto filtrado |
+| `applicable-policies` | ~0.15 ms | ~0.19 ms | `policies`/`policy_assignments` por PK/unique |
 
-Contención de locks: 0 muestras con espera y 0 locks no concedidos en todas las corridas. Dataset 1M:
-**no ejecutado / Sin verificar** (limitación de recursos/tiempo del host; queda reportado en el Markdown).
-Los escenarios de reclamos/resoluciones/ejecuciones/transferencias no aplican en Fase 3 y quedan para
-T10.16.
+Acción aplicada: migración forward
+[`0017_read_model_cursor_indexes.up.sql`](../packages/postgres/migrations/0017_read_model_cursor_indexes.up.sql)
+con `grants_recorded_cursor_idx (company_id, recorded_at, id COLLATE "C")`,
+`grants_direction_recorded_cursor_idx (company_id, direction, recorded_at, id COLLATE "C")` y
+`claims_opened_cursor_idx (company_id, opened_at, id COLLATE "C")`; `down` elimina sólo esos
+índices. El `COLLATE "C"` es necesario para alinear el orden del índice con el `ORDER BY` bytewise;
+sin él el planner seguía ordenando el conjunto. Los índices de filtros existentes siguen cubriendo
+`counterparty`/`unit`/`sellable`/`direction` y los filtros seguros se mantienen empujados en SQL;
+las reglas de `status`/vigencia permanecen en la proyección de dominio por chunks (sin duplicar
+reglas en SQL). `total: true` sigue siendo opt-in y puede rescanear por página; el overhead de
+escritura de los índices nuevos queda para la medición final.
 
-## Límites y contratos no reales
+### Corridas finales que debe ejecutar el padre (commit limpio)
 
-- **Límites al cierre de Fase 3 (superados por T10.10–T10.14)**: en aquel corte Warranty no creaba
-  `Claim`, `WarrantyResolution`, `WarrantyExecution`, revisiones, reservas ni transferencias de
-  reemplazo; posteriormente T10.14 publica los eventos de reclamo/resolución/ejecución/terminación
-  y documenta los contratos de host en [`host-adapter.md`](host-adapter.md). Warranty sigue sin
-  ejecutar reparaciones, movimientos de stock, dinero, impuestos ni facturas.
-- **Integraciones híbridas vía host**: Billing no se importa; el tópico v1 de entrada se valida con
-  fixtures de su forma real y el host traduce hechos. `activateFromInvoiceFact` y
-  `activateFromActivationFact` son contratos explícitos del host para hechos que Billing no emite hoy.
-  No hay broker, coordinador de outbox ni worker de entrega implementados en el monorepo; el host/coordinador
-  es dueño del enrutamiento `topic → consumidores` y del wiring real. Los contratos v1 de salida de
-  reclamos/resoluciones/ejecuciones/terminación y las traducciones WorkOrder/Billing/Documents se
-  documentan en [`host-adapter.md`](host-adapter.md); los consumidores deben aplicar inbox durable,
-  dedupe por `messageId`/clave de negocio, tratar `payloadVersion` desconocido como fallo permanente
-  y reconciliar antes de reintentar acciones monetarias o físicas.
-- **Documentos y permisos**: `EvidenceReference` guarda IDs opacos; binarios, OCR, acceso documental y
-  permisos de usuario son responsabilidad de Documents/host.
-- **Deuda técnica de Fase 3 resuelta en T10.15**: `getApplicablePolicies` ya no resuelve políticas
-  por N+1 (JOIN/proyección SQL), los listados de políticas/grants/cobertura/reclamos tienen cursor
-  keyset opaco atado a empresa/filtro/colección y los read models de cobertura/expiración proyectan
-  hechos en lotes sin rehidratar agregados ni consultar por fila; verificado con paridad real
-  memoria/PostgreSQL en `packages/postgres/tests/read-models.test.mjs` y tests de fachada/cursor en
-  `packages/core/tests/application/facade-read-models.test.mjs`. La exportación pública se fija con
-  tests de API exactos en ambos paquetes.
-- **Rendimiento de listados (deuda T10.16)**: PostgreSQL usa un scan por chunks de 250 filas para
-  `listGrants` con `status`, `listCoverage` con `status` y `listExpiringGrants`; empuja filtros
-  SQL-seguros (`direction`, `sellableId`, `counterpartyId`, `unitId`, `origin`, `sourceDocumentId`,
-  `physicalReference` y cursor keyset `recordedAt`/`id`) y evalúa `status`/vigencia con la
-  proyección de dominio compartida con memoria, sin duplicar reglas en SQL. `total: true` es opt-in
-  y puede rescanear el conjunto en cada página. T10.16 debe medir datasets de 10k/100k/1M,
-  capturar `EXPLAIN ANALYZE` de estos listados, empujar los filtros SQL-seguros que sigan siendo
-  costo-dominantes y registrar la evidencia antes de afirmar performance de release.
-- **Retención de idempotencia**: la clave durable por hecho de origen y las constraints permanentes
-  evitan duplicación; la retención TTL de claves de idempotencia no está implementada en esta fase.
-- **Readiness final**: este reporte cubre la Fase 3; la Fase 5 y el readiness de release completo quedan
-  para T10.10–T10.16. No se declara release ni se publica versión sin revisión y aprobación del dueño.
+Construir primero los paquetes y correr sobre un commit limpio (semilla 42 por defecto; el reporte
+registra commit, entorno, settings y comando):
 
-## Handoff siguiente
+```bash
+pnpm --filter @pazos-dev/warranty-core build
+pnpm --filter @pazos-dev/warranty-postgres build
 
-T10.16 toma el relevo para la verificación de release readiness: E2E completos de Fase 5,
-stress/bench reproducibles de reclamos/resoluciones/ejecuciones/transferencias y consultas
-paginadas, rollback/idempotencia/concurrencia, revisión de migraciones `0001`–`0016` y gates
-verdes observados antes de declarar listo. Checklist específica de listados: medir 10k/100k/1M,
-capturar `EXPLAIN ANALYZE` para `listGrants` con `status`, `listCoverage` con `status` y
-`listExpiringGrants`, empujar filtros SQL-seguros (`direction`, `sellableId`, `counterpartyId`,
-`unitId`, `origin`, `sourceDocumentId`, `physicalReference` y cursor `recordedAt` ya empujados;
-`status`/vigencia siguen en proyección de dominio por chunks hasta medir), revisar el costo de
-`total: true` por página y registrar evidencia reproducible. La API pública/read models de T10.15 y
-la guía de integración [`integrator.md`](integrator.md) son la base de esa verificación.
+# 1) Full 10k: 7 escenarios, concurrencias 1/8/16/32, 3 repeticiones, seed 42
+node engines/warranty/bench/src/main.mjs --profile=full \
+  --output=engines/warranty/bench/results/<UTC-date>-<commit>-full.md
+
+# 2) 100k para consultas/read models (1 repetición; 320 llamadas/caso)
+node engines/warranty/bench/src/main.mjs --scenarios=pg-queries,pg-read-models \
+  --datasets=100000 --concurrencies=1,8,16,32 --runs=1 --warmup=4 --iterations=320 \
+  --output=engines/warranty/bench/results/<UTC-date>-<commit>-100k.md
+
+# 3) 1M para consultas/read models si el host lo aguanta (grants 1M; claims tope 100k)
+node engines/warranty/bench/src/main.mjs --scenarios=pg-queries,pg-read-models \
+  --datasets=1000000 --concurrencies=1,8 --runs=1 --warmup=1 --iterations=32 \
+  --output=engines/warranty/bench/results/<UTC-date>-<commit>-1m.md
+```
+
+Si la máquina no aguanta 1M, correr igual 10k full y 100k read/query y dejar 1M como "Sin
+verificar" en el reporte generado, sin inventar números. Para medir durabilidad real usar
+`WARRANTY_BENCH_DATABASE_URL` con un servidor explícito y settings durables; el reporte clasifica
+`experimental` vs `production-like` (esto último no es presupuesto de producción). No hay SLO.
+
+### Resultados finales (pendientes de completar por el padre con los reportes generados)
+
+| Corrida | Reporte generado | Estado |
+| --- | --- | --- |
+| Full 10k (7 escenarios, c=1/8/16/32, r=3) | `bench/results/...-full.md` | Pendiente de corrida sobre commit limpio |
+| 100k query/read (c=1/8/16/32, r=1) | `bench/results/...-100k.md` | Pendiente de corrida sobre commit limpio |
+| 1M query/read (c=1/8, r=1) | `bench/results/...-1m.md` | Pendiente de corrida si el host lo permite; si no, declarar "Sin verificar" |
+
+Los reportes históricos `bench/results/2026-12-25-b46e6d0*.md` corresponden al baseline de Fase 3
+(5 escenarios, sin reclamos/read models/EXPLAIN) y se conservan sólo como historia; no se presentan
+como resultados de T10.16.
+
+## Límites y deuda final
+
+- **Integraciones reales son del host**: Warranty no importa ni invoca Billing, WorkOrder,
+  Documents, Inventory ni otro motor; no hay broker, worker de entrega ni consumidor real en el
+  monorepo. Los contratos/traducciones están en [`host-adapter.md`](host-adapter.md) y las suites
+  prueban la fachada, eventos, inbox/outbox y fixtures locales; no se declara integración real.
+- **Retención TTL de idempotencia**: las claves tienen expiración SQL (`expires_at`), pero no existe
+  purge/job de retención implementado. La identidad durable por hecho de origen
+  (`grants_source_fact_key`) y el inbox (`producer/messageId/consumer/fingerprint`) evitan
+  duplicación luego de perder una clave TTL; la brecha de retención se documenta abierta y no se
+  cubre con un test simulado.
+- **Rendimiento de read models (deuda medida)**: filtros SQL-seguros empujados; las reglas de
+  `status`/vigencia siguen en la proyección de dominio por chunks de 250 (no duplicadas en SQL);
+  `total: true` es opt-in y puede rescanear por página; los índices de cursor `0017` aceleran orden y
+  scans keyset (`EXPLAIN` del smoke), pero el overhead de escritura y las cifras finales 10k/100k/1M
+  quedan para las corridas del padre. Los datasets de claims en el bench están acotados a 100k.
+- **Durabilidad y entorno**: el clúster descartable del bench es `experimental` (no durable:
+  `fsync=off`, `synchronous_commit=off`, `full_page_writes=off`). Con servidor explícito el reporte
+  muestra los settings efectivos; no se define SLO ni presupuesto de producción.
+- **Alcance no cubierto**: sin HTTP/auth/RBAC/ACL, sin scheduler de vencimientos, sin eventos de
+  vencimiento derivado, sin re-ejecución ciega de acciones físicas/monetarias, sin almacenamiento de
+  binarios/OCR. Todo eso es responsabilidad del host/Documents/WorkOrder/Billing/Inventory.
+- **Estado de entrega**: cambios locales sin commit/push/merge; no se publicó ninguna versión y no se
+  declaró release. El padre debe correr benches en commit limpio, completar esta tabla con enlaces a
+  los reportes, actualizar tablero/issue y pedir aprobación del dueño.
+
+## Gates observados (worktree local)
+
+| Gate | Comando | Resultado observado |
+| --- | --- | --- |
+| Core build | `pnpm --filter @pazos-dev/warranty-core run build` | exit 0 |
+| Core typecheck | `pnpm --filter @pazos-dev/warranty-core run typecheck` | exit 0 |
+| Core tests | `pnpm --filter @pazos-dev/warranty-core run test` | exit 0 · **213/213** tests (incluye 4 nuevos de `release-readiness.test.mjs`) |
+| Postgres build | `pnpm --filter @pazos-dev/warranty-postgres run build` | exit 0 |
+| Postgres typecheck | `pnpm --filter @pazos-dev/warranty-postgres run typecheck` | exit 0 |
+| Postgres tests reales | `pnpm --filter @pazos-dev/warranty-postgres run test` | exit 0 · **112/112** tests reales (incluye 4 nuevos de `release-readiness.test.mjs` y migraciones `0001`–`0017` up/down/reapply) |
+| Prettier archivos cambiados | `pnpm exec prettier --write <mjs cambiados de engines/warranty>` | exit 0; `format:check` posterior verde |
+| Lint raíz | `pnpm lint` | exit 0 (sólo avisos advisory preexistentes/nuevos de `max-lines`; sin errores) |
+| Format raíz | `pnpm format:check` | exit 0 · "All matched files use Prettier code style!" |
+| Smoke bench nuevo | comando de la sección de benchmarks | exit 0 · 0 errores inesperados, 0 fallas de invariantes |
+| `EXPLAIN` smoke 10k | `pg-read-models` sobre cluster temporal | capturado; planes usan `grants_recorded_cursor_idx` y `claims_opened_cursor_idx` |
+
+Notas: `pnpm lint` reporta avisos advisory de `max-lines` en archivos históricos y en los nuevos
+tests/harness (mismo patrón del repo; no son errores). No se ejecutó `pnpm check` raíz completo de
+todos los motores en esta slice; los gates pedidos de core+postgres reales, lint y format se
+ejecutaron individualmente. Las corridas de benchmark finales 10k/100k/1M no se ejecutaron en esta
+task (por diseño, las corre el padre sobre commit limpio).
+
+## Checklist de release
+
+- [x] Mínimos E2E del plan cubiertos por tests reales (mapa arriba) y sin duplicar suites completas.
+- [x] Core memory E2E de release (`release-readiness.test.mjs`) verde en la suite core.
+- [x] PostgreSQL E2E de release (`release-readiness.test.mjs`) verde contra PostgreSQL real/RLS.
+- [x] Concurrencia, idempotencia durable, rollback, inbox/outbox, ack loss/requeue, RLS deny-default,
+      pool reutilizado y FK compuestas/empresa verificados con evidencia observada.
+- [x] Migraciones `0001`–`0017` up/down/reapply y `down` seguro de `0017` verificados.
+- [x] Bench harness de 7 escenarios con seed 42, perfiles, `EXPLAIN ANALYZE`, captura y comandos
+      reproducibles; smoke sin errores ni invariantes rotas.
+- [x] Gates locales core/postgres build+typecheck+test, prettier, lint y format:check verdes.
+- [ ] Corridas finales de benchmark 10k full y 100k/1M sobre commit limpio, con reportes generados
+      por el padre y tabla de resultados completada (sin números inventados).
+- [ ] Revisión/aprobación del dueño, commit/merge y publicación de paquetes **no realizados**; no se
+      publica versión ni se declara release sin esa aprobación.
+- [ ] Tablero/issue del ERP modular actualizados por el padre al cerrar la task.
+
+## Handoff al padre
+
+1. Revisar el diff de `engines/warranty/**` (tests core/PG, harness bench, migración `0017`, docs y
+   READMEs); no hay cambios fuera de `engines/warranty/**`.
+2. Correr en commit limpio los comandos de benchmark de la sección correspondiente y conservar los
+   reportes generados; completar la tabla de resultados y actualizar el estado del tablero/issue.
+3. Mantener como límites explícitos: integraciones reales host-owned, retención TTL sin purge,
+   overhead/deuda de read models medida pero no optimizada más allá de `0017`, durabilidad
+   experimental por defecto y ausencia de SLO/publicación/merge hasta aprobación.
