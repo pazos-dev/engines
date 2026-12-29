@@ -1,9 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {
-  latestLifecycleInstant,
-  projectGrantCoverageDto,
-} from "../../dist/internal.js";
+import { latestLifecycleInstant, projectGrantCoverageDto } from "../../dist/internal.js";
 
 const grant = {
   id: "grant-projection-1",

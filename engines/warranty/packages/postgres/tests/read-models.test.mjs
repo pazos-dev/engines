@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CompanyScope, PaginationError, createWarrantyEngine } from "@pazos-dev/warranty-core";
+import {
+  CompanyScope,
+  GrantApplicationError,
+  PaginationError,
+  createWarrantyEngine,
+} from "@pazos-dev/warranty-core";
 import { InMemoryWarrantyPolicyStore } from "../../core/dist/internal.js";
 import { PostgresWarrantyPolicyStore } from "../dist/index.js";
 import { withDatabase } from "./support/database.mjs";
@@ -306,5 +311,102 @@ test("read models: memory and PostgreSQL parity, cursor traversal, total and ten
       sellableId: "sellable-1",
     });
     assert.deepEqual(filteredOther.items, []);
+  });
+});
+
+test("read models: listExpiringGrants requires an explicit at instant in PostgreSQL", async () => {
+  await withDatabase(async (_admin, app) => {
+    const scope = new CompanyScope("company-expiring-at", "actor-1");
+    const store = new PostgresWarrantyPolicyStore(app, scope);
+    const engine = await seed(store);
+    const at = "2026-03-10T10:00:00.000Z";
+    const window = {
+      from: "2026-03-15T00:00:00.000Z",
+      to: "2026-04-15T00:00:00.000Z",
+      counterpartyId: "cp-1",
+    };
+    const snapshot = async () => ({
+      policies: await engine.policies.listPolicies({ page: { limit: 10 } }),
+      grants: await engine.grants.listGrants({ page: { limit: 10 } }),
+      coverage: await engine.grants.listCoverage({ at, page: { limit: 10 } }),
+      expiring: await engine.grants.listExpiringGrants({ ...window, at, page: { limit: 10 } }),
+      claims: await engine.claims.listClaims({ page: { limit: 10 } }),
+    });
+    const before = await snapshot();
+    await assert.rejects(
+      () => engine.grants.listExpiringGrants(window),
+      (error) => error instanceof GrantApplicationError && error.name === "InvalidGrantQueryError",
+    );
+    await assert.rejects(
+      () => engine.grants.listExpiringGrants({ ...window, at: null }),
+      (error) => error instanceof GrantApplicationError && error.name === "InvalidGrantQueryError",
+    );
+    assert.deepEqual(await snapshot(), before);
+  });
+});
+
+test("read models: cursor pages are bound to the company scope in PostgreSQL", async () => {
+  await withDatabase(async (_admin, app) => {
+    const scopeA = new CompanyScope("company-cursor-pg-a", "actor-1");
+    const scopeB = new CompanyScope("company-cursor-pg-b", "actor-2");
+    const engineA = await seed(new PostgresWarrantyPolicyStore(app, scopeA));
+    const engineB = await seed(new PostgresWarrantyPolicyStore(app, scopeB));
+    const at = "2026-03-10T10:00:00.000Z";
+    const expiringFilter = {
+      from: "2026-03-15T00:00:00.000Z",
+      to: "2026-04-15T00:00:00.000Z",
+      at,
+      counterpartyId: "cp-1",
+    };
+    const cases = [
+      {
+        name: "listPolicies",
+        fetch: (engine, page) => engine.policies.listPolicies({ page }),
+      },
+      {
+        name: "getApplicablePolicies",
+        fetch: (engine, page) =>
+          engine.policies.getApplicablePolicies({
+            direction: "issued",
+            sellableId: "sellable-1",
+            counterpartyId: "cp-1",
+            page,
+          }),
+      },
+      {
+        name: "listGrants",
+        fetch: (engine, page) => engine.grants.listGrants({ counterpartyId: "cp-1", page }),
+      },
+      {
+        name: "listCoverage",
+        fetch: (engine, page) => engine.grants.listCoverage({ at, counterpartyId: "cp-1", page }),
+      },
+      {
+        name: "listExpiringGrants",
+        fetch: (engine, page) => engine.grants.listExpiringGrants({ ...expiringFilter, page }),
+      },
+      {
+        name: "listClaims",
+        fetch: (engine, page) => engine.claims.listClaims({ page }),
+      },
+    ];
+    const snapshotB = [];
+    for (const testCase of cases) {
+      snapshotB.push(await testCase.fetch(engineB, { limit: 10 }));
+    }
+    for (const testCase of cases) {
+      const firstA = await testCase.fetch(engineA, { limit: 1 });
+      assert.equal(typeof firstA.nextCursor, "string", `${testCase.name} must issue a cursor`);
+      await assert.rejects(
+        () => testCase.fetch(engineB, { limit: 1, cursor: firstA.nextCursor }),
+        (error) => error instanceof PaginationError && error.name === "InvalidPageCursorError",
+        `${testCase.name} must reject a cursor issued for another company`,
+      );
+    }
+    const afterB = [];
+    for (const testCase of cases) {
+      afterB.push(await testCase.fetch(engineB, { limit: 10 }));
+    }
+    assert.deepEqual(afterB, snapshotB);
   });
 });

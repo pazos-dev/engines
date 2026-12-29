@@ -724,6 +724,7 @@ test("coverage queries filter by identifiers, derived status and expiration wind
       ctx.grantQueries.listExpiringGrants({
         from: "2026-04-01T00:00:00.000Z",
         to: "2026-03-01T00:00:00.000Z",
+        at,
       }),
     (error) => error.name === "InvalidGrantQueryError",
   );
