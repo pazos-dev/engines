@@ -449,19 +449,27 @@ T10.15 completa la API pública y los read models paginados:
   de runtime y prueban que la fachada funciona.
 - **Paginación keyset y read models sin N+1**: contrato público `PageRequest`/`CursorPage` con
   `page { cursor?, limit?, total? }`, límite por omisión 50, máximo 100 y `total` opt-in; cursor
-  opaco v1 base64url con checksum, colección y huella del filtro normalizado, con error tipado
-  `PaginationError` (`InvalidPageCursorError`, `InvalidPageLimitError`, `InvalidPageRequestError`).
-  Orden estable y comparación bytewise UTF-8 / `collate "C"` para `policies`/`applicable-policies`
-  (`id`), `grants`/`coverage`/`expiring-grants` (`recordedAt,id`) y `claims` (`openedAt,id`); el
-  cursor sólo aparece si hay más filas (`fetch limit+1`). `policies.listPolicies`,
-  `policies.getApplicablePolicies`, `grants.listGrants`, `grants.listCoverage`,
-  `grants.listExpiringGrants` y `claims.listClaims` proyectan DTOs planos sin `companyId` desde SQL
-  parametrizado con RLS (JOIN para aplicabilidad y proyección en lotes para hechos derivados, sin
-  rehidratar agregados ni N+1 por fila) y el adaptador en memoria tiene paridad de filtros, orden,
-  cursores, total y errores. `getReplacementHistory({ grantId \| claimId })` consulta
-  transferencias por grant fuente o por claim. Las consultas históricas internas
+  opaco v1 base64url con checksum, colección, huella del filtro normalizado y del `CompanyScope`
+  autorizado, con error tipado `PaginationError` (`InvalidPageCursorError`,
+  `InvalidPageLimitError`, `InvalidPageRequestError`). El cursor no es portable entre empresas.
+  `grants.listExpiringGrants` exige `at` explícito y el mismo `at` entre páginas; su saldo refleja
+  las reservas activas en ese instante. Orden estable y comparación bytewise UTF-8 / `collate "C"`
+  para `policies`/`applicable-policies` (`id`), `grants`/`coverage`/`expiring-grants`
+  (`recordedAt,id`) y `claims` (`openedAt,id`); el cursor sólo aparece si hay más filas
+  (`fetch limit+1`). `policies.listPolicies`, `policies.getApplicablePolicies`, `grants.listGrants`,
+  `grants.listCoverage`, `grants.listExpiringGrants` y `claims.listClaims` proyectan DTOs planos sin
+  `companyId` desde SQL parametrizado con RLS (JOIN para aplicabilidad y proyección en lotes para
+  hechos derivados, sin rehidratar agregados ni N+1 por fila) y el adaptador en memoria tiene
+  paridad de filtros, orden, cursores, total y errores. `getReplacementHistory({ grantId \| claimId })`
+  consulta transferencias por grant fuente o por claim. Las consultas históricas internas
   (`PolicyQueries.listPolicies`, `GrantQueries.listGrants`, etc.) conservan su comportamiento para
-  los tests existentes.
+  los tests existentes, salvo que `listExpiringGrants` también exige `at` en `GrantQueries`.
+- **Límite de rendimiento registrado (T10.16)**: los listados PostgreSQL con estado derivado
+  (`listGrants` con `status`, `listCoverage` con `status` y `listExpiringGrants`) usan scan por
+  chunks de 250 filas; los filtros SQL-seguros ya se empujan y `status`/vigencia permanecen en la
+  proyección de dominio compartida. `total: true` puede rescanear el conjunto por página. La
+  medición 10k/100k/1M con `EXPLAIN ANALYZE` y la eventual optimización SQL quedan para T10.16; ver
+  [`docs/integrator.md`](docs/integrator.md) y [`docs/readiness.md`](docs/readiness.md).
 - **Documentación de integrador**: [`docs/integrator.md`](docs/integrator.md) reúne composición
   core+memoria (tests internos) y PostgreSQL real, DI, grupos/métodos, convenciones de DTOs,
   filtros/cursor/límites/total y mapeo de errores, matriz de permisos del host (autenticación,

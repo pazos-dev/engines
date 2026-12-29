@@ -146,13 +146,15 @@ interface CursorPage<T> {
   `expiring-grants` por `(recordedAt, id)`; `claims` por `(openedAt, id)`. El desempate de IDs usa
   comparación bytewise UTF-8 equivalente a `COLLATE "C"` de PostgreSQL, tanto en memoria como en
   PostgreSQL.
-- El cursor v1 incluye versión, colección, huella del filtro normalizado, claves de orden e `id`
-  final, en base64url con checksum SHA-256. Es opaco y no se debe parsear. Un cursor alterado, de
-  otra colección, de otro orden o emitido para otro filtro falla con `PaginationError`
-  (`InvalidPageCursorError`, código `INVALID_PAGE_CURSOR`). Límite no entero, `0`, negativo o
-  `> 100` falla con `InvalidPageLimitError` (`INVALID_PAGE_LIMIT`); `page` mal formado o `total`
-  no booleano falla con `InvalidPageRequestError` (`INVALID_PAGE_REQUEST`). Un rechazo no modifica
-  datos ni consume estado.
+- El cursor v1 incluye versión, colección, huella del filtro normalizado y del ámbito autorizado
+  (`companyId` del `CompanyScope`, nunca tomado de la entrada/DTO), claves de orden e `id` final,
+  en base64url con checksum SHA-256. Es opaco y no se debe parsear; está atado a empresa,
+  colección, filtro y orden, y no es portable entre empresas. Un cursor alterado, de otra
+  colección, de otro orden, emitido para otro filtro o usado en otra empresa falla con
+  `PaginationError` (`InvalidPageCursorError`, código `INVALID_PAGE_CURSOR`). Límite no entero,
+  `0`, negativo o `> 100` falla con `InvalidPageLimitError` (`INVALID_PAGE_LIMIT`); `page` mal
+  formado o `total` no booleano falla con `InvalidPageRequestError`
+  (`INVALID_PAGE_REQUEST`). Un rechazo no modifica datos ni consume estado.
 - `total: true` es opt-in y agrega el conteo total del filtro (independiente del cursor); no se
   garantiza que el total y la página sean una foto única bajo escrituras concurrentes. Para
   recorrer sin duplicados ni huecos se usa `nextCursor` hasta que no exista.
@@ -164,9 +166,31 @@ interface CursorPage<T> {
     `sourceDocumentId`, `physicalReference: {type, value}`, `status` + `at` (obligatorio con
     `status`).
   - `listCoverage`: los filtros de búsqueda de `listGrants`, más `status?` y `at` obligatorio.
-  - `listExpiringGrants`: filtros de búsqueda de grants más `from`, `to` y `at?`; `from <= to`.
+  - `listExpiringGrants`: filtros de búsqueda de grants más `from`, `to` y `at` obligatorios;
+    `from <= to`.
   - `listClaims`: `grantId`, `status`, `counterpartyId`, `openedAtFrom`, `openedAtTo`,
     `relatedClaimId`.
+
+En `listExpiringGrants`, `at` es obligatorio y es el instante con el que se evalúa la vigencia y el
+saldo (`reserved`/`available` incluye las reservas activas en ese instante); no se infiere un
+instante por defecto. El llamador debe pasar el mismo `at` en todas las páginas: la huella del
+cursor incluye el filtro normalizado con `at`, así que reutilizarlo con otro `at` falla con
+`InvalidPageCursorError`. La falta de `at` falla con `GrantApplicationError`
+(`InvalidGrantQueryError`) sin modificar estado.
+
+### Límites de rendimiento de read models (deuda T10.16)
+
+Los read models de PostgreSQL ya empujan a SQL los filtros seguros (`direction`, `sellableId`,
+`counterpartyId`, `unitId`, `origin`, `sourceDocumentId`, `physicalReference` y el cursor keyset de
+`recordedAt`/`id`). Los listados con estado derivado (`listGrants` con `status`, `listCoverage` con
+`status` y `listExpiringGrants`) todavía recorren los grants elegibles en chunks de 250 filas y
+evalúan estado/vigencia/reservas con la misma proyección de dominio que memoria, sin duplicar reglas
+de negocio en SQL. `total: true` es opt-in y puede volver a recorrer el conjunto en cada página.
+
+T10.16 debe medir datasets de 10k/100k/1M, capturar `EXPLAIN ANALYZE` de estos listados y empujar a
+PostgreSQL los filtros seguros que sigan siendo costo-dominantes sin duplicar reglas de dominio;
+las reglas de `status` y vigencia permanecen en la proyección por chunks hasta contar con esa
+medición y evidencia registrada.
 
 Los errores de filtro reutilizan los errores de aplicación existentes
 (`PolicyApplicationError`, `GrantApplicationError`, `ClaimApplicationError`) con nombres

@@ -163,16 +163,20 @@ T10.12–T10.14 y la fachada/read models en T10.15.
   `grants.listGrants`, `grants.listCoverage`, `grants.listExpiringGrants` y `claims.listClaims`
   aceptan `page { cursor?, limit?, total? }` (default 50, máximo 100, `total` opt-in) y devuelven
   `CursorPage<T>` con `nextCursor` sólo si hay más filas. El cursor v1 es base64url opaco con
-  checksum y huella de colección/filtro normalizado; cursores alterados, de otra colección/orden o
-  de otro filtro fallan con `PaginationError` (`InvalidPageCursorError`), límites inválidos con
+  checksum y huella de colección/filtro normalizado/empresa autorizada; no es portable entre
+  empresas y cursores alterados, de otra colección/orden, de otro filtro o de otra empresa fallan
+  con `PaginationError` (`InvalidPageCursorError`), límites inválidos con
   `InvalidPageLimitError` y páginas mal formadas con `InvalidPageRequestError`, sin modificar
-  estado. El orden es estable con comparación bytewise UTF-8 / `collate "C"`: `id` para políticas
-  y aplicables, `(recordedAt,id)` para grants/cobertura/expiración y `(openedAt,id)` para reclamos.
-  Las proyecciones de cobertura comparten una lógica pura entre memoria y PostgreSQL (sin
-  rehidratar agregados) y `getReplacementHistory({ grantId \| claimId })` consulta transferencias
-  por grant fuente o claim. Los DTOs de lectura no exponen `companyId` ni entidades; los métodos
-  históricos internos de `PolicyQueries`/`GrantQueries`/`ClaimQueries` conservan su
-  comportamiento.
+  estado. `grants.listExpiringGrants` exige `at` explícito y el mismo `at` entre páginas; su saldo
+  incluye reservas activas en ese instante. El orden es estable con comparación bytewise UTF-8 /
+  `collate "C"`: `id` para políticas y aplicables, `(recordedAt,id)` para grants/cobertura/expiración
+  y `(openedAt,id)` para reclamos. Las proyecciones de cobertura comparten una lógica pura entre
+  memoria y PostgreSQL (sin rehidratar agregados) y `getReplacementHistory({ grantId \| claimId })`
+  consulta transferencias por grant fuente o claim. Los DTOs de lectura no exponen `companyId` ni
+  entidades; los métodos históricos internos de `PolicyQueries`/`GrantQueries`/`ClaimQueries`
+  conservan su comportamiento, salvo que `listExpiringGrants` también exige `at` en `GrantQueries`.
+  Los listados con estado derivado usan chunks de 250 en PostgreSQL; la medición y optimización SQL
+  quedan para T10.16 (ver `docs/readiness.md` e `docs/integrator.md`).
 
 ## Tests
 

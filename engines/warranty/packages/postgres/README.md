@@ -148,12 +148,16 @@ JOIN y filtro por sellable/tercero; reclamos usan una sentencia con agregados JS
 `opened_at,id collate "C"`; grants/cobertura/expiración proyectan la fila del grant y cargan
 hechos de ciclo de vida, slices, reservas y ejecuciones en lotes por página (sin consultar por
 fila ni rehidratar agregados), evaluando el estado derivado con la misma lógica pura que memoria.
-La paginación keyset usa el cursor opaco v1 del core con orden `recorded_at,id collate "C"`
-(o `id` para políticas y `opened_at,id` para reclamos), `limit` 1–100 (default 50), `total`
-opt-in y rechazo tipado de cursores alterados/de otro filtro y límites inválidos. El test real
-`tests/read-models.test.mjs` verifica paridad completa memoria/PostgreSQL, recorrido de páginas con
-empates y Unicode, `nextCursor` agotado, `total`, aislamiento cross-tenant por RLS y errores sin
-cambios de estado.
+La paginación keyset usa el cursor opaco v1 del core atado a empresa/filtro/colección con orden
+`recorded_at,id collate "C"` (o `id` para políticas y `opened_at,id` para reclamos), `limit`
+1–100 (default 50), `total` opt-in y rechazo tipado de cursores alterados, de otro filtro u otra
+empresa y límites inválidos. `listExpiringGrants` exige `at` explícito y proyecta el saldo con las
+reservas activas en ese instante; los listados con estado derivado (`listGrants` con `status`,
+`listCoverage` con `status` y `listExpiringGrants`) recorren chunks de 250 filas empujando los
+filtros SQL-seguros, con la medición y eventual optimización SQL registradas para T10.16. El test
+real `tests/read-models.test.mjs` verifica paridad completa memoria/PostgreSQL, recorrido de páginas
+con empates y Unicode, `nextCursor` agotado, `total`, aislamiento cross-tenant por RLS, rechazo de
+cursor de otra empresa y errores sin cambios de estado.
 
 El modelo completo, el esquema, los errores y la relación con el plan están en la
 [README del motor](../../README.md) y en el [plan](../../odd/tasks/warranty.md).
