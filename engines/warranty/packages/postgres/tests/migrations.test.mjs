@@ -58,6 +58,7 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
         "0014",
         "0015",
         "0016",
+        "0017",
       ],
     );
     assert.deepEqual(
@@ -68,7 +69,7 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
     const ledger = await admin.query(
       "select version, name, checksum, applied_by from warranty.schema_migrations order by version",
     );
-    assert.equal(ledger.rows.length, 16);
+    assert.equal(ledger.rows.length, 17);
     assert.equal(ledger.rows[0].version, "0001");
     assert.equal(ledger.rows[0].name, "init");
     assert.match(ledger.rows[0].checksum, /^[0-9a-f]{64}$/);
@@ -133,6 +134,10 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
     assert.equal(ledger.rows[15].name, "claim_execution_identity");
     assert.match(ledger.rows[15].checksum, /^[0-9a-f]{64}$/);
     assert.equal(ledger.rows[15].applied_by, "migration-test");
+    assert.equal(ledger.rows[16].version, "0017");
+    assert.equal(ledger.rows[16].name, "read_model_cursor_indexes");
+    assert.match(ledger.rows[16].checksum, /^[0-9a-f]{64}$/);
+    assert.equal(ledger.rows[16].applied_by, "migration-test");
 
     const tables = await admin.query(
       `select table_name from information_schema.tables
@@ -721,6 +726,37 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
     );
     assert.match(singleUseIndex.rows[0].indexdef, /UNIQUE INDEX/);
     assert.match(singleUseIndex.rows[0].indexdef, /WHERE \(kind <> 'repair'/);
+    const cursorIndexes = await admin.query(
+      `select indexname, indexdef from pg_indexes
+        where schemaname = 'warranty'
+          and indexname in (
+            'grants_recorded_cursor_idx',
+            'grants_direction_recorded_cursor_idx',
+            'claims_opened_cursor_idx'
+          )
+        order by indexname`,
+    );
+    assert.deepEqual(
+      cursorIndexes.rows.map((row) => row.indexname),
+      [
+        "claims_opened_cursor_idx",
+        "grants_direction_recorded_cursor_idx",
+        "grants_recorded_cursor_idx",
+      ],
+    );
+    assert.match(
+      cursorIndexes.rows.find((row) => row.indexname === "grants_recorded_cursor_idx").indexdef,
+      /\(company_id, recorded_at, id COLLATE "C"\)/,
+    );
+    assert.match(
+      cursorIndexes.rows.find((row) => row.indexname === "grants_direction_recorded_cursor_idx")
+        .indexdef,
+      /\(company_id, direction, recorded_at, id COLLATE "C"\)/,
+    );
+    assert.match(
+      cursorIndexes.rows.find((row) => row.indexname === "claims_opened_cursor_idx").indexdef,
+      /\(company_id, opened_at, id COLLATE "C"\)/,
+    );
 
     const files = loadWarrantyMigrations();
     assert.deepEqual(
@@ -742,6 +778,7 @@ test("migrations: builds the warranty schema from zero and is idempotent", async
         ["0014", "replacement_coverage", true],
         ["0015", "replacement_effective_coverage", true],
         ["0016", "claim_execution_identity", true],
+        ["0017", "read_model_cursor_indexes", true],
       ],
     );
   } finally {
@@ -783,6 +820,15 @@ test("migrations: down reverts the schema objects safely and up recreates them",
       await seed.query("commit");
     } finally {
       seed.release();
+    }
+    assert.equal(await rollbackLastWarrantyMigration(admin), "0017");
+    for (const indexName of [
+      "grants_recorded_cursor_idx",
+      "grants_direction_recorded_cursor_idx",
+      "claims_opened_cursor_idx",
+    ]) {
+      const dropped = await admin.query(`select to_regclass('warranty.${indexName}') as name`);
+      assert.equal(dropped.rows[0].name, null, `${indexName} dropped by 0017 down`);
     }
     assert.equal(await rollbackLastWarrantyMigration(admin), "0016");
     const restoredReferenceKey = await admin.query(
@@ -1049,6 +1095,7 @@ test("migrations: down reverts the schema objects safely and up recreates them",
       "0014",
       "0015",
       "0016",
+      "0017",
     ]);
     const recreated = await admin.query("select to_regclass('warranty.policies') as name");
     assert.equal(recreated.rows[0].name, "warranty.policies");
@@ -1117,6 +1164,7 @@ test("migrations: two concurrent runners apply each migration once", async () =>
       "0014",
       "0015",
       "0016",
+      "0017",
     ]);
     const ledger = await admin.query(
       "select version from warranty.schema_migrations order by version",
@@ -1140,6 +1188,7 @@ test("migrations: two concurrent runners apply each migration once", async () =>
         "0014",
         "0015",
         "0016",
+        "0017",
       ],
     );
   } finally {
@@ -1263,6 +1312,7 @@ test("migrations: 0013 backfills reservation baselines, guards baseline immutabi
       "0014",
       "0015",
       "0016",
+      "0017",
     ]);
     const baselineColumn = await admin.query(
       `select is_nullable, data_type, column_default from information_schema.columns
@@ -1316,6 +1366,7 @@ test("migrations: 0013 backfills reservation baselines, guards baseline immutabi
       await admin.query("rollback");
     }
 
+    assert.equal(await rollbackLastWarrantyMigration(admin), "0017");
     assert.equal(await rollbackLastWarrantyMigration(admin), "0016");
     assert.equal(await rollbackLastWarrantyMigration(admin), "0015");
     assert.equal(await rollbackLastWarrantyMigration(admin), "0014");
@@ -1358,6 +1409,7 @@ test("migrations: 0013 backfills reservation baselines, guards baseline immutabi
       "0014",
       "0015",
       "0016",
+      "0017",
     ]);
     const reappliedBaselines = await admin.query(
       `select revision, line_id, executed_baseline
@@ -1490,6 +1542,7 @@ test("migrations: 0015 normalizes legacy replacement coverage, backfills effecti
     assert.deepEqual((await runWarrantyMigrations(admin, { appliedBy: "upgrade-test" })).applied, [
       "0015",
       "0016",
+      "0017",
     ]);
     const upgradedTransfer = await admin.query(
       `select to_char(successor_starts_at at time zone 'UTC',
@@ -1516,6 +1569,7 @@ test("migrations: 0015 normalizes legacy replacement coverage, backfills effecti
       effective_at: "2026-03-08T05:00:00.000Z",
     });
 
+    assert.equal(await rollbackLastWarrantyMigration(admin), "0017");
     assert.equal(await rollbackLastWarrantyMigration(admin), "0016");
     assert.equal(await rollbackLastWarrantyMigration(admin), "0015");
     const downgradedTransfer = await admin.query(
@@ -1542,7 +1596,7 @@ test("migrations: 0015 normalizes legacy replacement coverage, backfills effecti
       ends_at: "2026-04-08T05:00:00.000Z",
       has_effective_at: false,
     });
-    assert.deepEqual((await runWarrantyMigrations(admin)).applied, ["0015", "0016"]);
+    assert.deepEqual((await runWarrantyMigrations(admin)).applied, ["0015", "0016", "0017"]);
   } finally {
     await admin.end();
   }
