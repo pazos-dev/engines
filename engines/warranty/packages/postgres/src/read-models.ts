@@ -1,8 +1,8 @@
 import type { PoolClient } from "pg";
 import {
+  GrantApplicationError,
   compareUtf8,
   cursorPageFromEntries,
-  latestLifecycleInstant,
   prepareApplicablePoliciesQuery,
   prepareListClaimsQuery,
   prepareListCoverageQuery,
@@ -189,34 +189,38 @@ interface ClaimRow {
   readonly transitions_json: unknown;
 }
 
-export function createPgWarrantyReadModel(session: PgSession): WarrantyReadModel {
+export function createPgWarrantyReadModel(
+  session: PgSession,
+  companyId: string,
+): WarrantyReadModel {
   return {
     async listPolicies(filter) {
-      return session.withCompany((client) => listPolicies(client, filter));
+      return session.withCompany((client) => listPolicies(client, companyId, filter));
     },
     async getApplicablePolicies(input) {
-      return session.withCompany((client) => getApplicablePolicies(client, input));
+      return session.withCompany((client) => getApplicablePolicies(client, companyId, input));
     },
     async listGrants(filter) {
-      return session.withCompany((client) => listGrants(client, filter));
+      return session.withCompany((client) => listGrants(client, companyId, filter));
     },
     async listCoverage(filter) {
-      return session.withCompany((client) => listCoverage(client, filter));
+      return session.withCompany((client) => listCoverage(client, companyId, filter));
     },
     async listExpiringGrants(input) {
-      return session.withCompany((client) => listExpiringGrants(client, input));
+      return session.withCompany((client) => listExpiringGrants(client, companyId, input));
     },
     async listClaims(filter) {
-      return session.withCompany((client) => listClaims(client, filter));
+      return session.withCompany((client) => listClaims(client, companyId, filter));
     },
   };
 }
 
 async function listPolicies(
   client: PoolClient,
+  companyId: string,
   filterInput: Parameters<WarrantyReadModel["listPolicies"]>[0],
 ): Promise<CursorPage<PolicyDto>> {
-  const { filter, window } = prepareListPoliciesQuery(filterInput);
+  const { filter, window } = prepareListPoliciesQuery(filterInput, companyId);
   const conditions: string[] = [];
   const values: unknown[] = [];
   if (filter.direction !== undefined) {
@@ -264,9 +268,10 @@ async function listPolicies(
 
 async function getApplicablePolicies(
   client: PoolClient,
+  companyId: string,
   input: Parameters<WarrantyReadModel["getApplicablePolicies"]>[0],
 ): Promise<CursorPage<ApplicablePolicyDto>> {
-  const { filter, window } = prepareApplicablePoliciesQuery(input);
+  const { filter, window } = prepareApplicablePoliciesQuery(input, companyId);
   const values: unknown[] = [filter.direction, filter.sellableId];
   let assignmentCondition = "a.counterparty_id is null";
   if (filter.counterpartyId !== undefined) {
@@ -346,9 +351,10 @@ async function getApplicablePolicies(
 
 async function listGrants(
   client: PoolClient,
+  companyId: string,
   filterInput: Parameters<WarrantyReadModel["listGrants"]>[0],
 ): Promise<CursorPage<GrantDto>> {
-  const { filter, window } = prepareListGrantsQuery(filterInput);
+  const { filter, window } = prepareListGrantsQuery(filterInput, companyId);
   if (filter.status === undefined) {
     const { where, values } = buildGrantQuery(filter, window.after);
     const pageValues = [...values, window.limit + 1];
@@ -375,30 +381,26 @@ async function listGrants(
     });
     return cursorPageFromEntries(window, entries, total);
   }
+  if (filter.at === undefined) {
+    throw GrantApplicationError.invalidQuery("listGrants status filter requires an at instant");
+  }
+  const at = new Date(filter.at);
   return scanGrantChunks(client, filter, window, {
     needCoverageFacts: true,
     needReservations: false,
-    resolveAt: (grant, lifecycle, slices, executions) =>
-      filter.at !== undefined
-        ? new Date(filter.at)
-        : latestLifecycleInstant(grant, lifecycle, slices, executions),
-    matches: (grant, lifecycle, slices, executions, resolveAt) =>
-      resolveProjectedCoverageState(
-        grant,
-        lifecycle,
-        resolveAt ?? latestLifecycleInstant(grant, lifecycle, slices, executions),
-        slices,
-        executions,
-      ).status === filter.status,
+    matches: (grant, lifecycle, slices, executions) =>
+      resolveProjectedCoverageState(grant, lifecycle, at, slices, executions).status ===
+      filter.status,
     project: (grant) => projectGrantDto(grant),
   });
 }
 
 async function listCoverage(
   client: PoolClient,
+  companyId: string,
   filterInput: Parameters<WarrantyReadModel["listCoverage"]>[0],
 ): Promise<CursorPage<GrantCoverageDto>> {
-  const { filter, window } = prepareListCoverageQuery(filterInput);
+  const { filter, window } = prepareListCoverageQuery(filterInput, companyId);
   const at = new Date(filter.at);
   if (filter.status === undefined) {
     const { where, values } = buildGrantQuery(filter, window.after);
@@ -448,20 +450,17 @@ async function listCoverage(
 
 async function listExpiringGrants(
   client: PoolClient,
+  companyId: string,
   input: Parameters<WarrantyReadModel["listExpiringGrants"]>[0],
 ): Promise<CursorPage<GrantCoverageDto>> {
-  const { filter, window } = prepareListExpiringGrantsQuery(input);
+  const { filter, window } = prepareListExpiringGrantsQuery(input, companyId);
   const fromMs = new Date(filter.from).getTime();
   const toMs = new Date(filter.to).getTime();
+  const at = new Date(filter.at);
   return scanGrantChunks(client, filter, window, {
     needCoverageFacts: true,
     needReservations: true,
-    resolveAt: (grant, lifecycle, slices, executions) =>
-      filter.at !== undefined
-        ? new Date(filter.at)
-        : latestLifecycleInstant(grant, lifecycle, slices, executions),
-    matches: (grant, lifecycle, slices, executions, resolveAt) => {
-      const at = resolveAt ?? latestLifecycleInstant(grant, lifecycle, slices, executions);
+    matches: (grant, lifecycle, slices, executions) => {
       const resolved = resolveProjectedCoverageState(grant, lifecycle, at, slices, executions);
       if (
         resolved.status === "cancelled" ||
@@ -474,10 +473,8 @@ async function listExpiringGrants(
       const endsAt = resolved.endsAt.getTime();
       return endsAt >= fromMs && endsAt <= toMs;
     },
-    project: (grant, lifecycle, slices, reservations, executions, resolveAt) => {
-      const at = resolveAt ?? latestLifecycleInstant(grant, lifecycle, slices, executions);
-      return projectGrantCoverageDto(grant, lifecycle, at, slices, reservations, executions);
-    },
+    project: (grant, lifecycle, slices, reservations, executions) =>
+      projectGrantCoverageDto(grant, lifecycle, at, slices, reservations, executions),
   });
 }
 
@@ -491,18 +488,11 @@ async function scanGrantChunks<TItem>(
   options: {
     readonly needCoverageFacts: boolean;
     readonly needReservations: boolean;
-    readonly resolveAt?: (
-      grant: GrantProjection,
-      lifecycle: GrantLifecycleProjection,
-      slices: readonly ProjectedSlice[],
-      executions: readonly ProjectedExecution[],
-    ) => Date;
     readonly matches: (
       grant: GrantProjection,
       lifecycle: GrantLifecycleProjection,
       slices: readonly ProjectedSlice[],
       executions: readonly ProjectedExecution[],
-      resolveAt?: Date,
     ) => boolean;
     readonly project: (
       grant: GrantProjection,
@@ -510,7 +500,6 @@ async function scanGrantChunks<TItem>(
       slices: readonly ProjectedSlice[],
       reservations: readonly ProjectedReservation[],
       executions: readonly ProjectedExecution[],
-      resolveAt?: Date,
     ) => TItem;
   },
 ): Promise<CursorPage<TItem>> {
@@ -541,15 +530,7 @@ async function scanGrantChunks<TItem>(
       if (facts === undefined) {
         throw WarrantyPostgresError.invalidRow(`grant ${row.id} projection metadata is missing`);
       }
-      const resolveAt = options.resolveAt?.(
-        facts.grant,
-        facts.lifecycle,
-        facts.slices,
-        facts.executions,
-      );
-      if (
-        !options.matches(facts.grant, facts.lifecycle, facts.slices, facts.executions, resolveAt)
-      ) {
+      if (!options.matches(facts.grant, facts.lifecycle, facts.slices, facts.executions)) {
         continue;
       }
       total += 1;
@@ -573,7 +554,6 @@ async function scanGrantChunks<TItem>(
             facts.slices,
             facts.reservations,
             facts.executions,
-            resolveAt,
           ),
           keys: [facts.grant.recordedAt.toISOString()],
           id: facts.grant.id,
@@ -931,9 +911,10 @@ async function loadExecutions(
 
 async function listClaims(
   client: PoolClient,
+  companyId: string,
   filterInput: Parameters<WarrantyReadModel["listClaims"]>[0],
 ): Promise<CursorPage<ClaimDto>> {
-  const { filter, window } = prepareListClaimsQuery(filterInput);
+  const { filter, window } = prepareListClaimsQuery(filterInput, companyId);
   const conditions: string[] = [];
   const values: unknown[] = [];
   if (filter.grantId !== undefined) {

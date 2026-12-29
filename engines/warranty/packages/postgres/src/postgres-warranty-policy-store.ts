@@ -67,7 +67,7 @@ export class PostgresWarrantyPolicyStore
     this.idempotency = createPgIdempotencyStore(this.#session, this.scope.companyId);
     this.inbox = createPgInboxMessageStore(this.#session, this.scope.companyId);
     this.outbox = new PgOutboxStore(this.#session, this.scope.companyId);
-    this.readModels = createPgWarrantyReadModel(this.#session);
+    this.readModels = createPgWarrantyReadModel(this.#session, this.scope.companyId);
   }
 
   async run<T>(scope: CompanyScope, work: () => Promise<T>): Promise<T> {

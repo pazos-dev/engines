@@ -72,7 +72,7 @@ export class InMemoryWarrantyPolicyStore
     this.idempotency = createMemoryIdempotencyStore(current);
     this.inbox = createMemoryInboxMessageStore(current);
     this.outbox = createMemoryOutboxStore(current, this.#scope.companyId);
-    this.readModels = createMemoryReadModel(current);
+    this.readModels = createMemoryReadModel(current, this.#scope.companyId);
   }
 
   get scope(): CompanyScope {

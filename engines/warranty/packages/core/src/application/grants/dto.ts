@@ -360,7 +360,7 @@ export interface ListCoverageFilter extends GrantSearchFilter {
 export interface ListExpiringGrantsInput extends GrantSearchFilter {
   readonly from: string;
   readonly to: string;
-  readonly at?: string;
+  readonly at: string;
 }
 
 export interface GrantFactSliceInput {

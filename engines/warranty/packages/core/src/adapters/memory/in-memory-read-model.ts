@@ -7,6 +7,7 @@ import type {
   WarrantyGrant,
   WarrantyPolicy,
 } from "../../domain/index.js";
+import { GrantApplicationError } from "../../application/grants/errors.js";
 import type { GrantInvoiceSliceFact } from "../../application/grants/ports.js";
 import type { ClaimDto } from "../../application/claims/index.js";
 import { claimToDto } from "../../application/claims/mappers.js";
@@ -38,7 +39,6 @@ import type {
 } from "../../application/read-models/dto.js";
 import type { WarrantyReadModel } from "../../application/read-models/ports.js";
 import {
-  latestLifecycleInstant,
   projectGrantCoverageDto,
   projectGrantDto,
   resolveProjectedCoverageState,
@@ -52,34 +52,38 @@ import type {
 } from "../../application/read-models/projection.js";
 import type { MemoryState } from "./memory-state.js";
 
-export function createMemoryReadModel(current: () => MemoryState): WarrantyReadModel {
+export function createMemoryReadModel(
+  current: () => MemoryState,
+  companyId: string,
+): WarrantyReadModel {
   return {
     async listPolicies(filter) {
-      return listPolicies(current(), filter);
+      return listPolicies(current(), companyId, filter);
     },
     async getApplicablePolicies(input) {
-      return getApplicablePolicies(current(), input);
+      return getApplicablePolicies(current(), companyId, input);
     },
     async listGrants(filter) {
-      return listGrants(current(), filter);
+      return listGrants(current(), companyId, filter);
     },
     async listCoverage(filter) {
-      return listCoverage(current(), filter);
+      return listCoverage(current(), companyId, filter);
     },
     async listExpiringGrants(input) {
-      return listExpiringGrants(current(), input);
+      return listExpiringGrants(current(), companyId, input);
     },
     async listClaims(filter) {
-      return listClaims(current(), filter);
+      return listClaims(current(), companyId, filter);
     },
   };
 }
 
 function listPolicies(
   state: MemoryState,
+  companyId: string,
   filterInput: ListPoliciesQuery | undefined,
 ): CursorPage<PolicyDto> {
-  const prepared = prepareListPoliciesQuery(filterInput);
+  const prepared = prepareListPoliciesQuery(filterInput, companyId);
   const { filter, window } = prepared;
   let allowedPolicyIds: Set<string> | undefined;
   if (filter.sellableId !== undefined) {
@@ -109,9 +113,10 @@ function listPolicies(
 
 function getApplicablePolicies(
   state: MemoryState,
+  companyId: string,
   input: ApplicablePoliciesQuery,
 ): CursorPage<ApplicablePolicyDto> {
-  const prepared = prepareApplicablePoliciesQuery(input);
+  const prepared = prepareApplicablePoliciesQuery(input, companyId);
   const { filter, window } = prepared;
   const resolved = new Map<string, WarrantyPolicy>();
   const grouped = new Map<
@@ -161,9 +166,10 @@ function getApplicablePolicies(
 
 function listGrants(
   state: MemoryState,
+  companyId: string,
   filterInput: ListGrantsQuery | undefined,
 ): CursorPage<GrantDto> {
-  const prepared = prepareListGrantsQuery(filterInput);
+  const prepared = prepareListGrantsQuery(filterInput, companyId);
   const { filter, window } = prepared;
   const sorted = sortedGrantProjections(state).filter((grant) => matchesGrantSearch(grant, filter));
   return paginateGrantItems(
@@ -171,14 +177,22 @@ function listGrants(
     sorted,
     (grant) => {
       if (filter.status !== undefined) {
+        if (filter.at === undefined) {
+          throw GrantApplicationError.invalidQuery(
+            "listGrants status filter requires an at instant",
+          );
+        }
         const lifecycle = lifecycleFor(state, grant.id);
         const slices = slicesFor(state, grant.id);
         const executions = executionsFor(state, grant.id);
-        const at =
-          filter.at !== undefined
-            ? new Date(filter.at)
-            : latestLifecycleInstant(grant, lifecycle, slices, executions);
-        const status = resolveProjectedCoverageState(grant, lifecycle, at, slices, executions).status;
+        const at = new Date(filter.at);
+        const status = resolveProjectedCoverageState(
+          grant,
+          lifecycle,
+          at,
+          slices,
+          executions,
+        ).status;
         return status === filter.status;
       }
       return true;
@@ -189,9 +203,10 @@ function listGrants(
 
 function listCoverage(
   state: MemoryState,
+  companyId: string,
   filterInput: ListCoverageQuery,
 ): CursorPage<GrantCoverageDto> {
-  const prepared = prepareListCoverageQuery(filterInput);
+  const prepared = prepareListCoverageQuery(filterInput, companyId);
   const { filter, window } = prepared;
   const at = new Date(filter.at);
   const sorted = sortedGrantProjections(state).filter((grant) => matchesGrantSearch(grant, filter));
@@ -224,12 +239,14 @@ function listCoverage(
 
 function listExpiringGrants(
   state: MemoryState,
+  companyId: string,
   input: ListExpiringGrantsQuery,
 ): CursorPage<GrantCoverageDto> {
-  const prepared = prepareListExpiringGrantsQuery(input);
+  const prepared = prepareListExpiringGrantsQuery(input, companyId);
   const { filter, window } = prepared;
   const fromMs = new Date(filter.from).getTime();
   const toMs = new Date(filter.to).getTime();
+  const at = new Date(filter.at);
   const sorted = sortedGrantProjections(state).filter((grant) => matchesGrantSearch(grant, filter));
   return paginateGrantItems(
     window,
@@ -238,17 +255,7 @@ function listExpiringGrants(
       const lifecycle = lifecycleFor(state, grant.id);
       const slices = slicesFor(state, grant.id);
       const executions = executionsFor(state, grant.id);
-      const deriveAt =
-        filter.at !== undefined
-          ? new Date(filter.at)
-          : latestLifecycleInstant(grant, lifecycle, slices, executions);
-      const resolved = resolveProjectedCoverageState(
-        grant,
-        lifecycle,
-        deriveAt,
-        slices,
-        executions,
-      );
+      const resolved = resolveProjectedCoverageState(grant, lifecycle, at, slices, executions);
       if (
         resolved.status === "cancelled" ||
         resolved.status === "terminated" ||
@@ -264,14 +271,10 @@ function listExpiringGrants(
       const lifecycle = lifecycleFor(state, grant.id);
       const slices = slicesFor(state, grant.id);
       const executions = executionsFor(state, grant.id);
-      const deriveAt =
-        filter.at !== undefined
-          ? new Date(filter.at)
-          : latestLifecycleInstant(grant, lifecycle, slices, executions);
       return projectGrantCoverageDto(
         grant,
         lifecycle,
-        deriveAt,
+        at,
         slices,
         reservationsFor(state, grant.id),
         executions,
@@ -282,9 +285,10 @@ function listExpiringGrants(
 
 function listClaims(
   state: MemoryState,
+  companyId: string,
   filterInput: ListClaimsQuery | undefined,
 ): CursorPage<ClaimDto> {
-  const prepared = prepareListClaimsQuery(filterInput);
+  const prepared = prepareListClaimsQuery(filterInput, companyId);
   const { filter, window } = prepared;
   const matched = [...state.claims.values()]
     .filter((claim) => matchesClaimFilter(claim, filter))

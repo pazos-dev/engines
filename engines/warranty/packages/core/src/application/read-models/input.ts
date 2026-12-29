@@ -51,7 +51,7 @@ export interface NormalizedListCoverageFilter extends NormalizedGrantSearchFilte
 export interface NormalizedListExpiringGrantsFilter extends NormalizedGrantSearchFilter {
   readonly from: string;
   readonly to: string;
-  readonly at?: string;
+  readonly at: string;
 }
 
 export interface NormalizedListClaimsFilter {
@@ -70,6 +70,7 @@ export interface PreparedReadQuery<TFilter> {
 
 export function prepareListPoliciesQuery(
   filterInput: unknown,
+  companyId: string,
 ): PreparedReadQuery<NormalizedPoliciesFilter> {
   const filter = isObject(filterInput)
     ? filterInput
@@ -90,6 +91,7 @@ export function prepareListPoliciesQuery(
   };
   const window = createPageWindow({
     page: filter.page,
+    companyId,
     collection: "policies:v1",
     filter: normalized,
     keyKind: "none",
@@ -99,6 +101,7 @@ export function prepareListPoliciesQuery(
 
 export function prepareApplicablePoliciesQuery(
   input: unknown,
+  companyId: string,
 ): PreparedReadQuery<NormalizedApplicablePoliciesFilter> {
   const record = requireObject(
     input,
@@ -118,6 +121,7 @@ export function prepareApplicablePoliciesQuery(
   };
   const window = createPageWindow({
     page: record.page,
+    companyId,
     collection: "applicable-policies:v1",
     filter: normalized,
     keyKind: "none",
@@ -127,6 +131,7 @@ export function prepareApplicablePoliciesQuery(
 
 export function prepareListGrantsQuery(
   filterInput: unknown,
+  companyId: string,
 ): PreparedReadQuery<NormalizedListGrantsFilter> {
   const filter = isObject(filterInput)
     ? filterInput
@@ -146,6 +151,7 @@ export function prepareListGrantsQuery(
   };
   const window = createPageWindow({
     page: filter.page,
+    companyId,
     collection: "grants:v1",
     filter: normalized,
     keyKind: "instant",
@@ -155,6 +161,7 @@ export function prepareListGrantsQuery(
 
 export function prepareListCoverageQuery(
   filterInput: unknown,
+  companyId: string,
 ): PreparedReadQuery<NormalizedListCoverageFilter> {
   const filter = requireObject(
     filterInput,
@@ -171,6 +178,7 @@ export function prepareListCoverageQuery(
   };
   const window = createPageWindow({
     page: filter.page,
+    companyId,
     collection: "coverage:v1",
     filter: normalized,
     keyKind: "instant",
@@ -180,6 +188,7 @@ export function prepareListCoverageQuery(
 
 export function prepareListExpiringGrantsQuery(
   input: unknown,
+  companyId: string,
 ): PreparedReadQuery<NormalizedListExpiringGrantsFilter> {
   const filter = requireObject(
     input,
@@ -191,16 +200,17 @@ export function prepareListExpiringGrantsQuery(
   if (from.getTime() > to.getTime()) {
     throw GrantApplicationError.invalidQuery("from must not be after to");
   }
-  const at = filter.at === undefined ? undefined : parseGrantInstant(filter.at, "at").toISOString();
+  const at = parseGrantInstant(filter.at, "at").toISOString();
   const search = normalizeGrantSearch(filter);
   const normalized: NormalizedListExpiringGrantsFilter = {
     ...search,
     from: from.toISOString(),
     to: to.toISOString(),
-    ...(at !== undefined ? { at } : {}),
+    at,
   };
   const window = createPageWindow({
     page: filter.page,
+    companyId,
     collection: "expiring-grants:v1",
     filter: normalized,
     keyKind: "instant",
@@ -210,6 +220,7 @@ export function prepareListExpiringGrantsQuery(
 
 export function prepareListClaimsQuery(
   filterInput: unknown,
+  companyId: string,
 ): PreparedReadQuery<NormalizedListClaimsFilter> {
   const filter = isObject(filterInput)
     ? filterInput
@@ -249,6 +260,7 @@ export function prepareListClaimsQuery(
   };
   const window = createPageWindow({
     page: filter.page,
+    companyId,
     collection: "claims:v1",
     filter: normalized,
     keyKind: "instant",

@@ -78,6 +78,7 @@ export function compareUtf8(left: string, right: string): number {
 
 export function createPageWindow(args: {
   readonly page: unknown;
+  readonly companyId: string;
   readonly collection: string;
   readonly filter: unknown;
   readonly keyKind: CursorKeyKind;
@@ -89,6 +90,7 @@ export function createPageWindow(args: {
   const fingerprint = sha256Hex(
     canonicalJson({
       collection: args.collection,
+      companyId: args.companyId,
       filter: args.filter,
     }),
   );
