@@ -1,16 +1,17 @@
 # Benchmarks de Warranty
 
 Carpeta `bench/`: paquete privado `@pazos-dev/warranty-bench`, fuera de `packages/`, para medir de
-forma reproducible el baseline del motor de garantías (T10.9): altas de grants, activación con slices
-parciales de factura, consultas de cobertura/listados, consumo de hechos de Billing con inbox/replay y
-protocolo outbox sobre PostgreSQL real. No corre como parte de `pnpm check`: no tiene `test`, `build`
-ni `typecheck`, y se ejecuta a mano.
+forma reproducible el motor de garantías sobre PostgreSQL real: altas de grants, activación con
+slices parciales de factura, flujos end-to-end de reclamos/resoluciones/ejecuciones/reemplazos,
+consultas y read models paginados, consumo de hechos de Billing con inbox/replay y protocolo outbox.
+No corre como parte de `pnpm check`: no tiene `test`, `build` ni `typecheck`, y se ejecuta a mano.
 
 El paquete no agrega dependencias externas nuevas ni modifica el lockfile raíz: importa los paquetes
-del motor por rutas relativas a sus `dist/` (`../../packages/core/dist/internal.js` (barrel interno para el harness del monorepo; no es superficie pública del paquete) y
-`../../packages/postgres/dist/index.js`) y resuelve `pg` desde el paquete `warranty-postgres` con
-`createRequire`. No importa ni copia lógica específica de Billing: replica la forma genérica del
-mensaje v1 `billing.warranty-grant-requested` como fixture local.
+del motor por rutas relativas a sus `dist/` (`../../packages/core/dist/index.js` para la fachada
+pública, `../../packages/core/dist/internal.js` sólo donde el harness histórico usa comandos/stores
+internos, y `../../packages/postgres/dist/index.js`) y resuelve `pg` desde el paquete
+`warranty-postgres` con `createRequire`. No importa ni copia lógica específica de Billing: replica la
+forma genérica del mensaje v1 `billing.warranty-grant-requested` como fixture local.
 
 Antes de correrlo, los paquetes del motor tienen que estar construidos (los imports resuelven a
 `dist/`):
@@ -28,7 +29,7 @@ node engines/warranty/bench/src/main.mjs
 pnpm --filter @pazos-dev/warranty-bench run bench -- --profile=full
 ```
 
-Perfil completo (5 escenarios, concurrencias `1/8/16/32`, dataset `10000`, 3 repeticiones, semilla
+Perfil completo (7 escenarios, concurrencias `1/8/16/32`, dataset `10000`, 3 repeticiones, semilla
 42):
 
 ```bash
@@ -41,40 +42,46 @@ Sanity rápida sin escribir reporte:
 node engines/warranty/bench/src/main.mjs --profile=quick --no-write
 ```
 
-Baseline acotado o con otro dataset:
+Escenarios nuevos por separado (smoke o corridas acotadas):
 
 ```bash
-node engines/warranty/bench/src/main.mjs --profile=full --runs=1 --datasets=10000
-node engines/warranty/bench/src/main.mjs --profile=quick --scenarios=pg-queries --datasets=10000,100000 --runs=1 --no-write
+node engines/warranty/bench/src/main.mjs --profile=quick \
+  --scenarios=pg-claims-executions,pg-read-models --no-write
+
+node engines/warranty/bench/src/main.mjs --scenarios=pg-read-models \
+  --datasets=100000 --concurrencies=1,8 --runs=1 --iterations=320 --no-write
 ```
 
 El reporte Markdown se escribe por defecto en `results/<fecha-utc>-<commit>.md` (commit corto de 7
 caracteres o `unknown` si no hay git). `--output=ruta` cambia el destino y `--no-write` no escribe
 archivo. No editar fechas, commits ni resultados a mano: el entorno observado se informa en el archivo
-generado.
+generado. Para la evidencia final de release, correr sobre un commit limpio y conservar el reporte
+generado (los comandos recomendados están en `docs/readiness.md`).
 
 ## Perfiles y parámetros
 
 | Perfil | Escenarios | Concurrencias | Datasets | Repeticiones | Seed | Warmups | Lote outbox |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `quick` | los 5 | `1/8` | `1000` | `1` | `42` | `4/2/2/4/4` (register/activate/queries/inbox/outbox) | `4` |
-| `full` | los 5 | `1/8/16/32` | `10000` | `3` | `42` | `8/4/4/8/8` | `1` |
-| `stress` | los 5 | `16/32` | `100000` | `2` | `42` | `8/4/4/8/8` | `1` |
+| `quick` | los 7 | `1/8` | `1000` | `1` | `42` | `4/2/2/2/2/4/4` (register/activate/claims/queries/readModels/inbox/outbox) | `4` |
+| `full` | los 7 | `1/8/16/32` | `10000` | `3` | `42` | `8/4/4/4/4/8/8` | `1` |
+| `stress` | los 7 | `16/32` | `100000` | `2` | `42` | `8/4/4/4/4/8/8` | `1` |
 
-Iteraciones/unidades por caso en `full`: `register=128`, `activate=128`, `queries=320`, `inbox=128`,
+Iteraciones/unidades por caso en `full`: `register=128`, `activate=128`, `claims=32` flujos
+end-to-end, `queries=320` llamadas, `readModels=128` llamadas por consulta, `inbox=128`,
 `outboxGrants=64` (cada grant produce 2 mensajes outbox: `grant-registered` y `grant-activated`; en
 `requeue` se usan la mitad de grants porque cada mensaje se procesa dos veces y así quedan >=128
-pasadas de mensaje por caso). En `full`, cada caso de `pg-queries` mide 320 llamadas y los demás
-escenarios miden >=128 muestras por caso (`outbox` con lote 1: 128 claims en `done` y 128 pasadas de
-mensaje en `requeue`, más los claims vacíos finales por worker; el reporte muestra la columna
-`muestras`). `quick` usa `16/16/32/16/32` como sanity con menos muestras (no es baseline de p99) y
-`stress` usa `160/128/320/160/64`. `--iterations=N` pisa todos los conteos de
-trabajo y `--warmup=N` pisa todos los warmups; los warmups efectivos por caso son
+pasadas de mensaje por caso). En `quick` los conteos son `16/16/8/32/16/16/32`; en `stress`,
+`160/128/32/320/128/160/64`. `pg-claims-executions` mide flujos completos de 7–10 comandos cada uno
+por muestra (no una sola llamada); sus contadores reportan `flows`, `commands`, `executions` y
+`transfers`. `--iterations=N` pisa todos los conteos de trabajo (incluidos `claims` y `readModels`)
+y `--warmup=N` pisa todos los warmups; los warmups efectivos por caso son
 `max(configurado, concurrencia)` para cubrir a todos los workers y conexiones del pool.
 
-Los datasets configurables son `10000`, `100000` y `1000000` para `pg-queries`; el reporte declara
-cuáles se ejecutaron y cuáles quedaron en "Sin verificar". `--datasets=10000,100000` y
-`--datasets=1000000` son válidos si la máquina aguanta la siembra.
+Los datasets configurables son `10000`, `100000` y `1000000`. `pg-queries` y `pg-read-models`
+siembran grants de 10k/100k/1M; `pg-read-models` agrega políticas/asignaciones y claims por SQL
+masivo con tope `min(dataset, 100000)` claims (documentado en parámetros y metodología). El reporte
+declara cuáles datasets se ejecutaron y cuáles quedaron en "Sin verificar". `--datasets=10000,100000`
+y `--datasets=1000000` son válidos si la máquina aguanta la siembra.
 
 ## Flags
 
@@ -82,13 +89,13 @@ cuáles se ejecutaron y cuáles quedaron en "Sin verificar". `--datasets=10000,1
 
 | Flag | Qué hace | Defecto |
 | --- | --- | --- |
-| `--scenarios=a,b` | escenarios a correr (sin nombres duplicados; repetir el flag es error) | los 5 según perfil |
+| `--scenarios=a,b` | escenarios a correr (sin nombres duplicados; repetir el flag es error) | los 7 según perfil |
 | `--profile=full\|quick\|stress` | perfil de parámetros | `full` |
-| `--datasets=a,b` | tamaños sembrados para `pg-queries` | según perfil |
+| `--datasets=a,b` | tamaños sembrados para `pg-queries` y `pg-read-models` | según perfil |
 | `--concurrencies=a,b` | concurrencias de los escenarios PostgreSQL | `1,8,16,32` en `full` |
 | `--runs=N` | repeticiones medidas por escenario | `3` (`quick` 1, `stress` 2) |
 | `--seed=N` | semilla PRNG entera sin signo | `42` |
-| `--iterations=N` | pisa las llamadas/unidades por caso de todos los escenarios | según perfil |
+| `--iterations=N` | pisa las llamadas/unidades/flujos por caso de todos los escenarios | según perfil |
 | `--warmup=N` | pisa el warmup de todos los escenarios | según perfil |
 | `--outbox-batch=N` | tamaño de lote de claim de `pg-outbox-protocol` | `1` en `full`/`stress`, `4` en `quick` |
 | `--output=ruta` | ruta del reporte Markdown | `results/<fecha-utc>-<commit>.md` |
@@ -105,7 +112,7 @@ Todos los escenarios usan PostgreSQL real:
 - Con `WARRANTY_BENCH_DATABASE_URL`: la URL apunta a un servidor administrativo (no a la base de
   negocio); se crea una base temporal `warranty_bench_<hex>` y un rol
   `warranty_bench_app_<hex>` (login, sin dueño, sin `CREATEROLE`/`CREATEDB` ni `BYPASSRLS`), se
-  aplican todas las migraciones `0001`–`0009` de `@pazos-dev/warranty-postgres`, se otorgan permisos
+  aplican todas las migraciones `0001`–`0017` de `@pazos-dev/warranty-postgres`, se otorgan permisos
   de tablas del schema `warranty` al rol y se borra todo al finalizar. Nunca se usa la base
   administrativa para las mediciones ni se lee `DATABASE_URL`.
 - Se rechaza `NODE_ENV=production`.
@@ -129,11 +136,13 @@ semilla; no se lee ningún dato real ni se usan bases compartidas. La reproducib
 implica reproducibilidad exacta de latencias: dependen del host, del estado del clúster, del JIT y de
 la carga del sistema.
 
-Para `pg-queries`, el dataset de 10k/100k/1M grants se siembra por lotes SQL dentro de una transacción
-con `app.company_id` activo; los snapshots congelados se construyen con la API pública de dominio
-(`WarrantyPolicy`/`WarrantyPolicySnapshot`) para que la forma sea válida y el costo de siembra no
-domine la medición. Las lecturas medidas usadas son siempre `GrantQueries` públicas
-(`getCoverage`, `listGrants`, `listCoverage`, `findGrantsByUnit`, `listExpiringGrants`).
+Para `pg-queries` y `pg-read-models`, el dataset de 10k/100k/1M grants se siembra por lotes SQL dentro
+de una transacción con `app.company_id` activo; los snapshots congelados se construyen con la API
+pública de dominio (`WarrantyPolicy`/`WarrantyPolicySnapshot`) para que la forma sea válida y el costo
+de siembra no domine la medición. `pg-read-models` agrega 3 políticas/asignaciones por la API y claims
+por `generate_series` SQL (tope 100k), y ejecuta `ANALYZE` sobre grants/claims con el pool
+administrativo para que los planes reflejen estadísticas reales. `pg-claims-executions` siembra grants
+manuales por SQL y ejecuta los flujos con la fachada pública (`createWarrantyEngine`).
 
 ## Escenarios
 
@@ -141,7 +150,9 @@ domine la medición. Las lecturas medidas usadas son siempre `GrantQueries` púb
 | --- | --- |
 | `pg-register-grants` | Alta de grants con mezcla determinista de billing por cantidad, billing por unidad, manual e import; cada alta debe persistir su grant y su evento outbox `warranty.grant-registered` en la misma UoW. |
 | `pg-activate-grants` | Activación de grants `startsOn: invoice` con slices parciales `4+6` sobre `10` (lectura de cobertura con `pending=6/available=4` y luego `pending=0/available=10`) y activación `delivery` con lectura de cobertura; verifica eventos `warranty.grant-activated` y `grant_invoice_slices`. |
-| `pg-queries` | `getCoverage`, `listGrants`, `listCoverage`, `findGrantsByUnit` y `listExpiringGrants` sobre datasets de 10k/100k/1M con filtros selectivos (`counterpartyId`, `unitId`, ventana de expiración). Los listados no tienen cursor/paginación todavía; se documenta la limitación y la deuda N+1 de cobertura/listados. |
+| `pg-claims-executions` | Flujos end-to-end por la fachada pública: `mixed-5-unit` (open/startReview/revise/approve/startExecution/confirmExecution parcial repair/revise tras ejecución/refund terminate/replacement/reject), `repair-partial` (dos confirmaciones parciales hasta resolver) y `replacement-chain` (dos reemplazos encadenados); verifica invariantes de saldo, ejecuciones, transferencias y eventos outbox por topic. |
+| `pg-queries` | Baseline con `GrantQueries` interno (`getCoverage`, `listGrants`, `listCoverage`, `findGrantsByUnit`, `listExpiringGrants`) con filtros selectivos sobre datasets de 10k/100k/1M; la fachada paginada se mide en `pg-read-models`. |
+| `pg-read-models` | Fachada pública y read models paginados: `getApplicablePolicies` con cursor y `total`, `listGrants` cursor keyset, `listGrants` con `status`/`at` y `total`, `listCoverage` con `status`/`at` y `total`, `listExpiringGrants` con `at` obligatorio y `total`, `listClaims` cursor; valida rechazo sin `at` y captura `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` del SQL real emitido para aplicables, búsqueda/orden de grants, scan por chunks de cobertura/expiración y cursor de claims. |
 | `pg-inbox-consume` | Consumo de hechos v1 de Billing con forma real (cantidad, unidad, recepción y devolución que no crea grant), inbox atómico, replay idempotente exacto y replay conflictivo esperado (`IdempotencyKeyConflictError`) contado como conflicto esperado. |
 | `pg-outbox-protocol` | Claim concurrente de eventos de grants (`warranty.grant-registered` y `warranty.grant-activated`) con `renewLease`, `markDone` y camino `markFailed` + `requeue` + re-claim + `markDone`; valida estados padre/hijos y contadores del protocolo. |
 
@@ -152,6 +163,16 @@ Cada escenario pasa la concurrencia solicitada y sus operaciones; el runner crea
 `min(concurrencia_solicitada, operaciones)` workers y los mantiene tomando trabajo de la cola hasta
 agotarla (en `pg-outbox-protocol` la cola son los mensajes/claim del outbox).
 
+### EXPLAIN ANALYZE
+
+`pg-read-models` intercepta el SQL que la fachada ejecuta con un pool envolvente y, para cada dataset
+y repetición, corre `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` con `app.company_id` fijado y RLS activa
+sobre una muestra representativa por categoría: políticas aplicables, búsqueda/orden de grants, scan
+por chunks de cobertura con estado, scan por chunks de expiración y cursor de claims. El reporte
+Markdown agrega una tabla con tiempos de planning/ejecución y nodo raíz, más el árbol de nodos con
+relaciones/índices, filas estimadas/reales, tiempos y buffers. Son planes del SQL realmente emitido
+por la fachada (sin duplicar reglas de dominio en el harness); no se fijan umbrales con ellos.
+
 ## Concurrencia efectiva y muestras
 
 El runner registra `workers iniciados` y el pico de operaciones simultáneas en vuelo (`conc efectiva`)
@@ -159,16 +180,17 @@ en cada caso. Las tablas y el resumen muestran `conc solicitada` y `conc efectiv
 repetición y por caso. Si `conc efectiva` no alcanza la concurrencia solicitada (por ejemplo porque
 las operaciones no alcanzan para crear `min(solicitada, operaciones)` workers, o un worker no llegó a
 operar) el bench lo lista como falla funcional/invariante y termina con código distinto de 0; no
-etiqueta una muestra corta como si hubiera corrido a la concurrencia pedida. En `full`, el diseño de
-workloads garantiza `operaciones >> max(concurrencias)` en los 5 escenarios y `pg-queries` mide 320
-muestras por caso; el tamaño de muestra real se publica en la columna `muestras`.
+etiqueta una muestra corta como si hubiera corrido a la concurrencia pedida. En `full` los workloads
+garantizan operaciones `>> max(concurrencias)` en los escenarios de llamadas y `claims=32` con
+concurrencia máxima 32 (un flujo end-to-end por worker); la columna `muestras` publica el tamaño
+real (`pg-queries` 320 llamadas/caso, `pg-read-models` 128 llamadas/caso, `pg-claims-executions` 32
+flujos/caso, resto >=128 muestras/caso).
 
 ## Métricas y reporte
 
 - **Timing exacto**: latencias por llamada con `process.hrtime.bigint()` en ms, ordenadas y tomadas
-  por rango más cercano para p50/p95/p99; sin histogramas ni aproximaciones. `full` busca >=320
-  muestras por caso en `pg-queries` y >=128 en los demás escenarios; la columna `muestras` documenta
-  las llamadas medidas reales por caso.
+  por rango más cercano para p50/p95/p99; sin histogramas ni aproximaciones. En reclamos cada muestra
+  es un flujo completo y los contadores separan comandos, ejecuciones y transferencias.
 - **Concurrencia**: `conc solicitada` es la pedida al escenario; `conc efectiva` es el pico de
   operaciones simultáneas en vuelo registrado durante la medición y `workers` los workers iniciados
   (`min(solicitada, operaciones)`). Una diferencia se reporta como falla de invariante. Las muestras
@@ -189,32 +211,41 @@ muestras por caso; el tamaño de muestra real se publica en la columna `muestras
   PostgreSQL y settings efectivos con clasificación de durabilidad, perfil, semilla, flags y comando.
 - **Repeticiones**: mediana y rango `[mín–máx]` por escenario y por caso. **No hay umbrales,
   presupuestos ni SLO inventados**; el bench solo termina con código distinto de 0 por errores
-  inesperados, conflictos no previstos o fallas de invariantes (conteos, eventos, cobertura),
-  nunca por latencia.
+  inesperados, conflictos no previstos o fallas de invariantes (conteos, eventos, cobertura), nunca
+  por latencia.
 - **Datasets**: el reporte declara como ejecutados solo los datasets realmente ejercitados por los
-  escenarios seleccionados (`pg-queries`); si `pg-queries` no está en `--scenarios`, los datasets
-  configurados no cuentan como ejecutados. Los tamaños no corridos quedan en "Sin verificar".
+  escenarios seleccionados (`pg-queries`/`pg-read-models`); si ninguno está en `--scenarios`, los
+  datasets configurados no cuentan como ejecutados. Los tamaños no corridos quedan en "Sin verificar".
+- **EXPLAIN**: los planes capturados se imprimen en el Markdown bajo cada escenario con dataset y
+  etiqueta; no reemplazan las métricas por caso.
 
 ## Límites
 
-- **Fase 3 únicamente**: no existen todavía reclamos, resoluciones, ejecuciones, transferencias de
-  cobertura ni integración con WorkOrder (Fase 5); este baseline no los mide ni los simula.
-- **Sin integraciones reales**: Warranty no importa ni ejecuta Billing, Inventory, Documents ni
-  WorkOrder. Los hechos de Billing se prueban con fixtures locales de la forma v1 real; no hay broker,
-  red real ni consumidores externos.
-- **Listados sin cursor/limit**: `listGrants`, `listCoverage` y `listExpiringGrants` aún no tienen
-  paginación por cursor; el bench usa filtros selectivos para acotar resultados y documenta la deuda
-  N+1 de cobertura/listados registrada para T10.15. No se inventan métricas de paginación que la API
-  no soporta.
-- **Un solo proceso/máquina**: lo medido es el costo del core y del adaptador contra PostgreSQL local;
-  no hay hosts separados ni varios procesos. El clúster descartable usa settings no durables heredados
-  del bootstrap de tests; si se usa `WARRANTY_BENCH_DATABASE_URL`, vale lo que informe el reporte.
-- **Sin optimizaciones ni garantías de producción**: el bench mide el esquema y el código tal cual, sin
-  índices extra ni cachés. No reemplaza las suites de RLS, concurrencia, idempotencia ni gates de CI;
-  no hay presupuesto de CI ni validación de integraciones externas.
+- **Integraciones reales**: Warranty no importa ni ejecuta Billing, Inventory, Documents ni
+  WorkOrder; no hay broker, red real ni consumidores externos. Los hechos de Billing y los comandos
+  de reclamo/reemplazo se prueban con fixtures/fachada local; WorkOrder/Billing reales quedan como
+  contrato del host.
+- **Retención TTL**: las claves de idempotencia tienen expiración SQL pero no hay purge ni job de
+  retención implementado; la identidad durable por hecho de origen evita duplicación. Es una brecha
+  documentada en `docs/readiness.md`, no una métrica de este bench.
+- **Datasets acotados**: grants hasta 1M según recursos; en `pg-read-models` los claims se siembran
+  hasta 100k para acotar el costo de siembra y se documenta el tope. Un dataset 1M no garantiza correr
+  en cualquier host; el reporte deja "Sin verificar" lo no ejecutado.
+- **Cobertura de planes**: se captura un SQL representativo por categoría y dataset/repetición, no
+  cada combinación de filtro, cursor o página; los filtros seguros ya se empujan y las reglas de
+  `status`/vigencia siguen en la proyección de dominio por chunks, ahora apoyada en los índices de
+  cursor de la migración `0017`.
+- **Sin integraciones ni SLO**: el bench mide el esquema y el código tal cual; no reemplaza las
+  suites de RLS, concurrencia, idempotencia, rollback ni gates de CI, y no declara presupuesto de
+  producción ni SLO.
+- **Durabilidad**: el clúster descartable usa settings no durables y se marca `experimental`; si se
+  usa `WARRANTY_BENCH_DATABASE_URL` vale lo que informe el reporte (`production-like` sólo si los
+  tres settings están en `on`, sin ser presupuesto de producción).
 
 ## Última corrida real
 
-Ver el archivo real en `results/` (fecha UTC + commit). El reporte incluye todos los números crudos,
-entorno, parámetros, datasets ejecutados/no ejecutados, durabilidad efectiva y cualquier falla de
-invariantes de esa corrida de esta máquina.
+Ver los archivos reales en `results/` (fecha UTC + commit). Los reportes previos de T10.9 cubren el
+baseline de Fase 3 (5 escenarios) y no incluyen `pg-claims-executions` ni `pg-read-models`; la
+evidencia final de T10.16 debe generarse sobre commit limpio con los comandos de `docs/readiness.md`
+y conservar el Markdown con todos los números crudos, entorno, parámetros, datasets
+ejecutados/no ejecutados, durabilidad efectiva, planes EXPLAIN y cualquier falla de invariantes.

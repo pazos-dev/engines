@@ -1,5 +1,6 @@
 import {
   appendCaseTable,
+  appendExplainTable,
   appendScenarioSummary,
   appendScenarioTable,
   exercisedDatasets,
@@ -48,12 +49,14 @@ function environmentMarkdown(env) {
     `- Lote outbox: ${String(options.outboxBatch)} (en full/stress 1 mensaje por claim medido ` +
       "para obtener muestras por caso >=128; --outbox-batch=N permite agrupar)",
     `- Iteraciones/unidades por caso: register=${String(options.workloads.register)}, ` +
-      `activate=${String(options.workloads.activate)}, queries=${String(options.workloads.query)}, ` +
+      `activate=${String(options.workloads.activate)}, claimsFlows=${String(options.workloads.claims)}, ` +
+      `queries=${String(options.workloads.query)}, readModels=${String(options.workloads.readModels)}, ` +
       `inbox=${String(options.workloads.inbox)}, outboxGrants=${String(options.workloads.outboxGrants)} ` +
       `(cada grant produce 2 mensajes outbox; en requeue se usan la mitad de grants porque cada ` +
       `mensaje se procesa 2 veces)`,
     `- Warmup por caso: register=${String(options.warmups.register)}, ` +
-      `activate=${String(options.warmups.activate)}, queries=${String(options.warmups.query)}, ` +
+      `activate=${String(options.warmups.activate)}, claims=${String(options.warmups.claims)}, ` +
+      `queries=${String(options.warmups.query)}, readModels=${String(options.warmups.readModels)}, ` +
       `inbox=${String(options.warmups.inbox)}, outbox=${String(options.warmups.outbox)} ` +
       "(se escala a max(configurado, concurrencia) por worker)",
     "",
@@ -76,7 +79,7 @@ function environmentMarkdown(env) {
     `- Se reportan ${String(options.runs)} repeticiones con mediana y rango; no se fijan umbrales ni SLO. ` +
       "El bench solo falla ante errores inesperados, conflictos no previstos o fallas de invariantes, nunca " +
       "por latencia. Los conflictos esperados se cuentan por separado.",
-    "- Los escenarios usan PostgreSQL real con todas las migraciones 0001–0009, rol de aplicación sin " +
+    "- Los escenarios usan PostgreSQL real con todas las migraciones 0001–0017, rol de aplicación sin " +
       "BYPASSRLS, RLS forzada y `app.company_id` fijado por transacción. No hay reintentos automáticos.",
     "- El clúster descartable local usa `fsync=off`, `full_page_writes=off` y `synchronous_commit=off` " +
       "por heredar el bootstrap de tests y se marca como experimental/no durable. Si se explicita " +
@@ -84,14 +87,21 @@ function environmentMarkdown(env) {
       "Las cifras no durables no presupuestan producción.",
     "- Pools separados: un pool administrativo para bootstrap/monitor y un pool de aplicación nuevo por " +
       "repetición con `max = max(concurrencias) + 2`; el rol de aplicación es NOBYPASSRLS.",
-    "- `pg-queries` siembra el dataset por lotes SQL con snapshots construidos por la API pública de core " +
-      "para poder escalar a 10k/100k/1M; las lecturas medidas usadas son `GrantQueries` públicas. No hay " +
-      "cursor/paginación todavía en listados, así que se usan filtros selectivos acotados y se documenta " +
-      "la limitación (deuda N+1 de cobertura/listados para T10.15).",
-    "- Los escenarios de activación/inbox/outbox usan comandos, queries, eventos y stores públicos; los " +
-      "fixtures v1 de Billing replican la forma del mensaje real sin importar el motor Billing.",
-    "- Fase 5 (reclamos, resoluciones, ejecuciones, transferencias y WorkOrder) no está implementada y " +
-      "queda fuera de este baseline; no se declaran integraciones reales externas ni presupuesto de producción.",
+    "- `pg-queries` conserva el baseline de `GrantQueries` interno con filtros selectivos; `pg-read-models` " +
+      "mide la fachada pública con cursor opaco v1, `total` opt-in, filtros `status`/`at`, " +
+      "`listExpiringGrants` con `at` obligatorio, `listClaims` y políticas aplicables. Ambos siembran grants " +
+      "por lotes SQL con snapshots construidos por la API pública de core para escalar a 10k/100k/1M; " +
+      "`pg-read-models` agrega políticas/asignaciones y claims (claims acotados a 100k) por SQL masivo.",
+    "- `pg-read-models` captura `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` del SQL realmente emitido por la " +
+      "fachada para aplicables, búsqueda/orden de grants, scan por chunks de cobertura/status y expiración, " +
+      "y cursor de claims; los planes son evidencia de la corrida, no reglas de negocio duplicadas en SQL.",
+    "- Los escenarios de activación/inbox/outbox y `pg-claims-executions` usan comandos, queries, fachada, " +
+      "eventos y stores públicos sobre PostgreSQL real; los fixtures v1 de Billing replican la forma del " +
+      "mensaje real sin importar el motor Billing. `pg-claims-executions` mide flujos completos " +
+      "(open/review/revise/approve/executions/replacement) con verificaciones de invariantes y outbox.",
+    "- WorkOrder/Billing/Inventory/Documents reales, broker, consumidores externos y workers de entrega no " +
+      "existen en este monorepo: los contratos se prueban con fixtures/fakes locales. No hay SLO ni " +
+      "presupuesto de producción y la retención TTL de claves de idempotencia no está implementada.",
     "",
   ];
 }
@@ -111,6 +121,7 @@ export function buildMarkdownReport({ env, summaries, failures }) {
     appendScenarioSummary(lines, scenario, true);
     lines.push("");
     appendCaseTable(lines, scenario, true);
+    appendExplainTable(lines, scenario, true);
     lines.push("");
   }
   if (failures.length > 0) {
@@ -121,9 +132,13 @@ export function buildMarkdownReport({ env, summaries, failures }) {
     lines.push("## Fallas funcionales o de invariantes", "", "Ninguna en la corrida medida.", "");
   }
   const pendingDatasetSizes = pendingDatasets(env.options);
-  const datasetsNote = env.options.scenarios.includes("pg-queries")
-    ? " (configurables con `--datasets`)."
-    : " (`pg-queries` no seleccionado; `--datasets` solo aplica a ese escenario).";
+  const usesDatasets = exercisedDatasets(env.options);
+  const datasetsNote =
+    usesDatasets.length > 0 ||
+    env.options.scenarios.includes("pg-queries") ||
+    env.options.scenarios.includes("pg-read-models")
+      ? " (configurables con `--datasets`)."
+      : " (`pg-queries`/`pg-read-models` no seleccionados; `--datasets` solo aplica a esos escenarios).";
   lines.push(
     "## Sin verificar",
     "",
@@ -131,10 +146,10 @@ export function buildMarkdownReport({ env, summaries, failures }) {
       pendingDatasetSizes.length === 0 ? "ninguno" : pendingDatasetSizes.join(", ")
     }${datasetsNote}`,
     "- Tamaños, concurrencias o repeticiones no listados arriba.",
-    "- Cursor/paginación de listados y optimización N+1 de cobertura/listados (deuda registrada para T10.15).",
-    "- Fase 5: reclamos, resoluciones, ejecuciones, transferencias y WorkOrder.",
+    "- Planes `EXPLAIN ANALYZE` de cada combinación de filtro/cursor fuera de las muestras representativas.",
+    "- Purga/retensión TTL de claves de idempotencia (no implementada; se documenta como brecha).",
     "- Integraciones reales con otros motores, broker o red; servidores PostgreSQL separados, procesos/hosts " +
-      "múltiples y presupuesto de producción.",
+      "múltiples, presupuesto de producción y SLO (no definidos).",
     "",
   );
   return lines.join("\n");

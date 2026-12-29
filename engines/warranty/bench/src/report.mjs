@@ -6,7 +6,9 @@ const RESULTS_DIR = fileURLToPath(new URL("../results/", import.meta.url));
 const KNOWN_DATASETS = [10000, 100000, 1000000];
 
 export function exercisedDatasets(options) {
-  return options.scenarios.includes("pg-queries") ? [...options.datasets] : [];
+  const usesDatasets =
+    options.scenarios.includes("pg-queries") || options.scenarios.includes("pg-read-models");
+  return usesDatasets ? [...options.datasets] : [];
 }
 
 export function pendingDatasets(options) {
@@ -131,13 +133,62 @@ export function buildScenarioSummary(scenario, runs) {
       metrics,
     };
   });
+  const explainMap = new Map();
+  for (const run of runs) {
+    for (const sample of run.explainSamples ?? []) {
+      const key = `${sample.label}@${String(sample.datasetSize)}`;
+      if (!explainMap.has(key)) explainMap.set(key, sample);
+    }
+  }
   return {
     name: scenario.name,
     description: scenario.description,
     runs,
     summary,
     cases,
+    explainSamples: [...explainMap.values()],
   };
+}
+
+export function appendExplainTable(lines, scenario, markdown) {
+  const samples = scenario.explainSamples ?? [];
+  if (samples.length === 0) return;
+  if (markdown) {
+    lines.push(
+      "",
+      "**EXPLAIN ANALYZE (SQL representativo emitido por la fachada sobre el dataset):**",
+      "",
+      "| etiqueta | dataset | planning ms | execution ms | top node |",
+      "| --- | ---: | ---: | ---: | --- |",
+    );
+    for (const sample of samples) {
+      lines.push(
+        `| ${sample.label} | ${String(sample.datasetSize)} | ` +
+          `${fmtFixed(sample.planningTimeMs, 3)} | ${fmtFixed(sample.executionTimeMs, 3)} | ` +
+          `${sample.topNode} |`,
+      );
+    }
+    for (const sample of samples) {
+      lines.push(
+        "",
+        `**\`${sample.label}\` (dataset ${String(sample.datasetSize)})**`,
+        "",
+        "```text",
+        ...sample.planLines,
+        "```",
+      );
+      if (sample.sqlSummary) lines.push(`SQL: \`${sample.sqlSummary}\``);
+    }
+  } else {
+    lines.push("EXPLAIN ANALYZE (SQL representativo):");
+    for (const sample of samples) {
+      lines.push(
+        `- ${sample.label} dataset=${String(sample.datasetSize)} ` +
+          `planning=${fmtFixed(sample.planningTimeMs, 3)}ms ` +
+          `execution=${fmtFixed(sample.executionTimeMs, 3)}ms top=${sample.topNode}`,
+      );
+    }
+  }
 }
 
 export function fmtInt(value) {

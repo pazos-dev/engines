@@ -134,13 +134,13 @@ export async function runBench(options) {
         const memoryAfter = process.memoryUsage();
         const cpuAfter = process.cpuUsage(cpuBefore);
         const maxRss = process.resourceUsage().maxRSS * 1024;
-        runs.push(
-          aggregateRun(raw.cases, {
-            totalMs,
-            memory: { before: memoryBefore, after: memoryAfter, maxRss },
-            cpu: cpuAfter,
-          }),
-        );
+        const aggregate = aggregateRun(raw.cases, {
+          totalMs,
+          memory: { before: memoryBefore, after: memoryAfter, maxRss },
+          cpu: cpuAfter,
+        });
+        aggregate.explainSamples = raw.explainSamples ?? [];
+        runs.push(aggregate);
       }
       const summary = buildScenarioSummary(scenario, runs);
       summaries.push(summary);

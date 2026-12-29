@@ -1,5 +1,6 @@
 import {
   appendCaseTable,
+  appendExplainTable,
   appendScenarioSummary,
   appendScenarioTable,
   exercisedDatasets,
@@ -48,6 +49,9 @@ export function printConsoleReport({ env, summaries, failures }) {
     const caseLines = [];
     appendCaseTable(caseLines, scenario, false);
     console.log(caseLines.join("\n"));
+    const explainLines = [];
+    appendExplainTable(explainLines, scenario, false);
+    if (explainLines.length > 0) console.log(explainLines.join("\n"));
   }
   if (failures.length > 0) {
     console.log("");

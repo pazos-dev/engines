@@ -1,7 +1,9 @@
 const ALL_SCENARIO_NAMES = Object.freeze([
   "pg-register-grants",
   "pg-activate-grants",
+  "pg-claims-executions",
   "pg-queries",
+  "pg-read-models",
   "pg-inbox-consume",
   "pg-outbox-protocol",
 ]);
@@ -15,14 +17,18 @@ const FULL_PROFILE = {
   workloads: {
     register: 128,
     activate: 128,
+    claims: 32,
     query: 320,
+    readModels: 128,
     inbox: 128,
     outboxGrants: 64,
   },
   warmups: {
     register: 8,
     activate: 4,
+    claims: 4,
     query: 4,
+    readModels: 4,
     inbox: 8,
     outbox: 8,
   },
@@ -39,14 +45,18 @@ const PROFILES = {
     workloads: {
       register: 16,
       activate: 16,
+      claims: 8,
       query: 32,
+      readModels: 16,
       inbox: 16,
       outboxGrants: 32,
     },
     warmups: {
       register: 4,
       activate: 2,
+      claims: 2,
       query: 2,
+      readModels: 2,
       inbox: 4,
       outbox: 4,
     },
@@ -60,14 +70,18 @@ const PROFILES = {
     workloads: {
       register: 160,
       activate: 128,
+      claims: 32,
       query: 320,
+      readModels: 128,
       inbox: 160,
       outboxGrants: 64,
     },
     warmups: {
       register: 8,
       activate: 4,
+      claims: 4,
       query: 4,
+      readModels: 4,
       inbox: 8,
       outbox: 8,
     },
@@ -177,7 +191,9 @@ export function resolveOptions(raw) {
   const workloads = {
     register: raw.iterations ?? base.workloads.register,
     activate: raw.iterations ?? base.workloads.activate,
+    claims: raw.iterations ?? base.workloads.claims,
     query: raw.iterations ?? base.workloads.query,
+    readModels: raw.iterations ?? base.workloads.readModels,
     inbox: raw.iterations ?? base.workloads.inbox,
     outboxGrants: raw.iterations ?? base.workloads.outboxGrants,
   };
@@ -187,7 +203,9 @@ export function resolveOptions(raw) {
       : {
           register: raw.warmup,
           activate: raw.warmup,
+          claims: raw.warmup,
           query: raw.warmup,
+          readModels: raw.warmup,
           inbox: raw.warmup,
           outbox: raw.warmup,
         };
@@ -210,18 +228,18 @@ export function helpText() {
   return `Benchmark de Warranty (${ALL_SCENARIO_NAMES.join(", ")})
 
 Perfiles:
-  full   los 5 escenarios, concurrencias 1/8/16/32, dataset 10k, 3 repeticiones
-  quick  los 5 escenarios con menos iteraciones y dataset 1k, 1 repeticion
-  stress los 5 escenarios, concurrencias 16/32, dataset 100k, 2 repeticiones
+  full   los 7 escenarios, concurrencias 1/8/16/32, dataset 10k, 3 repeticiones
+  quick  los 7 escenarios con menos iteraciones y dataset 1k, 1 repeticion
+  stress los 7 escenarios, concurrencias 16/32, dataset 100k, 2 repeticiones
 
 Flags:
   --scenarios=a,b           escenarios a correr (segun perfil)
   --profile=full|quick|stress perfil de parametros (full)
-  --datasets=a,b            tamanos sembrados para pg-queries (full 10000; quick 1000; stress 100000)
+  --datasets=a,b            tamanos sembrados para pg-queries/pg-read-models (full 10000; quick 1000; stress 100000)
   --concurrencies=a,b       concurrencias de los escenarios PostgreSQL (full 1,8,16,32)
   --runs=N                  repeticiones medidas por escenario
   --seed=N                  semilla PRNG entera sin signo (42)
-  --iterations=N            pisa las llamadas/unidades por caso de todos los escenarios
+  --iterations=N            pisa llamadas/unidades/flujos por caso de todos los escenarios
   --warmup=N                pisa el warmup de todos los escenarios
   --outbox-batch=N          lote de claim de pg-outbox-protocol (full/stress 1; quick 4)
   --output=ruta             ruta del reporte Markdown (results/<fecha-utc>-<commit>.md)
