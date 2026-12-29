@@ -8,7 +8,7 @@ import {
   GrantId,
   Quantity,
   RESERVATION_STATUSES,
-} from "../../../dist/index.js";
+} from "../../../dist/internal.js";
 
 function reservationInput(overrides = {}) {
   return {

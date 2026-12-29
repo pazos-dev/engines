@@ -10,6 +10,7 @@ import type {
   CoverageTransferDto,
   ListClaimsFilter,
 } from "./dto.js";
+import type { ReplacementHistoryQuery } from "../read-models/dto.js";
 import {
   claimToDto,
   coverageTransferToDto,
@@ -115,6 +116,33 @@ export class ClaimQueries {
 
   async listTransfersByClaim(claimIdInput: string): Promise<readonly CoverageTransferDto[]> {
     return this.listCoverageTransfersByClaim(claimIdInput);
+  }
+
+  async getReplacementHistory(
+    input: ReplacementHistoryQuery,
+  ): Promise<readonly CoverageTransferDto[]> {
+    if (!isObject(input)) {
+      throw ClaimApplicationError.invalidQuery("getReplacementHistory input must be an object");
+    }
+    const grantId = input.grantId;
+    const claimId = input.claimId;
+    const hasGrant = grantId !== undefined;
+    const hasClaim = claimId !== undefined;
+    if (hasGrant === hasClaim) {
+      throw ClaimApplicationError.invalidQuery(
+        "getReplacementHistory requires exactly one of grantId or claimId",
+      );
+    }
+    if (hasGrant) {
+      if (typeof grantId !== "string" || grantId.trim().length === 0) {
+        throw ClaimApplicationError.invalidQuery("grantId must be a non-empty string");
+      }
+      return this.listCoverageTransfersByGrant(grantId);
+    }
+    if (typeof claimId !== "string" || claimId.trim().length === 0) {
+      throw ClaimApplicationError.invalidQuery("claimId must be a non-empty string");
+    }
+    return this.listCoverageTransfersByClaim(claimId);
   }
 
   async getClaimHistory(claimIdInput: string): Promise<ClaimHistoryDto | null> {

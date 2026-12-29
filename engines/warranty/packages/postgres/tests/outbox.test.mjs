@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CompanyScope, GrantCommands, OutboxError, PolicyCommands } from "@pazos-dev/warranty-core";
+import {
+  CompanyScope,
+  GrantCommands,
+  OutboxError,
+  PolicyCommands,
+} from "../../core/dist/internal.js";
 import { PostgresWarrantyPolicyStore } from "../dist/index.js";
 import { appRole, withDatabase } from "./support/database.mjs";
 

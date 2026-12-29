@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DomainError, InstantRules, Term, TermError } from "../../../dist/index.js";
+import { DomainError, InstantRules, Term, TermError } from "../../../dist/internal.js";
 
 function assertTermError(error, name) {
   assert.ok(error instanceof TermError, `expected TermError, got ${error?.name}`);

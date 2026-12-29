@@ -7,7 +7,7 @@ protocolo outbox sobre PostgreSQL real. No corre como parte de `pnpm check`: no 
 ni `typecheck`, y se ejecuta a mano.
 
 El paquete no agrega dependencias externas nuevas ni modifica el lockfile raíz: importa los paquetes
-del motor por rutas relativas a sus `dist/` (`../../packages/core/dist/index.js` y
+del motor por rutas relativas a sus `dist/` (`../../packages/core/dist/internal.js` (barrel interno para el harness del monorepo; no es superficie pública del paquete) y
 `../../packages/postgres/dist/index.js`) y resuelve `pg` desde el paquete `warranty-postgres` con
 `createRequire`. No importa ni copia lógica específica de Billing: replica la forma genérica del
 mensaje v1 `billing.warranty-grant-requested` como fixture local.

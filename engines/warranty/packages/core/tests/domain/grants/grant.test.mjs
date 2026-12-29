@@ -21,7 +21,7 @@ import {
   WarrantyPolicy,
   WarrantyPolicySnapshot,
   WarrantySubject,
-} from "../../../dist/index.js";
+} from "../../../dist/internal.js";
 
 function coverage(overrides = {}) {
   return new PolicyCoverage({

@@ -15,7 +15,7 @@ import {
   GrantId,
   Quantity,
   WarrantyClaim,
-} from "../../../dist/index.js";
+} from "../../../dist/internal.js";
 
 const OPENED_AT = "2026-03-01T10:00:00.000Z";
 

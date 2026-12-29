@@ -16,7 +16,7 @@ import {
   SellableIdError,
   UnitId,
   UnitIdError,
-} from "../../../dist/index.js";
+} from "../../../dist/internal.js";
 
 const IDENTIFIERS = [
   [PolicyId, PolicyIdError, "InvalidPolicyIdError"],

@@ -6,7 +6,7 @@ import {
   Term,
   WarrantyPolicy,
   WarrantyPolicySnapshot,
-} from "../../../packages/core/dist/index.js";
+} from "../../../packages/core/dist/internal.js";
 
 import { BENCH_ACTOR_ID, createIds } from "./fixtures.mjs";
 

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { AssignmentCommands, PolicyCommands, PolicyQueries } from "@pazos-dev/warranty-core";
+import { AssignmentCommands, PolicyCommands, PolicyQueries } from "../../core/dist/internal.js";
 import { PostgresWarrantyPolicyStore } from "../dist/index.js";
 import { appRole, withDatabase } from "./support/database.mjs";
 

@@ -1,4 +1,4 @@
-import { WarrantyFactCommands } from "../../../packages/core/dist/index.js";
+import { WarrantyFactCommands } from "../../../packages/core/dist/internal.js";
 import { PostgresWarrantyPolicyStore } from "../../../packages/postgres/dist/index.js";
 
 import {

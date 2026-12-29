@@ -8,7 +8,6 @@ import {
   UnitId,
 } from "../../domain/index.js";
 import type { Direction, GrantOrigin, WarrantyGrant } from "../../domain/index.js";
-import type { GrantLifecycle } from "../../domain/index.js";
 import { GrantApplicationError } from "./errors.js";
 import { grantCoverageToDto, grantToDto, resolveCoverageState } from "./mappers.js";
 import type { GrantListCriteria, WarrantyGrantStore } from "./ports.js";
@@ -122,17 +121,16 @@ export class GrantQueries {
     if (from.getTime() > to.getTime()) {
       throw GrantApplicationError.invalidQuery("from must not be after to");
     }
-    const at = input.at === undefined ? undefined : parseQueryInstant(input.at, "at");
+    const at = parseQueryInstant(input.at, "at");
     const criteria = toCriteria(input);
     return this.#store.run(this.#store.scope, async () => {
       const grants = await this.#store.grants.list(criteria);
       const rows: GrantCoverageDto[] = [];
       for (const grant of grants) {
         const lifecycle = await this.#store.lifecycle.load(grant.id);
-        const deriveAt = at ?? latestLifecycleInstant(grant, lifecycle);
         const slices = await this.#store.lifecycle.listInvoiceSlices(grant.id);
         const executions = await this.#store.claims.listExecutionsByGrant(grant.id);
-        const state = resolveCoverageState(grant, lifecycle, deriveAt, slices, executions);
+        const state = resolveCoverageState(grant, lifecycle, at, slices, executions);
         if (
           state.status === "cancelled" ||
           state.status === "terminated" ||
@@ -146,7 +144,7 @@ export class GrantQueries {
           continue;
         }
         const reservations = await this.#store.claims.listReservationsByGrant(grant.id);
-        rows.push(grantCoverageToDto(grant, lifecycle, deriveAt, slices, reservations, executions));
+        rows.push(grantCoverageToDto(grant, lifecycle, at, slices, reservations, executions));
       }
       return rows;
     });
@@ -202,20 +200,6 @@ function parseQueryInstant(value: unknown, field: string): Date {
   return GrantRules.requireInstant(value, () =>
     GrantApplicationError.invalidQuery(`${field} must be an ISO UTC instant`),
   );
-}
-
-function latestLifecycleInstant(grant: WarrantyGrant, lifecycle: GrantLifecycle): Date {
-  let max = grant.recordedAt.getTime();
-  for (const fact of lifecycle.activations) {
-    max = Math.max(max, fact.recordedAt.getTime());
-  }
-  for (const correction of lifecycle.dateCorrections) {
-    max = Math.max(max, correction.recordedAt.getTime());
-  }
-  if (lifecycle.cancellation !== null) {
-    max = Math.max(max, lifecycle.cancellation.recordedAt.getTime());
-  }
-  return new Date(max);
 }
 
 function optionalText(value: unknown, field: string): string | undefined {

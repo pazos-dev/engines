@@ -7,7 +7,7 @@ import {
   ApplicationError,
   WarrantyIntegrationError,
   decodeBillingWarrantyGrantRequested,
-} from "../../dist/index.js";
+} from "../../dist/internal.js";
 import {
   customerReturnEnvelope,
   goodsReceiptEnvelope,

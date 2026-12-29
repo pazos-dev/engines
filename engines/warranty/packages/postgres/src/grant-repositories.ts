@@ -6,7 +6,7 @@ import {
   type GrantSourceFact,
   type WarrantyGrant,
   type WarrantyGrantRepository,
-} from "@pazos-dev/warranty-core";
+} from "@pazos-dev/warranty-core/internal";
 import type { PoolClient } from "pg";
 
 import { WarrantyPostgresError } from "./errors.js";

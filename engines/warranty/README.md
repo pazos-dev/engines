@@ -10,7 +10,7 @@ físicas. Las condiciones configuradas no sustituyen obligaciones legales.
 El diseño consolidado, las doce decisiones aprobadas (DW1–DW12), las specs y las tasks
 T10.1–T10.16 viven en [`odd/tasks/warranty.md`](odd/tasks/warranty.md).
 
-## Estado actual (T10.14)
+## Estado actual (T10.15)
 
 T10.1 crea la estructura publicable del motor: los paquetes `core` y `postgres`, sus barriles, la
 skill local de ingeniería pragmática, este README y la documentación mínima del motor.
@@ -434,10 +434,53 @@ T10.14 publica eventos de reclamo, resolución, ejecución y terminación de cob
   host sin re-ejecutar acciones monetarias/físicas a ciegas. **No
   hay broker, worker ni integración real**: el host debe implementar el enrutamiento y wiring.
 
-Deuda técnica registrada para T10.15: `getApplicablePolicies` aún resuelve políticas por N+1,
-`listPolicies` no pagina por cursor y los listados de grants/cobertura no tienen aún paginación
-keyset ni read models optimizados (los listados con vigencia cargan hechos de ciclo de vida por
-grant); se reemplazarán por consultas SQL con JOIN/proyección DTO y paginación keyset.
+T10.15 completa la API pública y los read models paginados:
+
+- **Fachada y superficie mínima**: `Warranty` y `createWarrantyEngine({ store, clock, idGenerator })`
+  agrupan comandos y consultas explícitos por responsabilidad (`policies`, `assignments`, `grants`,
+  `claims`, `facts`), validan el store/scope/DI y delegan en los comandos/queries existentes dentro
+  de la UoW del store. La raíz de `@pazos-dev/warranty-core` exporta sólo fachada, DTOs, puertos
+  públicos, catálogos literales, eventos, decoder Billing y errores; entidades, reglas,
+  comandos/queries, mappers, stores y adaptadores internos quedan en el barrel interno no publicado
+  `@pazos-dev/warranty-core/internal` (subpath técnico para tests y el adaptador PostgreSQL hermano;
+  la API pública del paquete es la raíz `"."`). La raíz de `@pazos-dev/warranty-postgres` exporta sólo
+  `PostgresWarrantyPolicyStore`, `WarrantyPostgresError` y los helpers de migraciones; `PgOutboxStore`
+  dejó de ser export público. Ambos paquetes tienen tests de API que fijan la lista exacta de claves
+  de runtime y prueban que la fachada funciona.
+- **Paginación keyset y read models sin N+1**: contrato público `PageRequest`/`CursorPage` con
+  `page { cursor?, limit?, total? }`, límite por omisión 50, máximo 100 y `total` opt-in; cursor
+  opaco v1 base64url con checksum, colección, huella del filtro normalizado y del `CompanyScope`
+  autorizado, con error tipado `PaginationError` (`InvalidPageCursorError`,
+  `InvalidPageLimitError`, `InvalidPageRequestError`). El cursor no es portable entre empresas.
+  `grants.listExpiringGrants` exige `at` explícito y el mismo `at` entre páginas; su saldo refleja
+  las reservas activas en ese instante. Orden estable y comparación bytewise UTF-8 / `collate "C"`
+  para `policies`/`applicable-policies` (`id`), `grants`/`coverage`/`expiring-grants`
+  (`recordedAt,id`) y `claims` (`openedAt,id`); el cursor sólo aparece si hay más filas
+  (`fetch limit+1`). `policies.listPolicies`, `policies.getApplicablePolicies`, `grants.listGrants`,
+  `grants.listCoverage`, `grants.listExpiringGrants` y `claims.listClaims` proyectan DTOs planos sin
+  `companyId` desde SQL parametrizado con RLS (JOIN para aplicabilidad y proyección en lotes para
+  hechos derivados, sin rehidratar agregados ni N+1 por fila) y el adaptador en memoria tiene
+  paridad de filtros, orden, cursores, total y errores. `getReplacementHistory({ grantId \| claimId })`
+  consulta transferencias por grant fuente o por claim. Las consultas históricas internas
+  (`PolicyQueries.listPolicies`, `GrantQueries.listGrants`, etc.) conservan su comportamiento para
+  los tests existentes, salvo que `listExpiringGrants` también exige `at` en `GrantQueries`.
+- **Límite de rendimiento registrado (T10.16)**: los listados PostgreSQL con estado derivado
+  (`listGrants` con `status`, `listCoverage` con `status` y `listExpiringGrants`) usan scan por
+  chunks de 250 filas; los filtros SQL-seguros ya se empujan y `status`/vigencia permanecen en la
+  proyección de dominio compartida. `total: true` puede rescanear el conjunto por página. La
+  medición 10k/100k/1M con `EXPLAIN ANALYZE` y la eventual optimización SQL quedan para T10.16; ver
+  [`docs/integrator.md`](docs/integrator.md) y [`docs/readiness.md`](docs/readiness.md).
+- **Documentación de integrador**: [`docs/integrator.md`](docs/integrator.md) reúne composición
+  core+memoria (tests internos) y PostgreSQL real, DI, grupos/métodos, convenciones de DTOs,
+  filtros/cursor/límites/total y mapeo de errores, matriz de permisos del host (autenticación,
+  actor auditado, evidencia/tenencia documental, `externalAuthorization`, coordinador outbox),
+  resumen de migraciones `0001`–`0016`/RLS/roles/outbox y no-goals. El contrato de eventos y
+  traducciones sigue en [`docs/host-adapter.md`](docs/host-adapter.md) y
+  [`docs/readiness.md`](docs/readiness.md) se actualiza con la deuda resuelta.
+
+Tests nuevos: fachada/cursor/read models en core y paridad real memoria/PostgreSQL con filtros,
+recorrido de páginas con empates, `nextCursor` agotado, `total` opt-in, cursores alterados o de otro
+filtro/colección, límites inválidos, aislamiento cross-tenant y ausencia de `companyId`.
 
 T10.10 incorpora el reclamo de garantía (`WarrantyClaim`) con siete estados, transiciones
 explícitas, terminales sin reapertura, `closedAt` solo en terminales, versión optimista,
@@ -447,8 +490,8 @@ la contraparte coincida con la garantía salvo autorización, valida cobertura h
 dentro de la vigencia efectiva para reclamos tardíos autorizados y usa fingerprints idempotentes
 sobre evidencia cruda para que los valores por reloj no rompan el replay. Sus comandos idempotentes
 y consultas filtradas (historial en un único snapshot `readHistory`) tienen paridad
-memoria/PostgreSQL real, migración `0010` con RLS/constraints/triggers y deuda de cursor/read models
-para T10.15.
+memoria/PostgreSQL real, migración `0010` con RLS/constraints/triggers; su paginación por cursor
+queda resuelta en T10.15.
 
 T10.11 incorpora resoluciones de reclamo y reservas de cobertura: revisiones inmutables
 `ClaimResolution` con lineas tipadas `repair`/`replacement`/`refund`/`reject`/`other`, efecto de
@@ -466,18 +509,23 @@ positivo. La migracion forward `0011_claim_resolutions` persiste el puntero, rev
 reservas con RLS forzada, constraints, triggers de inmutabilidad/transicion y unicidad parcial de
 reserva activa.
 
-Las ejecuciones parciales (T10.12) se documentan en el bloque siguiente; **no hay todavía** transferencias de cobertura; esos contratos se implementan y
-documentan en las tasks siguientes (T10.12–T10.16). El contrato de factura/activación es una
+Las ejecuciones parciales (T10.12) y las transferencias de cobertura (T10.13) se documentan en los
+bloques siguientes; el contrato de factura/activación es una
+entrada del host: Billing no emite esos hechos en esta fase. El contrato de factura/activación es una
 entrada del host: Billing no emite esos hechos en esta fase.
 
-Los tests del core fijan la superficie de runtime y el comportamiento de los fundamentos, las
-políticas, asignaciones, snapshots, garantías, evidencia, ciclo de vida, cobertura derivada,
-idempotencia local, decoder/mapping de hechos de Billing, inbox, contratos de factura/activación, outbox y eventos versionados de garantías, reclamos, resoluciones, ejecuciones, reemplazos y terminación de cobertura, más el E2E de readiness de Fase 3.
+Los tests del core fijan la superficie de runtime, la fachada y los read models paginados, y el
+comportamiento de los fundamentos, las políticas, asignaciones, snapshots, garantías, evidencia,
+ciclo de vida, cobertura derivada, idempotencia local, decoder/mapping de hechos de Billing,
+inbox, contratos de factura/activación, outbox y eventos versionados de garantías, reclamos,
+resoluciones, ejecuciones, reemplazos y terminación de cobertura, más el E2E de readiness de Fase 3.
 Los tests de `@pazos-dev/warranty-postgres` corren contra PostgreSQL real (cluster descartable local
 o `WARRANTY_TEST_DATABASE_URL`) con rol de aplicación sin `BYPASSRLS` y cubren migraciones
 up/down/reapply, constraints compuestas y cross-company, RLS sobre conexión reutilizada, rollback
 transaccional, concurrencia de claves idempotentes y de versiones, y paridad con memoria para
-políticas, grants, evidencia, ciclo de vida, inbox, outbox (lease, backoff, requeue y resumen del padre), eventos de reclamo/resolución/ejecución/reemplazo, reservas de cobertura y E2E de readiness de Fase 3.
+políticas, grants, evidencia, ciclo de vida, inbox, outbox (lease, backoff, requeue y resumen del padre), eventos de reclamo/resolución/ejecución/reemplazo, reservas de cobertura, read models paginados memoria/PostgreSQL y E2E de readiness de Fase 3.
+
+La guía de integración completa para hosts está en [`docs/integrator.md`](docs/integrator.md).
 
 ## Paquetes
 
@@ -522,6 +570,8 @@ El detalle de cada decisión, los límites y los criterios de aceptación por ta
   concurrencia, replay y retención.
 - [`docs/outbox-inbox.md`](../../docs/outbox-inbox.md) — outbox transaccional, inbox, lease y
   coordinación durable del host.
+- [`docs/integrator.md`](docs/integrator.md) — composición de la fachada, DI, DTOs, filtros/cursor,
+  matriz de permisos del host, mapeo de errores, esquema y superficie pública exportada.
 
 ## Skill local
 

@@ -8,7 +8,7 @@ import {
   PolicyId,
   SellableId,
   WarrantyPolicyAssignment,
-} from "../../../dist/index.js";
+} from "../../../dist/internal.js";
 
 function assignmentProps(overrides = {}) {
   return {

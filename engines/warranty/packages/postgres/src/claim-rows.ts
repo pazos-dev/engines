@@ -7,8 +7,8 @@ import {
   GrantId,
   Quantity,
   WarrantyClaim,
-} from "@pazos-dev/warranty-core";
-import type { ClaimEvidenceHistoryEntry } from "@pazos-dev/warranty-core";
+} from "@pazos-dev/warranty-core/internal";
+import type { ClaimEvidenceHistoryEntry } from "@pazos-dev/warranty-core/internal";
 
 import { WarrantyPostgresError } from "./errors.js";
 

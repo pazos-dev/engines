@@ -12,7 +12,7 @@ import {
   IdempotencyError,
   InMemoryWarrantyPolicyStore,
   PolicyCommands,
-} from "../../dist/index.js";
+} from "../../dist/internal.js";
 
 function createIds(prefix = "id") {
   let next = 0;

@@ -24,6 +24,29 @@ implementada** y se documenta como límite explícito; ver T10.10–T10.16 en
 > `topic → consumidores`, el inbox durable y los reintentos/reconciliación reales. Este documento
 > conserva el reporte observado al cierre de Fase 3 (T10.1–T10.9); las métricas de Fase 5
 > corresponden a T10.16.
+>
+> **Actualización T10.15 (API pública y read models):** la fachada `Warranty`/
+> `createWarrantyEngine` y la superficie pública mínima están implementadas; los listados paginados
+> (`listPolicies`, `getApplicablePolicies`, `listGrants`, `listCoverage`, `listExpiringGrants`,
+> `listClaims`) usan contrato `PageRequest`/`CursorPage`, cursor opaco v1 con checksum y huella de
+> colección/filtro/empresa autorizada, orden estable con comparación bytewise/C, límite 50–100 y
+> `total` opt-in. El cursor está atado al `CompanyScope` y no es portable entre empresas;
+> `listExpiringGrants` exige `at` explícito (sin instante derivado) y su saldo refleja reservas
+> activas en ese instante, con paridad memoria/PostgreSQL. La deuda N+1 y de paginación registrada
+> al cierre de Fase 3 queda resuelta: PostgreSQL proyecta DTOs con SQL parametrizado/RLS (JOIN para
+> aplicabilidad y proyección en lotes para estado derivado) y memoria tiene paridad real verificada.
+> Los listados con estado derivado (`listGrants` con `status`, `listCoverage` con `status` y
+> `listExpiringGrants`) aún recorren chunks de 250 filas; los filtros SQL-seguros ya se empujan
+> (`direction`, `sellableId`, `counterpartyId`, `unitId`, `origin`, `sourceDocumentId`,
+> `physicalReference` y cursor keyset `recordedAt`/`id`) y las reglas de `status`/vigencia quedan en
+> la proyección de dominio sin duplicarse en SQL. `total: true` es opt-in y puede rescanear el
+> conjunto por página. T10.16 debe medir 10k/100k/1M, capturar `EXPLAIN ANALYZE` y empujar los
+> filtros SQL-seguros que correspondan con evidencia registrada. La guía de host, permisos, errores y
+> esquema está en [`integrator.md`](integrator.md); los eventos siguen en
+> [`host-adapter.md`](host-adapter.md).
+> Gates observados en esta task: `pnpm check` raíz exit 0 (core 209/209, postgres real 108/108
+> incluyendo `read-models.test.mjs`), `pnpm lint` exit 0 (sólo avisos advisory `max-lines`) y
+> `pnpm format:check` exit 0. No se declaró release ni se tocó el tablero fuera de `engines/warranty`.
 
 ## Estado de tareas
 
@@ -155,9 +178,21 @@ T10.16.
   y reconciliar antes de reintentar acciones monetarias o físicas.
 - **Documentos y permisos**: `EvidenceReference` guarda IDs opacos; binarios, OCR, acceso documental y
   permisos de usuario son responsabilidad de Documents/host.
-- **Deuda técnica registrada para T10.15**: `getApplicablePolicies` con N+1, listados sin cursor
-  keyset/paginación, cobertura/listados que cargan hechos de ciclo de vida (y ahora slices de factura)
-  por grant; se reemplazarán por consultas SQL/proyección y paginación cuando se consolide la API pública.
+- **Deuda técnica de Fase 3 resuelta en T10.15**: `getApplicablePolicies` ya no resuelve políticas
+  por N+1 (JOIN/proyección SQL), los listados de políticas/grants/cobertura/reclamos tienen cursor
+  keyset opaco atado a empresa/filtro/colección y los read models de cobertura/expiración proyectan
+  hechos en lotes sin rehidratar agregados ni consultar por fila; verificado con paridad real
+  memoria/PostgreSQL en `packages/postgres/tests/read-models.test.mjs` y tests de fachada/cursor en
+  `packages/core/tests/application/facade-read-models.test.mjs`. La exportación pública se fija con
+  tests de API exactos en ambos paquetes.
+- **Rendimiento de listados (deuda T10.16)**: PostgreSQL usa un scan por chunks de 250 filas para
+  `listGrants` con `status`, `listCoverage` con `status` y `listExpiringGrants`; empuja filtros
+  SQL-seguros (`direction`, `sellableId`, `counterpartyId`, `unitId`, `origin`, `sourceDocumentId`,
+  `physicalReference` y cursor keyset `recordedAt`/`id`) y evalúa `status`/vigencia con la
+  proyección de dominio compartida con memoria, sin duplicar reglas en SQL. `total: true` es opt-in
+  y puede rescanear el conjunto en cada página. T10.16 debe medir datasets de 10k/100k/1M,
+  capturar `EXPLAIN ANALYZE` de estos listados, empujar los filtros SQL-seguros que sigan siendo
+  costo-dominantes y registrar la evidencia antes de afirmar performance de release.
 - **Retención de idempotencia**: la clave durable por hecho de origen y las constraints permanentes
   evitan duplicación; la retención TTL de claves de idempotencia no está implementada en esta fase.
 - **Readiness final**: este reporte cubre la Fase 3; la Fase 5 y el readiness de release completo quedan
@@ -165,6 +200,13 @@ T10.16.
 
 ## Handoff siguiente
 
-T10.10 inicia la Fase 5 con el ciclo de vida de `Claim` (máquina de estados, historial transaccional,
-vencimiento posterior al abrir y concurrencia por versión), reutilizando las garantías, cobertura y outbox
-ya verificados en Fase 3.
+T10.16 toma el relevo para la verificación de release readiness: E2E completos de Fase 5,
+stress/bench reproducibles de reclamos/resoluciones/ejecuciones/transferencias y consultas
+paginadas, rollback/idempotencia/concurrencia, revisión de migraciones `0001`–`0016` y gates
+verdes observados antes de declarar listo. Checklist específica de listados: medir 10k/100k/1M,
+capturar `EXPLAIN ANALYZE` para `listGrants` con `status`, `listCoverage` con `status` y
+`listExpiringGrants`, empujar filtros SQL-seguros (`direction`, `sellableId`, `counterpartyId`,
+`unitId`, `origin`, `sourceDocumentId`, `physicalReference` y cursor `recordedAt` ya empujados;
+`status`/vigencia siguen en proyección de dominio por chunks hasta medir), revisar el costo de
+`total: true` por página y registrar evidencia reproducible. La API pública/read models de T10.15 y
+la guía de integración [`integrator.md`](integrator.md) son la base de esa verificación.

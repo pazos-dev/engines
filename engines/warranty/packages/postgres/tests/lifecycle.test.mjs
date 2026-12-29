@@ -6,7 +6,7 @@ import {
   GrantQueries,
   InMemoryWarrantyPolicyStore,
   PolicyCommands,
-} from "@pazos-dev/warranty-core";
+} from "../../core/dist/internal.js";
 import { PostgresWarrantyPolicyStore } from "../dist/index.js";
 import { appRole, withDatabase } from "./support/database.mjs";
 
@@ -518,6 +518,7 @@ async function lifecycleScenario(store) {
       queries.listExpiringGrants({
         from: "2026-04-01T00:00:00.000Z",
         to: "2026-03-01T00:00:00.000Z",
+        at,
       }),
     ),
   };

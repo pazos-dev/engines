@@ -1,4 +1,4 @@
-import { GrantQueries } from "../../../packages/core/dist/index.js";
+import { GrantQueries } from "../../../packages/core/dist/internal.js";
 import { PostgresWarrantyPolicyStore } from "../../../packages/postgres/dist/index.js";
 
 import { QUERY_AT_ISO } from "../support/fixtures.mjs";

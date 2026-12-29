@@ -8,7 +8,7 @@ import {
   GrantQueries,
   OutboxError,
   PolicyCommands,
-} from "@pazos-dev/warranty-core";
+} from "../../core/dist/internal.js";
 import { PostgresWarrantyPolicyStore } from "../dist/index.js";
 import { withDatabase } from "./support/database.mjs";
 

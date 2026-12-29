@@ -9,7 +9,7 @@ import {
   InMemoryWarrantyPolicyStore,
   PolicyCommands,
   WarrantyIntegrationError,
-} from "../../dist/index.js";
+} from "../../dist/internal.js";
 
 function createIds(prefix = "id") {
   let next = 0;

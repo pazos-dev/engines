@@ -1,4 +1,4 @@
-import { OutboxError, type OutboxPayload } from "@pazos-dev/warranty-core";
+import { OutboxError, type OutboxPayload } from "@pazos-dev/warranty-core/internal";
 
 export const OUTBOX_PRODUCER = "warranty";
 
