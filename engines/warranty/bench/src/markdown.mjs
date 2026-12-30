@@ -10,14 +10,28 @@ import {
 function durabilityText(pg) {
   if (pg === null) return "no utilizado en esta corrida";
   const label =
-    pg.durabilityClass === "production-like"
-      ? "production-like (settings durables; no es presupuesto de producción)"
+    pg.durabilityClass === "durable-settings"
+      ? "durable-settings (fsync/synchronous_commit/full_page_writes activos; no certifica hardware de producción)"
       : "experimental (no durable)";
   return (
     `${pg.version} ` +
     `(fsync=${pg.fsync}, synchronous_commit=${pg.synchronousCommit}, ` +
     `full_page_writes=${pg.fullPageWrites}); origen=${pg.source}; clasificación=${label}`
   );
+}
+
+function diskText(env) {
+  const disk = env.initialDisk;
+  if (disk === null || disk === undefined) return "no disponible";
+  const dbMb = disk.databaseBytes === null ? "—" : (disk.databaseBytes / 1024 ** 2).toFixed(1);
+  const dirMb = disk.dataDirBytes === null ? "—" : (disk.dataDirBytes / 1024 ** 2).toFixed(1);
+  const fs =
+    env.tempDir?.tmpfs === true
+      ? "tmpfs (no durable)"
+      : env.tempDir?.tmpfs === false
+        ? "disco"
+        : "desconocido";
+  return `database ${dbMb} MB; data dir ${dirMb} MB; filesystem temporal=${fs}`;
 }
 
 function environmentMarkdown(env) {
@@ -42,6 +56,7 @@ function environmentMarkdown(env) {
     `- RAM total: ${(env.totalMemBytes / 1024 ** 3).toFixed(1)} GB`,
     `- Node: ${env.node} (${env.platform}/${env.arch})`,
     `- PostgreSQL: ${durabilityText(env.pg)}`,
+    `- Disco benchmark: ${diskText(env)}`,
     `- Perfil: \`${options.profile}\`; repeticiones: ${String(options.runs)}; semilla PRNG: ${String(options.seed)}`,
     `- Escenarios: ${options.scenarios.map((name) => `\`${name}\``).join(", ")}`,
     `- Concurrencias: ${options.concurrencies.join("/")}; datasets ejecutados: ${datasetsRun}` +
@@ -118,7 +133,8 @@ function environmentMarkdown(env) {
       "(open/review/revise/approve/executions/replacement) con verificaciones de invariantes y outbox.",
     "- WorkOrder/Billing/Inventory/Documents reales, broker, consumidores externos y workers de entrega no " +
       "existen en este monorepo: los contratos se prueban con fixtures/fakes locales. No hay SLO ni " +
-      "presupuesto de producción y la retención TTL de claves de idempotencia no está implementada.",
+      "presupuesto de producción; la retención/purge TTL es responsabilidad del host (no implementada en Warranty, " +
+      "identidad durable post-purga verificada en tests).",
     "",
   ];
 }

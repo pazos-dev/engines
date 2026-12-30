@@ -279,7 +279,7 @@ queries) y ~24–30 s por llamada; ahora son ~3–11 statements por llamada. La 
 cursor profundo se midieron para controlar regresiones; el único trade-off observado es el status
 raro sin `total` (`terminated`) que pasó de ~100 ms a ~937 ms a 100k porque ahora evalúa el estado
 completo en SQL en vez de cortar al primer chunk, pero el peor caso de un status vacío mejora de
-~24 s a ~1 s. **1M sigue Sin verificar** (espacio temporal del host); no se inventan cifras 1M.
+~24 s a ~1.5 s; los estados raros con prefiltro SQL bajan a ~89 ms en 100k y 1M. **1M verificado experimental** (base 3727 MB/data dir 4758 MB, peores casos c=1 ~16.1–16.5 s; sin cifras inventadas; ver reporte d4e5c2e).
 
 ### Corridas finales que debe ejecutar el padre (commit limpio)
 
@@ -299,16 +299,23 @@ node engines/warranty/bench/src/main.mjs --scenarios=pg-queries,pg-read-models \
   --datasets=100000 --concurrencies=1,8,16,32 --runs=1 --warmup=4 --iterations=320 \
   --output=engines/warranty/bench/results/<UTC-date>-<commit>-100k.md
 
-# 3) 1M para consultas/read models si el host lo aguanta (grants 1M; claims tope 100k)
-node engines/warranty/bench/src/main.mjs --scenarios=pg-queries,pg-read-models \
-  --datasets=1000000 --concurrencies=1,8 --runs=1 --warmup=1 --iterations=32 \
+# 3) 1M para consultas/read models con TMPDIR en un disco con espacio (grants 1M; claims tope 100k)
+TMPDIR=/ruta/con/espacio node engines/warranty/bench/src/main.mjs \
+  --scenarios=pg-queries,pg-read-models --datasets=1000000 \
+  --concurrencies=1,8 --runs=1 --warmup=1 --iterations=32 \
   --output=engines/warranty/bench/results/<UTC-date>-<commit>-1m.md
+
+# 4) Durable (fsync/synchronous_commit/full_page_writes on, cluster en disco con TMPDIR)
+TMPDIR=/ruta/con/espacio node engines/warranty/bench/src/main.mjs \
+  --scenarios=pg-queries,pg-read-models,pg-claims-executions,pg-register-grants \
+  --datasets=10000 --concurrencies=1,8 --runs=1 --warmup=4 --iterations=64 \
+  --durability=durable \
+  --output=engines/warranty/bench/results/<UTC-date>-<commit>-durable.md
 ```
 
-Si la máquina no aguanta 1M, correr igual 10k full y 100k read/query y dejar 1M como "Sin
-verificar" en el reporte generado, sin inventar números. Para medir durabilidad real usar
-`WARRANTY_BENCH_DATABASE_URL` con un servidor explícito y settings durables; el reporte clasifica
-`experimental` vs `production-like` (esto último no es presupuesto de producción). No hay SLO.
+Los reportes `2026-12-30-d4e5c2e-*.md` corren 1M y durable con `TMPDIR=/var/tmp/warranty-bench-tmp`
+(disco con espacio, no tmpfs) y clasifican `experimental` vs `durable-settings`; para hardware de
+producción usar `WARRANTY_BENCH_DATABASE_URL` con un servidor explícito y settings durables. No hay SLO.
 
 Recomendación de runtime tras la optimización (el warmup acotado ya no multiplica por la
 concurrencia nominal del perfil en los worst-case): el full 10k completo ronda unos pocos minutos y
@@ -325,40 +332,17 @@ Si el host es lento y se necesita acotar aún más la corrida final 100k, bajar 
 `1,8` y/o `--iterations` a `128` (documentando en el reporte que son muestras acotadas); no reducir
 la semilla ni ocultar casos/errores. Los casos worst-case siguen acotados a `maxCalls=4`.
 
-### Resultados finales observados (commit limpio `d513aee`, optimización pushdown incluida)
+### Resultados finales observados (commit limpio `d4e5c2e`, tuning post-merge)
 
-| Corrida                                            | Reporte generado                                                                                                  | Estado y resultado observado                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Full 10k ampliado (7 escenarios, c=1/8/16/32, r=3) | [`bench/results/2026-12-29-d513aee-full.md`](../bench/results/2026-12-29-d513aee-full.md)                         | Hecho sobre commit limpio, 0 errores inesperados e invariantes OK en los 7 escenarios. Medianas: `pg-register-grants` 470.8 ops/s (p50 17.7/p95 54.4/p99 77.0 ms); `pg-activate-grants` 81.8 (81.1/338.1/473.5 ms); `pg-claims-executions` 17.6 (372.5/1339.4/1397.4 ms); `pg-queries` 385.1 (16.8/82.8/116.5 ms); `pg-read-models` 98.7 (50.8/224.0/321.9 ms, warmup 12.4 s/medido 32.4 s); `pg-inbox-consume` 428.5 (14.0/81.0/107.0 ms, 512 conflictos esperados); `pg-outbox-protocol` 228.6 (29.4/99.7/128.5 ms).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| 100k query/read ampliado (c=1/8/16/32, r=1)        | [`bench/results/2026-12-29-d513aee-100k.md`](../bench/results/2026-12-29-d513aee-100k.md)                         | Hecho sobre commit limpio, 0 errores inesperados. `pg-queries`: 75.2 ops/s, p50 44.1/p95 609.8/p99 776.4 ms. `pg-read-models`: agregado 68.9 ops/s, p50 45.0/p95 209.3/p99 1085.0 ms (warmup 61.5 s/medido 113.3 s). Casos worst-case c=1: `listGrants` empresa completa status+total p50 1.30 s; `listCoverage` status+total 1.37 s; `listExpiringGrants` ventana normal+total 1.37 s; ventana estrecha 1.08 s (20 ítems); `listCoverage` terminated 1.19 s (20 ítems); `listClaims` all+total 38.0 ms; cursor profundo `listGrants` 195.0 ms y `listClaims` 126.5 ms (40 páginas/4000 ítems sin duplicados/huecos). Con perfil c=8/16/32 los casos acotados se ejecutan como sustituto `effective-4` (4 muestras/warmup 4): peores p50 ~1.4–2.0 s (c=8), ~1.4–2.1 s (c=16), ~2.4–2.9 s (c=32); **no** son mediciones reales a esas concurrencias. `EXPLAIN ANALYZE` capturado para unfiltered/filtered, SQL pushdown de status/expiring, cursor de claims, reservas hijas, ventana estrecha y count con total. |
-| 1M query/read ampliado (c=1/8, r=1)                | [`bench/results/2026-12-29-569a645-1m-sin-verificar.md`](../bench/results/2026-12-29-569a645-1m-sin-verificar.md) | **Sin verificar**. Los intentos sobre `569a645` fallaron al sembrar `pg-read-models` con PostgreSQL `53100` `No space left on device` en `/tmp` (tmpfs 5.7G, ~3.6G libres); no se reintentó sobre `d513aee` por la misma limitación de espacio y no se reportan cifras 1M. El harness soporta el dataset si el host/servidor tiene espacio suficiente.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+> Evidencia previa `d513aee` y `81b2ce7` se conserva en `bench/results/` como histórico. Los reportes
+> finales de producción-tuning son `2026-12-30-d4e5c2e-{full,100k,1m,durable}.md`.
 
-Los reportes `2026-12-25-b46e6d0*.md` (Fase 3), `2026-12-29-569a645-*.md` (harness previo) y
-`2026-12-29-81b2ce7-*.md` (pre-optimización de read models) se conservan como evidencia histórica;
-los reportes finales de release son `2026-12-29-d513aee-{full,100k}.md`.
-
-## Recomendaciones pendientes de producción (no bloquean el cierre de implementación)
-
-Los siguientes puntos quedan fuera del alcance de este cambio y documentados como recomendaciones
-pendientes; **ninguno bloquea el cierre de la implementación de consistencia de lecturas
-concurrentes**:
-
-- **Benchmarks durables**: repetir las corridas con `fsync=on`, `synchronous_commit=on` y
-  `full_page_writes=on` (o servidor explícito de producción) para medir durabilidad real; el
-  clúster descartable actual es experimental/no durable.
-- **Escala 1M**: completar la medición con dataset de 1M cuando el host/servidor tenga espacio y
-  recursos suficientes (hoy quedó **Sin verificar** por falta de espacio temporal).
-- **Métricas de producción**: medir multiempresa, concurrencia real de lectura/escritura y consumo
-  de CPU/RAM/disco; no inventar SLO ni presupuestos sin esas mediciones.
-- **Optimización de estados raros**: revisar únicamente si la medición real lo justifica el caso de
-  `status` poco frecuente sin `total` (p. ej. `terminated`), hoy con trade-off conocido frente al
-  peor caso vacío.
-- **Read model especializado**: evaluarlo sólo si las mediciones demuestran que el read model
-  actual no alcanza; no agregarlo especulativamente.
-- **Límites explícitos vigentes**: integraciones reales host-owned, retención TTL sin purge,
-  overhead de escritura de índices `0017` sin benchmark aislado y datos de claims del bench
-  acotados a 100k. CI remoto sigue **bloqueado por billing/límite de gasto de GitHub** (sin
-  cambios de workflow) y no se publicó versión, no se declaró release ni se mergeó nada.
+| Corrida | Reporte generado | Estado y resultado observado |
+| --- | --- | --- |
+| Full 10k experimental (7 escenarios, c=1/8/16/32, r=3) | [`bench/results/2026-12-30-d4e5c2e-full.md`](../bench/results/2026-12-30-d4e5c2e-full.md) | Hecho sobre commit limpio, 0 errores inesperados/invariantes. Medianas: `pg-register-grants` 359.0 ops/s (p50 22.6/p95 70.8/p99 84.7 ms; CPU 1227/203 ms); `pg-activate-grants` 61.7 (101.2/489.3/620.9 ms); `pg-claims-executions` 14.8 (469.3/1606.9/1628.2 ms); `pg-queries` 300.6 (21.4/103.1/151.2 ms); `pg-read-models` 82.1 (64.7/259.9/352.3 ms, warmup 13.0 s/medido 39.0 s); `pg-inbox-consume` 343.7 (15.9/102.3/128.7 ms, 512 conflictos esperados); `pg-outbox-protocol` 222.6 (29.9/106.0/136.5 ms). Incluye CPU user/sys, RSS/heap/maxRSS y tamaño de base/data dir. |
+| 100k query/read (c=1/8/16/32, r=1) | [`bench/results/2026-12-30-d4e5c2e-100k.md`](../bench/results/2026-12-30-d4e5c2e-100k.md) | Hecho sobre commit limpio, 0 errores inesperados. `pg-queries` 65.0 ops/s (p50 46.7/p95 672.0/p99 855.9 ms; CPU user 56.3 s). `pg-read-models` 67.3 ops/s (p50 55.4/p95 217.5/p99 348.8 ms; warmup 57.7 s/medido 116.0 s). Casos worst-case c=1: `listGrants` empresa completa status+total p50 1.65 s; `listCoverage` 1.52 s; `listExpiringGrants` normal+total 1.59 s; ventana estrecha 1.30 s; `listCoverage terminated` **88.9 ms** (prefiltro SQL de estados raros; antes 1.19 s/100 ms histórico); `listClaims` all+total ~38 ms; cursor profundo grants 195 ms/claims 126 ms. Sustitutos `effective-4`/4 muestras con p50 ~1.5–2.6 s según perfil (no concurrencia nominal real). `EXPLAIN ANALYZE` de pushdown de estado/expiring incluido. |
+| 1M query/read experimental (c=1/8, r=1) | [`bench/results/2026-12-30-d4e5c2e-1m.md`](../bench/results/2026-12-30-d4e5c2e-1m.md) | Hecho sobre commit limpio con `TMPDIR=/var/tmp/warranty-bench-tmp` (disco, base 3727 MB/data dir 4758 MB), 0 errores inesperados/invariantes. `pg-queries`: 5.5 ops/s, p50 34.5/p95 1667.1/p99 1750.6 ms, medido 57.9 s (selección de grant interno). `pg-read-models`: 1.2 ops/s agregado, p50 33.9/p95 16449.9/p99 26746.9 ms (medido 369.9 s, warmup 165.9 s). Worst-case c=1: `listGrants` activo+total p50 16.45 s; `listCoverage` activo+total 16.12 s; `listExpiringGrants` normal+total 16.47 s; ventana estrecha 14.00 s; `listCoverage terminated` **89.2 ms**; `listClaims` total 44.7 ms; cursor profundo grants 249.2 ms/claims 145.0 ms. c=8 (sustituto effective-4): peores ~22.5–26.8 s. Los peores casos 1M siguen siendo deuda de optimización de scans de estado (no bloquean el alcance funcional). |
+| Durable 10k (4 escenarios write+read, c=1/8, r=1) | [`bench/results/2026-12-30-d4e5c2e-durable.md`](../bench/results/2026-12-30-d4e5c2e-durable.md) | Hecho sobre commit limpio con `--durability=durable` en disco (`fsync=on`, `synchronous_commit=on`, `full_page_writes=on`, clasificación `durable-settings`, base 73.5 MB/data dir 208.3 MB), 0 errores inesperados/invariantes. `pg-queries` 236.6 ops/s (p50 8.7/p95 30.7/p99 35.4 ms); `pg-read-models` 59.0 ops/s (p50 24.0/p95 120.5/p99 256.1 ms); `pg-claims-executions` 9.5 ops/s (p50 221.4/p95 445.1/p99 480.8 ms); `pg-register-grants` 194.4 ops/s (p50 10.9/p95 19.5/p99 25.5 ms). No certifica hardware de producción; sirve como medición reproducible con settings durables. |
 
 ## Límites y deuda final
 
@@ -374,34 +358,38 @@ concurrentes**:
   ni eventos `grant-registered`/`grant-activated`, rechaza conflictos con
   `IDEMPOTENCY_KEY_CONFLICT` y permite hechos nuevos; la paridad memoria cubre la identidad durable
   por hecho de origen con nueva clave porque el adaptador en memoria no tiene tabla TTL.
-- **Rendimiento de read models (optimizado en revisión del dueño)**: filtros SQL-seguros empujados y
+- **Rendimiento de read models (optimizado y medido en producción-tuning)**: filtros SQL-seguros empujados y
   estado/vigencia (`status`, ventana de expiración) empujados a PostgreSQL con las reglas equivalentes
   a la proyección de dominio y paridad cubierta por `read-model-pushdown.test.mjs`; el `total`
   opcional y la página keyset se resuelven en el mismo SQL (el conteo no carga hechos de todas las
   filas al proceso Node) y sólo se proyectan los DTOs de la página. En el commit limpio `d513aee` los
-  peores casos 100k de empresa completa bajaron de ~24 s p50 a ~1.30–1.37 s p50 a c=1 (10k ~51 ms
-  agregado `pg-read-models`); la ventana estrecha quedó ~1.08 s y el cursor profundo ~195 ms
-  (`listGrants`) / ~126 ms (`listClaims`) a 100k. No se agregó migración `0018` (los índices
+  peores casos 100k de empresa completa bajaron de ~24 s p50 a ~1.5–1.65 s p50 a c=1 (10k ~65 ms
+  agregado `pg-read-models`); la ventana estrecha quedó ~1.30 s, `terminated` ~89 ms (prefiltro de
+  estados raros) y el cursor profundo ~195 ms (`listGrants`) / ~126 ms (`listClaims`) a 100k. No se agregó migración `0018` (los índices
   existentes + `0017` alcanzan con el pushdown). Trade-off conocido: status raro sin `total`
   (`terminated`) pasó de ~100 ms histórico a ~1.19 s a 100k porque evalúa el estado SQL completo en
   vez de cortar al primer chunk, pero un status vacío evita el scan completo de ~24 s. Los casos
   worst-case siguen acotados a 4 muestras y concurrencia efectiva `min(perfil, 4)` (los valores
   c=8/16/32 son sustitutos `effective-4`, no mediciones reales a esas concurrencias), y el warmup de
-  esos casos también se acota. **1M sigue Sin verificar** por espacio temporal del host. `pnpm check` raíz final: exit 0 en intento 2 (intento 1 con fallo ajeno de pricing-postgres bajo carga; warranty core 216/216 y postgres 121/121 verdes en intento 2), lint y format:check verdes (Log L73). El overhead
+  esos casos también se acota. **1M quedó verificado experimental** (reporte `2026-12-30-d4e5c2e-1m.md`); 
+  `pnpm check` raíz final: exit 0 en intento 2 (intento 1 con fallo ajeno de pricing-postgres bajo carga; warranty core 216/216 y postgres 121/121 verdes en intento 2), lint y format:check verdes (Log L73/L75). El overhead
   de escritura de `0017` no se aisló como benchmark dedicado y los datasets de claims en el bench
   están acotados a 100k.
-- **Durabilidad y entorno**: el clúster descartable del bench es `experimental` (no durable:
-  `fsync=off`, `synchronous_commit=off`, `full_page_writes=off`). Con servidor explícito el reporte
-  muestra los settings efectivos; no se define SLO ni presupuesto de producción.
+- **Durabilidad y entorno**: el modo por defecto del clúster descartable es `experimental`
+  (`fsync=off`, `synchronous_commit=off`, `full_page_writes=off`). El modo `--durability=durable`
+  (`fsync=on`, `synchronous_commit=on`, `full_page_writes=on`) se midió en disco con resultados
+  10k write+read arriba; se clasifica `durable-settings` y no certifica hardware/servidor de
+  producción. Con `WARRANTY_BENCH_DATABASE_URL` el reporte muestra los settings efectivos del
+  servidor; no se define SLO ni presupuesto de producción.
 - **Alcance no cubierto**: sin HTTP/auth/RBAC/ACL, sin scheduler de vencimientos, sin eventos de
   vencimiento derivado, sin re-ejecución ciega de acciones físicas/monetarias, sin almacenamiento de
   binarios/OCR. Todo eso es responsabilidad del host/Documents/WorkOrder/Billing/Inventory.
-- **Estado de CI remoto (evidencia observada, sin cambios de workflow)**: el check run de GitHub
-  Actions para el commit `1210e69` falló en ~8 s sin pasos de runner y con la anotación
-  "The job was not started because recent account payments have failed or your spending limit needs
-  to be increased. Please check the 'Billing & plans' section in your settings". No es un fallo de
-  código ni de tests: CI no puede quedar verde hasta que el dueño resuelva el estado de facturación/
-  límite de gasto de la cuenta de GitHub. No se modificó ningún workflow.
+- **Recomendaciones de producción no bloqueantes**: benchmark multiempresa y de lecturas+escrituras
+  simultáneas, concurrencia real 64 sin tope de 4 muestras, servidor PostgreSQL durable real con
+  CPU/RAM/disco de producción, y evaluar un modelo de lectura especializado sólo si las mediciones
+  1M lo justifican; los peores casos 1M de empresa completa (~16 s p50) son la deuda de optimización
+  a atacar si el crecimiento real la exige.
+- **Estado de CI remoto (resuelto)**: el repositorio `pazos-dev/engines` pasó a ser público, lo que habilitó GitHub Actions sin el bloqueo de facturación de cuenta privada. Runs observados verdes: `main` (`5d2ac7b`, run `52658837375`, success) y PR #112 (`c5416df`, run `52659522821`, success; `gh pr checks 112` pass). Sin cambios de workflow.
 - **Estado de entrega**: cambios en rama `feat/warranty-t10-16` (PR pendiente de revisión/orden de
   merge del dueño); no se publicó ninguna versión y no se declaró release. Los reportes finales de
   benchmark están enlazados arriba; tablero/issue actualizados al cierre de la task.
@@ -419,14 +407,14 @@ concurrentes**:
 | Prettier archivos cambiados | `pnpm exec prettier --write <archivos cambiados de engines/warranty>` | exit 0; `format:check` posterior verde                                                                                                                                                                                                   |
 | Lint raíz                   | `pnpm lint`                                                           | exit 0 (sólo avisos advisory preexistentes/nuevos de `max-lines`; sin errores)                                                                                                                                                           |
 | Format raíz                 | `pnpm format:check`                                                   | exit 0 · "All matched files use Prettier code style!"                                                                                                                                                                                    |
-| Bench finales optimizados   | full 10k y 100k query/read sobre commit limpio `d513aee`              | exit 0 · 0 errores inesperados/fallas de invariantes; reportes `bench/results/2026-12-29-d513aee-{full,100k}.md`; 1M Sin verificar por disco                                                                                             |
+| Bench finales producción   | full 10k, 100k, 1M y durable 10k sobre commit limpio `d4e5c2e`       | exit 0 · 0 errores inesperados/fallas de invariantes; reportes `bench/results/2026-12-30-d4e5c2e-{full,100k,1m,durable}.md`; 1M experimental y durable-settings en disco                                                                                 |
 | `EXPLAIN` finales           | `pg-read-models` sobre cluster temporal                               | capturado en reporte 100k: unfiltered/filtered, pushdown SQL de status/expiring, reservas hijas, ventana estrecha y count de claims; 0 errores                                                                                           |
 
 Notas: `pnpm lint` reporta avisos advisory de `max-lines` en archivos históricos y en los nuevos
 tests/harness (mismo patrón del repo; no son errores). Los gates raíz finales se registran en el Log
-L67/L69/L71/L73 de `odd/tasks/warranty.md`; los benchmarks finales optimizados 10k/100k se corrieron
-sobre el commit limpio `d513aee` y 1M quedó explicitado como Sin verificar por espacio temporal del
-host.
+L67/L69/L71/L73/L75 de `odd/tasks/warranty.md`; los benchmarks finales optimizados 10k/100k se corrieron
+sobre el commit limpio `d4e5c2e` (full 10k, 100k, 1M y durable 10k) con settings durables y
+métricas CPU/disco declaradas.
 
 ## Checklist de release
 
@@ -446,16 +434,16 @@ host.
 - [x] Bench harness de 7 escenarios con seed 42, perfiles, `EXPLAIN ANALYZE`, captura y comandos
       reproducibles; smoke sin errores ni invariantes rotas; casos worst-case acotados documentados
       como sustitutos `profile-N/effective-M` con warmup acotado.
-- [x] Read models PostgreSQL optimizados (pushdown SQL de estado/vigencia con paridad
-      memoria/PostgreSQL en `read-model-pushdown.test.mjs`, sin migración `0018`), con benchmarks
-      finales 10k/100k sobre commit limpio `d513aee`; 1M sigue **Sin verificar**.
+- [x] Read models PostgreSQL optimizados (pushdown SQL de estado/vigencia + prefiltro de estados
+      raros con paridad memoria/PostgreSQL en `read-model-pushdown.test.mjs`, sin migración `0018`),
+      con benchmarks finales 10k/100k/1M/durable sobre commit limpio `d4e5c2e`.
 - [x] Gates locales core/postgres build+typecheck+test, prettier, lint y format:check verdes.
-- [x] Corridas finales optimizadas de benchmark 10k full y 100k query/read sobre commit limpio
-      `d513aee` con reportes generados, casos worst-case/historias hijas y 0 errores inesperados; 1M
-      declarado **Sin verificar** por falta de espacio temporal (sin números inventados).
+- [x] Corridas finales de benchmark 10k full, 100k, **1M** y **durable 10k** sobre commit limpio
+      `d4e5c2e` con reportes generados, casos worst-case/historias hijas, CPU/disco y 0 errores
+      inesperados; 1M verificado experimental en disco y durabilidad con `fsync/synchronous_commit/
+      full_page_writes` activos (`durable-settings`).
 - [ ] CI remoto verde: **bloqueado por facturación/límite de gasto de la cuenta de GitHub**
-      (anotación de check run de `1210e69`: job no iniciado, sin pasos de runner); no es fallo de
-      código/tests y requiere acción del dueño. Sin cambios de workflow.
+      — resuelto al hacer público el repo: `main` run `52658837375` y PR #112 run `52659522821` en success.
 - [ ] Revisión/aprobación del dueño, merge y publicación de paquetes **no realizados**; no se publica
       versión ni se declara release sin esa aprobación.
 - [x] Tablero/issue del ERP modular actualizados al cierre de la task por el padre; espera revisión/merge del dueño.
@@ -467,8 +455,8 @@ host.
    fuera de `engines/warranty/**` ni se tocó la migración `0017`/anteriores (no se agregó `0018`).
 2. Los benchmarks finales optimizados ya están corridos sobre `d513aee` y enlazados arriba; los
    reportes `81b2ce7` quedan como historia pre-optimización y c=8/16/32 como sustitutos acotados
-   `effective-4`, no mediciones reales a esas concurrencias. 1M sigue **Sin verificar** por espacio
-   temporal del host y CI remoto espera regularización de billing de GitHub.
+   `effective-4`, no mediciones reales a esas concurrencias. 1M quedó verificado experimental en
+   `d4e5c2e` y CI remoto quedó verde tras hacer público el repositorio (`main` run `52658837375`, PR #112 run `52659522821`).
 3. Mantener como límites explícitos: integraciones reales host-owned, retención TTL sin purge,
    trade-off de status raro sin total a 100k (~937 ms vs ~100 ms histórico, con peor caso vacío
    bajando de ~24 s a ~1 s), durabilidad experimental por defecto, recomendaciones pendientes de

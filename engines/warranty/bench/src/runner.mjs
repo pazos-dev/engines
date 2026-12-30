@@ -1,4 +1,4 @@
-import { createAppPool, openBenchDatabase } from "./database.mjs";
+import { createAppPool, openBenchDatabase, readBenchDiskUsage } from "./database.mjs";
 import { collectEnvironment } from "./environment.mjs";
 import { aggregateRun } from "./metrics.mjs";
 import { createLockMonitor } from "./monitor.mjs";
@@ -83,7 +83,7 @@ export async function runBench(options) {
   };
   for (const signal of signals) process.once(signal, onSignal);
   try {
-    if (needsDb) database = await openBenchDatabase();
+    if (needsDb) database = await openBenchDatabase({ durability: options.durability });
     const poolMax = Math.max(...options.concurrencies) + 2;
     for (const scenario of scenarios) {
       const runs = [];
@@ -163,7 +163,13 @@ export async function runBench(options) {
         }
       }
     }
-    const env = collectEnvironment({ options, pgInfo: database?.pgInfo ?? null });
+    const diskUsage = database === null ? null : await readBenchDiskUsage(database);
+    const env = collectEnvironment({
+      options,
+      pgInfo: database?.pgInfo ?? null,
+      tempDir: database?.tempDir ?? null,
+      initialDisk: diskUsage,
+    });
     try {
       await disposeDatabase();
     } catch (error) {

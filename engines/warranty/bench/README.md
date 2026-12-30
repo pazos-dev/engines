@@ -52,7 +52,8 @@ node engines/warranty/bench/src/main.mjs --scenarios=pg-read-models \
   --datasets=100000 --concurrencies=1,8 --runs=1 --iterations=320 --no-write
 ```
 
-El reporte Markdown se escribe por defecto en `results/<fecha-utc>-<commit>.md` (commit corto de 7
+El reporte incluye percentiles p50/p95/p99, ops/s, errores/conflictos, RSS/heap/maxRSS, locks,
+CPU user/sys por repetición y tamaño de base/data dir en disco. El reporte Markdown se escribe por defecto en `results/<fecha-utc>-<commit>.md` (commit corto de 7
 caracteres o `unknown` si no hay git). `--output=ruta` cambia el destino y `--no-write` no escribe
 archivo. No editar fechas, commits ni resultados a mano: el entorno observado se informa en el archivo
 generado. Para la evidencia final de release, correr sobre un commit limpio y conservar el reporte
@@ -119,9 +120,12 @@ y `--datasets=1000000` son válidos si la máquina aguanta la siembra.
 Todos los escenarios usan PostgreSQL real:
 
 - Sin `WARRANTY_BENCH_DATABASE_URL`: se levanta un clúster descartable local con `initdb`/`pg_ctl` en
-  `tmpdir` (mismo patrón que el bootstrap de tests de Warranty) con `fsync=off`,
-  `full_page_writes=off` y `synchronous_commit=off`. Al terminar se detiene y se borra el directorio
-  temporal.
+  `tmpdir` (`TMPDIR` controla la ubicación; usar un disco con espacio para 1M/durable) con
+  `--durability=experimental` (defecto: `fsync=off`, `full_page_writes=off`,
+  `synchronous_commit=off`) o `--durability=durable` (`fsync=on`, `synchronous_commit=on`,
+  `full_page_writes=on`); el reporte declara settings efectivos, filesystem temporal (tmpfs/disco)
+  y tamaño de base/data dir, y clasifica `experimental` vs `durable-settings` (no certifica hardware
+  de producción). Al terminar se detiene y se borra el directorio temporal.
 - Con `WARRANTY_BENCH_DATABASE_URL`: la URL apunta a un servidor administrativo (no a la base de
   negocio); se crea una base temporal `warranty_bench_<hex>` y un rol
   `warranty_bench_app_<hex>` (login, sin dueño, sin `CREATEROLE`/`CREATEDB` ni `BYPASSRLS`), se
@@ -304,3 +308,11 @@ fallas de invariantes. En 100k los casos worst-case de empresa completa con `tot
 p50 ~1.21–1.24 s (antes ~24 s), la ventana estrecha ~0.70 s y los cursores profundos ~0.20 s
 (grants) / ~0.12 s (claims); 10k quedó ~105–111 ms en los tres totales peores. **1M sigue Sin
 verificar** (espacio temporal del host); no se inventan cifras 1M.
+
+## Resultados producción-tuning (2026-12-30, commit `d4e5c2e`)
+
+- `results/2026-12-30-d4e5c2e-full.md` (full 10k experimental, 7 escenarios, 0 errores).
+- `results/2026-12-30-d4e5c2e-100k.md` (100k query/read, 0 errores; worst-case c=1 ~1.5–1.65 s; `terminated` ~89 ms con prefiltro SQL).
+- `results/2026-12-30-d4e5c2e-1m.md` (1M experimental con `TMPDIR=/var/tmp/warranty-bench-tmp`; base 3727 MB/data dir 4758 MB; peores casos c=1 ~16.1–16.5 s, `terminated` ~89 ms, claims total ~45 ms, cursor profundo 249/145 ms; c=8 sustituto effective-4 ~22.5–26.8 s).
+- `results/2026-12-30-d4e5c2e-durable.md` (durable 10k en disco, `fsync=on`, `synchronous_commit=on`, `full_page_writes=on`, `durable-settings`; queries 236.6 ops/s, read-models 59.0, claims 9.5, register 194.4).
+- Los reportes incluyen CPU user/sys, tamaño de base/data dir, filesystem temporal y settings efectivos; no certifican hardware de producción.

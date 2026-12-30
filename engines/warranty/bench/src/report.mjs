@@ -48,6 +48,10 @@ function runMetric(run, key) {
       return run.memory.after.heapUsed;
     case "maxRss":
       return run.memory.maxRss;
+    case "cpuUserMs":
+      return run.cpu?.user !== undefined ? run.cpu.user / 1000 : null;
+    case "cpuSystemMs":
+      return run.cpu?.system !== undefined ? run.cpu.system / 1000 : null;
     case "lockSamples":
       return run.contention?.samples ?? null;
     case "lockWaitSamples":
@@ -81,6 +85,8 @@ const AGGREGATE_KEYS = [
   "heapBefore",
   "heapAfter",
   "maxRss",
+  "cpuUserMs",
+  "cpuSystemMs",
   "lockSamples",
   "lockWaitSamples",
   "maxWaitingSessions",
@@ -262,14 +268,14 @@ function runTableHeader(includeContention) {
   return (
     "| repetición | conc solicitada | conc efectiva/workers | llamadas | ops/s | p50 ms | " +
     "p95 ms | p99 ms | errores inesperados | conflictos esperados | warmup ms | medido ms | " +
-    "total ms | RSS MB | heap MB | maxRSS MB |" +
+    "total ms | CPU user/sys ms | RSS MB | heap MB | maxRSS MB |" +
     (includeContention ? " locks espera/muestras (pico) |" : "")
   );
 }
 
 function runTableRule(includeContention) {
   const base =
-    "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |";
+    "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |";
   return includeContention ? `${base} --- |` : base;
 }
 
@@ -285,6 +291,8 @@ function runTableRow(run, index, includeContention) {
     `${fmtMs(run.p50)} | ${fmtMs(run.p95)} | ${fmtMs(run.p99)} | ${fmtInt(run.errors)} | ` +
     `${fmtInt(run.conflicts)} | ${fmtFixed(run.warmup.elapsedMs, 1)} | ` +
     `${fmtFixed(run.measuredMs, 1)} | ${fmtFixed(run.totalMs, 1)} | ` +
+    `${fmtFixed(run.cpu?.user !== undefined ? run.cpu.user / 1000 : null, 1)}/` +
+    `${fmtFixed(run.cpu?.system !== undefined ? run.cpu.system / 1000 : null, 1)} | ` +
     `${fmtMb(run.memory.before.rss)}→${fmtMb(run.memory.after.rss)} | ` +
     `${fmtMb(run.memory.before.heapUsed)}→${fmtMb(run.memory.after.heapUsed)} | ` +
     `${fmtMb(run.memory.maxRss)} |` +
@@ -313,7 +321,8 @@ export function appendScenarioSummary(lines, scenario, markdown) {
     `total ${fmtMr(summary.totalMs, 1)} ms; ` +
     `RSS ${fmtMrMb(summary.rssBefore)} → ${fmtMrMb(summary.rssAfter)}; ` +
     `heap ${fmtMrMb(summary.heapBefore)} → ${fmtMrMb(summary.heapAfter)}; ` +
-    `maxRSS ${fmtMrMb(summary.maxRss)}.`;
+    `maxRSS ${fmtMrMb(summary.maxRss)}; ` +
+    `CPU user/sys ${fmtMr(summary.cpuUserMs, 1)}/${fmtMr(summary.cpuSystemMs, 1)} ms.`;
   lines.push(markdown ? `**${line}**` : line);
   const concurrencyLine = scenario.runs
     .map(

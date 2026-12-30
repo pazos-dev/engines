@@ -740,6 +740,416 @@ test("read models: SQL pushdown matches memory for leap terms, historical states
   });
 });
 
+async function terminateCoverage(
+  engine,
+  {
+    claimId,
+    grantId,
+    quantity,
+    openedAt = "2026-02-05T10:00:00.000Z",
+    startAt = "2026-02-18T10:00:00.000Z",
+    occurredAt,
+    recordedAt,
+    executionId,
+    resourceId,
+  },
+) {
+  await approvedClaim(engine, {
+    id: claimId,
+    grantId,
+    quantity,
+    line: { kind: "refund", quantity, effect: "terminate", description: `Refund ${claimId}` },
+    openedAt,
+    reviewAt: new Date(new Date(openedAt).getTime() + 3600000).toISOString(),
+    resolutionAt: new Date(new Date(openedAt).getTime() + 7200000).toISOString(),
+    approveAt: new Date(new Date(openedAt).getTime() + 10800000).toISOString(),
+  });
+  await engine.claims.startExecution({
+    claimId,
+    expectedVersion: 4,
+    actorId: "actor-start",
+    reason: "Inicio de terminacion",
+    at: startAt,
+    idempotencyKey: `start-${claimId}`,
+  });
+  await engine.claims.confirmExecution({
+    claimId,
+    expectedVersion: 5,
+    lineId: "1",
+    quantity,
+    occurredAt,
+    recordedAt,
+    reference: {
+      source: "billing",
+      resourceType: "refund-confirmation",
+      resourceId,
+    },
+    actorId: "actor-exec",
+    executionId,
+    idempotencyKey: `execute-${claimId}`,
+  });
+}
+
+async function transferCoverage(
+  engine,
+  {
+    claimId,
+    grantId,
+    quantity,
+    openedAt = "2026-02-05T10:00:00.000Z",
+    occurredAt,
+    recordedAt,
+    executionId,
+    transferId,
+    successorGrantId,
+    resourceId,
+  },
+) {
+  await approvedClaim(engine, {
+    id: claimId,
+    grantId,
+    quantity,
+    line: { kind: "replacement", quantity },
+    openedAt,
+    reviewAt: new Date(new Date(openedAt).getTime() + 3600000).toISOString(),
+    resolutionAt: new Date(new Date(openedAt).getTime() + 7200000).toISOString(),
+    approveAt: new Date(new Date(openedAt).getTime() + 10800000).toISOString(),
+  });
+  await engine.claims.confirmReplacement({
+    claimId,
+    expectedVersion: 4,
+    lineId: "1",
+    quantity,
+    occurredAt,
+    recordedAt,
+    reference: {
+      source: "host",
+      resourceType: "replacement-delivery",
+      resourceId,
+    },
+    successorSubject: {
+      kind: "quantity",
+      sellableId: "sellable-1",
+      quantity,
+      physicalReferences: [],
+    },
+    successorGrantId,
+    executionId,
+    transferId,
+    actorId: "actor-exec",
+    idempotencyKey: `replace-${claimId}`,
+  });
+}
+
+async function seedRareScenario(engine) {
+  await createPolicy(engine, "p-manual", { startsOn: "manual" });
+  await createPolicy(engine, "p-delivery", { startsOn: "delivery" });
+
+  await registerPending(engine, { id: "rare-pending", policyId: "p-delivery" });
+  await registerManual(engine, {
+    id: "rare-active",
+    policyId: "p-manual",
+    startsAt: "2026-02-01T00:00:00.000Z",
+    endsAt: "2026-03-01T00:00:00.000Z",
+  });
+  await registerManual(engine, {
+    id: "rare-expired",
+    policyId: "p-manual",
+    startsAt: "2025-12-01T00:00:00.000Z",
+    endsAt: "2026-01-01T00:00:00.000Z",
+  });
+
+  await registerManual(engine, {
+    id: "rare-cancel-past",
+    policyId: "p-manual",
+    startsAt: "2026-02-01T00:00:00.000Z",
+    endsAt: "2026-03-01T00:00:00.000Z",
+  });
+  await engine.grants.cancelGrant({
+    grantId: "rare-cancel-past",
+    actorId: "actor-cancel",
+    reason: "Anulacion pasada",
+    idempotencyKey: "cancel-rare-cancel-past",
+    recordedAt: "2026-02-10T00:00:00.000Z",
+  });
+  await registerManual(engine, {
+    id: "rare-cancel-future",
+    policyId: "p-manual",
+    startsAt: "2026-02-01T00:00:00.000Z",
+    endsAt: "2026-03-01T00:00:00.000Z",
+  });
+  await engine.grants.cancelGrant({
+    grantId: "rare-cancel-future",
+    actorId: "actor-cancel",
+    reason: "Anulacion futura",
+    idempotencyKey: "cancel-rare-cancel-future",
+    recordedAt: "2026-03-10T00:00:00.000Z",
+  });
+  await engine.grants.importGrant({
+    id: "rare-annulled",
+    direction: "issued",
+    subject: quantitySubject("1"),
+    counterpartyId: "cp-1",
+    snapshot: snapshotRef("p-manual"),
+    sourceFact: {
+      producer: "billing",
+      factKind: "product-delivery",
+      factId: "fact-rare-annulled",
+      sourceDocumentId: "doc-rare-annulled",
+      sourceLineId: "line-1",
+    },
+    actorId: "actor-import",
+    reason: "Importacion anulada",
+    recordedAt: "2026-01-01T00:00:00.000Z",
+    startsAt: "2026-02-01T00:00:00.000Z",
+    endsAt: "2026-03-01T00:00:00.000Z",
+    historicalState: "annulled",
+    historicalFactVerified: true,
+  });
+  await engine.grants.importGrant({
+    id: "rare-historical-expired",
+    direction: "issued",
+    subject: quantitySubject("1"),
+    counterpartyId: "cp-1",
+    snapshot: snapshotRef("p-manual"),
+    sourceFact: {
+      producer: "billing",
+      factKind: "product-delivery",
+      factId: "fact-rare-historical-expired",
+      sourceDocumentId: "doc-rare-historical-expired",
+      sourceLineId: "line-1",
+    },
+    actorId: "actor-import",
+    reason: "Importacion vencida",
+    recordedAt: "2026-01-01T00:00:00.000Z",
+    historicalState: "expired",
+    historicalFactVerified: true,
+  });
+
+  await registerManual(engine, {
+    id: "rare-terminated-full",
+    policyId: "p-manual",
+    startsAt: "2026-02-01T00:00:00.000Z",
+    endsAt: "2026-03-01T00:00:00.000Z",
+  });
+  await terminateCoverage(engine, {
+    claimId: "c-rare-terminated-full",
+    grantId: "rare-terminated-full",
+    quantity: "5",
+    occurredAt: "2026-02-20T00:00:00.000Z",
+    recordedAt: "2026-02-20T01:00:00.000Z",
+    executionId: "exec-rare-terminated-full",
+    resourceId: "ff-rare-terminated-full",
+  });
+
+  await registerManual(engine, {
+    id: "rare-terminated-recorded-future",
+    policyId: "p-manual",
+    quantity: "2",
+    startsAt: "2026-02-01T00:00:00.000Z",
+    endsAt: "2026-03-01T00:00:00.000Z",
+  });
+  await terminateCoverage(engine, {
+    claimId: "c-rare-terminated-recorded-future",
+    grantId: "rare-terminated-recorded-future",
+    quantity: "2",
+    startAt: "2026-03-01T00:00:00.000Z",
+    occurredAt: "2026-02-10T00:00:00.000Z",
+    recordedAt: "2026-03-01T00:00:00.000Z",
+    executionId: "exec-rare-terminated-recorded-future",
+    resourceId: "ff-rare-terminated-recorded-future",
+  });
+
+  await registerManual(engine, {
+    id: "rare-terminated-partial",
+    policyId: "p-manual",
+    startsAt: "2026-02-01T00:00:00.000Z",
+    endsAt: "2026-03-01T00:00:00.000Z",
+  });
+  await terminateCoverage(engine, {
+    claimId: "c-rare-terminated-partial",
+    grantId: "rare-terminated-partial",
+    quantity: "2",
+    occurredAt: "2026-02-20T00:00:00.000Z",
+    recordedAt: "2026-02-20T01:00:00.000Z",
+    executionId: "exec-rare-terminated-partial",
+    resourceId: "ff-rare-terminated-partial",
+  });
+
+  await registerManual(engine, {
+    id: "rare-terminated-reserved",
+    policyId: "p-manual",
+    quantity: "2",
+    startsAt: "2026-02-01T00:00:00.000Z",
+    endsAt: "2026-03-01T00:00:00.000Z",
+  });
+  await approvedClaim(engine, {
+    id: "c-rare-reservation",
+    grantId: "rare-terminated-reserved",
+    quantity: "1",
+    line: { kind: "repair", quantity: "1" },
+  });
+  await terminateCoverage(engine, {
+    claimId: "c-rare-terminated-reserved",
+    grantId: "rare-terminated-reserved",
+    quantity: "1",
+    openedAt: "2026-02-14T10:00:00.000Z",
+    occurredAt: "2026-02-20T00:00:00.000Z",
+    recordedAt: "2026-02-20T01:00:00.000Z",
+    executionId: "exec-rare-terminated-reserved",
+    resourceId: "ff-rare-terminated-reserved",
+  });
+
+  await registerManual(engine, {
+    id: "rare-replaced-full",
+    policyId: "p-manual",
+    quantity: "2",
+    startsAt: "2026-02-01T00:00:00.000Z",
+    endsAt: "2026-03-01T00:00:00.000Z",
+  });
+  await transferCoverage(engine, {
+    claimId: "c-rare-replaced-full",
+    grantId: "rare-replaced-full",
+    quantity: "2",
+    occurredAt: "2026-02-20T00:00:00.000Z",
+    recordedAt: "2026-02-20T01:00:00.000Z",
+    executionId: "exec-rare-replaced-full",
+    transferId: "transfer-rare-replaced-full",
+    successorGrantId: "rare-replaced-full-successor",
+    resourceId: "rd-rare-replaced-full",
+  });
+
+  await registerManual(engine, {
+    id: "rare-replaced-partial",
+    policyId: "p-manual",
+    quantity: "2",
+    startsAt: "2026-02-01T00:00:00.000Z",
+    endsAt: "2026-03-01T00:00:00.000Z",
+  });
+  await transferCoverage(engine, {
+    claimId: "c-rare-replaced-partial",
+    grantId: "rare-replaced-partial",
+    quantity: "1",
+    occurredAt: "2026-02-20T00:00:00.000Z",
+    recordedAt: "2026-02-20T01:00:00.000Z",
+    executionId: "exec-rare-replaced-partial",
+    transferId: "transfer-rare-replaced-partial",
+    successorGrantId: "rare-replaced-partial-successor",
+    resourceId: "rd-rare-replaced-partial",
+  });
+
+  await registerManual(engine, {
+    id: "rare-replaced-with-terminate",
+    policyId: "p-manual",
+    quantity: "2",
+    startsAt: "2026-02-01T00:00:00.000Z",
+    endsAt: "2026-03-01T00:00:00.000Z",
+  });
+  await transferCoverage(engine, {
+    claimId: "c-rare-transfer-half",
+    grantId: "rare-replaced-with-terminate",
+    quantity: "1",
+    occurredAt: "2026-02-10T00:00:00.000Z",
+    recordedAt: "2026-02-10T01:00:00.000Z",
+    executionId: "exec-rare-transfer-half",
+    transferId: "transfer-rare-transfer-half",
+    successorGrantId: "rare-replaced-with-terminate-successor",
+    resourceId: "rd-rare-transfer-half",
+  });
+  await terminateCoverage(engine, {
+    claimId: "c-rare-terminate-half",
+    grantId: "rare-replaced-with-terminate",
+    quantity: "1",
+    openedAt: "2026-02-12T10:00:00.000Z",
+    startAt: "2026-02-14T10:00:00.000Z",
+    occurredAt: "2026-02-15T00:00:00.000Z",
+    recordedAt: "2026-02-15T01:00:00.000Z",
+    executionId: "exec-rare-terminate-half",
+    resourceId: "ff-rare-terminate-half",
+  });
+}
+
+test("read models: rare status prefilters preserve exact semantics across lifecycle facts", async () => {
+  const scope = new CompanyScope("company-rm-rare", "scope-actor");
+  const memoryStore = new InMemoryWarrantyPolicyStore(scope);
+  const memory = createEngine(memoryStore, "rm-rare");
+  await seedRareScenario(memory);
+
+  const atExecuted = "2026-02-21T00:00:00.000Z";
+  for (const status of ["cancelled", "terminated", "replaced"]) {
+    const page = await memory.grants.listCoverage({
+      status,
+      at: atExecuted,
+      page: { limit: 1, total: true },
+    });
+    assert.ok(page.total > 0, `rare scenario must cover status ${status}`);
+  }
+  const beforeEffective = await memory.grants.listCoverage({
+    status: "replaced",
+    at: "2026-02-15T00:00:00.000Z",
+    page: { limit: 5, total: true },
+  });
+  assert.equal(beforeEffective.total, 0);
+  const terminatedBeforeEffective = await memory.grants.listGrants({
+    status: "terminated",
+    at: "2026-02-15T00:00:00.000Z",
+    page: { limit: 5, total: true },
+  });
+  assert.equal(terminatedBeforeEffective.total, 0);
+
+  await withDatabase(async (_admin, app) => {
+    const pgStore = new PostgresWarrantyPolicyStore(app, scope);
+    const postgres = createEngine(pgStore, "rm-rare");
+    await seedRareScenario(postgres);
+    for (const at of [
+      "2026-02-05T00:00:00.000Z",
+      "2026-02-15T00:00:00.000Z",
+      atExecuted,
+      "2026-03-02T00:00:00.000Z",
+      "2026-03-15T00:00:00.000Z",
+      "2026-04-01T00:00:00.000Z",
+    ]) {
+      for (const status of STATUSES) {
+        const memoryGrants = await collectPages(
+          (page) => memory.grants.listGrants({ status, at, page: { ...page, total: true } }),
+          2,
+        );
+        const postgresGrants = await collectPages(
+          (page) => postgres.grants.listGrants({ status, at, page: { ...page, total: true } }),
+          2,
+        );
+        assert.deepEqual(postgresGrants, memoryGrants, `rare listGrants ${status} at=${at}`);
+        const memoryCoverage = await collectPages(
+          (page) => memory.grants.listCoverage({ status, at, page: { ...page, total: true } }),
+          2,
+        );
+        const postgresCoverage = await collectPages(
+          (page) => postgres.grants.listCoverage({ status, at, page: { ...page, total: true } }),
+          2,
+        );
+        assert.deepEqual(postgresCoverage, memoryCoverage, `rare listCoverage ${status} at=${at}`);
+      }
+    }
+
+    const filterCases = [
+      {
+        status: "terminated",
+        at: atExecuted,
+        counterpartyId: "cp-1",
+        page: { limit: 2, total: true },
+      },
+      { status: "replaced", at: atExecuted, page: { limit: 1, total: false } },
+      { status: "cancelled", at: "2026-03-15T00:00:00.000Z", page: { limit: 1, total: true } },
+      { status: "replaced", at: "2026-04-01T00:00:00.000Z", page: { limit: 5, total: true } },
+    ];
+    for (const input of filterCases) {
+      const memoryPage = await memory.grants.listCoverage(input);
+      const postgresPage = await postgres.grants.listCoverage(input);
+      assert.deepEqual(postgresPage, memoryPage, `rare filter ${JSON.stringify(input)}`);
+    }
+  });
+});
+
 async function seedEdgeScenario(engine) {
   await createPolicy(engine, "p-activation", { startsOn: "activation" });
   await createPolicy(engine, "p-year", { startsOn: "invoice", term: { length: 1, unit: "year" } });

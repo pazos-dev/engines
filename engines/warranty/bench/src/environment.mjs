@@ -11,7 +11,7 @@ function git(args, fallback) {
   }
 }
 
-export function collectEnvironment({ options, pgInfo }) {
+export function collectEnvironment({ options, pgInfo, tempDir = null, initialDisk = null }) {
   const commitFull = git(["rev-parse", "HEAD"], null);
   const commit = commitFull === null ? "unknown" : commitFull.slice(0, 7);
   const branch = git(["branch", "--show-current"], "") || "unknown";
@@ -32,6 +32,8 @@ export function collectEnvironment({ options, pgInfo }) {
       dirty: dirtyOutput === null ? null : dirtyOutput.length > 0,
     },
     pg: pgInfo ?? null,
+    tempDir,
+    initialDisk,
     command: [process.execPath, process.argv[1], ...process.argv.slice(2)].join(" "),
     options,
   };
