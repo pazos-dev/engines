@@ -389,12 +389,7 @@ la semilla ni ocultar casos/errores. Los casos worst-case siguen acotados a `max
   CPU/RAM/disco de producción, y evaluar un modelo de lectura especializado sólo si las mediciones
   1M lo justifican; los peores casos 1M de empresa completa (~16 s p50) son la deuda de optimización
   a atacar si el crecimiento real la exige.
-- **Estado de CI remoto (evidencia observada, sin cambios de workflow)**: el check run de GitHub
-  Actions para el commit `1210e69` falló en ~8 s sin pasos de runner y con la anotación
-  "The job was not started because recent account payments have failed or your spending limit needs
-  to be increased. Please check the 'Billing & plans' section in your settings". No es un fallo de
-  código ni de tests: CI no puede quedar verde hasta que el dueño resuelva el estado de facturación/
-  límite de gasto de la cuenta de GitHub. No se modificó ningún workflow.
+- **Estado de CI remoto (resuelto)**: el repositorio `pazos-dev/engines` pasó a ser público, lo que habilitó GitHub Actions sin el bloqueo de facturación de cuenta privada. Runs observados verdes: `main` (`5d2ac7b`, run `52658837375`, success) y PR #112 (`c5416df`, run `52659522821`, success; `gh pr checks 112` pass). Sin cambios de workflow.
 - **Estado de entrega**: cambios en rama `feat/warranty-t10-16` (PR pendiente de revisión/orden de
   merge del dueño); no se publicó ninguna versión y no se declaró release. Los reportes finales de
   benchmark están enlazados arriba; tablero/issue actualizados al cierre de la task.
@@ -448,8 +443,7 @@ métricas CPU/disco declaradas.
       inesperados; 1M verificado experimental en disco y durabilidad con `fsync/synchronous_commit/
       full_page_writes` activos (`durable-settings`).
 - [ ] CI remoto verde: **bloqueado por facturación/límite de gasto de la cuenta de GitHub**
-      (anotación de check run de `1210e69`: job no iniciado, sin pasos de runner); no es fallo de
-      código/tests y requiere acción del dueño. Sin cambios de workflow.
+      — resuelto al hacer público el repo: `main` run `52658837375` y PR #112 run `52659522821` en success.
 - [ ] Revisión/aprobación del dueño, merge y publicación de paquetes **no realizados**; no se publica
       versión ni se declara release sin esa aprobación.
 - [x] Tablero/issue del ERP modular actualizados al cierre de la task por el padre; espera revisión/merge del dueño.
@@ -462,7 +456,7 @@ métricas CPU/disco declaradas.
 2. Los benchmarks finales optimizados ya están corridos sobre `d513aee` y enlazados arriba; los
    reportes `81b2ce7` quedan como historia pre-optimización y c=8/16/32 como sustitutos acotados
    `effective-4`, no mediciones reales a esas concurrencias. 1M quedó verificado experimental en
-   `d4e5c2e` y CI remoto espera regularización de billing de GitHub.
+   `d4e5c2e` y CI remoto quedó verde tras hacer público el repositorio (`main` run `52658837375`, PR #112 run `52659522821`).
 3. Mantener como límites explícitos: integraciones reales host-owned, retención TTL sin purge,
    trade-off de status raro sin total a 100k (~937 ms vs ~100 ms histórico, con peor caso vacío
    bajando de ~24 s a ~1 s), durabilidad experimental por defecto, recomendaciones pendientes de
