@@ -1,0 +1,97 @@
+import { Allocation, AllocationError, CompanyScope } from "../../domain/index.js";
+import type { Allocation as AllocationRecord, Payment, Receipt } from "../../domain/index.js";
+import {
+  allocationFingerprint,
+  parseAllocationInput,
+  paymentIdFromText,
+  receiptIdFromText,
+} from "./command-inputs.js";
+import { claimIdempotency, completeIdempotency, replayAllocation } from "./command-support.js";
+import type { RecordAllocationDto, RecordAllocationResult } from "./dto.js";
+import { SettlementApplicationError } from "./errors.js";
+import { allocationToDto } from "./mappers.js";
+import { buildAllocationRecordedMessage } from "./outbox.js";
+import type { SettlementUnitOfWork } from "./ports.js";
+
+export async function recordAllocationOperation(
+  unitOfWork: SettlementUnitOfWork,
+  scope: CompanyScope,
+  dto: RecordAllocationDto,
+): Promise<RecordAllocationResult> {
+  const authorized = CompanyScope.from(scope);
+  const input = parseAllocationInput(dto);
+  return unitOfWork.run(authorized, async (tx) => {
+    const operation = "record-allocation";
+    const claim = await claimIdempotency(
+      tx,
+      operation,
+      input.idempotencyKey,
+      allocationFingerprint(input),
+    );
+    if (claim.status === "replayed") {
+      return Object.freeze({
+        status: "alreadyRecorded" as const,
+        allocation: replayAllocation(claim.result),
+      });
+    }
+
+    let payment: Payment | undefined;
+    let receipt: Receipt | undefined;
+    let allocations: readonly AllocationRecord[];
+    if (input.paymentId !== null) {
+      const paymentId = paymentIdFromText(input.paymentId);
+      const found = await tx.payments.findById(paymentId);
+      if (found === null) {
+        throw SettlementApplicationError.targetNotFound("payment", input.paymentId);
+      }
+      payment = found;
+      allocations = await tx.allocations.listByPayment(paymentId);
+    } else {
+      if (input.receiptId === null) {
+        throw AllocationError.missingSource();
+      }
+      const receiptId = receiptIdFromText(input.receiptId);
+      const found = await tx.receipts.findById(receiptId);
+      if (found === null) {
+        throw SettlementApplicationError.targetNotFound("receipt", input.receiptId);
+      }
+      receipt = found;
+      allocations = await tx.allocations.listByReceipt(receiptId);
+    }
+    const cancellations = await tx.cancellations.list();
+
+    const allocation = new Allocation(
+      {
+        id: tx.idGenerator.newId(),
+        ...(input.paymentId === null ? {} : { paymentId: input.paymentId }),
+        ...(input.receiptId === null ? {} : { receiptId: input.receiptId }),
+        date: input.date,
+        amount: input.amount,
+        obligation: input.obligation,
+        exchangeRate: input.exchangeRate,
+      },
+      {
+        payment,
+        receipt,
+        allocations,
+        cancellations,
+      },
+    );
+    const insertion = await tx.allocations.insert(allocation);
+    if (insertion.status === "idTaken") {
+      throw SettlementApplicationError.idTaken("allocation", allocation.id.value);
+    }
+
+    const result = allocationToDto(allocation);
+    await tx.outbox.enqueue(buildAllocationRecordedMessage(authorized, allocation));
+    await completeIdempotency(
+      tx,
+      operation,
+      input.idempotencyKey,
+      claim.claimId,
+      allocation.id.value,
+      result,
+    );
+    return Object.freeze({ status: "created" as const, allocation: result });
+  });
+}
