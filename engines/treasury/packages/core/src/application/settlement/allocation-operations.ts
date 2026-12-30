@@ -37,7 +37,7 @@ export async function recordAllocationOperation(
 
     let payment: Payment | undefined;
     let receipt: Receipt | undefined;
-    let allocations: readonly AllocationRecord[];
+    let sourceAllocations: readonly AllocationRecord[];
     if (input.paymentId !== null) {
       const paymentId = paymentIdFromText(input.paymentId);
       const found = await tx.payments.findById(paymentId);
@@ -45,7 +45,7 @@ export async function recordAllocationOperation(
         throw SettlementApplicationError.targetNotFound("payment", input.paymentId);
       }
       payment = found;
-      allocations = await tx.allocations.listByPayment(paymentId);
+      sourceAllocations = await tx.allocations.listByPayment(paymentId);
     } else {
       if (input.receiptId === null) {
         throw AllocationError.missingSource();
@@ -56,8 +56,15 @@ export async function recordAllocationOperation(
         throw SettlementApplicationError.targetNotFound("receipt", input.receiptId);
       }
       receipt = found;
-      allocations = await tx.allocations.listByReceipt(receiptId);
+      sourceAllocations = await tx.allocations.listByReceipt(receiptId);
     }
+    // El tope de la obligacion es acumulativo entre orígenes: se suman las imputaciones de todos.
+    const knownIds = new Set(sourceAllocations.map((allocation) => allocation.id.value));
+    const obligationAllocations = await tx.allocations.listByObligation(input.obligation.id);
+    const allocations = [
+      ...sourceAllocations,
+      ...obligationAllocations.filter((allocation) => !knownIds.has(allocation.id.value)),
+    ];
     const cancellations = await tx.cancellations.list();
 
     const allocation = new Allocation(

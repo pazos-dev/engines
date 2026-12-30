@@ -200,8 +200,11 @@ export class PgAllocationRepository implements AllocationRepository {
           and not exists (
             select 1 from treasury.cancellations c
              where c.company_id = a.company_id
-               and c.target_kind = 'allocation'
-               and c.target_id = a.id
+               and (
+                 (c.target_kind = 'allocation' and c.target_id = a.id)
+                 or (c.target_kind = 'payment' and c.target_id = a.payment_id)
+                 or (c.target_kind = 'receipt' and c.target_id = a.receipt_id)
+               )
           )`,
       [
         scope.companyId,

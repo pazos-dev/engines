@@ -282,3 +282,47 @@ test("cancelMovement cancels a payment and returns zero availability", async () 
   assert.equal(availability[0].isAdvance, false);
   assert.equal(availability[0].state, "cancelled");
 });
+
+test("recordAllocation enforces the obligation balance across sources", async () => {
+  const environment = createEnvironment();
+  const amount = moneyDto("100.00", UYU);
+  const obligation = obligationDto({ id: "shared-obligation", outstandingBalance: amount });
+  const a = await environment.commands.registerPayment(
+    movementDto({ amount, idempotencyKey: "cross-p1" }),
+  );
+  const b = await environment.commands.registerPayment(
+    movementDto({ amount, idempotencyKey: "cross-p2" }),
+  );
+  await environment.commands.recordAllocation(
+    allocationDto({
+      paymentId: a.payment.id,
+      amount: moneyDto("60.00", UYU),
+      obligation,
+      idempotencyKey: "cross-a1",
+    }),
+  );
+  const over = allocationDto({
+    paymentId: b.payment.id,
+    amount: moneyDto("60.00", UYU),
+    obligation,
+    idempotencyKey: "cross-a2",
+  });
+  await assert.rejects(environment.commands.recordAllocation(over), (error) =>
+    assertDomainError(error, "AllocationExceedsObligationBalanceError"),
+  );
+  assert.deepEqual(
+    (
+      await environment.queries.derivedBalance({
+        obligationId: obligation.id,
+        obligationAmount: amount,
+      })
+    ).balance,
+    moneyDto("40.00", UYU),
+  );
+  assert.equal(environment.store.listOutboxMessages(environment.scope).length, 3);
+  const retry = await environment.commands.recordAllocation({
+    ...over,
+    amount: moneyDto("40.00", UYU),
+  });
+  assert.equal(retry.status, "created");
+});
