@@ -167,3 +167,15 @@ gestión de inversiones o flujo de caja proyectado (posible Reporting).
   memoria y al SQL (trigger de límites, función y vista de saldo derivado con anulaciones de origen).
   Verificación observada: `treasury-core` 58/58, `treasury-postgres` 25/25 contra PostgreSQL real,
   `pnpm lint` exit 0, `pnpm format:check` exit 0, `pnpm check` raíz exit 0 (4m 03s).
+- **L9** — 2026-12-30: verificación independiente (`gentle-ai-verify`, `Risk: item 3`) sobre el rango
+  `b2596b4..9285b6d`: gates verdes (core 58/58, postgres 25/25, lint y format), S9/DT1–DT6/DT8 con dos
+  bloqueantes corregidos en `70f7fd0`: (1) el comando `recordAllocation` de memoria solo pasaba
+  imputaciones del origen actual, así que no veía el saldo acumulado de la obligación entre orígenes
+  distintos — ahora `allocation-operations` combina `listByPayment`/`listByReceipt` con
+  `listByObligation`; (2) el precheck `PgAllocationRepository.#assertLimits` contaba imputaciones cuyo
+  pago/cobro origen está anulado, en desacuerdo con el trigger/vista SQL corregidos — se alinearon las
+  tres ramas de anulación. Tests de regresión agregados en `application/allocation-and-cancellation`
+  (tope entre orígenes) y `postgres/derived-balance-view` (anulación de origen libera capacidad en
+  payment y receipt). Verificación observada: `treasury-core` 59/59, `treasury-postgres` 26/26,
+  `pnpm lint` exit 0 (queda advertencia advisory `max-lines` en el test de aplicación), `pnpm
+  format:check` exit 0.
