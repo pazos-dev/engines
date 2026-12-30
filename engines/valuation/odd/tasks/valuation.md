@@ -2,8 +2,7 @@
 
 Documento de sesión de la tarea T7 del plan maestro `odd/tasks/erp-modular.md`: motor de valoración de
 inventario y costo de ventas en `engines/valuation` con `@pazos-dev/valuation-core` y
-`@pazos-dev/valuation-postgres`. Estado: decisiones DV1–DV5 aprobadas (2026-12-30); T7.1 en
-curso.
+`@pazos-dev/valuation-postgres`. Estado: T7.1 hecha (2026-12-30); T7.2–T7.5 a ejecutar.
 
 ## Cómo retomar
 
@@ -125,3 +124,9 @@ sin decisión; stock físico.
   opcional por depósito; rechazar stock negativo y fechas retroactivas; moneda funcional por empresa
   con cotización congelada al registrar; ajustes append-only con motivo y período cerrado opcional;
   costo de ventas por consulta y outbox versionado en la misma UoW. `## Abiertos` cerrado.
+- **L4** — 2026-12-30: T7.1 (scaffold Valuation) en rama `feat/valuation-engine`, commit `ee4dafd`,
+  PR #113. Paquetes `@pazos-dev/valuation-core` y `@pazos-dev/valuation-postgres` con barriles vacíos,
+  tsconfigs, runners y tests de API pública; `AGENTS.md`, `README.md`, LICENSE y skill local
+  `pragmatic-engineering` adaptada; `pnpm-lock.yaml` con los dos importers. Gates observados:
+  valuation-core 1/1, valuation-postgres 1/1, `pnpm check` raíz exit 0 (5m 08s), `pnpm lint` y
+  `pnpm format:check` exit 0.

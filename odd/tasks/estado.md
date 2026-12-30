@@ -141,7 +141,7 @@ T3/T4) · Spec S6 · depende de: T2 · Abiertos: ninguno.
 Plan: `engines/valuation/odd/tasks/valuation.md` · Issue: [#63](https://github.com/pazos-dev/engines/issues/63) · Fase 4 · Spec S7 · depende de: T1, T5 y T6 ·
 Decisiones DV1–DV5 aprobadas (2026-12-30); todos los abiertos cerrados.
 
-- [~] **T7.1** · `feat(valuation): scaffold valuation engine packages` — `AGENTS.md`, `README.md`, `packages/core` y `packages/postgres`, tsconfigs, barriles y test de API pública. — en curso 2026-12-30
+- [x] **T7.1** · `feat(valuation): scaffold valuation engine packages` — `AGENTS.md`, `README.md`, `packages/core` y `packages/postgres`, tsconfigs, barriles y test de API pública. — hecho 2026-12-30 · commit ee4dafd · gates: valuation-core 1/1, valuation-postgres 1/1, pnpm check/lint/format:check raíz exit 0 · PR #113
 - [ ] **T7.2** · `feat(valuation): add average and fifo costing domain` — configuración de método, capas FIFO, promedio ponderado, cálculo de costo de venta, ajustes append-only y errores; tests con el ejemplo 10×100 + 10×150 = 20 a 125 y costo de venta/margen.
 - [ ] **T7.3** · `feat(valuation): add costing commands, queries and memory adapter` — registro idempotente de ingresos/salidas desde referencias opacas, ajustes, consultas de costo unitario/valor/costo de ventas; tests de contrato.
 - [ ] **T7.4** · `feat(valuation): persist valuation in postgres with rls` — schema, migraciones, RLS, idempotencia y tests de concurrencia/paridad/aislamiento.
