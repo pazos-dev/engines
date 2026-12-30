@@ -2,7 +2,6 @@ import { Currency, Decimal, ExchangeRate, Money } from "@pazos-dev/money";
 import type { CurrencyJSON, ExchangeRateJSON, MoneyJSON } from "@pazos-dev/money";
 import {
   ArticleId,
-  ClosedPeriod,
   CostAdjustment,
   CostAdjustmentError,
   CostAdjustmentId,
@@ -15,7 +14,12 @@ import {
   SourceReference,
   WarehouseId,
 } from "../../domain/index.js";
-import type { ConsumedCostLayer, CostLayer, CostMethodConfig } from "../../domain/index.js";
+import type {
+  ClosedPeriod,
+  ConsumedCostLayer,
+  CostLayer,
+  CostMethodConfig,
+} from "../../domain/index.js";
 import type {
   ClosedPeriodDto,
   ConsumedCostLayerDto,

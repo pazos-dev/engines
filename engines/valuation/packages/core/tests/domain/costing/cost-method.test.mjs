@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import {
   COST_METHODS,
   CostMethodConfig,
-  CostMethodConfigError,
   CostMethodConfigId,
   CostMethodResolver,
   DomainError,
