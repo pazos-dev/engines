@@ -474,3 +474,37 @@ test("recordAllocation rejects changed obligation metadata on durable key replay
   );
   assert.equal(allocations.length, 1);
 });
+
+test("recordAllocation rejects both direction inversions without persisting allocations", async () => {
+  const env = createEnvironment();
+  const amount = moneyDto("100.00", UYU);
+  const payment = await env.commands.registerPayment(
+    movementDto({ amount, idempotencyKey: "direction-payment" }),
+  );
+  const receipt = await env.commands.registerReceipt(
+    movementDto({ amount, idempotencyKey: "direction-receipt" }),
+  );
+
+  for (const dto of [
+    allocationDto({
+      paymentId: payment.payment.id,
+      amount: moneyDto("1.00", UYU),
+      obligation: obligationDto({ direction: "receivable", obligationAmount: amount }),
+      idempotencyKey: "direction-payment-allocation",
+    }),
+    allocationDto({
+      receiptId: receipt.receipt.id,
+      amount: moneyDto("1.00", UYU),
+      obligation: obligationDto({ direction: "payable", obligationAmount: amount }),
+      idempotencyKey: "direction-receipt-allocation",
+    }),
+  ]) {
+    await assert.rejects(env.commands.recordAllocation(dto), (error) =>
+      assertDomainError(error, "AllocationDirectionMismatchError"),
+    );
+  }
+
+  const allocations = await env.unitOfWork.runRead(env.scope, (tx) => tx.allocations.list());
+  assert.equal(allocations.length, 0);
+  assert.equal(env.store.listOutboxMessages(env.scope).length, 2);
+});

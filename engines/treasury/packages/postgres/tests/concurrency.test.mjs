@@ -257,3 +257,50 @@ test("database rejects allocations whose source does not match the obligation di
     assert.equal(rows.rows[0].count, 0);
   });
 });
+
+test("database trigger enforces the obligation cap across distinct payment sources", async () => {
+  await withDatabase(async ({ admin, app }) => {
+    const env = createPostgresEnvironment(app, { companyId: "company-a" });
+    const amount = moneyDto("100.00", UYU);
+    const first = await env.commands.registerPayment(
+      movementDto({ amount, idempotencyKey: "direct-cap-payment-a" }),
+    );
+    const second = await env.commands.registerPayment(
+      movementDto({ amount, idempotencyKey: "direct-cap-payment-b" }),
+    );
+    const insert = (id, paymentId, minor) =>
+      admin.query(
+        `insert into treasury.allocations
+           (company_id, id, idempotency_key, source_kind, payment_id, receipt_id, date,
+            amount_minor, amount_currency_code, amount_currency_scale, applied_amount_minor,
+            applied_currency_code, applied_currency_scale, obligation_id, obligation_party_id,
+            obligation_direction, obligation_amount_minor, obligation_currency_code,
+            obligation_currency_scale)
+         values ('company-a', $1, $2, 'payment', $3, null, '2026-01-16'::date,
+                 $4, 'UYU', 2, $4, 'UYU', 2, 'direct-cap-obligation', 'party-1',
+                 'payable', 10000, 'UYU', 2)`,
+        [id, `key-${id}`, paymentId, minor],
+      );
+    const rows = () =>
+      admin.query(
+        `select id, payment_id, applied_amount_minor::text as applied
+           from treasury.allocations
+          where obligation_id = 'direct-cap-obligation' order by id`,
+      );
+
+    await insert("direct-cap-60", first.payment.id, 6000);
+    const before = await rows();
+    await assert.rejects(insert("direct-cap-41", second.payment.id, 4100), (error) => {
+      assert.equal(error.code, "23514");
+      assert.equal(error.message, "treasury allocation exceeds obligation balance");
+      return true;
+    });
+    assert.deepEqual((await rows()).rows, before.rows);
+
+    await insert("direct-cap-40", second.payment.id, 4000);
+    assert.deepEqual(
+      (await rows()).rows.map((row) => row.applied),
+      ["6000", "4000"],
+    );
+  });
+});
