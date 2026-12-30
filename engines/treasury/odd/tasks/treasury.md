@@ -2,7 +2,8 @@
 
 Documento de sesión de la tarea T8 del plan maestro `odd/tasks/erp-modular.md`: motor de tesorería en
 `engines/treasury` con `@pazos-dev/treasury-core` y `@pazos-dev/treasury-postgres`. Estado: plan
-escrito; decisiones DT1–DT6 aprobadas (2026-12-30) y `## Abiertos` cerrado; T8.1 en curso.
+escrito; decisiones DT1–DT6 aprobadas (2026-12-30) y `## Abiertos` cerrado; T8.1 hecha (`444b290`);
+pendientes T8.2–T8.5.
 
 ## Cómo retomar
 
@@ -120,3 +121,11 @@ gestión de inversiones o flujo de caja proyectado (posible Reporting).
   conciliación manual por movimiento; anticipos como disponible del pago; tipo de cambio congelado
   al imputar entre monedas; saldo derivado en consulta del core y vista SQL con la misma regla;
   eventos outbox y asiento en el host. `## Abiertos` cerrado.
+- **L4** — 2026-12-30: T8.1 hecha en rama `feat/treasury-engine`, commit `444b290`
+  (`feat(treasury): scaffold treasury engine packages`): `AGENTS.md`, `README.md`, `LICENSE`,
+  `package.json`, `packages/core` y `packages/postgres` con barriles vacíos y test de API pública,
+  más la edición local de la skill `pragmatic-engineering` adaptada a Treasury (DT1–DT6, módulo
+  `settlement`). El commit es docs/config predominante (skill y READMEs); sin lógica de dominio.
+  Verificación observada: `treasury-core` build/typecheck/test 1/1, `treasury-postgres`
+  build/typecheck/test 1/1, `pnpm lint` exit 0, `pnpm format:check` exit 0, `pnpm check` raíz exit 0
+  (5m 02s).
