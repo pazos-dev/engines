@@ -21,13 +21,16 @@ DV5) para pedir el asiento a Contabilidad.
 El diseño consolidado, las specs y las decisiones aprobadas (DV1–DV5) viven en
 [`odd/tasks/valuation.md`](odd/tasks/valuation.md).
 
-## Estado actual (T7.5)
+## Estado actual (T7.6)
 
 T7.1–T7.4 implementaron el motor completo: paquetes `@pazos-dev/valuation-core` y
 `@pazos-dev/valuation-postgres`, dominio de costeo, aplicación CQRS con adaptador en memoria y
-persistencia PostgreSQL con RLS, idempotencia y outbox. T7.5 cierra la documentación de métodos,
-eventos y contratos sobre el código ya implementado. No hay features declaradas fuera de este
-documento ni integraciones reales con otros motores dentro de Valuation.
+persistencia PostgreSQL con RLS, idempotencia y outbox. T7.5 cerró la documentación de métodos,
+eventos y contratos. T7.6 agrega la integración de salidas no-venta: comandos `recordLoss`,
+`recordServiceConsumption`, `recordPurchaseReturn`, `recordTransfer` y `recordCustomerReturn`,
+registros `CostOutflowRecord`/`CostTransferRecord`, eventos outbox por propósito, consultas
+`costOutflows`/`costTransfers` y la migración PostgreSQL `0004_outflows_transfers`. No hay features
+declaradas fuera de este documento ni integraciones reales con otros motores dentro de Valuation.
 
 ## Paquetes
 
@@ -77,8 +80,10 @@ documento ni integraciones reales con otros motores dentro de Valuation.
 - Una salida sin estado de costo falla con `CostStateNotFoundError`.
 - Una entrada o salida con `occurredAt` anterior al último movimiento del mismo artículo/depósito
   falla con `RetroactiveMovementDateError`; no hay recálculo histórico. El último movimiento se
-  calcula sobre entradas de costo y registros de costo de ventas (los ajustes no son movimientos y no
-  participan de esa cronología).
+  calcula sobre entradas de costo, registros de costo de ventas, salidas no-venta (`CostOutflowRecord`)
+  y transferencias (`CostTransferRecord`, en origen y en destino); los ajustes no son movimientos y
+  no participan de esa cronología. Una devolución a proveedor con `targetEntryId` FIFO sin remanente
+  suficiente falla con `InsufficientFifoEntryQuantityError`.
 - Reintentar la misma referencia de origen con el mismo payload devuelve el registro existente
   (`alreadyRecorded`); con un payload distinto falla con `SourceReferenceConflictError`. El reintento
   no duplica stock, capa, costo de ventas ni outbox.
@@ -129,6 +134,37 @@ documento ni integraciones reales con otros motores dentro de Valuation.
 - Valuation no crea asientos ni guarda un saldo contable duplicado (D13): expone el dato para que el
   host pida el asiento a Contabilidad.
 
+### T7.6 · Salidas no-venta, transferencias y devolución de cliente
+
+- `recordIssue` sigue siendo exclusivamente venta/COGS (DV5). Las demás salidas de stock usan
+  comandos separados por propósito y no aparecen en `costOfSales`:
+  - `recordLoss` (pérdida/merma), `recordServiceConsumption` (consumo de repuesto/servicio) y
+    `recordPurchaseReturn` (devolución a proveedor) consumen el estado del depósito/artículo según
+    su método vigente y crean un `CostOutflowRecord` inmutable.
+  - `recordTransfer` mueve cantidad y costo exacto de un depósito origen a uno destino en una sola
+    unidad de trabajo; es el mismo artículo entre dos depósitos distintos de la misma empresa.
+  - `recordCustomerReturn` (devolución de cliente o sobrante de conteo) crea un `CostEntry` con
+    costo explícito y conversión DV3 si corresponde, e ingresa stock al estado del depósito.
+- `CostOutflowRecord` tiene `purpose` (`loss` | `service-consumption` | `purchase-return`), artículo,
+  depósito, `source`, cantidad, `cost` en moneda funcional, `method`, `consumedLayers` (vacío en
+  promedio ponderado; obligatorio y exacto en FIFO), `targetEntryId` opcional (solo permitido en
+  `purchase-return`) y `occurredAt`/`recordedAt`. Sus identificadores opacos son
+  `CostOutflowRecordId` y `CostTransferRecordId`.
+- `recordPurchaseReturn` acepta `targetEntryId` opcional. En FIFO con target consume solo la capa de
+  esa entrada y falla con `InsufficientFifoEntryQuantityError` si no alcanza o el target no existe.
+  Sin target consume por el método vigente (FIFO más antigua o promedio ponderado). En promedio
+  ponderado el target se guarda para trazabilidad, pero el costo se calcula con el promedio actual.
+- `CostTransferRecord` guarda `originWarehouseId`, `destinationWarehouseId`, `originMethod`,
+  `destinationMethod`, cantidad, costo exacto y `consumedLayers` del origen FIFO. Origen y destino
+  deben ser distintos (`SameCostTransferWarehouseError`). El destino promedio suma cantidad y costo
+  con `receiveCost`; el destino FIFO crea capas con `receiveCostChunks` a partir de los tramos
+  consumidos del origen (o de un único tramo si el origen es promedio ponderado), preservando la
+  suma exacta de dinero sin redondeos y con ids de entrada sintéticos `<transferId>:<index>`.
+- La cronología DV2 se exige en el par origen y en el par destino de una transferencia y en el par
+  de cada salida. Todos los comandos nuevos son idempotentes por `SourceReference` durable más
+  `idempotencyKey` opcional: un replay devuelve `alreadyRecorded` sin duplicar estado ni outbox, y un
+  payload distinto para la misma fuente falla con `SourceReferenceConflictError`.
+
 ## Fórmulas y ejemplo de aceptación
 
 Todas las magnitudes exactas usan `Decimal` de `@pazos-dev/money`; los importes usan `Money` en
@@ -165,6 +201,20 @@ Prorrateo con redondeo: `3` unidades por `100.00` y salida de `1` dan costo `33.
   salidas de `1` asigna `33.33`, `33.34` y `33.33` (suma `100.00`); consumir la capa completa asigna
   todo el importe restante.
 
+### Salidas no-venta y transferencias
+
+- Una salida no-venta consume igual que una venta (prorrateo HALF_UP en promedio ponderado, capas
+  más antiguas en FIFO) pero registra un `CostOutflowRecord` en vez de un `CostOfSaleRecord`; el
+  costo de ventas y su evento outbox no cambian.
+- En una transferencia FIFO→FIFO cada capa consumida del origen se convierte en una capa del destino
+  con la misma cantidad y el mismo costo del tramo; los `entryId` son `<transferId>:0`,
+  `<transferId>:1`, etc. y las secuencias continúan desde la última capa del destino. Una
+  transferencia promedio ponderado→FIFO produce una única capa `<transferId>:0` con toda la cantidad
+  y el costo. Ejemplo: origen FIFO `10 × 1000.00` + `10 × 1500.00`, transferencia de `12` cuesta
+  `1300.00` y deja en el destino `10 × 1000.00` + `2 × 300.00`. Sin pérdida de centavos: origen
+  `3 × 100.00`, transferencia de `2` por `66.67` deja `33.33` en el origen y exactamente `66.67` en
+  el destino.
+
 ## Superficie pública de aplicación
 
 ### Comandos y consultas
@@ -174,14 +224,23 @@ Prorrateo con redondeo: `3` unidades por `100.00` y salida de `1` dan costo `33.
   - `setFunctionalCurrency(unitOfWork, scope, dto)` → `CurrencyJSON`
   - `closePeriod(unitOfWork, scope, dto)` → `ClosedPeriodDto`
   - `recordEntry(unitOfWork, scope, dto)` → `RecordCostEntryResult`
-  - `recordIssue(unitOfWork, scope, dto)` → `RecordCostIssueResult`
+  - `recordIssue(unitOfWork, scope, dto)` → `RecordCostIssueResult` (venta/COGS)
   - `recordAdjustment(unitOfWork, scope, dto)` → `RecordCostAdjustmentResult`
+  - `recordLoss(unitOfWork, scope, dto)` → `RecordCostLossResult`
+  - `recordServiceConsumption(unitOfWork, scope, dto)` → `RecordCostServiceConsumptionResult`
+  - `recordPurchaseReturn(unitOfWork, scope, dto)` → `RecordCostPurchaseReturnResult`
+  - `recordTransfer(unitOfWork, scope, dto)` → `RecordCostTransferResult`
+  - `recordCustomerReturn(unitOfWork, scope, dto)` → `RecordCostCustomerReturnResult`
 - `CostingQueries` (estático, recibe `CostingUnitOfWork`, `CompanyScope` y query):
   - `unitCost(unitOfWork, scope, { articleId, warehouseId })` → `UnitCostDto | null`
   - `inventoryValue(unitOfWork, scope, { articleId?, warehouseId? })` → `InventoryValueDto`
-  - `costOfSales(unitOfWork, scope, { from, to })` → `CostOfSalesDto`
+  - `costOfSales(unitOfWork, scope, { from, to })` → `CostOfSalesDto` (solo ventas)
   - `costLayers(unitOfWork, scope, { articleId, warehouseId })` → `readonly CostLayerDto[]`
   - `costAdjustments(unitOfWork, scope, { articleId?, warehouseId? })` → `readonly CostAdjustmentDto[]`
+  - `costOutflows(unitOfWork, scope, { purpose?, articleId?, warehouseId?, from?, to? })` →
+    `CostOutflowQueryResultDto` (`records`, `total` en moneda funcional; ventana opcional `[from, to)`)
+  - `costTransfers(unitOfWork, scope, { articleId?, warehouseId?, from?, to? })` →
+    `CostTransferQueryResultDto` (`records`; `warehouseId` matchea origen o destino)
 - `runWithReadSnapshot(unitOfWork, scope, work)`: ejecuta una lectura con
   `CostingUnitOfWork.runReadOnly` cuando el adaptador lo implementa y cae a `run` si no. Todas las
   consultas de `CostingQueries` pasan por este helper.
@@ -191,7 +250,13 @@ DTOs de aplicación: `SourceReferenceDto`, `SetMethodConfigDto`, `CostMethodConf
 `ConsumedCostLayerDto`, `CostOfSaleRecordDto`, `RecordCostIssueDto`, `RecordCostIssueResult`,
 `CostAdjustmentDto`, `RecordCostAdjustmentDto`, `RecordCostAdjustmentResult`, `CostStateQueryDto`,
 `InventoryValueQueryDto`, `CostOfSalesQueryDto`, `CostAdjustmentQueryDto`, `UnitCostDto`,
-`InventoryValueDto`, `CostOfSalesDto`, `CostLayerDto`. Los DTO de negocio no incluyen `companyId`;
+`InventoryValueDto`, `CostOfSalesDto`, `CostLayerDto`, `CostOutflowRecordDto`, `CostTransferRecordDto`,
+`RecordCostLossDto`, `RecordCostLossResult`, `RecordCostServiceConsumptionDto`,
+`RecordCostServiceConsumptionResult`, `RecordCostPurchaseReturnDto`,
+`RecordCostPurchaseReturnResult`, `RecordCostOutflowResult`, `RecordCostTransferDto`,
+`RecordCostTransferResult`, `RecordCostCustomerReturnDto`, `RecordCostCustomerReturnResult`,
+`CostOutflowQueryDto`, `CostOutflowQueryResultDto`, `CostTransferQueryDto`,
+`CostTransferQueryResultDto`. Los DTO de negocio no incluyen `companyId`;
 las cantidades y costos unitarios son strings decimales exactos, los importes usan `MoneyJSON`, las
 fechas son ISO UTC y los resultados de comandos idempotentes son `{ status: "created" |
 "alreadyRecorded", ... }`.
@@ -199,10 +264,15 @@ fechas son ISO UTC y los resultados de comandos idempotentes son `{ status: "cre
 Puertos de aplicación: el contrato es `CostingUnitOfWork` (`run` y `runReadOnly` opcional),
 `CostingTransaction`, `CostState`, `CostStateFilter`, `CostMethodConfigRepository`,
 `CostingSettingsRepository`, `CostStateRepository`, `CostEntryInsertion`, `CostEntryRepository`,
-`CostOfSaleInsertion`, `CostOfSaleRecordRepository`, `CostAdjustmentRepository`, `CostLedger`,
-`ClosedPeriodRepository`, `ConfigurationLock`, más los compartidos `Clock`, `IdGenerator`,
-`IdempotencyStore` y `OutboxStore`. `setMethodConfig` y `setFunctionalCurrency` toman el lock de
-configuración exclusivo antes de leer o escribir; `recordEntry` toma el compartido.
+`CostOfSaleInsertion`, `CostOfSaleRecordRepository`, `CostAdjustmentRepository`,
+`CostOutflowRepository`, `CostOutflowInsertion`, `CostOutflowFilter`, `CostTransferRepository`,
+`CostTransferInsertion`, `CostTransferFilter`, `CostLedger`, `ClosedPeriodRepository`,
+`ConfigurationLock`, más los compartidos `Clock`, `IdGenerator`, `IdempotencyStore` y `OutboxStore`.
+`CostLedger` expone `entries`, `costOfSales`, `outflows`, `transfers`, `adjustments` y
+`lastMovementAt`, que considera entradas, ventas, salidas no-venta y transferencias (origen y
+destino) sin ajustes. `setMethodConfig` y `setFunctionalCurrency` toman el lock de configuración
+exclusivo antes de leer o escribir; `recordEntry`, `recordTransfer` y `recordCustomerReturn` toman
+el compartido.
 
 ### Catálogo estable de errores
 
@@ -213,7 +283,9 @@ Todos los errores de negocio descienden de `DomainError`; los de aplicación des
 | --- | --- |
 | Configuración y estados | `InvalidCostMethodError`, `MissingFunctionalCurrencyError`, `FunctionalCurrencyConflictError`, `CostMethodConflictError`, `CostStateNotFoundError` |
 | Entradas y conversión (DV3) | `MissingCostEntryExchangeRateError`, `InvalidCostEntryExchangeRateError`, `NegativeCostEntryMoneyError`, `InvalidCostEntryQuantityError` |
-| Cronología y stock (DV2) | `RetroactiveMovementDateError`, `InsufficientWeightedAverageQuantityError`, `InsufficientFifoQuantityError`, `DuplicateFifoLayerEntryError`, `UnorderedFifoCostLayersError` |
+| Cronología y stock (DV2) | `RetroactiveMovementDateError`, `InsufficientWeightedAverageQuantityError`, `InsufficientFifoQuantityError`, `InsufficientFifoEntryQuantityError`, `InvalidFifoEntryTargetError`, `InvalidFifoQuantityError`, `InvalidFifoCostChunksError`, `DuplicateFifoLayerEntryError`, `UnorderedFifoCostLayersError` |
+| Salidas no-venta (T7.6) | `InvalidCostOutflowPurposeError`, `InvalidCostOutflowTargetError`, `UnexpectedCostOutflowTargetError`, `InvalidCostOutflowRecordIdError`, `InvalidCostOutflowRecordError`, `InvalidCostOutflowRecordQuantityError`, `InvalidCostOutflowRecordCostError`, `NegativeCostOutflowRecordCostError`, `InvalidCostOutflowRecordConsumedLayersError`, `UnexpectedWeightedAverageCostOutflowLayersError`, `MissingFifoCostOutflowLayersError`, `CostOutflowConsumedLayersMismatchError`, `InvalidCostOutflowRecordOccurredAtError`, `InvalidCostOutflowRecordRecordedAtError` |
+| Transferencias (T7.6) | `SameCostTransferWarehouseError`, `InvalidCostTransferRecordIdError`, `InvalidCostTransferRecordError`, `InvalidCostTransferRecordQuantityError`, `InvalidCostTransferRecordCostError`, `NegativeCostTransferRecordCostError`, `InvalidCostTransferRecordConsumedLayersError`, `UnexpectedWeightedAverageCostTransferLayersError`, `MissingFifoCostTransferLayersError`, `CostTransferConsumedLayersMismatchError`, `InvalidCostTransferRecordOccurredAtError`, `InvalidCostTransferRecordRecordedAtError` |
 | Ajustes y período cerrado (DV4) | `CostAdjustmentClosedPeriodError`, `CostAdjustmentZeroStockError`, `CostAdjustmentNegativeCostError`, `CostAdjustmentTargetRequiredError`, `CostAdjustmentTargetNotFoundError`, `CostAdjustmentNegativeLayerCostError`, `CostAdjustmentCurrencyMismatchError`, `ZeroCostAdjustmentAmountError`, `InvalidCostAdjustmentReasonError`, `InvalidCostAdjustmentSourceError` |
 | Origen y comandos | `SourceReferenceConflictError`, `InvalidCostingCommandError`, `InvalidCostingQueryError`, `InvalidSourceReferenceKindError`, `InvalidIdempotencyKeyError` |
 | Idempotencia (con `code`) | `IdempotencyKeyConflictError` (`IDEMPOTENCY_KEY_CONFLICT`), `IdempotencyInProgressError` (`IDEMPOTENCY_IN_PROGRESS`), `IdempotencyRecordIncompleteError` (`IDEMPOTENCY_RECORD_INCOMPLETE`), `InvalidIdempotencyKeyError` (`INVALID_IDEMPOTENCY_KEY`) |
@@ -232,8 +304,8 @@ El catálogo detallado por constructor y los errores del adaptador PostgreSQL es
 - `unitOfWork.runReadOnly(scope, work)` corre en la misma cola sobre una copia clonada del estado y
   descarta los cambios al terminar (lectura consistente sin commit); es el snapshot que usan las
   consultas a través de `runWithReadSnapshot`.
-- El estado se aísla por `CompanyScope` (configuración, moneda, estados, entradas, ventas, ajustes,
-  períodos, idempotencia y outbox).
+- El estado se aísla por `CompanyScope` (configuración, moneda, estados, entradas, ventas,
+  salidas no-venta, transferencias, ajustes, períodos, idempotencia y outbox).
 - `listOutboxMessages(scope)` devuelve los mensajes guardados de la empresa (copia inmutable, estado
   `pending` para los encolados); es una utilidad del adaptador en memoria para tests y desarrollo.
 - `clock` e `idGenerator` son inyectables para resultados deterministas; por defecto usa el reloj del
@@ -253,24 +325,44 @@ El adaptador PostgreSQL expone la misma semántica transaccional y de aislamient
   `occurredAt` y opcionalmente `idempotencyKey`. El host arma el importe del documento con los
   componentes de costo que Billing capture (D9); Valuation no desglosa componentes ni lee documentos
   de Billing. La referencia de origen `purchase` identifica el documento/línea de origen.
-- **Inventory:** entrega las salidas con `recordIssue`: artículo, depósito, cantidad, `occurredAt`,
-  referencia de origen `movement` y opcionalmente `idempotencyKey`. Inventory no manda dinero;
-  Valuation calcula y devuelve el costo de ventas. Los ingresos de cantidad sin costo pueden
-  registrarse como entrada con referencia opaca (`manual` o `movement`) solo si el host provee el
-  importe de costo correspondiente; Valuation no inventa costos.
+- **Inventory:** sigue siendo dueño de las cantidades físicas y no manda dinero ni llama a Valuation.
+  El host traduce cada hecho de Inventory (y el costo que aporte Billing o el documento de compra) a
+  un comando de Valuation:
+  - `purchase` / recepción con costo → `recordEntry` (Billing aporta `documentMoney` y tasa);
+  - `sale` → `recordIssue` (COGS, DV5);
+  - `repair` / consumo de servicio → `recordServiceConsumption`;
+  - `writeOff` / faltante de conteo → `recordLoss`;
+  - devolución a proveedor → `recordPurchaseReturn` (con `targetEntryId` original si se conoce; si
+    no, método vigente);
+  - devolución de cliente / sobrante de conteo → `recordCustomerReturn`;
+  - traslado origen→destino entre depósitos → `recordTransfer`.
+  Inventory y Billing no importan el paquete de Valuation y Valuation no importa los suyos: el host
+  orquesta la traducción con ids opacos y snapshots. Cada operación es idempotente por
+  `SourceReference` durable más `idempotencyKey` opcional. Los ingresos de cantidad sin costo pueden
+  registrarse como entrada/customer return solo si el host provee el importe de costo
+  correspondiente; Valuation no inventa costos. La tabla completa está en la
+  [guía de integración](docs/integrator.md#4-mapeo-de-hechos-del-host-a-comandos-de-valuation).
 - **Contabilidad/host:** consume `CostingQueries.costOfSales({ from, to })` o el outbox DV5 para
-  obtener el costo de ventas y decide el asiento. Valuation no crea asientos ni impuestos.
-- **Outbox DV5:** `recordIssue` encola en la misma transacción del hecho un `OutboxMessage` con
-  `producer: "valuation"`, `messageId: "cost-of-sale:<recordId>"`,
-  `topic: "valuation.cost-of-sale-recorded"`, `companyId`, `aggregateId: <recordId>`,
-  `idempotencyKey: "cost-of-sale:<recordId>:recorded"`, `payloadVersion: 1` y `payload`:
-  `{ payloadVersion: 1, costOfSaleRecordId, articleId, warehouseId, source: { kind, referenceId },
-  quantity, cost: MoneyJSON, method, occurredAt }`. El payload no incluye `companyId` de negocio ni
-  capas consumidas. El adapter en memoria guarda el mensaje en la misma copia transaccional y
-  PostgreSQL en `valuation.outbox_message` con estado inicial `pending`; la paridad entre ambos
-  (payload, campos, replay y única emisión) está cubierta por los tests de paridad. La entrega a
-  consumidores (lease, reintentos, routing a `outbox_delivery`) es responsabilidad del coordinador
-  del host.
+  obtener el costo de ventas y decide el asiento. También puede consultar `costOutflows` y
+  `costTransfers` para costos que no son venta. Valuation no crea asientos ni impuestos.
+- **Outbox v1 (misma UoW):** cada creación efectiva de venta, salida no-venta, transferencia o
+  devolución de cliente encola en la misma transacción un `OutboxMessage` con
+  `producer: "valuation"`, `companyId`, `aggregateId` igual al id del registro y
+  `payloadVersion: 1`; el payload no incluye `companyId` de negocio ni capas consumidas. Replays por
+  origen o clave no emiten un segundo mensaje. El adapter en memoria guarda el mensaje en la misma
+  copia transaccional y PostgreSQL en `valuation.outbox_message` con estado inicial `pending`; la
+  entrega (lease, reintentos, routing a `outbox_delivery`) es del coordinador del host.
+
+  | `topic` | `messageId` / `idempotencyKey` | `payload` (además de `payloadVersion: 1`) |
+  | --- | --- | --- |
+  | `valuation.cost-of-sale-recorded` | `cost-of-sale:<recordId>` / `cost-of-sale:<recordId>:recorded` | `{ costOfSaleRecordId, articleId, warehouseId, source, quantity, cost, method, occurredAt }` |
+  | `valuation.cost-loss-recorded` (`purpose: "loss"`) | `cost-outflow:<recordId>` / `cost-outflow:<recordId>:recorded` | `{ recordId, purpose, articleId, warehouseId, source, quantity, cost, method, occurredAt }` (sin `targetEntryId`) |
+  | `valuation.cost-service-consumption-recorded` (`purpose: "service-consumption"`) | `cost-outflow:<recordId>` / `cost-outflow:<recordId>:recorded` | igual al anterior con `purpose: "service-consumption"` |
+  | `valuation.purchase-return-cost-recorded` (`purpose: "purchase-return"`) | `cost-outflow:<recordId>` / `cost-outflow:<recordId>:recorded` | `{ recordId, purpose, articleId, warehouseId, source, quantity, cost, method, targetEntryId?, occurredAt }`; `targetEntryId` solo está presente si el comando lo recibió |
+  | `valuation.cost-transferred-recorded` | `cost-transfer:<recordId>` / `cost-transfer:<recordId>:recorded` | `{ recordId, articleId, originWarehouseId, destinationWarehouseId, source, quantity, cost, originMethod, destinationMethod, occurredAt }` |
+  | `valuation.customer-return-cost-recorded` | `customer-return:<entryId>` / `customer-return:<entryId>:recorded` | `{ entryId, articleId, warehouseId, source, quantity, cost, occurredAt }` (`cost` es el costo funcional) |
+
+  El campo `source` del payload tiene forma `{ kind, referenceId }`; los `cost` usan `MoneyJSON`.
 - **Períodos cerrados (DV4):** el host registra un `ClosedPeriod` con `CostingCommands.closePeriod`
   (`{ startsAt, endsAt }`); el comando lo persiste en `valuation.closed_periods` (o en el estado en
   memoria) con id y `closedAt` generados por la transacción. `recordAdjustment` lee los períodos
@@ -279,28 +371,44 @@ El adaptador PostgreSQL expone la misma semántica transaccional y de aislamient
 ## Persistencia PostgreSQL (resumen)
 
 - Schema `valuation` con migraciones versionadas `0001_init.{up,down}.sql`,
-  `0002_idempotency_outbox.{up,down}.sql` y `0003_adjustment_source.{up,down}.sql`, runner con
-  bloqueo consultivo, libro `valuation.schema_migrations` y checksum SHA-256. La migración `0003`
-  agrega `source_kind`/`source_reference_id` a `cost_adjustments`, backfillea las filas existentes
-  como `manual` con el id del ajuste y agrega el check de `kind` y la unicidad por empresa.
+  `0002_idempotency_outbox.{up,down}.sql`, `0003_adjustment_source.{up,down}.sql` y
+  `0004_outflows_transfers.{up,down}.sql`, runner con bloqueo consultivo, libro
+  `valuation.schema_migrations` y checksum SHA-256. La migración `0003` agrega
+  `source_kind`/`source_reference_id` a `cost_adjustments`, backfillea las filas existentes como
+  `manual` con el id del ajuste y agrega el check de `kind` y la unicidad por empresa. La migración
+  `0004` crea las tablas de salidas no-venta y transferencias, con unicidad de origen por empresa,
+  checks, índices por filtro, RLS forzada y FKs compuestas, y libera `cost_layers_entry_fk` para que
+  las capas creadas por transferencias FIFO con `entry_id` sintético `<transferId>:<index>` no
+  violen la FK a `cost_entries`. `0004.down` elimina esas tablas y restaura la FK; revertir con
+  capas de transferencia presentes puede fallar porque sus `entry_id` no existen en `cost_entries`.
+  `target_entry_id` de salidas no tiene FK, consistente con `cost_adjustments`.
 - Tablas: `method_configs`, `settings`, `weighted_average_states`, `cost_entries`, `cost_layers`,
   `cost_of_sale_records`, `cost_of_sale_layer_consumptions`, `cost_adjustments` (con origen único por
-  empresa), `closed_periods`, `idempotency_keys`, `outbox_message` y `outbox_delivery`. Todas tienen
-  `company_id text not null`, claves primarias/únicas/FK compuestas por empresa, checks de
-  cantidades/importes/métodos y RLS `ENABLE` + `FORCE` con la política `tenant_isolation` contra
-  `current_setting('app.company_id', true)`.
+  empresa), `cost_outflow_records`, `cost_outflow_consumptions`, `cost_transfer_records`,
+  `cost_transfer_consumptions`, `closed_periods`, `idempotency_keys`, `outbox_message` y
+  `outbox_delivery`. Todas tienen `company_id text not null`, claves primarias/únicas/FK compuestas
+  por empresa, checks de cantidades/importes/métodos y RLS `ENABLE` + `FORCE` con la política
+  `tenant_isolation` contra `current_setting('app.company_id', true)`.
+- Las tablas de salidas/transferencias usan `unique (company_id, source_kind, source_reference_id)`
+  en `cost_outflow_records` y `cost_transfer_records`; las de consumos referencian su registro por FK
+  compuesta, tienen PK `(company_id, <record>_id, sequence)`, unicidad por capa y checks de
+  cantidad/importe/texto/secuencia. En `recordTransfer` los locks de ambos pares artículo/depósito se
+  toman en orden determinista por `warehouseId` (evita deadlock en transferencias opuestas) y toma el
+  lock de configuración compartido antes de resolver el método del destino; `recordCustomerReturn`
+  también toma el lock de configuración compartido.
 - El rol de aplicación lo provisiona el host sin `BYPASSRLS` ni ownership; `PgSession` fija
   `app.company_id` de forma transacción-local antes de cada unidad de trabajo. La migración `0002`
   crea condicionalmente el rol `erp_outbox_coordinator` (sin `BYPASSRLS`, `nologin`, sin privilegios)
   con una política permisiva solo sobre `outbox_message` y `outbox_delivery` para el coordinador del
   host.
 - Concurrencia y lectura: locks consultivos transaccionales por empresa para configuración
-  (compartido para registros, exclusivo para cambios, con orden config → par/origen), por
-  (empresa, artículo, depósito) y por origen opaco, más upserts/inserciones condicionales para
-  idempotencia y outbox. Las consultas corren en `runReadOnly` con transacción `REPEATABLE READ READ
-  ONLY` y `app.company_id` local. Los tests reales cubren entradas simultáneas, carreras por las
-  últimas unidades, fuente duplicada, misma clave idempotente, locks de configuración y snapshots de
-  lectura.
+  (compartido para registros que resuelven método, exclusivo para cambios, con orden config →
+  par/origen), por (empresa, artículo, depósito) y por origen opaco, más upserts/inserciones
+  condicionales para idempotencia y outbox. Las transferencias toman los dos pares en orden
+  determinista. Las consultas corren en `runReadOnly` con transacción `REPEATABLE READ READ ONLY` y
+  `app.company_id` local. Los tests reales cubren entradas simultáneas, carreras por las últimas
+  unidades (venta vs salida no-venta y transferencias opuestas), fuente duplicada, misma clave
+  idempotente, locks de configuración y snapshots de lectura.
 - Las capas FIFO se persisten por diff: se insertan solo las capas nuevas, se actualizan solo las
   modificadas y se borran solo las ausentes. El benchmark reproducible
   ([`benchmarks/fifo-2026-12-30.md`](packages/postgres/benchmarks/fifo-2026-12-30.md), script
@@ -319,7 +427,12 @@ El adaptador PostgreSQL expone la misma semántica transaccional y de aislamient
   puerto `tx.closedPeriods`.
 - **Estado persistido:** el promedio ponderado se guarda como estado y FIFO como capas (persistidas
   por diff, sin reescribir las filas sin cambios); las consultas rearman el estado FIFO desde sus
-  capas y no reproducen todo el libro de entradas/ajustes en cada lectura.
+  capas y no reproducen todo el libro de entradas/ajustes en cada lectura. Las capas creadas por
+  transferencias FIFO usan `entry_id` sintético `<transferId>:<index>` y no tienen fila en
+  `cost_entries`; `0004` quitó `cost_layers_entry_fk` por ese motivo y `0004.down` la restaura (un
+  rollback con capas de transferencia existentes puede fallar). `target_entry_id` de
+  `cost_outflow_records` no tiene FK, igual que `cost_adjustments`; en promedio ponderado la
+  devolución a proveedor con target lo conserva solo para trazabilidad.
 - **Retención de idempotencia:** `valuation.idempotency_keys.expires_at` existe con vencimiento por
   defecto a 30 días, pero no hay job de purga implementado; la retención es responsabilidad del host.
 - **Avisos de revisión declarados (T7.3, L6):** R3-002 — los tests de aislamiento usan stores
@@ -332,7 +445,7 @@ El adaptador PostgreSQL expone la misma semántica transaccional y de aislamient
 ## Documentación y contratos transversales
 
 - [`docs/integrator.md`](docs/integrator.md) — guía de integración: comandos/consultas con memoria o
-  PostgreSQL, DTOs, errores, consumo del evento DV5 y provisión de migraciones/roles.
+  PostgreSQL, DTOs, mapeo host→Valuation, errores, outbox v1 y provisión de migraciones/roles.
 - [`docs/engineering-standard.md`](../../docs/engineering-standard.md) — estándar de ingeniería y
   reglas de escritura obligatorias.
 - [`docs/multiempresa.md`](../../docs/multiempresa.md) — `CompanyScope`, pool compartido y RLS con
@@ -367,9 +480,10 @@ pnpm --filter @pazos-dev/valuation-postgres run build
 pnpm --filter @pazos-dev/valuation-postgres run test
 ```
 
-La suite actual tiene 64/64 tests en core y 29/29 en PostgreSQL real (incluye locks de
-configuración, snapshots de lectura, persistencia FIFO por diff, identidad durable de ajustes y
-migración `0003`). Los tests de
+La suite actual tiene 97/97 tests en core y 54/54 en PostgreSQL real (incluye locks de
+configuración, snapshots de lectura, persistencia FIFO por diff, identidad durable de ajustes,
+migración `0003`, `0004_outflows_transfers`, paridad y concurrencia de salidas no-venta,
+transferencias y devolución de cliente, atomicidad y RLS de las tablas nuevas). Los tests de
 `valuation-postgres` levantan un cluster PostgreSQL descartable en el directorio temporal del sistema
 (`initdb`/`pg_ctl`/`pg_isready`) cuando `VALUATION_TEST_DATABASE_URL` no está definido; si la variable
 existe, se usa como servidor administrativo para crear y borrar una base temporal
