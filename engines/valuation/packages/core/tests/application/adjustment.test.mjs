@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ClosedPeriod, ClosedPeriodId } from "../../dist/index.js";
 import {
   adjustmentDto,
   assertApplicationError,
@@ -58,16 +57,12 @@ test("recordAdjustment applies an append-only adjustment and replays idempotentl
 test("recordAdjustment rejects adjustments that fall inside a closed period (DV4)", async () => {
   const environment = createEnvironment();
   await seedWeightedStock(environment);
-  await environment.unitOfWork.run(environment.scope, (tx) =>
-    tx.closedPeriods.save(
-      ClosedPeriod.create({
-        id: ClosedPeriodId.from("period-jan"),
-        startsAt: "2026-01-01T00:00:00.000Z",
-        endsAt: "2026-02-01T00:00:00.000Z",
-        closedAt: "2026-02-02T00:00:00.000Z",
-      }),
-    ),
-  );
+  const closed = await environment.commands.closePeriod({
+    startsAt: "2026-01-01T00:00:00.000Z",
+    endsAt: "2026-02-01T00:00:00.000Z",
+  });
+  assert.equal(closed.startsAt, "2026-01-01T00:00:00.000Z");
+  assert.equal(closed.endsAt, "2026-02-01T00:00:00.000Z");
 
   await assert.rejects(
     environment.commands.recordAdjustment(

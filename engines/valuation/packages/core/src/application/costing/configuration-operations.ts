@@ -1,19 +1,26 @@
 import { Currency } from "@pazos-dev/money";
 import type { CurrencyJSON } from "@pazos-dev/money";
 import {
+  ClosedPeriod,
+  ClosedPeriodId,
   CompanyScope,
   CostMethodConfig,
-  CostMethodConfigError,
   CostMethodConfigId,
   CostMethodResolver,
   WarehouseId,
 } from "../../domain/index.js";
 import type { CostMethod } from "../../domain/index.js";
 import { requireCommandObject } from "./command-inputs.js";
-import { stateCurrency, stateHasStock, stateMethod } from "./cost-state.js";
-import type { CostMethodConfigDto, SetFunctionalCurrencyDto, SetMethodConfigDto } from "./dto.js";
+import { stateCurrency, stateHasStock } from "./cost-state.js";
+import type {
+  ClosePeriodDto,
+  ClosedPeriodDto,
+  CostMethodConfigDto,
+  SetFunctionalCurrencyDto,
+  SetMethodConfigDto,
+} from "./dto.js";
 import { CostingApplicationError } from "./errors.js";
-import { costMethodConfigToDto, freezeCurrencyDto } from "./mappers.js";
+import { closedPeriodToDto, costMethodConfigToDto, freezeCurrencyDto } from "./mappers.js";
 import type { CostingUnitOfWork, CostState } from "./ports.js";
 
 export async function setMethodConfigOperation(
@@ -75,13 +82,25 @@ export async function setFunctionalCurrencyOperation(
   });
 }
 
+export async function closePeriodOperation(
+  unitOfWork: CostingUnitOfWork,
+  scope: CompanyScope,
+  dto: ClosePeriodDto,
+): Promise<ClosedPeriodDto> {
+  const authorized = CompanyScope.from(scope);
+  requireCommandObject(dto);
+  return unitOfWork.run(authorized, async (tx) => {
+    const period = ClosedPeriod.create({
+      id: ClosedPeriodId.from(tx.idGenerator.newId()),
+      startsAt: dto.startsAt,
+      endsAt: dto.endsAt,
+      closedAt: tx.clock.now(),
+    });
+    await tx.closedPeriods.save(period);
+    return closedPeriodToDto(period);
+  });
+}
+
 function resolveStateMethod(configs: readonly CostMethodConfig[], state: CostState): CostMethod {
-  try {
-    return CostMethodResolver.resolve(configs, state.warehouseId);
-  } catch (error) {
-    if (error instanceof CostMethodConfigError && error.name === "MissingCostMethodConfigError") {
-      return stateMethod(state);
-    }
-    throw error;
-  }
+  return CostMethodResolver.resolve(configs, state.warehouseId);
 }

@@ -2,6 +2,8 @@ export { CostingCommands } from "./commands.js";
 export { CostingQueries } from "./queries.js";
 export { CostingApplicationError } from "./errors.js";
 export type {
+  ClosedPeriodDto,
+  ClosePeriodDto,
   ConsumedCostLayerDto,
   CostAdjustmentDto,
   CostAdjustmentQueryDto,

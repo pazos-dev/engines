@@ -91,17 +91,18 @@ test("setMethodConfig rejects changing a method when an existing state carries s
   assert.equal(stillWeighted.quantity, "10");
 });
 
-test("recordEntry fails with MissingCostMethodConfigError when no configuration exists", async () => {
+test("recordEntry uses weighted average by default when no method is configured (DV1)", async () => {
   const environment = createEnvironment();
   await environment.commands.setCurrency(USD);
 
-  await assert.rejects(environment.commands.recordEntry(entryDto()), (error) =>
-    assertDomainError(error, "MissingCostMethodConfigError"),
-  );
-  assert.equal(
-    await environment.queries.unitCost({ articleId: "article-1", warehouseId: "warehouse-1" }),
-    null,
-  );
+  const created = await environment.commands.recordEntry(entryDto());
+  assert.equal(created.status, "created");
+  const current = await environment.queries.unitCost({
+    articleId: "article-1",
+    warehouseId: "warehouse-1",
+  });
+  assert.equal(current.method, "weighted-average");
+  assert.equal(current.unitCost, "100.000000000000");
 });
 
 test("recordEntry requires a functional currency configured for the company", async () => {

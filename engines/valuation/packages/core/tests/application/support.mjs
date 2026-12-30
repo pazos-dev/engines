@@ -49,6 +49,7 @@ export function createEnvironment({ companyId = "company-a" } = {}) {
       setConfig: (dto) => CostingCommands.setMethodConfig(unitOfWork, scope, dto),
       setCurrency: (currency = USD) =>
         CostingCommands.setFunctionalCurrency(unitOfWork, scope, { currency: currency.toJSON() }),
+      closePeriod: (dto) => CostingCommands.closePeriod(unitOfWork, scope, dto),
       recordEntry: (dto) => CostingCommands.recordEntry(unitOfWork, scope, dto),
       recordIssue: (dto) => CostingCommands.recordIssue(unitOfWork, scope, dto),
       recordAdjustment: (dto) => CostingCommands.recordAdjustment(unitOfWork, scope, dto),

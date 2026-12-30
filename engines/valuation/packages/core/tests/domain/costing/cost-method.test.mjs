@@ -46,20 +46,14 @@ test("cost method configuration resolves warehouse override over company default
   );
 });
 
-test("the latest snapshot wins within the same scope and missing configuration fails with a named error", () => {
+test("the latest snapshot wins within the same scope and missing configuration defaults to weighted average", () => {
   const older = config("config-old", "fifo", undefined, "2026-01-01T00:00:00.000Z");
   const newer = config("config-new", "weighted-average", undefined, "2026-02-01T00:00:00.000Z");
   assert.equal(
     CostMethodResolver.resolve([newer, older], WarehouseId.from("warehouse-1")),
     "weighted-average",
   );
-  assert.throws(
-    () => CostMethodResolver.resolve([], WarehouseId.from("warehouse-1")),
-    (error) =>
-      error instanceof DomainError &&
-      error instanceof CostMethodConfigError &&
-      error.name === "MissingCostMethodConfigError",
-  );
+  assert.equal(CostMethodResolver.resolve([], WarehouseId.from("warehouse-1")), "weighted-average");
   assert.throws(
     () =>
       CostMethodConfig.create({

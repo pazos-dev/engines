@@ -2,6 +2,7 @@ import { Currency, Decimal, ExchangeRate, Money } from "@pazos-dev/money";
 import type { CurrencyJSON, ExchangeRateJSON, MoneyJSON } from "@pazos-dev/money";
 import {
   ArticleId,
+  ClosedPeriod,
   CostAdjustment,
   CostAdjustmentError,
   CostAdjustmentId,
@@ -16,6 +17,7 @@ import {
 } from "../../domain/index.js";
 import type { ConsumedCostLayer, CostLayer, CostMethodConfig } from "../../domain/index.js";
 import type {
+  ClosedPeriodDto,
   ConsumedCostLayerDto,
   CostAdjustmentDto,
   CostEntryDto,
@@ -74,6 +76,15 @@ export function exchangeRateFromDto(value: ExchangeRateJSON): ExchangeRate {
     from: Currency.fromJSON(candidate.from),
     to: Currency.fromJSON(candidate.to),
     factor: Decimal.fromDecimal(factor),
+  });
+}
+
+export function closedPeriodToDto(period: ClosedPeriod): ClosedPeriodDto {
+  return Object.freeze({
+    id: period.id.value,
+    startsAt: period.startsAt.toISOString(),
+    endsAt: period.endsAt.toISOString(),
+    closedAt: period.closedAt.toISOString(),
   });
 }
 

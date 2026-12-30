@@ -22,6 +22,18 @@ export interface SetFunctionalCurrencyDto {
   readonly currency: CurrencyJSON;
 }
 
+export interface ClosePeriodDto {
+  readonly startsAt: string;
+  readonly endsAt: string;
+}
+
+export interface ClosedPeriodDto {
+  readonly id: string;
+  readonly startsAt: string;
+  readonly endsAt: string;
+  readonly closedAt: string;
+}
+
 export interface CostEntryDto {
   readonly id: string;
   readonly articleId: string;
