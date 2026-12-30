@@ -285,8 +285,7 @@ async function readPgInfo(adminPool, source) {
   const fsync = String(row.fsync ?? "unknown");
   const synchronousCommit = String(row.synchronous_commit ?? "unknown");
   const fullPageWrites = String(row.full_page_writes ?? "unknown");
-  const durableSettings =
-    fsync === "on" && synchronousCommit === "on" && fullPageWrites === "on";
+  const durableSettings = fsync === "on" && synchronousCommit === "on" && fullPageWrites === "on";
   return {
     version: String(version.rows[0]?.version ?? "unknown"),
     fsync,

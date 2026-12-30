@@ -25,7 +25,12 @@ function diskText(env) {
   if (disk === null || disk === undefined) return "no disponible";
   const dbMb = disk.databaseBytes === null ? "—" : (disk.databaseBytes / 1024 ** 2).toFixed(1);
   const dirMb = disk.dataDirBytes === null ? "—" : (disk.dataDirBytes / 1024 ** 2).toFixed(1);
-  const fs = env.tempDir?.tmpfs === true ? "tmpfs (no durable)" : env.tempDir?.tmpfs === false ? "disco" : "desconocido";
+  const fs =
+    env.tempDir?.tmpfs === true
+      ? "tmpfs (no durable)"
+      : env.tempDir?.tmpfs === false
+        ? "disco"
+        : "desconocido";
   return `database ${dbMb} MB; data dir ${dirMb} MB; filesystem temporal=${fs}`;
 }
 
