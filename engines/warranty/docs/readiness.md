@@ -387,7 +387,7 @@ concurrentes**:
   vez de cortar al primer chunk, pero un status vacío evita el scan completo de ~24 s. Los casos
   worst-case siguen acotados a 4 muestras y concurrencia efectiva `min(perfil, 4)` (los valores
   c=8/16/32 son sustitutos `effective-4`, no mediciones reales a esas concurrencias), y el warmup de
-  esos casos también se acota. **1M sigue Sin verificar** por espacio temporal del host. El overhead
+  esos casos también se acota. **1M sigue Sin verificar** por espacio temporal del host. `pnpm check` raíz final: exit 0 en intento 2 (intento 1 con fallo ajeno de pricing-postgres bajo carga; warranty core 216/216 y postgres 121/121 verdes en intento 2), lint y format:check verdes (Log L73). El overhead
   de escritura de `0017` no se aisló como benchmark dedicado y los datasets de claims en el bench
   están acotados a 100k.
 - **Durabilidad y entorno**: el clúster descartable del bench es `experimental` (no durable:
@@ -424,7 +424,7 @@ concurrentes**:
 
 Notas: `pnpm lint` reporta avisos advisory de `max-lines` en archivos históricos y en los nuevos
 tests/harness (mismo patrón del repo; no son errores). Los gates raíz finales se registran en el Log
-L67/L69/L71 de `odd/tasks/warranty.md`; los benchmarks finales optimizados 10k/100k se corrieron
+L67/L69/L71/L73 de `odd/tasks/warranty.md`; los benchmarks finales optimizados 10k/100k se corrieron
 sobre el commit limpio `d513aee` y 1M quedó explicitado como Sin verificar por espacio temporal del
 host.
 
