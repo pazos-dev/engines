@@ -1,6 +1,7 @@
 import type { Currency } from "@pazos-dev/money";
 import type {
   ClosedPeriodRepository,
+  ConfigurationLock,
   CostAdjustmentRepository,
   CostEntryRepository,
   CostLedger,
@@ -17,9 +18,11 @@ import { createMemoryIdempotencyStore } from "./memory-idempotency.js";
 import type { ClaimCounter } from "./memory-idempotency.js";
 import { createMemoryOutboxStore } from "./memory-outbox.js";
 import {
+  adjustmentSourceKey,
   cloneCompanyState,
   cloneStoredOutboxMessage,
   emptyCompanyState,
+  findAdjustmentBySource,
   findEntryBySource,
   findSaleBySource,
   stateKey,
@@ -35,6 +38,11 @@ export interface MemoryCostingStore {
   readonly unitOfWork: CostingUnitOfWork;
   listOutboxMessages(scope: CompanyScope): readonly StoredOutboxMessage[];
 }
+
+const memoryConfigurationLock: ConfigurationLock = {
+  acquireShared: () => Promise.resolve(),
+  acquireExclusive: () => Promise.resolve(),
+};
 
 /** Adaptador en memoria: una transaccion por ejecucion serializada y estado por empresa. */
 export function createMemoryCostingStore(
@@ -67,6 +75,25 @@ export function createMemoryCostingStore(
         const value = await work(tx);
         companies.set(authorized.companyId, draft);
         return value;
+      });
+      queue = result.then(
+        () => undefined,
+        () => undefined,
+      );
+      return result;
+    },
+    runReadOnly<T>(scope: CompanyScope, work: (tx: CostingTransaction) => Promise<T>): Promise<T> {
+      let authorized: CompanyScope;
+      try {
+        authorized = CompanyScope.from(scope);
+      } catch (error) {
+        return Promise.reject(error);
+      }
+      const result = queue.then(async () => {
+        const current = companies.get(authorized.companyId) ?? emptyCompanyState();
+        const draft = cloneCompanyState(current);
+        const tx = createTransaction(draft, authorized, clock, idGenerator, claimCounter);
+        return work(tx);
       });
       queue = result.then(
         () => undefined,
@@ -178,7 +205,16 @@ function createTransaction(
 
   const adjustments: CostAdjustmentRepository = {
     async insert(adjustment) {
+      const existing = findAdjustmentBySource(state.adjustmentSources, adjustment.source);
+      if (existing !== null) {
+        return { status: "alreadyRecorded", adjustment: existing };
+      }
       state.adjustments.set(adjustment.id.value, adjustment);
+      state.adjustmentSources.set(adjustmentSourceKey(adjustment.source), adjustment);
+      return { status: "inserted" };
+    },
+    async findBySource(source) {
+      return findAdjustmentBySource(state.adjustmentSources, source);
     },
     async list(filter = {}) {
       return [...state.adjustments.values()].filter(
@@ -228,6 +264,7 @@ function createTransaction(
     costStates,
     ledger,
     closedPeriods,
+    configurationLock: memoryConfigurationLock,
     idempotency: createMemoryIdempotencyStore(state, claimCounter),
     outbox: createMemoryOutboxStore(state, scope, clock),
     clock,

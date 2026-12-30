@@ -3,7 +3,7 @@ import { CostMethodConfigError } from "./errors.js";
 import { WarehouseId } from "../../shared/index.js";
 import type { CostMethod } from "./rules.js";
 
-/** Resuelve el metodo efectivo: override del deposito sobre default de empresa, snapshot mas reciente. */
+/** Resuelve el metodo efectivo: override del deposito sobre default de empresa, snapshot mas reciente; sin configuracion rige promedio ponderado (DV1). */
 export class CostMethodResolver {
   private constructor() {}
 
@@ -30,7 +30,7 @@ export class CostMethodResolver {
     if (companyDefault !== undefined) {
       return companyDefault.method;
     }
-    throw CostMethodConfigError.missingConfiguration(warehouseId.value);
+    return "weighted-average";
   }
 }
 

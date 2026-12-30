@@ -14,8 +14,14 @@ import {
   SourceReference,
   WarehouseId,
 } from "../../domain/index.js";
-import type { ConsumedCostLayer, CostLayer, CostMethodConfig } from "../../domain/index.js";
 import type {
+  ClosedPeriod,
+  ConsumedCostLayer,
+  CostLayer,
+  CostMethodConfig,
+} from "../../domain/index.js";
+import type {
+  ClosedPeriodDto,
   ConsumedCostLayerDto,
   CostAdjustmentDto,
   CostEntryDto,
@@ -74,6 +80,15 @@ export function exchangeRateFromDto(value: ExchangeRateJSON): ExchangeRate {
     from: Currency.fromJSON(candidate.from),
     to: Currency.fromJSON(candidate.to),
     factor: Decimal.fromDecimal(factor),
+  });
+}
+
+export function closedPeriodToDto(period: ClosedPeriod): ClosedPeriodDto {
+  return Object.freeze({
+    id: period.id.value,
+    startsAt: period.startsAt.toISOString(),
+    endsAt: period.endsAt.toISOString(),
+    closedAt: period.closedAt.toISOString(),
   });
 }
 
@@ -172,6 +187,7 @@ export function costAdjustmentToDto(adjustment: CostAdjustment): CostAdjustmentD
     id: adjustment.id.value,
     articleId: adjustment.articleId.value,
     warehouseId: adjustment.warehouseId.value,
+    source: sourceReferenceToDto(adjustment.source),
     targetEntryId: adjustment.targetEntryId === undefined ? null : adjustment.targetEntryId.value,
     amount: freezeMoneyDto(adjustment.amount.toJSON()),
     reason: adjustment.reason,
@@ -189,6 +205,7 @@ export function costAdjustmentFromDto(value: unknown): CostAdjustment {
     id: CostAdjustmentId.from(dto.id),
     articleId: ArticleId.from(dto.articleId),
     warehouseId: WarehouseId.from(dto.warehouseId),
+    source: sourceReferenceFromDto(dto.source),
     ...(dto.targetEntryId === null || dto.targetEntryId === undefined
       ? {}
       : { targetEntryId: CostEntryId.from(dto.targetEntryId) }),

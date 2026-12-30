@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ClosedPeriod, ClosedPeriodId } from "../../dist/index.js";
 import {
   adjustmentDto,
   assertApplicationError,
@@ -58,16 +57,12 @@ test("recordAdjustment applies an append-only adjustment and replays idempotentl
 test("recordAdjustment rejects adjustments that fall inside a closed period (DV4)", async () => {
   const environment = createEnvironment();
   await seedWeightedStock(environment);
-  await environment.unitOfWork.run(environment.scope, (tx) =>
-    tx.closedPeriods.save(
-      ClosedPeriod.create({
-        id: ClosedPeriodId.from("period-jan"),
-        startsAt: "2026-01-01T00:00:00.000Z",
-        endsAt: "2026-02-01T00:00:00.000Z",
-        closedAt: "2026-02-02T00:00:00.000Z",
-      }),
-    ),
-  );
+  const closed = await environment.commands.closePeriod({
+    startsAt: "2026-01-01T00:00:00.000Z",
+    endsAt: "2026-02-01T00:00:00.000Z",
+  });
+  assert.equal(closed.startsAt, "2026-01-01T00:00:00.000Z");
+  assert.equal(closed.endsAt, "2026-02-01T00:00:00.000Z");
 
   await assert.rejects(
     environment.commands.recordAdjustment(
@@ -128,4 +123,71 @@ test("recordAdjustment requires an idempotency key and a FIFO target entry", asy
     warehouseId: "warehouse-1",
   });
   assertMoney(layers[0].remainingCost, "1050.00");
+});
+
+test("recordAdjustment replays by durable source when the idempotency key changes", async () => {
+  const environment = createEnvironment();
+  await seedWeightedStock(environment);
+  const source = { kind: "manual", referenceId: "adjust-source-replay" };
+  const dto = adjustmentDto({
+    source,
+    amount: moneyDto("100.00"),
+    idempotencyKey: "adjust-key-1",
+  });
+
+  const created = await environment.commands.recordAdjustment(dto);
+  assert.equal(created.status, "created");
+  assert.deepEqual(created.adjustment.source, source);
+
+  const replay = await environment.commands.recordAdjustment({
+    ...dto,
+    idempotencyKey: "adjust-key-2",
+  });
+  assert.equal(replay.status, "alreadyRecorded");
+  assert.equal(replay.adjustment.id, created.adjustment.id);
+  assert.deepEqual(replay.adjustment.source, source);
+
+  const listed = await environment.queries.costAdjustments({});
+  assert.equal(listed.length, 1);
+  assert.deepEqual(listed[0].source, source);
+  const current = await environment.queries.unitCost({
+    articleId: "article-1",
+    warehouseId: "warehouse-1",
+  });
+  assertMoney(current.value, "2600.00");
+  assert.equal(current.unitCost, "130.000000000000");
+});
+
+test("recordAdjustment rejects the same source with a different payload", async () => {
+  const environment = createEnvironment();
+  await seedWeightedStock(environment);
+  const source = { kind: "manual", referenceId: "adjust-source-conflict" };
+
+  const created = await environment.commands.recordAdjustment(
+    adjustmentDto({
+      source,
+      amount: moneyDto("100.00"),
+      idempotencyKey: "adjust-conflict-1",
+    }),
+  );
+  assert.equal(created.status, "created");
+
+  await assert.rejects(
+    environment.commands.recordAdjustment(
+      adjustmentDto({
+        source,
+        amount: moneyDto("90.00"),
+        idempotencyKey: "adjust-conflict-2",
+      }),
+    ),
+    (error) => assertApplicationError(error, "SourceReferenceConflictError"),
+  );
+  const listed = await environment.queries.costAdjustments({});
+  assert.equal(listed.length, 1);
+  assertMoney(listed[0].amount, "100.00");
+  const current = await environment.queries.unitCost({
+    articleId: "article-1",
+    warehouseId: "warehouse-1",
+  });
+  assertMoney(current.value, "2600.00");
 });

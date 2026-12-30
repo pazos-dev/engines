@@ -20,6 +20,12 @@ export class FifoCostStateError extends DomainError {
     return new FifoCostStateError(message, "InvalidFifoCostLayersError");
   }
 
+  static unorderedLayers(
+    message = "fifo cost state layers must be ordered by strictly ascending unique sequence",
+  ): FifoCostStateError {
+    return new FifoCostStateError(message, "UnorderedFifoCostLayersError");
+  }
+
   static duplicateEntry(entryId: string): FifoCostStateError {
     return new FifoCostStateError(
       `fifo cost state already has a layer for entry ${entryId}`,

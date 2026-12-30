@@ -1,7 +1,10 @@
 export { CostingCommands } from "./commands.js";
 export { CostingQueries } from "./queries.js";
 export { CostingApplicationError } from "./errors.js";
+export { runWithReadSnapshot } from "./read-snapshot.js";
 export type {
+  ClosedPeriodDto,
+  ClosePeriodDto,
   ConsumedCostLayerDto,
   CostAdjustmentDto,
   CostAdjustmentQueryDto,
@@ -27,6 +30,8 @@ export type {
 } from "./dto.js";
 export type {
   ClosedPeriodRepository,
+  ConfigurationLock,
+  CostAdjustmentInsertion,
   CostAdjustmentRepository,
   CostEntryInsertion,
   CostEntryRepository,

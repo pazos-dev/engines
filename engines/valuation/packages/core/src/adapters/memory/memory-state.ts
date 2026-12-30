@@ -31,6 +31,7 @@ export interface MemoryCompanyState {
   readonly entries: Map<string, CostEntry>;
   readonly costOfSales: Map<string, CostOfSaleRecord>;
   readonly adjustments: Map<string, CostAdjustment>;
+  readonly adjustmentSources: Map<string, CostAdjustment>;
   readonly closedPeriods: Map<string, ClosedPeriod>;
   readonly idempotency: Map<string, MemoryIdempotencyRecord>;
   readonly outbox: Map<string, StoredOutboxMessage>;
@@ -44,6 +45,7 @@ export function emptyCompanyState(): MemoryCompanyState {
     entries: new Map(),
     costOfSales: new Map(),
     adjustments: new Map(),
+    adjustmentSources: new Map(),
     closedPeriods: new Map(),
     idempotency: new Map(),
     outbox: new Map(),
@@ -58,6 +60,7 @@ export function cloneCompanyState(state: MemoryCompanyState): MemoryCompanyState
     entries: new Map(state.entries),
     costOfSales: new Map(state.costOfSales),
     adjustments: new Map(state.adjustments),
+    adjustmentSources: new Map(state.adjustmentSources),
     closedPeriods: new Map(state.closedPeriods),
     idempotency: new Map(state.idempotency),
     outbox: new Map(state.outbox),
@@ -109,4 +112,15 @@ export function findSaleBySource(
     if (record.source.equals(source)) return record;
   }
   return null;
+}
+
+export function adjustmentSourceKey(source: SourceReference): string {
+  return JSON.stringify([source.kind, source.referenceId]);
+}
+
+export function findAdjustmentBySource(
+  adjustmentSources: Map<string, CostAdjustment>,
+  source: SourceReference,
+): CostAdjustment | null {
+  return adjustmentSources.get(adjustmentSourceKey(source)) ?? null;
 }

@@ -1,16 +1,14 @@
 import {
-  ArticleId,
   CompanyScope,
   CostAdjustment,
-  CostAdjustmentError,
   CostAdjustmentId,
   CostAdjustmentRules,
-  CostEntryId,
-  InstantRules,
-  WarehouseId,
 } from "../../domain/index.js";
-import { canonicalJson, sha256Hex } from "../shared/idempotency/fingerprint.js";
-import { requireCommandObject, requiredIdempotencyKey } from "./command-inputs.js";
+import {
+  adjustmentFingerprint,
+  parseAdjustmentInput,
+  sameAdjustmentInput,
+} from "./command-inputs.js";
 import {
   alreadyRecordedAdjustment,
   claimIdempotency,
@@ -20,7 +18,7 @@ import {
 import { applyAdjustmentToState } from "./cost-state.js";
 import type { RecordCostAdjustmentDto, RecordCostAdjustmentResult } from "./dto.js";
 import { CostingApplicationError } from "./errors.js";
-import { costAdjustmentToDto, moneyFromDto } from "./mappers.js";
+import { costAdjustmentToDto } from "./mappers.js";
 import type { CostingUnitOfWork } from "./ports.js";
 
 export async function recordAdjustmentOperation(
@@ -29,59 +27,85 @@ export async function recordAdjustmentOperation(
   dto: RecordCostAdjustmentDto,
 ): Promise<RecordCostAdjustmentResult> {
   const authorized = CompanyScope.from(scope);
-  requireCommandObject(dto);
-  const idempotencyKey = requiredIdempotencyKey(dto.idempotencyKey);
-  const articleId = ArticleId.from(dto.articleId);
-  const warehouseId = WarehouseId.from(dto.warehouseId);
-  const targetEntryId =
-    dto.targetEntryId === undefined || dto.targetEntryId === null
-      ? undefined
-      : CostEntryId.from(dto.targetEntryId);
-  const amount = moneyFromDto(dto.amount);
-  const occurredAt = InstantRules.parseInstant(dto.occurredAt, () =>
-    CostAdjustmentError.invalidOccurredAt(),
-  );
-  const fingerprint = sha256Hex(
-    canonicalJson({
-      articleId: articleId.value,
-      warehouseId: warehouseId.value,
-      targetEntryId: targetEntryId?.value ?? null,
-      amount: amount.toJSON(),
-      reason: dto.reason,
-      occurredAt: occurredAt.toISOString(),
-    }),
-  );
+  const input = parseAdjustmentInput(dto);
+  const fingerprint = adjustmentFingerprint(input);
   return unitOfWork.run(authorized, async (tx) => {
     const operation = "record-cost-adjustment";
-    const claim = await claimIdempotency(tx, operation, idempotencyKey, fingerprint);
+    const claim = await claimIdempotency(tx, operation, input.idempotencyKey, fingerprint);
     if (claim !== null && claim.status === "replayed") {
       return alreadyRecordedAdjustment(replayAdjustment(claim.result));
     }
+
+    const existing = await tx.ledger.adjustments.findBySource(input.source);
+    if (existing !== null) {
+      if (!sameAdjustmentInput(existing, input)) {
+        throw CostingApplicationError.sourceReferenceConflict(
+          input.source.kind,
+          input.source.referenceId,
+        );
+      }
+      if (claim !== null) {
+        await completeIdempotency(
+          tx,
+          operation,
+          input.idempotencyKey,
+          claim.claimId,
+          existing.id.value,
+          costAdjustmentToDto(existing),
+        );
+      }
+      return alreadyRecordedAdjustment(existing);
+    }
+
     const adjustment = CostAdjustment.create({
       id: CostAdjustmentId.from(tx.idGenerator.newId()),
-      articleId,
-      warehouseId,
-      ...(targetEntryId === undefined ? {} : { targetEntryId }),
-      amount,
-      reason: dto.reason,
-      occurredAt,
+      articleId: input.articleId,
+      warehouseId: input.warehouseId,
+      source: input.source,
+      ...(input.targetEntryId === undefined ? {} : { targetEntryId: input.targetEntryId }),
+      amount: input.amount,
+      reason: input.reason,
+      occurredAt: input.occurredAt,
       recordedAt: tx.clock.now(),
     });
     const closedPeriods = await tx.closedPeriods.list();
     CostAdjustmentRules.assertAdjustmentAllowed(adjustment, closedPeriods);
 
-    const state = await tx.costStates.find(articleId, warehouseId);
+    const state = await tx.costStates.find(input.articleId, input.warehouseId);
     if (state === null) {
-      throw CostingApplicationError.costStateNotFound(articleId.value, warehouseId.value);
+      throw CostingApplicationError.costStateNotFound(
+        input.articleId.value,
+        input.warehouseId.value,
+      );
     }
     const nextState = applyAdjustmentToState(state, adjustment);
+    const insertion = await tx.ledger.adjustments.insert(adjustment);
+    if (insertion.status === "alreadyRecorded") {
+      if (!sameAdjustmentInput(insertion.adjustment, input)) {
+        throw CostingApplicationError.sourceReferenceConflict(
+          input.source.kind,
+          input.source.referenceId,
+        );
+      }
+      if (claim !== null) {
+        await completeIdempotency(
+          tx,
+          operation,
+          input.idempotencyKey,
+          claim.claimId,
+          insertion.adjustment.id.value,
+          costAdjustmentToDto(insertion.adjustment),
+        );
+      }
+      return alreadyRecordedAdjustment(insertion.adjustment);
+    }
+
     await tx.costStates.save(nextState);
-    await tx.ledger.adjustments.insert(adjustment);
     if (claim !== null) {
       await completeIdempotency(
         tx,
         operation,
-        idempotencyKey,
+        input.idempotencyKey,
         claim.claimId,
         adjustment.id.value,
         costAdjustmentToDto(adjustment),

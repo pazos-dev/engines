@@ -2,10 +2,13 @@ import type { CurrencyJSON } from "@pazos-dev/money";
 import type { CompanyScope } from "../../domain/index.js";
 import { recordAdjustmentOperation } from "./adjustment-operations.js";
 import {
+  closePeriodOperation,
   setFunctionalCurrencyOperation,
   setMethodConfigOperation,
 } from "./configuration-operations.js";
 import type {
+  ClosedPeriodDto,
+  ClosePeriodDto,
   CostMethodConfigDto,
   RecordCostAdjustmentDto,
   RecordCostAdjustmentResult,
@@ -38,6 +41,14 @@ export class CostingCommands {
     dto: SetFunctionalCurrencyDto,
   ): Promise<CurrencyJSON> {
     return setFunctionalCurrencyOperation(unitOfWork, scope, dto);
+  }
+
+  static async closePeriod(
+    unitOfWork: CostingUnitOfWork,
+    scope: CompanyScope,
+    dto: ClosePeriodDto,
+  ): Promise<ClosedPeriodDto> {
+    return closePeriodOperation(unitOfWork, scope, dto);
   }
 
   static async recordEntry(
