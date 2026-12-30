@@ -29,6 +29,7 @@ import {
   freezeMoneyDto,
 } from "./mappers.js";
 import type { CostingUnitOfWork, CostState, CostStateFilter } from "./ports.js";
+import { runWithReadSnapshot } from "./read-snapshot.js";
 
 /** Consultas de solo lectura sobre el costo vigente, existencias, ventas y ajustes. */
 export class CostingQueries {
@@ -43,7 +44,7 @@ export class CostingQueries {
     requireQueryObject(query);
     const articleId = ArticleId.from(query.articleId);
     const warehouseId = WarehouseId.from(query.warehouseId);
-    return unitOfWork.run(authorized, async (tx) => {
+    return runWithReadSnapshot(unitOfWork, authorized, async (tx) => {
       const state = await tx.costStates.find(articleId, warehouseId);
       if (state === null) return null;
       let fallbackCurrency: Currency | undefined;
@@ -65,7 +66,7 @@ export class CostingQueries {
   ): Promise<InventoryValueDto> {
     const authorized = CompanyScope.from(scope);
     const filter = parseStateFilter(query);
-    return unitOfWork.run(authorized, async (tx) => {
+    return runWithReadSnapshot(unitOfWork, authorized, async (tx) => {
       const states = await tx.costStates.list(filter);
       const currency = await tx.settings.findFunctionalCurrency();
       const rows = states
@@ -116,7 +117,7 @@ export class CostingQueries {
     if (from.getTime() >= to.getTime()) {
       throw CostingApplicationError.invalidQuery("from must be earlier than to");
     }
-    return unitOfWork.run(authorized, async (tx) => {
+    return runWithReadSnapshot(unitOfWork, authorized, async (tx) => {
       const fetched = [...(await tx.ledger.costOfSales.listByPeriod(from, to))].toSorted(
         (left, right) =>
           left.occurredAt.getTime() - right.occurredAt.getTime() ||
@@ -151,7 +152,7 @@ export class CostingQueries {
     requireQueryObject(query);
     const articleId = ArticleId.from(query.articleId);
     const warehouseId = WarehouseId.from(query.warehouseId);
-    return unitOfWork.run(authorized, async (tx) => {
+    return runWithReadSnapshot(unitOfWork, authorized, async (tx) => {
       const state = await tx.costStates.find(articleId, warehouseId);
       if (state === null || state instanceof WeightedAverageState) {
         return Object.freeze([]);
@@ -168,7 +169,7 @@ export class CostingQueries {
   ): Promise<readonly CostAdjustmentDto[]> {
     const authorized = CompanyScope.from(scope);
     const filter = parseStateFilter(query);
-    return unitOfWork.run(authorized, async (tx) => {
+    return runWithReadSnapshot(unitOfWork, authorized, async (tx) => {
       const adjustments = [...(await tx.ledger.adjustments.list(filter))].toSorted((left, right) =>
         compareAdjustments(left, right),
       );

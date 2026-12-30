@@ -1,16 +1,23 @@
 import type { ExchangeRate, Money } from "@pazos-dev/money";
 import {
   ArticleId,
+  CostAdjustmentError,
   CostEntryError,
+  CostEntryId,
   CostOfSaleRecordError,
   InstantRules,
   Quantity,
   WarehouseId,
 } from "../../domain/index.js";
-import type { CostEntry, CostOfSaleRecord, SourceReference } from "../../domain/index.js";
+import type {
+  CostAdjustment,
+  CostEntry,
+  CostOfSaleRecord,
+  SourceReference,
+} from "../../domain/index.js";
 import { IdempotencyError } from "../shared/index.js";
 import { canonicalJson, sha256Hex } from "../shared/idempotency/fingerprint.js";
-import type { RecordCostEntryDto, RecordCostIssueDto } from "./dto.js";
+import type { RecordCostAdjustmentDto, RecordCostEntryDto, RecordCostIssueDto } from "./dto.js";
 import { CostingApplicationError } from "./errors.js";
 import { exchangeRateFromDto, moneyFromDto, sourceReferenceFromDto } from "./mappers.js";
 
@@ -32,6 +39,17 @@ export interface ParsedIssueInput {
   readonly quantity: Quantity;
   readonly occurredAt: Date;
   readonly idempotencyKey: string | undefined;
+}
+
+export interface ParsedAdjustmentInput {
+  readonly articleId: ArticleId;
+  readonly warehouseId: WarehouseId;
+  readonly source: SourceReference;
+  readonly targetEntryId: CostEntryId | undefined;
+  readonly amount: Money;
+  readonly reason: string;
+  readonly occurredAt: Date;
+  readonly idempotencyKey: string;
 }
 
 export function requireCommandObject(value: unknown): void {
@@ -104,6 +122,27 @@ export function sameEntryInput(entry: CostEntry, input: ParsedEntryInput): boole
   );
 }
 
+export function parseAdjustmentInput(dto: RecordCostAdjustmentDto): ParsedAdjustmentInput {
+  requireCommandObject(dto);
+  const idempotencyKey = requiredIdempotencyKey(dto.idempotencyKey);
+  const targetEntryId =
+    dto.targetEntryId === undefined || dto.targetEntryId === null
+      ? undefined
+      : CostEntryId.from(dto.targetEntryId);
+  return {
+    articleId: ArticleId.from(dto.articleId),
+    warehouseId: WarehouseId.from(dto.warehouseId),
+    source: sourceReferenceFromDto(dto.source),
+    targetEntryId,
+    amount: moneyFromDto(dto.amount),
+    reason: dto.reason,
+    occurredAt: InstantRules.parseInstant(dto.occurredAt, () =>
+      CostAdjustmentError.invalidOccurredAt(),
+    ),
+    idempotencyKey,
+  };
+}
+
 export function sameIssueInput(record: CostOfSaleRecord, input: ParsedIssueInput): boolean {
   return (
     record.articleId.equals(input.articleId) &&
@@ -111,6 +150,25 @@ export function sameIssueInput(record: CostOfSaleRecord, input: ParsedIssueInput
     record.source.equals(input.source) &&
     record.quantity.equals(input.quantity) &&
     record.occurredAt.getTime() === input.occurredAt.getTime()
+  );
+}
+
+export function sameAdjustmentInput(
+  adjustment: CostAdjustment,
+  input: ParsedAdjustmentInput,
+): boolean {
+  const targetEntryMatches =
+    adjustment.targetEntryId === undefined
+      ? input.targetEntryId === undefined
+      : input.targetEntryId !== undefined && adjustment.targetEntryId.equals(input.targetEntryId);
+  return (
+    adjustment.articleId.equals(input.articleId) &&
+    adjustment.warehouseId.equals(input.warehouseId) &&
+    adjustment.source.equals(input.source) &&
+    targetEntryMatches &&
+    adjustment.amount.equals(input.amount) &&
+    adjustment.reason === input.reason &&
+    adjustment.occurredAt.getTime() === input.occurredAt.getTime()
   );
 }
 
@@ -135,6 +193,20 @@ export function issueFingerprint(input: ParsedIssueInput): string {
       warehouseId: input.warehouseId.value,
       source: input.source.toJSON(),
       quantity: input.quantity.toDecimal(),
+      occurredAt: input.occurredAt.toISOString(),
+    }),
+  );
+}
+
+export function adjustmentFingerprint(input: ParsedAdjustmentInput): string {
+  return sha256Hex(
+    canonicalJson({
+      articleId: input.articleId.value,
+      warehouseId: input.warehouseId.value,
+      targetEntryId: input.targetEntryId?.value ?? null,
+      amount: input.amount.toJSON(),
+      reason: input.reason,
+      source: input.source.toJSON(),
       occurredAt: input.occurredAt.toISOString(),
     }),
   );

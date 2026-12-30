@@ -10,6 +10,12 @@ export class CostAdjustmentError extends DomainError {
     return new CostAdjustmentError(message, "InvalidCostAdjustmentError");
   }
 
+  static invalidSource(
+    message = "cost adjustment source must be a SourceReference",
+  ): CostAdjustmentError {
+    return new CostAdjustmentError(message, "InvalidCostAdjustmentSourceError");
+  }
+
   static invalidAmount(message = "cost adjustment amount must be a Money"): CostAdjustmentError {
     return new CostAdjustmentError(message, "InvalidCostAdjustmentAmountError");
   }

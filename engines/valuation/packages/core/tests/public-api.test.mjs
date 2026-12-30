@@ -65,5 +65,6 @@ test("API: the package root exposes the valuation domain and application surface
     "WeightedAverageState",
     "WeightedAverageStateError",
     "createMemoryCostingStore",
+    "runWithReadSnapshot",
   ]);
 });

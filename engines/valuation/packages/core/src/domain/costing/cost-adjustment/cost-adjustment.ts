@@ -4,6 +4,7 @@ import {
   CostAdjustmentId,
   CostEntryId,
   InstantRules,
+  SourceReference,
   TextRules,
   WarehouseId,
 } from "../../shared/index.js";
@@ -13,6 +14,7 @@ export interface CostAdjustmentProps {
   readonly id: unknown;
   readonly articleId: unknown;
   readonly warehouseId: unknown;
+  readonly source: unknown;
   readonly targetEntryId?: unknown;
   readonly amount: unknown;
   readonly reason: unknown;
@@ -23,11 +25,14 @@ export interface CostAdjustmentProps {
 /**
  * Ajuste de costo append-only con motivo y fecha. Nunca edita un costo registrado:
  * el estado lo aplica como evento nuevo y el periodo cerrado se valida con la regla.
+ * El source es la identidad durable del hecho de negocio: un replay tras purgar la
+ * idempotencia no debe crear un segundo ajuste.
  */
 export class CostAdjustment {
   readonly id: CostAdjustmentId;
   readonly articleId: ArticleId;
   readonly warehouseId: WarehouseId;
+  readonly source: SourceReference;
   readonly targetEntryId?: CostEntryId;
   readonly amount: Money;
   readonly reason: string;
@@ -38,6 +43,7 @@ export class CostAdjustment {
     id: CostAdjustmentId,
     articleId: ArticleId,
     warehouseId: WarehouseId,
+    source: SourceReference,
     targetEntryId: CostEntryId | undefined,
     amount: Money,
     reason: string,
@@ -47,6 +53,7 @@ export class CostAdjustment {
     this.id = id;
     this.articleId = articleId;
     this.warehouseId = warehouseId;
+    this.source = source;
     if (targetEntryId !== undefined) {
       this.targetEntryId = targetEntryId;
     }
@@ -71,6 +78,9 @@ export class CostAdjustment {
       throw CostAdjustmentError.invalidAdjustment(
         "cost adjustment warehouseId must be a WarehouseId",
       );
+    }
+    if (!(props.source instanceof SourceReference)) {
+      throw CostAdjustmentError.invalidSource();
     }
     let targetEntryId: CostEntryId | undefined;
     if (props.targetEntryId !== undefined && props.targetEntryId !== null) {
@@ -98,6 +108,7 @@ export class CostAdjustment {
       props.id,
       props.articleId,
       props.warehouseId,
+      props.source,
       targetEntryId,
       props.amount,
       props.reason,

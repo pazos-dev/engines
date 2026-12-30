@@ -33,11 +33,4 @@ export class CostMethodConfigError extends DomainError {
   ): CostMethodConfigError {
     return new CostMethodConfigError(message, "InvalidCostMethodConfigListError");
   }
-
-  static missingConfiguration(warehouseId: string): CostMethodConfigError {
-    return new CostMethodConfigError(
-      `no cost method is configured for warehouse ${warehouseId}`,
-      "MissingCostMethodConfigError",
-    );
-  }
 }

@@ -57,8 +57,13 @@ export interface CostOfSaleRecordRepository {
   listByPeriod(from: Date, to: Date): Promise<readonly CostOfSaleRecord[]>;
 }
 
+export type CostAdjustmentInsertion =
+  | { readonly status: "inserted" }
+  | { readonly status: "alreadyRecorded"; readonly adjustment: CostAdjustment };
+
 export interface CostAdjustmentRepository {
-  insert(adjustment: CostAdjustment): Promise<void>;
+  insert(adjustment: CostAdjustment): Promise<CostAdjustmentInsertion>;
+  findBySource(source: SourceReference): Promise<CostAdjustment | null>;
   list(filter?: CostStateFilter): Promise<readonly CostAdjustment[]>;
 }
 
@@ -75,6 +80,12 @@ export interface ClosedPeriodRepository {
   list(): Promise<readonly ClosedPeriod[]>;
 }
 
+/** Estrategia de bloqueo de configuracion: compartido para registros, exclusivo para cambios. */
+export interface ConfigurationLock {
+  acquireShared(): Promise<void>;
+  acquireExclusive(): Promise<void>;
+}
+
 /** Todo lo que una unidad de trabajo de costing expone ya acotado por empresa y transaccion. */
 export interface CostingTransaction {
   readonly methodConfigs: CostMethodConfigRepository;
@@ -82,6 +93,7 @@ export interface CostingTransaction {
   readonly costStates: CostStateRepository;
   readonly ledger: CostLedger;
   readonly closedPeriods: ClosedPeriodRepository;
+  readonly configurationLock: ConfigurationLock;
   readonly idempotency: IdempotencyStore;
   readonly outbox: OutboxStore;
   readonly clock: Clock;
@@ -91,4 +103,5 @@ export interface CostingTransaction {
 /** Unidad de trabajo que ejecuta hecho, idempotencia y outbox en una sola transaccion. */
 export interface CostingUnitOfWork {
   run<T>(scope: CompanyScope, work: (tx: CostingTransaction) => Promise<T>): Promise<T>;
+  runReadOnly?<T>(scope: CompanyScope, work: (tx: CostingTransaction) => Promise<T>): Promise<T>;
 }

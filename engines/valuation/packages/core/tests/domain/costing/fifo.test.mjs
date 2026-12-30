@@ -135,3 +135,49 @@ test("DV2 FIFO rejects insufficient stock, duplicate entries and scope mismatche
     (error) => error instanceof DomainError && error.name === "NegativeCostLayerCostError",
   );
 });
+
+test("FIFO create rejects unordered or duplicate layer sequences and receive appends after the last sequence", () => {
+  const itemId = articleId();
+  const whId = warehouseId();
+  const entry3 = costEntry({ id: "entry-3", quantityText: "1", amount: "10.00" });
+  const entry4 = costEntry({ id: "entry-4", quantityText: "1", amount: "20.00" });
+  const layer3 = CostLayer.fromEntry(entry3, CostLayerId.from("layer-3"), 3);
+  const layer4 = CostLayer.fromEntry(entry4, CostLayerId.from("layer-4"), 4);
+  const duplicateSequence = CostLayer.fromEntry(
+    costEntry({ id: "entry-dup", quantityText: "1", amount: "30.00" }),
+    CostLayerId.from("layer-dup"),
+    4,
+  );
+
+  assert.throws(
+    () => FifoCostState.create({ articleId: itemId, warehouseId: whId, layers: [layer4, layer3] }),
+    (error) =>
+      error instanceof DomainError &&
+      error instanceof FifoCostStateError &&
+      error.name === "UnorderedFifoCostLayersError",
+  );
+  assert.throws(
+    () =>
+      FifoCostState.create({
+        articleId: itemId,
+        warehouseId: whId,
+        layers: [layer3, layer4, duplicateSequence],
+      }),
+    (error) =>
+      error instanceof DomainError &&
+      error instanceof FifoCostStateError &&
+      error.name === "UnorderedFifoCostLayersError",
+  );
+
+  const state = FifoCostState.create({
+    articleId: itemId,
+    warehouseId: whId,
+    layers: [layer3, layer4],
+  });
+  assert.equal(state.layers[0].sequence, 3);
+  assert.equal(state.layers[1].sequence, 4);
+  const received = state.receive(costEntry({ id: "entry-5", quantityText: "1", amount: "40.00" }));
+  assert.equal(received.layers.length, 3);
+  assert.equal(received.layers[2].sequence, 5);
+  assert.equal(state.layers.length, 2);
+});

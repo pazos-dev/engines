@@ -195,6 +195,10 @@ export function adjustmentFromRow(row: AdjustmentRow): CostAdjustment {
     id: CostAdjustmentId.from(row.id),
     articleId: ArticleId.from(row.article_id),
     warehouseId: WarehouseId.from(row.warehouse_id),
+    source: SourceReference.create({
+      kind: row.source_kind,
+      referenceId: row.source_reference_id,
+    }),
     ...(row.target_entry_id === null
       ? {}
       : { targetEntryId: CostEntryId.from(row.target_entry_id) }),

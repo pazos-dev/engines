@@ -39,6 +39,10 @@ export class PgValuationDb implements CostingUnitOfWork {
     this.unitOfWork = Object.freeze({
       run: <T>(scope: CompanyScope, work: (tx: CostingTransaction) => Promise<T>): Promise<T> =>
         this.run(scope, work),
+      runReadOnly: <T>(
+        scope: CompanyScope,
+        work: (tx: CostingTransaction) => Promise<T>,
+      ): Promise<T> => this.runReadOnly(scope, work),
     });
   }
 
@@ -63,6 +67,23 @@ export class PgValuationDb implements CostingUnitOfWork {
         companyId: authorized.companyId,
         clock: this.#clock,
         idGenerator: this.#idGenerator,
+      });
+      return work(tx);
+    });
+  }
+
+  async runReadOnly<T>(
+    scope: CompanyScope,
+    work: (tx: CostingTransaction) => Promise<T>,
+  ): Promise<T> {
+    const authorized = CompanyScope.from(scope);
+    return this.#session.readOnlyTransaction(authorized, async (client) => {
+      const tx = createCostingTransaction({
+        client,
+        companyId: authorized.companyId,
+        clock: this.#clock,
+        idGenerator: this.#idGenerator,
+        readOnly: true,
       });
       return work(tx);
     });

@@ -49,6 +49,7 @@ export function createEnvironment({ companyId = "company-a" } = {}) {
       setConfig: (dto) => CostingCommands.setMethodConfig(unitOfWork, scope, dto),
       setCurrency: (currency = USD) =>
         CostingCommands.setFunctionalCurrency(unitOfWork, scope, { currency: currency.toJSON() }),
+      closePeriod: (dto) => CostingCommands.closePeriod(unitOfWork, scope, dto),
       recordEntry: (dto) => CostingCommands.recordEntry(unitOfWork, scope, dto),
       recordIssue: (dto) => CostingCommands.recordIssue(unitOfWork, scope, dto),
       recordAdjustment: (dto) => CostingCommands.recordAdjustment(unitOfWork, scope, dto),
@@ -109,14 +110,21 @@ export function issueDto(overrides = {}) {
 }
 
 export function adjustmentDto(overrides = {}) {
+  const idempotencyKey = overrides.idempotencyKey ?? "adjustment-key-1";
   return {
     articleId: overrides.articleId ?? "article-1",
     warehouseId: overrides.warehouseId ?? "warehouse-1",
+    source: overrides.source ?? {
+      kind: "manual",
+      referenceId:
+        overrides.referenceId ??
+        (idempotencyKey.length > 0 ? idempotencyKey : "adjustment-source-1"),
+    },
     ...(overrides.targetEntryId === undefined ? {} : { targetEntryId: overrides.targetEntryId }),
     amount: overrides.amount ?? moneyDto("100.00", overrides.currency ?? USD),
     reason: overrides.reason ?? "Freight correction",
     occurredAt: overrides.occurredAt ?? "2026-01-15T10:00:00.000Z",
-    idempotencyKey: overrides.idempotencyKey ?? "adjustment-key-1",
+    idempotencyKey,
   };
 }
 

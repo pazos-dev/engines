@@ -95,6 +95,8 @@ export interface AdjustmentRow {
   readonly id: string;
   readonly article_id: string;
   readonly warehouse_id: string;
+  readonly source_kind: string;
+  readonly source_reference_id: string;
   readonly target_entry_id: string | null;
   readonly amount_minor_units: string;
   readonly currency_code: string;

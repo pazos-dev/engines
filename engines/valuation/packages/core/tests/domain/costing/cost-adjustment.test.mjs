@@ -18,10 +18,15 @@ import {
 import { ARS, articleId, costEntry, money, warehouseId } from "../../support/fixtures.mjs";
 
 function adjustment(overrides = {}) {
+  const itemId = overrides.id ?? "adjustment-1";
+  const source = Object.hasOwn(overrides, "source")
+    ? overrides.source
+    : SourceReference.create({ kind: "manual", referenceId: itemId });
   return CostAdjustment.create({
-    id: CostAdjustmentId.from(overrides.id ?? "adjustment-1"),
+    id: CostAdjustmentId.from(itemId),
     articleId: articleId(overrides.articleId ?? "article-1"),
     warehouseId: warehouseId(overrides.warehouseId ?? "warehouse-1"),
+    source,
     ...(overrides.targetEntryId !== undefined
       ? { targetEntryId: CostEntryId.from(overrides.targetEntryId) }
       : {}),
@@ -45,9 +50,19 @@ test("cost adjustments validate append-only fields and reject invalid amounts or
   const item = adjustment();
   assert.equal(item.amount.equals(money("100.00")), true);
   assert.equal(item.reason, "Correccion de flete");
+  assert.equal(item.source.kind, "manual");
+  assert.equal(item.source.referenceId, "adjustment-1");
   assert.equal(item.targetEntryId, undefined);
   assert.equal(Object.isFrozen(item), true);
   assert.equal(item.equals(adjustment({ amount: money("-5.00") })), true);
+  assert.throws(
+    () => adjustment({ source: undefined }),
+    (error) => error instanceof DomainError && error.name === "InvalidCostAdjustmentSourceError",
+  );
+  assert.throws(
+    () => adjustment({ source: "manual" }),
+    (error) => error instanceof DomainError && error.name === "InvalidCostAdjustmentSourceError",
+  );
 
   const negative = adjustment({ amount: money("-25.50") });
   assert.equal(negative.amount.equals(money("-25.50")), true);
