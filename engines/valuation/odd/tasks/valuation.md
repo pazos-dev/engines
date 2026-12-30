@@ -3,7 +3,7 @@
 Documento de sesión de la tarea T7 del plan maestro `odd/tasks/erp-modular.md`: motor de valoración de
 inventario y costo de ventas en `engines/valuation` con `@pazos-dev/valuation-core` y
 `@pazos-dev/valuation-postgres`. Estado: T7.1–T7.5 hechas en PRs apiladas pendientes de revisión/merge;
-T7.6 (integración de salidas) en curso (2026-12-30).
+T7.6 (integración de salidas) implementada (2026-12-30).
 
 ## Cómo retomar
 
@@ -248,3 +248,14 @@ sin decisión; stock físico.
   con bloques exactos de costo; (4) devolución a proveedor: target original si existe, si no método
   vigente con la referencia de compra. Se abre rama `feat/valuation-t7-6` apilada sobre
   `feat/valuation-t7-5`. Spec en `## T7.6`.
+- **L11** — 2026-12-30: T7.6 (integración de salidas) en rama `feat/valuation-t7-6`: core
+  `66c29750` con `CostOutflowRecord`, `CostTransferRecord`, nuevos métodos de estado FIFO/promedio,
+  comandos `recordLoss`, `recordServiceConsumption`, `recordPurchaseReturn`, `recordTransfer`,
+  `recordCustomerReturn`, 5 topics outbox v1 nuevos, consultas `costOutflows`/`costTransfers`,
+  idempotencia durable por `source`, DV2 y adaptador en memoria (97/97 tests core); PostgreSQL
+  `e526c382` con migración `0004_outflows_transfers` (4 tablas con RLS forzada, checks, FKs
+  compuestas, unicidad por empresa+source e índices; quita `cost_layers_entry_fk` por entry ids
+  sinteticos de transferencia y `down` la restaura), repositorios de outflows/transfers,
+  `lastMovementAt` ampliado y tests de paridad/concurrencia/RLS/atomicidad (54/54 tests postgres
+  reales); transferencia con orden determinista de locks por `warehouseId`; docs `7491650a` con
+  tabla de mapeo host Inventory/Billing → Valuation.
