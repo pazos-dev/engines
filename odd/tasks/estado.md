@@ -32,7 +32,7 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` hecho · `[!]` bloqueado.
 ## Próximo paso
 
 - **T8** · Treasury — `engines/treasury/odd/tasks/treasury.md` · Issue [#64](https://github.com/pazos-dev/engines/issues/64) (Fase 4).
-  **T8 en curso** (2026-12-30): decisiones DT1–DT6 aprobadas y `## Abiertos` cerrado; T8.1 hecha (`444b290`), T8.2 dominio `settlement` hecha (`af4a0eb`), T8.3 comandos/queries/memory hecha (`c846531`) y T8.4 Postgres con RLS hecha (`c6d3fe0`). Pendiente T8.5.
+  **T8 completa** (2026-12-30) en rama `feat/treasury-t8-5` (apilada, sin PR): T8.1 scaffold (`444b290`), T8.2 dominio `settlement` (`af4a0eb`), T8.3 comandos/queries/memory (`c846531`), T8.4 Postgres con RLS (`c6d3fe0`), T8.5 docs (`79b018e`) y correcciones del review nativo (`99676cb` tope acumulativo de obligación e idempotencia por operación; `0f90ab5` diagnóstico de conflicto y SQL con anulaciones de origen). Gates: `treasury-core` 58/58, `treasury-postgres` 25/25 (PostgreSQL real), `pnpm lint` y `pnpm format:check` exit 0; `pnpm check` raíz verde en T8.1 y con fallas de otros motores en la última corrida.
 - **T7** · Valuation — `engines/valuation/odd/tasks/valuation.md` · Issue [#63](https://github.com/pazos-dev/engines/issues/63) (Fase 4).
 - **T5** · Billing — `engines/billing/odd/tasks/billing.md` · Issue [#61](https://github.com/pazos-dev/engines/issues/61) (Fase 3).
   **T5 completa y mergeada en `main`** (`e9f3399`, 2026-12-23): T5.1–T5.16 + revisión pos-cierre (`34ef762`, `cdab706`, `bc4a83b`, stress `pg-stress-mixed` en `engines/billing/bench/results/2026-12-23-86afbc1.md`) + clase de invocación única `Billing` (`231b9b0`); PRs #80 y #82–#98 mergeadas (sin PRs abiertas de Billing). Evidencia: `engines/billing/docs/readiness.md`; handoff de pendientes B1 fiscal/B2 stress/integraciones reales en el mismo documento. Gates de la cabeza mergeada: `pnpm lint`/`format:check`/`check` exit 0 (`billing-core` 139/139, `billing-postgres` 129/129, CI PR #98 verde).
@@ -148,13 +148,13 @@ Abiertos: 5.
 ## T8 · Treasury — `engines/treasury`
 
 Plan: `engines/treasury/odd/tasks/treasury.md` · Issue: [#64](https://github.com/pazos-dev/engines/issues/64) · Fase 4 · Spec S9 · depende de: T1 y T5 ·
-Decisiones DT1–DT6 aprobadas (2026-12-30); todos los abiertos cerrados.
+Decisiones DT1–DT6 aprobadas (2026-12-30); todos los abiertos cerrados; T8 completa.
 
 - [x] **T8.1** · `feat(treasury): scaffold treasury engine packages` — `AGENTS.md`, `README.md`, `packages/core` y `packages/postgres`, tsconfigs, barriles y test de API pública. — hecho 2026-12-30 · commit 444b290
 - [x] **T8.2** · `feat(treasury): add accounts, payments and allocation domain` — cajas, cuentas bancarias, cobros, pagos, anticipos, imputaciones; invariantes de saldo, anulaciones y errores; tests. — hecho 2026-12-30 · commit af4a0eb
 - [x] **T8.3** · `feat(treasury): add commands, queries and memory adapter` — comandos de cobro/pago/imputación/anulación/conciliación, consultas de saldo derivado y movimientos; tests de contrato e idempotencia. — hecho 2026-12-30 · commit c846531
 - [x] **T8.4** · `feat(treasury): persist treasury in postgres with rls` — schema, migraciones, RLS, constraints de sobre-imputación, tests de concurrencia/paridad/aislamiento. — hecho 2026-12-30 · commit c6d3fe0
-- [ ] **T8.5** · `docs(treasury): document boundary with billing and derived balance` — README con modelo, puertos, errores y contrato con Billing/host; verificación final de gates.
+- [x] **T8.5** · `docs(treasury): document boundary with billing and derived balance` — README con modelo, puertos, errores y contrato con Billing/host; verificación final de gates. — hecho 2026-12-30 · commit 79b018e
 
 ## T9 · WorkOrder — `engines/workorder`
 

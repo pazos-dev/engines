@@ -3,7 +3,8 @@
 Documento de sesión de la tarea T8 del plan maestro `odd/tasks/erp-modular.md`: motor de tesorería en
 `engines/treasury` con `@pazos-dev/treasury-core` y `@pazos-dev/treasury-postgres`. Estado: plan
 escrito; decisiones DT1–DT6 aprobadas (2026-12-30) y `## Abiertos` cerrado; T8.1 hecha (`444b290`);
-T8.2 hecha (`af4a0eb`); T8.3 hecha (`c846531`); T8.4 hecha (`c6d3fe0`); pendiente T8.5.
+T8.2 hecha (`af4a0eb`); T8.3 hecha (`c846531`); T8.4 hecha (`c6d3fe0`); T8.5 hecha (`79b018e`);
+T8 completa. Correcciones del review nativo del slice T8.2 en `99676cb` y `0f90ab5`.
 
 ## Cómo retomar
 
@@ -155,3 +156,14 @@ gestión de inversiones o flujo de caja proyectado (posible Reporting).
   Verificación observada: `treasury-core` 55/55, `treasury-postgres` 25/25 contra PostgreSQL real
   (bootstrap de base descartable propia), `pnpm lint` exit 0, `pnpm format:check` exit 0. 42
   archivos (~4.5k líneas, código + tests).
+- **L8** — 2026-12-30: T8.5 hecha en rama `feat/treasury-t8-5`, commit `79b018e`
+  (`docs(treasury): document boundary with billing and derived balance`): README del motor con modelo,
+  comandos, puertos, eventos, errores, frontera Billing/host y saldo derivado; README del core
+  actualizado. La revisión nativa RDD del slice T8.2 (`review-eaefff0925387330`, lentes risk +
+  reliability) encontró 3 hallazgos críticos: tope de obligación no acumulativo, saldo derivado
+  ignorando anulaciones del pago/cobro origen e identidad de idempotencia sin operación. Se corrigieron
+  en `99676cb`; el validador rechazó la corrección por el diagnóstico de conflicto sin la clave y la
+  lineage quedó `escalated`. `0f90ab5` incluye la clave en el diagnóstico, propaga la misma regla a la
+  memoria y al SQL (trigger de límites, función y vista de saldo derivado con anulaciones de origen).
+  Verificación observada: `treasury-core` 58/58, `treasury-postgres` 25/25 contra PostgreSQL real,
+  `pnpm lint` exit 0, `pnpm format:check` exit 0.
