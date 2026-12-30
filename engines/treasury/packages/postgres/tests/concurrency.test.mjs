@@ -211,3 +211,49 @@ test("concurrency: concurrent reconciliation of one target rejects the duplicate
     assert.equal(count.rows[0].count, 1);
   });
 });
+
+test("database rejects allocations whose source does not match the obligation direction", async () => {
+  await withDatabase(async ({ admin, app }) => {
+    const environment = createPostgresEnvironment(app, { companyId: "company-a" });
+    const payment = await environment.commands.registerPayment(
+      movementDto({ amount: moneyDto("100.00", UYU), idempotencyKey: "direction-payment" }),
+    );
+    const receipt = await environment.commands.registerReceipt(
+      movementDto({ amount: moneyDto("100.00", UYU), idempotencyKey: "direction-receipt" }),
+    );
+    const insertDirect = (id, sourceKind, sourceId, direction) =>
+      environment.unitOfWork.run(environment.scope, () =>
+        environment.db.session.query(
+          `insert into treasury.allocations
+             (company_id, id, idempotency_key, source_kind, payment_id, receipt_id, date,
+              amount_minor, amount_currency_code, amount_currency_scale, applied_amount_minor,
+              applied_currency_code, applied_currency_scale, obligation_id, obligation_party_id,
+              obligation_direction, obligation_amount_minor, obligation_currency_code,
+              obligation_currency_scale)
+           values ('company-a', $1, $1, $2, $3, $4, '2026-01-16'::date,
+                   1000, 'UYU', 2, 1000, 'UYU', 2, 'direction-obligation', 'party-1', $5,
+                   10000, 'UYU', 2)`,
+          [
+            id,
+            sourceKind,
+            sourceKind === "payment" ? sourceId : null,
+            sourceKind === "receipt" ? sourceId : null,
+            direction,
+          ],
+        ),
+      );
+
+    await assert.rejects(
+      insertDirect("bad-payment-direction", "payment", payment.payment.id, "receivable"),
+      (error) => error.code === "23514",
+    );
+    await assert.rejects(
+      insertDirect("bad-receipt-direction", "receipt", receipt.receipt.id, "payable"),
+      (error) => error.code === "23514",
+    );
+    const rows = await admin.query(
+      "select count(*)::int as count from treasury.allocations where id in ('bad-payment-direction','bad-receipt-direction')",
+    );
+    assert.equal(rows.rows[0].count, 0);
+  });
+});

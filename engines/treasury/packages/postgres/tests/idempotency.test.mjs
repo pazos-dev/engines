@@ -297,3 +297,54 @@ test("idempotency: keys are isolated by company even with identical values", asy
     assert.equal(fresh.status, "acquired");
   });
 });
+
+test("idempotency: durable allocation replay rejects changed obligation metadata", async () => {
+  await withDatabase(async ({ admin, app }) => {
+    const environment = createPostgresEnvironment(app, { companyId: "company-a" });
+    const payment = await environment.commands.registerPayment(
+      movementDto({ amount: moneyDto("100.00", UYU), idempotencyKey: "meta-payment" }),
+    );
+    const baseObligation = obligationDto({
+      id: "meta-obligation",
+      obligationAmount: moneyDto("100.00", UYU),
+      documentId: "doc-1",
+      installmentId: "inst-1",
+      dueDate: "2026-02-01",
+      noteId: "note-1",
+    });
+    const dto = allocationDto({
+      paymentId: payment.payment.id,
+      amount: moneyDto("10.00", UYU),
+      obligation: baseObligation,
+      idempotencyKey: "meta-allocation-key",
+    });
+    const created = await environment.commands.recordAllocation(dto);
+    assert.equal(created.status, "created");
+    const counts = () =>
+      admin.query(
+        `select (select count(*)::int from treasury.allocations) as allocations,
+                (select count(*)::int from treasury.outbox_message) as outbox`,
+      );
+    const before = await counts();
+    for (const change of [
+      { documentId: "doc-2" },
+      { installmentId: "inst-2" },
+      { dueDate: "2026-03-01" },
+      { noteId: "note-2" },
+    ]) {
+      await admin.query("delete from treasury.idempotency_keys");
+      await assert.rejects(
+        environment.commands.recordAllocation({
+          ...dto,
+          obligation: { ...baseObligation, ...change },
+        }),
+        (error) => {
+          assert.ok(error instanceof IdempotencyError);
+          assert.equal(error.code, "IDEMPOTENCY_KEY_CONFLICT");
+          return true;
+        },
+      );
+      assert.deepEqual((await counts()).rows[0], before.rows[0]);
+    }
+  });
+});

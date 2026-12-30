@@ -161,6 +161,10 @@ create table treasury.allocations (
   constraint allocations_obligation_direction_check check (
     obligation_direction in ('receivable', 'payable')
   ),
+  constraint allocations_direction_source_check check (
+    (source_kind = 'payment' and obligation_direction = 'payable')
+    or (source_kind = 'receipt' and obligation_direction = 'receivable')
+  ),
   constraint allocations_currency_check check (
     length(btrim(amount_currency_code)) > 0
     and amount_currency_scale between 0 and 6

@@ -77,6 +77,10 @@ export class ObligationSnapshot {
       other instanceof ObligationSnapshot &&
       this.id === other.id &&
       this.partyId === other.partyId &&
+      this.documentId === other.documentId &&
+      this.installmentId === other.installmentId &&
+      this.dueDate === other.dueDate &&
+      this.noteId === other.noteId &&
       this.direction === other.direction &&
       this.obligationAmount.equals(other.obligationAmount) &&
       this.currency.equals(other.currency)

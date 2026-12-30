@@ -421,3 +421,56 @@ test("recordAllocation replays by durable idempotency key and rejects a changed 
   assert.equal(allocationsAfterConflict.length, 2);
   assert.equal(environment.store.listOutboxMessages(environment.scope).length, 1);
 });
+
+test("recordAllocation rejects changed obligation metadata on durable key replay", async () => {
+  const environment = createEnvironment();
+  const payment = await environment.commands.registerPayment(
+    movementDto({ amount: moneyDto("100.00", UYU), idempotencyKey: "meta-payment" }),
+  );
+  const baseObligation = {
+    id: "obligation-meta",
+    partyId: "party-1",
+    direction: "payable",
+    obligationAmount: Money.fromJSON(moneyDto("100.00", UYU)),
+    noteId: "note-1",
+  };
+  await environment.unitOfWork.run(environment.scope, async (tx) => {
+    const source = await tx.payments.findById(new PaymentId(payment.payment.id));
+    assert.ok(source);
+    const inserted = await tx.allocations.insert(
+      new Allocation(
+        {
+          id: "meta-allocation",
+          idempotencyKey: "meta-allocation-key",
+          paymentId: payment.payment.id,
+          date: "2026-01-16",
+          amount: Money.fromJSON(moneyDto("10.00", UYU)),
+          obligation: baseObligation,
+        },
+        { payment: source },
+      ),
+    );
+    assert.equal(inserted.status, "inserted");
+  });
+
+  await assert.rejects(
+    environment.commands.recordAllocation(
+      allocationDto({
+        paymentId: payment.payment.id,
+        date: "2026-01-16",
+        amount: moneyDto("10.00", UYU),
+        obligation: obligationDto({
+          id: "obligation-meta",
+          obligationAmount: moneyDto("100.00", UYU),
+          noteId: "note-2",
+        }),
+        idempotencyKey: "meta-allocation-key",
+      }),
+    ),
+    (error) => assertDomainError(error, "IdempotencyKeyConflictError"),
+  );
+  const allocations = await environment.unitOfWork.runRead(environment.scope, (tx) =>
+    tx.allocations.list(),
+  );
+  assert.equal(allocations.length, 1);
+});
