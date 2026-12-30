@@ -211,3 +211,33 @@ test("outbox: delivery rows are visible to the coordinator and isolated by compa
     assert.deepEqual(seenByB.rows, [{ company_id: "company-b", consumer: "accounting" }]);
   });
 });
+
+test("outbox: delivery FK rejects cross-company message references without rows", async () => {
+  await withDatabase(async ({ admin, app }) => {
+    const environment = createPostgresEnvironment(app, { companyId: "company-a" });
+    const created = await environment.commands.registerAccount(
+      accountDto({ idempotencyKey: "delivery-fk-account" }),
+    );
+    const messageRow = await admin.query(
+      `select producer, id from treasury.outbox_message
+        where company_id = 'company-a' and aggregate_id = $1`,
+      [created.account.id],
+    );
+    assert.equal(messageRow.rowCount, 1);
+
+    const before = await admin.query("select count(*)::int as count from treasury.outbox_delivery");
+    await assert.rejects(
+      admin.query(
+        `insert into treasury.outbox_delivery (company_id, producer, message_id, consumer)
+         values ('company-b', $1, $2, 'accounting')`,
+        [messageRow.rows[0].producer, messageRow.rows[0].id],
+      ),
+      (error) => {
+        assert.equal(error.code, "23503");
+        return true;
+      },
+    );
+    const after = await admin.query("select count(*)::int as count from treasury.outbox_delivery");
+    assert.deepEqual(after.rows, before.rows);
+  });
+});
