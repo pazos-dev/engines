@@ -53,6 +53,7 @@ export class FifoCostState {
     const layers: CostLayer[] = [];
     const seen = new Set<string>();
     let currency: Currency | undefined;
+    let previousSequence: number | undefined;
     for (const layer of raw) {
       if (!(layer instanceof CostLayer)) {
         throw FifoCostStateError.invalidLayers();
@@ -63,6 +64,10 @@ export class FifoCostState {
       ) {
         throw FifoCostStateError.scopeMismatch();
       }
+      if (previousSequence !== undefined && layer.sequence <= previousSequence) {
+        throw FifoCostStateError.unorderedLayers();
+      }
+      previousSequence = layer.sequence;
       if (seen.has(layer.entryId.value)) {
         throw FifoCostStateError.duplicateEntry(layer.entryId.value);
       }
@@ -95,7 +100,9 @@ export class FifoCostState {
       throw FifoCostStateError.currencyMismatch();
     }
     // Una entrada produce una capa; el id de capa se deriva del id de entrada para ser idempotente.
-    const layer = CostLayer.fromEntry(entry, CostLayerId.from(entry.id.value), this.layers.length);
+    const last = this.layers[this.layers.length - 1];
+    const sequence = last === undefined ? 0 : last.sequence + 1;
+    const layer = CostLayer.fromEntry(entry, CostLayerId.from(entry.id.value), sequence);
     return new FifoCostState(
       this.articleId,
       this.warehouseId,
