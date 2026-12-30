@@ -27,6 +27,10 @@ export class ValuationPostgresError extends Error {
     return new ValuationPostgresError(message, "InvalidValuationScopeError", options);
   }
 
+  static transactionModeConflict(message: string): ValuationPostgresError {
+    return new ValuationPostgresError(message, "ValuationTransactionModeError");
+  }
+
   static invalidRow(message: string, options?: ErrorOptions): ValuationPostgresError {
     return new ValuationPostgresError(message, "InvalidValuationRowError", options);
   }

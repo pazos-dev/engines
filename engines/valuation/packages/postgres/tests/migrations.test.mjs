@@ -7,7 +7,7 @@ import {
   rollbackLastValuationMigration,
   runValuationMigrations,
 } from "../dist/index.js";
-import { adminUrl, poolFor } from "./support/database.mjs";
+import { adminUrl, poolFor, withCompanyClient } from "./support/database.mjs";
 
 const BUSINESS_TABLES = [
   "method_configs",
@@ -31,7 +31,7 @@ test("migrations: builds the valuation schema from zero with checksum ledger and
 
     assert.deepEqual(
       (await runValuationMigrations(admin, { appliedBy: "migration-test" })).applied,
-      ["0001", "0002"],
+      ["0001", "0002", "0003"],
     );
     assert.deepEqual(
       (await runValuationMigrations(admin, { appliedBy: "migration-test" })).applied,
@@ -42,6 +42,7 @@ test("migrations: builds the valuation schema from zero with checksum ledger and
       [
         ["0001", "init", true],
         ["0002", "idempotency_outbox", true],
+        ["0003", "adjustment_source", true],
       ],
     );
 
@@ -53,6 +54,7 @@ test("migrations: builds the valuation schema from zero with checksum ledger and
       [
         ["0001", "init", "migration-test"],
         ["0002", "idempotency_outbox", "migration-test"],
+        ["0003", "adjustment_source", "migration-test"],
       ],
     );
     for (const row of ledger.rows) {
@@ -141,6 +143,26 @@ test("migrations: builds the valuation schema from zero with checksum ledger and
     assert.equal(entryTypes.document_minor_units, "bigint");
     assert.equal(entryTypes.functional_minor_units, "bigint");
     assert.equal(entryTypes.occurred_at, "timestamp with time zone");
+
+    const adjustmentColumns = await admin.query(
+      `select column_name, data_type, is_nullable from information_schema.columns
+        where table_schema = 'valuation' and table_name = 'cost_adjustments'
+          and column_name in ('source_kind', 'source_reference_id')
+        order by column_name`,
+    );
+    assert.deepEqual(
+      adjustmentColumns.rows.map((row) => [row.column_name, row.data_type, row.is_nullable]),
+      [
+        ["source_kind", "text", "NO"],
+        ["source_reference_id", "text", "NO"],
+      ],
+    );
+    const adjustmentSourceKey = await admin.query(
+      `select contype from pg_constraint
+        where conrelid = 'valuation.cost_adjustments'::regclass
+          and conname = 'cost_adjustments_source_key'`,
+    );
+    assert.equal(adjustmentSourceKey.rows[0]?.contype, "u");
   } finally {
     await admin.end();
   }
@@ -153,6 +175,18 @@ test("migrations: down reverts safely and up reapplies from zero", async () => {
     assert.equal(await rollbackLastValuationMigration(admin), null);
 
     await runValuationMigrations(admin);
+    assert.equal(await rollbackLastValuationMigration(admin), "0003");
+    const droppedAdjustmentColumns = await admin.query(
+      `select column_name from information_schema.columns
+        where table_schema = 'valuation' and table_name = 'cost_adjustments'
+          and column_name in ('source_kind', 'source_reference_id')`,
+    );
+    assert.equal(droppedAdjustmentColumns.rows.length, 0);
+    const keptAdjustments = await admin.query(
+      "select to_regclass('valuation.cost_adjustments') as name",
+    );
+    assert.equal(keptAdjustments.rows[0].name, "valuation.cost_adjustments");
+
     assert.equal(await rollbackLastValuationMigration(admin), "0002");
     for (const table of ["idempotency_keys", "outbox_message", "outbox_delivery"]) {
       const dropped = await admin.query(`select to_regclass('valuation.${table}') as name`);
@@ -176,7 +210,7 @@ test("migrations: down reverts safely and up reapplies from zero", async () => {
     assert.equal(ledger.rows[0].count, 0);
     assert.equal(await rollbackLastValuationMigration(admin), null);
 
-    assert.deepEqual((await runValuationMigrations(admin)).applied, ["0001", "0002"]);
+    assert.deepEqual((await runValuationMigrations(admin)).applied, ["0001", "0002", "0003"]);
     for (const table of ["method_configs", "cost_entries", "outbox_message"]) {
       const recreated = await admin.query(`select to_regclass('valuation.${table}') as name`);
       assert.equal(recreated.rows[0].name, `valuation.${table}`);
@@ -227,14 +261,103 @@ test("migrations: two concurrent runners apply each migration once", async () =>
       runValuationMigrations(admin, { appliedBy: "left" }),
       runValuationMigrations(admin, { appliedBy: "right" }),
     ]);
-    assert.deepEqual(results.flatMap((result) => result.applied).toSorted(), ["0001", "0002"]);
+    assert.deepEqual(results.flatMap((result) => result.applied).toSorted(), [
+      "0001",
+      "0002",
+      "0003",
+    ]);
     const ledger = await admin.query(
       "select version from valuation.schema_migrations order by version",
     );
     assert.deepEqual(
       ledger.rows.map((row) => row.version),
-      ["0001", "0002"],
+      ["0001", "0002", "0003"],
     );
+  } finally {
+    await admin.end();
+  }
+});
+
+test("migrations: 0003 backfills legacy adjustments across companies and enforces source constraints", async () => {
+  const admin = poolFor(adminUrl);
+  try {
+    await admin.query("drop schema if exists valuation cascade");
+    assert.deepEqual((await runValuationMigrations(admin)).applied, ["0001", "0002", "0003"]);
+    assert.equal(await rollbackLastValuationMigration(admin), "0003");
+
+    for (const [companyId, adjustmentId] of [
+      ["company-legacy", "legacy-adjustment"],
+      ["company-other", "other-adjustment"],
+    ]) {
+      await withCompanyClient(admin, companyId, async (client) => {
+        await client.query(
+          `insert into valuation.cost_adjustments
+             (company_id, id, article_id, warehouse_id, target_entry_id, amount_minor_units,
+              currency_code, currency_scale, reason, occurred_at, recorded_at)
+           values ($1, $2, 'article-1', 'warehouse-1', null, 15000, 'USD', 2,
+                   'Legacy adjustment', '2026-01-10T10:00:00.000Z',
+                   '2026-01-11T10:00:00.000Z')`,
+          [companyId, adjustmentId],
+        );
+      });
+    }
+
+    assert.deepEqual((await runValuationMigrations(admin)).applied, ["0003"]);
+
+    for (const [companyId, adjustmentId] of [
+      ["company-legacy", "legacy-adjustment"],
+      ["company-other", "other-adjustment"],
+    ]) {
+      const backfilled = await withCompanyClient(admin, companyId, (client) =>
+        client.query(
+          `select source_kind, source_reference_id
+             from valuation.cost_adjustments
+            where company_id = $1 and id = $2`,
+          [companyId, adjustmentId],
+        ),
+      );
+      assert.equal(backfilled.rows.length, 1);
+      assert.equal(backfilled.rows[0].source_kind, "manual");
+      assert.equal(backfilled.rows[0].source_reference_id, adjustmentId);
+    }
+
+    const rls = await admin.query(
+      `select c.relrowsecurity, c.relforcerowsecurity
+         from pg_class c join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'valuation' and c.relname = 'cost_adjustments'`,
+    );
+    assert.equal(rls.rows[0].relrowsecurity, true);
+    assert.equal(rls.rows[0].relforcerowsecurity, true);
+
+    await withCompanyClient(admin, "company-legacy", async (client) => {
+      await client.query("savepoint invalid_source_kind");
+      await assert.rejects(
+        client.query(
+          `insert into valuation.cost_adjustments
+             (company_id, id, article_id, warehouse_id, source_kind, source_reference_id,
+              reason, amount_minor_units, currency_code, currency_scale, occurred_at, recorded_at)
+           values ('company-legacy', 'bad-kind', 'article-1', 'warehouse-1', 'bogus', 'ref-kind',
+                   'Bad kind', 100, 'USD', 2, '2026-01-10T00:00:00.000Z',
+                   '2026-01-10T00:00:00.000Z')`,
+        ),
+        (error) => error.code === "23514",
+      );
+      await client.query("rollback to savepoint invalid_source_kind");
+
+      await client.query("savepoint duplicate_source");
+      await assert.rejects(
+        client.query(
+          `insert into valuation.cost_adjustments
+             (company_id, id, article_id, warehouse_id, source_kind, source_reference_id,
+              reason, amount_minor_units, currency_code, currency_scale, occurred_at, recorded_at)
+           values ('company-legacy', 'duplicate-source', 'article-1', 'warehouse-1',
+                   'manual', 'legacy-adjustment', 'Duplicate source', 100, 'USD', 2,
+                   '2026-01-10T00:00:00.000Z', '2026-01-10T00:00:00.000Z')`,
+        ),
+        (error) => error.code === "23505",
+      );
+      await client.query("rollback to savepoint duplicate_source");
+    });
   } finally {
     await admin.end();
   }
