@@ -166,4 +166,4 @@ gestión de inversiones o flujo de caja proyectado (posible Reporting).
   lineage quedó `escalated`. `0f90ab5` incluye la clave en el diagnóstico, propaga la misma regla a la
   memoria y al SQL (trigger de límites, función y vista de saldo derivado con anulaciones de origen).
   Verificación observada: `treasury-core` 58/58, `treasury-postgres` 25/25 contra PostgreSQL real,
-  `pnpm lint` exit 0, `pnpm format:check` exit 0.
+  `pnpm lint` exit 0, `pnpm format:check` exit 0, `pnpm check` raíz exit 0 (4m 03s).
