@@ -138,4 +138,6 @@ sin decisión; stock físico.
   (vector 10×100 + 10×150 = 20 a 125), `CostOfSaleRecord`, `CostAdjustment` append-only,
   `ClosedPeriod` y `CostAdjustmentRules.assertAdjustmentAllowed` (DV4). 25 tests `node:test` verde y
   superficie pública fijada en `public-api.test.mjs`; `pnpm check` raíz exit 0, `pnpm lint` y
-  `pnpm format:check` verdes. Sin puertos ni adaptador (T7.3) ni Postgres (T7.4).
+  `pnpm format:check` verdes. Sin puertos ni adaptador (T7.3) ni Postgres (T7.4). Slice: una
+  PR apilada sobre `feat/valuation-engine`; el dominio es una unidad indivisa (capa + pruebas +
+  superficie pública), se revisa como una sola pieza.
