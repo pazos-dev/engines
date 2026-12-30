@@ -3,7 +3,7 @@
 Documento de sesión de la tarea T8 del plan maestro `odd/tasks/erp-modular.md`: motor de tesorería en
 `engines/treasury` con `@pazos-dev/treasury-core` y `@pazos-dev/treasury-postgres`. Estado: plan
 escrito; decisiones DT1–DT6 aprobadas (2026-12-30) y `## Abiertos` cerrado; T8.1 hecha (`444b290`);
-T8.2 hecha (`af4a0eb`); T8.3 hecha (`c846531`); pendientes T8.4–T8.5.
+T8.2 hecha (`af4a0eb`); T8.3 hecha (`c846531`); T8.4 hecha (`c6d3fe0`); pendiente T8.5.
 
 ## Cómo retomar
 
@@ -145,3 +145,13 @@ gestión de inversiones o flujo de caja proyectado (posible Reporting).
   canónico SHA-256 y outbox versionado (`payloadVersion: 1`) en la misma UoW; `adapters/memory` con
   store funcional por empresa. Verificación observada: `treasury-core` build/typecheck/test 55/55,
   `pnpm lint` exit 0, `pnpm format:check` exit 0. 40 archivos nuevos (~4.2k líneas, código + tests).
+- **L7** — 2026-12-30: T8.4 hecha en rama `feat/treasury-t8-4`, commit `c6d3fe0`
+  (`feat(treasury): persist treasury in postgres with rls`): adaptador `@pazos-dev/treasury-postgres`
+  con schema `treasury`, migraciones `0001_init` y `0002_derived_balance_view` (runner con checksum,
+  lock consultivo y rollback), RLS `ENABLE` + `FORCE` con `app.company_id`, claves compuestas por
+  empresa, triggers de tope de imputación con locks deterministas, idempotencia, outbox transaccional
+  (`payloadVersion: 1`) y vista/función SQL del saldo derivado (DT5) sin tabla de saldo; único
+  agregado en core: re-export de `Currency`/`Decimal`/`ExchangeRate`/`Money` para rehidratar.
+  Verificación observada: `treasury-core` 55/55, `treasury-postgres` 25/25 contra PostgreSQL real
+  (bootstrap de base descartable propia), `pnpm lint` exit 0, `pnpm format:check` exit 0. 42
+  archivos (~4.5k líneas, código + tests).
