@@ -186,3 +186,35 @@ test("derived balance: rejects negative results, currency mismatches and invalid
   );
   assert.ok(new DerivedBalanceError("x", "X") instanceof DomainError);
 });
+
+test("derived balance: an allocation whose source payment is cancelled is not subtracted", () => {
+  const payment = makePayment({ amount: amount("1000.00"), currency: UYU });
+  const obligation = makeObligation({ id: "obligation-1", outstandingBalance: amount("1000.00") });
+  const allocation = new Allocation(
+    {
+      id: "allocation-1",
+      paymentId: payment.id.value,
+      date: "2026-01-16",
+      amount: amount("200.00"),
+      obligation,
+    },
+    { payment },
+  );
+  const paymentCancellation = new Cancellation({
+    id: "cancellation-1",
+    targetKind: "payment",
+    targetId: payment.id.value,
+    reason: "duplicate payment",
+    date: "2026-01-17",
+    amount: amount("1000.00"),
+  });
+  const query = (cancellations) =>
+    DerivedBalance.compute({
+      obligationId: "obligation-1",
+      obligationAmount: amount("1000.00"),
+      allocations: [allocation],
+      cancellations,
+    }).toDecimal();
+  assert.equal(query(undefined), "800.00");
+  assert.equal(query([paymentCancellation]), "1000.00");
+});

@@ -1,7 +1,6 @@
 import type { Money } from "@pazos-dev/money";
 import { MoneyRules, TextRules } from "../../shared/index.js";
 import type { Allocation } from "../allocation/index.js";
-import { CancellationRules } from "../cancellation/index.js";
 import type { Cancellation } from "../cancellation/index.js";
 import { DerivedBalanceError } from "./errors.js";
 
@@ -48,7 +47,7 @@ export class DerivedBalance {
       if (allocation.obligation.id !== input.obligationId) {
         continue;
       }
-      if (CancellationRules.isCancelled(cancellations, "allocation", allocation.id.value)) {
+      if (!allocation.isActive(cancellations)) {
         continue;
       }
       if (!allocation.appliedAmount.currency.equals(currency)) {

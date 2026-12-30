@@ -275,3 +275,39 @@ test("allocation: cross-currency requires a matching rate and checks converted o
   );
   assert.ok(new AllocationError("x", "X") instanceof DomainError);
 });
+
+test("allocation: rejects allocations that cumulatively exceed the obligation balance", () => {
+  const payment = makePayment({ amount: amount("100.00", USD), currency: USD });
+  const other = makePayment({
+    id: "payment-2",
+    idempotencyKey: "payment-key-2",
+    amount: amount("100.00", USD),
+    currency: USD,
+  });
+  const obligation = makeObligation({ outstandingBalance: amount("80.00", USD) });
+  const first = new Allocation(
+    {
+      id: "allocation-1",
+      paymentId: payment.id.value,
+      date: "2026-01-16",
+      amount: amount("50.00", USD),
+      obligation,
+    },
+    { payment },
+  );
+  assertDomainError(
+    () =>
+      new Allocation(
+        {
+          id: "allocation-2",
+          paymentId: other.id.value,
+          date: "2026-01-17",
+          amount: amount("40.00", USD),
+          obligation,
+        },
+        { payment: other, allocations: [first] },
+      ),
+    "AllocationExceedsObligationBalanceError",
+    AllocationError,
+  );
+});

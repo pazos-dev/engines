@@ -1,5 +1,8 @@
 import type { ExchangeRate } from "@pazos-dev/money";
 import type { Money } from "@pazos-dev/money";
+import { MoneyRules } from "../../shared/index.js";
+import { CancellationRules } from "../cancellation/index.js";
+import type { Cancellation } from "../cancellation/index.js";
 import { Payment, PaymentId } from "../payment/index.js";
 import { Receipt, ReceiptId } from "../receipt/index.js";
 import type { CreateAllocationDto, AllocationContext } from "./dto.js";
@@ -118,10 +121,26 @@ export class Allocation {
     }
 
     const conversion = AllocationRules.resolveConversion(amount, obligation, exchangeRate);
-    if (conversion.appliedAmount.compare(obligation.outstandingBalance) > 0) {
+    // El saldo de la obligacion es acumulativo: las imputaciones activas ya la consumen.
+    let alreadyApplied = MoneyRules.zero(obligation.outstandingBalance.currency);
+    for (const existing of allocations) {
+      if (existing.obligation.id !== obligation.id || !existing.isActive(cancellations)) {
+        continue;
+      }
+      if (!existing.appliedAmount.currency.equals(obligation.outstandingBalance.currency)) {
+        throw AllocationError.exceedsObligationBalance(
+          obligation.id,
+          obligation.outstandingBalance.toDecimal(),
+          conversion.appliedAmount.toDecimal(),
+        );
+      }
+      alreadyApplied = alreadyApplied.add(existing.appliedAmount);
+    }
+    const remaining = obligation.outstandingBalance.subtract(alreadyApplied);
+    if (conversion.appliedAmount.compare(remaining) > 0) {
       throw AllocationError.exceedsObligationBalance(
         obligation.id,
-        obligation.outstandingBalance.toDecimal(),
+        remaining.toDecimal(),
         conversion.appliedAmount.toDecimal(),
       );
     }
@@ -136,6 +155,26 @@ export class Allocation {
     this.exchangeRate = conversion.exchangeRate;
     this.obligation = obligation;
     Object.freeze(this);
+  }
+
+  /** Sigue vigente solo si no se anulo la imputacion ni su pago o cobro de origen. */
+  isActive(cancellations: readonly Cancellation[] = []): boolean {
+    if (CancellationRules.isCancelled(cancellations, "allocation", this.id.value)) {
+      return false;
+    }
+    if (
+      this.paymentId !== null &&
+      CancellationRules.isCancelled(cancellations, "payment", this.paymentId.value)
+    ) {
+      return false;
+    }
+    if (
+      this.receiptId !== null &&
+      CancellationRules.isCancelled(cancellations, "receipt", this.receiptId.value)
+    ) {
+      return false;
+    }
+    return true;
   }
 
   equals(other: Allocation): boolean {

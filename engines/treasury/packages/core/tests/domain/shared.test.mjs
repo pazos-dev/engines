@@ -62,3 +62,44 @@ test("shared: idempotency log validates keys and fingerprints", () => {
     IdempotencyError,
   );
 });
+
+test("shared: idempotency resolves independently per operation", () => {
+  const first = IdempotencyLog.empty().resolve({
+    operation: "registerPayment",
+    key: "key-1",
+    fingerprint: "fp-1",
+    build: () => "created",
+  });
+  assert.equal(first.replayed, false);
+  const other = first.log.resolve({
+    operation: "registerReceipt",
+    key: "key-1",
+    fingerprint: "fp-2",
+    build: () => "other",
+  });
+  assert.equal(other.replayed, false);
+  assert.equal(other.result, "other");
+  const replay = other.log.resolve({
+    operation: "registerPayment",
+    key: "key-1",
+    fingerprint: "fp-1",
+    build: () => {
+      throw new Error("replay must not rebuild");
+    },
+  });
+  assert.equal(replay.replayed, true);
+  assert.equal(replay.result, "created");
+  assertDomainError(
+    () =>
+      other.log.resolve({
+        operation: "registerPayment",
+        key: "key-1",
+        fingerprint: "fp-other",
+        build: () => "x",
+      }),
+    "IdempotencyKeyConflictError",
+    IdempotencyError,
+  );
+  assert.equal(other.log.find("registerReceipt", "key-1").result, "other");
+  assert.equal(first.log.find("registerReceipt", "key-1"), null);
+});
