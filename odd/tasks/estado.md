@@ -32,7 +32,7 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` hecho · `[!]` bloqueado.
 ## Próximo paso
 
 - **T8** · Treasury — `engines/treasury/odd/tasks/treasury.md` · Issue [#64](https://github.com/pazos-dev/engines/issues/64) (Fase 4).
-  **T8 en curso** (2026-12-30): decisiones DT1–DT6 aprobadas y `## Abiertos` cerrado; T8.1 hecha (`444b290`) y T8.2 dominio `settlement` hecha (`af4a0eb`). Pendientes T8.3–T8.5.
+  **T8 en curso** (2026-12-30): decisiones DT1–DT6 aprobadas y `## Abiertos` cerrado; T8.1 hecha (`444b290`), T8.2 dominio `settlement` hecha (`af4a0eb`) y T8.3 comandos/queries/memory hecha (`c846531`). Pendientes T8.4–T8.5.
 - **T7** · Valuation — `engines/valuation/odd/tasks/valuation.md` · Issue [#63](https://github.com/pazos-dev/engines/issues/63) (Fase 4).
 - **T5** · Billing — `engines/billing/odd/tasks/billing.md` · Issue [#61](https://github.com/pazos-dev/engines/issues/61) (Fase 3).
   **T5 completa y mergeada en `main`** (`e9f3399`, 2026-12-23): T5.1–T5.16 + revisión pos-cierre (`34ef762`, `cdab706`, `bc4a83b`, stress `pg-stress-mixed` en `engines/billing/bench/results/2026-12-23-86afbc1.md`) + clase de invocación única `Billing` (`231b9b0`); PRs #80 y #82–#98 mergeadas (sin PRs abiertas de Billing). Evidencia: `engines/billing/docs/readiness.md`; handoff de pendientes B1 fiscal/B2 stress/integraciones reales en el mismo documento. Gates de la cabeza mergeada: `pnpm lint`/`format:check`/`check` exit 0 (`billing-core` 139/139, `billing-postgres` 129/129, CI PR #98 verde).
@@ -152,7 +152,7 @@ Decisiones DT1–DT6 aprobadas (2026-12-30); todos los abiertos cerrados.
 
 - [x] **T8.1** · `feat(treasury): scaffold treasury engine packages` — `AGENTS.md`, `README.md`, `packages/core` y `packages/postgres`, tsconfigs, barriles y test de API pública. — hecho 2026-12-30 · commit 444b290
 - [x] **T8.2** · `feat(treasury): add accounts, payments and allocation domain` — cajas, cuentas bancarias, cobros, pagos, anticipos, imputaciones; invariantes de saldo, anulaciones y errores; tests. — hecho 2026-12-30 · commit af4a0eb
-- [ ] **T8.3** · `feat(treasury): add commands, queries and memory adapter` — comandos de cobro/pago/imputación/anulación/conciliación, consultas de saldo derivado y movimientos; tests de contrato e idempotencia.
+- [x] **T8.3** · `feat(treasury): add commands, queries and memory adapter` — comandos de cobro/pago/imputación/anulación/conciliación, consultas de saldo derivado y movimientos; tests de contrato e idempotencia. — hecho 2026-12-30 · commit c846531
 - [ ] **T8.4** · `feat(treasury): persist treasury in postgres with rls` — schema, migraciones, RLS, constraints de sobre-imputación, tests de concurrencia/paridad/aislamiento.
 - [ ] **T8.5** · `docs(treasury): document boundary with billing and derived balance` — README con modelo, puertos, errores y contrato con Billing/host; verificación final de gates.
 
