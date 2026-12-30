@@ -56,9 +56,9 @@ export const pgQueries = {
   name: "pg-queries",
   needsDb: true,
   description:
-    "Consultas de cobertura y listados (getCoverage, listGrants, listCoverage, findGrantsByUnit y " +
-    "listExpiringGrants) con filtros selectivos sobre datasets sinteticos de 10k/100k/1M grants; " +
-    "los listados aun no tienen cursor/paginacion y se documenta esa limitacion.",
+    "Consultas de cobertura y listados con GrantQueries interno (getCoverage, listGrants, " +
+    "listCoverage, findGrantsByUnit y listExpiringGrants) con filtros selectivos sobre datasets " +
+    "sinteticos de 10k/100k/1M grants; la fachada publica paginada se mide en pg-read-models.",
   async run({ options, runIndex, pool, monitor }) {
     const cases = [];
     const sanityFailures = [];
@@ -107,7 +107,7 @@ export const pgQueries = {
               query: spec.name,
               concurrency,
               calls: options.workloads.query,
-              pagination: "sin cursor/limit",
+              pagination: "GrantQueries interno (fachada paginada en pg-read-models)",
             },
             concurrency,
             monitor,

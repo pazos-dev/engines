@@ -12,7 +12,7 @@ import { GrantApplicationError } from "./errors.js";
 import type { GrantLifecycleCommandOptions } from "./lifecycle-commands.js";
 import { runActivateGrant } from "./lifecycle-commands.js";
 import type { GrantInvoiceSliceFact, WarrantyGrantStore } from "./ports.js";
-import { GrantQueries } from "./queries.js";
+import { loadGrantCoverage } from "./queries.js";
 import { canonicalJson, sha256Hex } from "../shared/idempotency/fingerprint.js";
 import { IdempotencyError } from "../shared/index.js";
 import type { GrantActivationFact } from "../../domain/index.js";
@@ -396,10 +396,7 @@ async function coverageAt(
   grantId: GrantId,
   at: Date,
 ): Promise<GrantCoverageDto> {
-  const coverage = await new GrantQueries(store).getCoverage({
-    grantId: grantId.value,
-    at: at.toISOString(),
-  });
+  const coverage = await loadGrantCoverage(store, grantId, at);
   if (coverage === null) {
     throw WarrantyIntegrationError.pendingGrant(grantId.value);
   }

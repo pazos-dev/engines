@@ -20,6 +20,7 @@ export type {
   OutboxRequeueRequest,
   OutboxStore,
 } from "./outbox/index.js";
+export { runWithReadSnapshot } from "./ports.js";
 export type { Clock, IdGenerator, UnitOfWork } from "./ports.js";
 export {
   PAGE_DEFAULT_LIMIT,

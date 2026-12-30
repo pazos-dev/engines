@@ -378,11 +378,26 @@ test("repository: rejects invalid scopes and mismatched unit of work scopes", as
     const queries = new PolicyQueries(store);
     const nested = await store.run(scope, async () => {
       await policies.createPolicy(createPolicyInput({ id: "policy-nested" }));
-      return store.run(scope, async () => queries.listPolicies());
+      return store.run(scope, () =>
+        policies.createPolicy(createPolicyInput({ id: "policy-nested-sibling" })),
+      );
     });
+    assert.equal(nested.id, "policy-nested-sibling");
+    await assert.rejects(
+      () =>
+        store.run(scope, async () => {
+          await policies.createPolicy(createPolicyInput({ id: "policy-nested-read" }));
+          return queries.listPolicies();
+        }),
+      (error) => {
+        assert.ok(error instanceof WarrantyPostgresError);
+        assert.equal(error.name, "ReadSnapshotConflictError");
+        return true;
+      },
+    );
     assert.deepEqual(
-      nested.map((policy) => policy.id),
-      ["policy-nested"],
+      (await queries.listPolicies()).map((policy) => policy.id),
+      ["policy-nested", "policy-nested-sibling"],
     );
   });
 });

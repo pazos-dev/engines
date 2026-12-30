@@ -10,7 +10,7 @@ físicas. Las condiciones configuradas no sustituyen obligaciones legales.
 El diseño consolidado, las doce decisiones aprobadas (DW1–DW12), las specs y las tasks
 T10.1–T10.16 viven en [`odd/tasks/warranty.md`](odd/tasks/warranty.md).
 
-## Estado actual (T10.15)
+## Estado actual (T10.16)
 
 T10.1 crea la estructura publicable del motor: los paquetes `core` y `postgres`, sus barriles, la
 skill local de ingeniería pragmática, este README y la documentación mínima del motor.
@@ -55,7 +55,7 @@ T10.4 agrega la persistencia PostgreSQL de políticas, asignaciones y snapshots:
   `warranty.policy_snapshots`, todas con `company_id text not null`, claves primarias/únicas/FK
   compuestas por empresa, unicidad lógica de asignaciones general/por tercero (`NULLS NOT DISTINCT`),
   versión monotónica de política (trigger), snapshots inmutables con PK `(company_id, policy_id,
-  policy_version, tracking)`, índices de consulta y RLS
+policy_version, tracking)`, índices de consulta y RLS
   `ENABLE` + `FORCE` con `tenant_isolation` contra `current_setting('app.company_id', true)`.
 - Adaptador `@pazos-dev/warranty-postgres`: `PostgresWarrantyPolicyStore` implementa
   `WarrantyPolicyStore` (repositorios de políticas, asignaciones y snapshots + `UnitOfWork`); cada
@@ -70,7 +70,6 @@ T10.4 agrega la persistencia PostgreSQL de políticas, asignaciones y snapshots:
 - El core agrega `WarrantyPolicy.rehydrate` y `WarrantyPolicySnapshot.rehydrate` para reconstruir
   versiones y snapshots persistidos conservando versión, `schemaVersion` y condiciones congeladas.
 
-
 T10.5 agrega el alta y persistencia de garantías otorgadas y recibidas con evidencia auditada:
 
 - Dominio: `WarrantyGrant` inmutable con `GrantId`, dirección `issued`/`received` independiente
@@ -78,7 +77,7 @@ T10.5 agrega el alta y persistencia de garantías otorgadas y recibidas con evid
   unidad con cantidad implícita uno y referencias físicas opacas opcionales, contraparte opaca,
   snapshot congelado de condiciones (de política o `WarrantyPolicySnapshot.custom` con actor y
   motivo, sin crear una política ficticia), origen inmutable `billing | manual | replacement |
-  import`, fechas `recordedAt`/`occurredAt`/`startsAt`/`endsAt` sin inventar valores pendientes
+import`, fechas `recordedAt`/`occurredAt`/`startsAt`/`endsAt` sin inventar valores pendientes
   (`endsAt` se deriva del término UTC cuando hay `startsAt`), identidad de hecho de origen
   `GrantSourceFact` (productor, clase, id, documento, línea y unidad) y auditoría `actorId`/`reason`
   obligatoria para alta manual, importación y snapshot custom. La importación histórica separa
@@ -290,12 +289,12 @@ T10.12 agrega confirmación de ejecuciones parciales:
 - Reservas y balance: ejecuciones `preserve` reducen la reserva pendiente y conservan cobertura;
   `terminate` consume la reserva y acumulan `balance.terminated`, con estado explícito `terminated`
   cuando toda la cobertura queda terminada (distinto de anulada/reemplazada); `available =
-  base - reserved - terminated` exacto y `getCoverage`/`listCoverage` cargan ejecuciones. La
+base - reserved - terminated` exacto y `getCoverage`/`listCoverage` cargan ejecuciones. La
   capacidad al comprometer cobertura separa la elegibilidad histórica del reclamo al abrirse
   (bruta de terminaciones posteriores) y resta las terminaciones globales efectivas en `at` más
   las reservas pendientes de otros reclamos, sin doble contar lo ya ejecutado; las reservas
   descuentan ejecuciones por `claimId`/`lineId` estable entre revisiones con `effectiveAt >
-  createdAt` y `effectiveAt <= at`, y se liquidan en `max(reservation.createdAt, max effectiveAt)`
+createdAt` y `effectiveAt <= at`, y se liquidan en `max(reservation.createdAt, max effectiveAt)`
   de todas las ejecuciones de la línea (incluidas las ocurridas fuera de orden). La revisión
   conserva el piso de cantidades ya registradas, calcula lo pendiente/ejecutado solo con
   ejecuciones efectivas al instante de revisión y mantiene reservas pendientes aunque resuelva el
@@ -308,7 +307,7 @@ T10.12 agrega confirmación de ejecuciones parciales:
   trigger de línea que exige kind/effect coincidentes con la resolución, trigger de inmutabilidad,
   índices y RLS forzada) y liquidación de reservas `released`/`consumed` en la misma UoW; `down`
   elimina solo lo agregado por 0012. La unicidad de `(company_id, reference_source,
-  reference_resource_type, reference_resource_id)` se reemplaza en `0016` por un índice único parcial `where kind <> 'repair'` (solo repair repite) más uno no único; la identidad durable
+reference_resource_type, reference_resource_id)` se reemplaza en `0016` por un índice único parcial `where kind <> 'repair'` (solo repair repite) más uno no único; la identidad durable
   queda en `(company_id, id)` más la idempotencia del comando. Los eventos outbox de
   reclamo/ejecución se agregan en T10.14.
 
@@ -336,7 +335,7 @@ T10.13 agrega transferencia de cobertura por reemplazo:
   `CoverageTransferInvalidPeriodError`). La ventana de cobertura de una sucesora combina las fechas
   contractuales corregidas por el ciclo de vida (`correctGrantDates`, con precedencia de anulación
   y hechos históricos) y el instante persistido en la procedencia: `effectiveStart = max(startsAt
-  corregido, effectiveAt)` y `effectiveEnd = endsAt corregido`; antes del inicio queda `pending` con
+corregido, effectiveAt)` y `effectiveEnd = endsAt corregido`; antes del inicio queda `pending` con
   motivo, dentro queda `active` con saldo completo, al vencer queda `expired` con disponible 0 y una
   ventana vacía o invertida queda `expired` sin cobertura. Para `remaining` y `restart` los overrides de
   continuidad (`startsAt`/`endsAt`/`term`/actor/motivo de continuidad) se rechazan con
@@ -464,23 +463,53 @@ T10.15 completa la API pública y los read models paginados:
   consulta transferencias por grant fuente o por claim. Las consultas históricas internas
   (`PolicyQueries.listPolicies`, `GrantQueries.listGrants`, etc.) conservan su comportamiento para
   los tests existentes, salvo que `listExpiringGrants` también exige `at` en `GrantQueries`.
-- **Límite de rendimiento registrado (T10.16)**: los listados PostgreSQL con estado derivado
+- **Rendimiento de read models (medido en T10.16)**: los listados PostgreSQL con estado derivado
   (`listGrants` con `status`, `listCoverage` con `status` y `listExpiringGrants`) usan scan por
   chunks de 250 filas; los filtros SQL-seguros ya se empujan y `status`/vigencia permanecen en la
-  proyección de dominio compartida. `total: true` puede rescanear el conjunto por página. La
-  medición 10k/100k/1M con `EXPLAIN ANALYZE` y la eventual optimización SQL quedan para T10.16; ver
-  [`docs/integrator.md`](docs/integrator.md) y [`docs/readiness.md`](docs/readiness.md).
+  proyección de dominio compartida. `total: true` puede rescanear el conjunto por página. T10.16
+  capturó `EXPLAIN ANALYZE` con `bench/src/scenarios/pg-read-models.mjs` y agregó la migración
+  forward `0017` con índices de orden/cursor (`id COLLATE "C"`) para grants y claims; ver
+  [`docs/integrator.md`](docs/integrator.md), [`bench/README.md`](bench/README.md) y
+  [`docs/readiness.md`](docs/readiness.md).
 - **Documentación de integrador**: [`docs/integrator.md`](docs/integrator.md) reúne composición
   core+memoria (tests internos) y PostgreSQL real, DI, grupos/métodos, convenciones de DTOs,
   filtros/cursor/límites/total y mapeo de errores, matriz de permisos del host (autenticación,
   actor auditado, evidencia/tenencia documental, `externalAuthorization`, coordinador outbox),
-  resumen de migraciones `0001`–`0016`/RLS/roles/outbox y no-goals. El contrato de eventos y
+  resumen de migraciones `0001`–`0017`/RLS/roles/outbox y no-goals. El contrato de eventos y
   traducciones sigue en [`docs/host-adapter.md`](docs/host-adapter.md) y
   [`docs/readiness.md`](docs/readiness.md) se actualiza con la deuda resuelta.
 
 Tests nuevos: fachada/cursor/read models en core y paridad real memoria/PostgreSQL con filtros,
 recorrido de páginas con empates, `nextCursor` agotado, `total` opt-in, cursores alterados o de otro
 filtro/colección, límites inválidos, aislamiento cross-tenant y ausencia de `companyId`.
+
+T10.16 verifica el readiness final de release (sin publicar versión ni mergear):
+
+- **E2E de release**: `packages/core/tests/application/release-readiness.test.mjs` (flujo consolidado
+  por la fachada pública y fake en memoria: 5 unidades mixtas con reparación/reembolso
+  terminate/preserve/reemplazo/rechazo, revisión tras ejecución, cadena y cambio de unidad,
+  vencimiento previo a entrega, snapshots congelados, misma unidad issued/received, bisiesto,
+  caducidad durante reclamo, factura/activación/pendiente/manual/import, devolución sin grant,
+  inbox/outbox duplicado/fuera de orden/conflicto/rollback, concurrencia serializada e identidad
+  durable de negocio) y `packages/postgres/tests/release-readiness.test.mjs` (mismos flujos
+  cruzados contra PostgreSQL real/RLS, concurrencia entre reclamos, pérdida de ack/requeue, pool
+  reutilizado sin fuga, FK compuestas/empresa y rol de aplicación). Los mínimos del plan quedan
+  mapeados en [`docs/readiness.md`](docs/readiness.md); la retención TTL de idempotencia sin purge
+  queda documentada como brecha explícita.
+- **Benchmarks**: `bench/` suma `pg-claims-executions` (flujos end-to-end de reclamos,
+  resoluciones, ejecuciones parciales y cadena de reemplazo con verificación de outbox) y
+  `pg-read-models` (fachada pública paginada con cursor, `total` opt-in, filtros `status`/`at`,
+  `listExpiringGrants` con `at` obligatorio, `listClaims` y aplicables) con captura de
+  `EXPLAIN ANALYZE`. La migración forward `0017_read_model_cursor_indexes` agrega índices de
+  orden/cursor para grants y claims con `down` seguro tras la evidencia de planes; las corridas
+  finales 10k/100k/1M se generan sobre commit limpio con los comandos publicados en
+  [`bench/README.md`](bench/README.md) y [`docs/readiness.md`](docs/readiness.md), sin SLO ni
+  números inventados.
+- **Documentación final**: [`docs/readiness.md`](docs/readiness.md) reúne la matriz T10.1–T10.16, el
+  mapa E2E de mínimos, gates observados, límites de integraciones reales/TTL/rendimiento y checklist
+  de release; [`docs/integrator.md`](docs/integrator.md) suma el esquema `0001`–`0017` y la
+  evidencia de read models; [`docs/host-adapter.md`](docs/host-adapter.md) mantiene los contratos del
+  host. **No se publicó versión, no se declaró release y no se mergeó nada.**
 
 T10.10 incorpora el reclamo de garantía (`WarrantyClaim`) con siete estados, transiciones
 explícitas, terminales sin reapertura, `closedAt` solo en terminales, versión optimista,
@@ -491,7 +520,9 @@ dentro de la vigencia efectiva para reclamos tardíos autorizados y usa fingerpr
 sobre evidencia cruda para que los valores por reloj no rompan el replay. Sus comandos idempotentes
 y consultas filtradas (historial en un único snapshot `readHistory`) tienen paridad
 memoria/PostgreSQL real, migración `0010` con RLS/constraints/triggers; su paginación por cursor
-queda resuelta en T10.15.
+queda resuelta en T10.15. La consistencia de lecturas concurrentes se cierra en T10.16 con
+`BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;` por instantánea de lectura y pruebas reales de
+estabilidad, anidamiento y concurrencia (`packages/postgres/tests/read-consistency.test.mjs`).
 
 T10.11 incorpora resoluciones de reclamo y reservas de cobertura: revisiones inmutables
 `ClaimResolution` con lineas tipadas `repair`/`replacement`/`refund`/`reject`/`other`, efecto de
@@ -523,37 +554,65 @@ Los tests de `@pazos-dev/warranty-postgres` corren contra PostgreSQL real (clust
 o `WARRANTY_TEST_DATABASE_URL`) con rol de aplicación sin `BYPASSRLS` y cubren migraciones
 up/down/reapply, constraints compuestas y cross-company, RLS sobre conexión reutilizada, rollback
 transaccional, concurrencia de claves idempotentes y de versiones, y paridad con memoria para
-políticas, grants, evidencia, ciclo de vida, inbox, outbox (lease, backoff, requeue y resumen del padre), eventos de reclamo/resolución/ejecución/reemplazo, reservas de cobertura, read models paginados memoria/PostgreSQL y E2E de readiness de Fase 3.
+políticas, grants, evidencia, ciclo de vida, inbox, outbox (lease, backoff, requeue y resumen del padre), eventos de reclamo/resolución/ejecución/reemplazo, reservas de cobertura, read models paginados memoria/PostgreSQL, E2E de readiness de Fase 3 y E2E de release readiness (`tests/release-readiness.test.mjs`) con migraciones `0001`–`0017`.
 
 La guía de integración completa para hosts está en [`docs/integrator.md`](docs/integrator.md).
 
+## Consistencia de lecturas concurrentes
+
+- **Snapshot de lectura en PostgreSQL**: la fachada pública (`Warranty`), las queries históricas
+  (`PolicyQueries`, `GrantQueries`, `ClaimQueries`) y los read models paginados corren sus lecturas
+  dentro de `store.withReadSnapshot`/`PgSession.readSnapshot`. Cuando no hay una transacción abierta,
+  la sesión ejecuta exactamente `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;` (sin parámetros),
+  fija `app.company_id` con `set_config(..., true)` de forma transaccion-local y hace
+  `commit`/`rollback` liberando la conexión (o descartándola si el rollback falla). Todas las
+  lecturas de varios datasets (selección de grants, ciclo de vida, slices, reservas, ejecuciones,
+  reclamos, historial y cobertura) comparten la misma foto de base de datos y RLS sigue activa.
+- **Escrituras sin cambios**: `store.run` y los comandos conservan la transacción de escritura con
+  `BEGIN` por defecto (READ COMMITTED); no se cambia el aislamiento de las escrituras.
+- **Anidamiento y errores tipados**: una instantánea de lectura dentro de otra instantánea de
+  lectura del mismo ámbito se une a la exterior (sin abrir otra transacción), y las llamadas
+  anidadas de fachada/queries/read models también se unen. Una lectura que requiere snapshot dentro
+  de una transacción de escritura falla con `WarrantyPostgresError` `ReadSnapshotConflictError`
+  (nunca degrada silenciosamente a READ COMMITTED); una escritura (`run`/comando) dentro de una
+  instantánea de solo lectura falla con `WarrantyPostgresError` `WriteInReadSnapshotError`.
+- **Guía para hosts**: no envuelvan lecturas de la fachada dentro de `store.run` de escritura; usen
+  las lecturas de la fachada directamente o `store.withReadSnapshot(async () => { ... })` cuando
+  varias llamadas o páginas deban compartir una única foto consistente. El adaptador en memoria
+  implementa `withReadSnapshot` como operación transparente serializada que preserva el
+  comportamiento transaccional; los stores de compatibilidad sin ese método siguen funcionando con
+  `run` acotado.
+- **Tiempo de vida**: el snapshot vive hasta que termina el callback; mantenerlo abierto mucho tiempo
+  retiene `xmin`/vacuum y una conexión del pool. Mantener las páginas y solicitudes acotadas, no
+  aguardar I/O externo ni trabajo del host dentro del snapshot.
+
 ## Paquetes
 
-| Paquete | Ruta | Rol |
-| --- | --- | --- |
-| `@pazos-dev/warranty-core` | `packages/core` | Núcleo embebible: dominio puro y aplicación CQRS, sin framework, I/O ni base de datos |
-| `@pazos-dev/warranty-postgres` | `packages/postgres` | Adaptador PostgreSQL con schema `warranty`, migraciones versionadas, RLS y store de políticas, asignaciones, snapshots, grants, evidencia, ciclo de vida, inbox y outbox |
-| `@pazos-dev/warranty-bench` (privado) | `bench` | Benchmark reproducible de Fase 3 (seed 42, clúster descartable, reportes Markdown) |
+| Paquete                               | Ruta                | Rol                                                                                                                                                                      |
+| ------------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `@pazos-dev/warranty-core`            | `packages/core`     | Núcleo embebible: dominio puro y aplicación CQRS, sin framework, I/O ni base de datos                                                                                    |
+| `@pazos-dev/warranty-postgres`        | `packages/postgres` | Adaptador PostgreSQL con schema `warranty`, migraciones versionadas, RLS y store de políticas, asignaciones, snapshots, grants, evidencia, ciclo de vida, inbox y outbox |
+| `@pazos-dev/warranty-bench` (privado) | `bench`             | Benchmark reproducible de 7 escenarios de Fase 3/5 (seed 42, clúster descartable, planes EXPLAIN y reportes Markdown)                                                    |
 
 `@pazos-dev/warranty-core` depende de `@pazos-dev/money` para cantidades exactas; `@pazos-dev/warranty-postgres`
 depende del core y de `pg`.
 
 ## Decisiones aprobadas (DW1–DW12)
 
-| ID | Decisión |
-| --- | --- |
-| DW1 | Cantidad o unidad física, identificadores opacos y físicos genéricos opcionales |
-| DW2 | Modelo unificado `issued` / `received`, contraparte y reclamos independientes |
-| DW3 | Disparadores invoice / delivery / activation / manual, inicio diferido y vigencia derivada |
-| DW4 | Políticas reutilizables, asignaciones independientes, versionado y snapshot congelado |
-| DW5 | Continuidad `remaining` / `restart` / `manual`, reemplazos parciales y cadena de sucesores |
-| DW6 | Siete estados de reclamo, historial, transiciones explícitas y concurrencia |
-| DW7 | Resoluciones tipadas con líneas, revisiones y ejecuciones parciales idempotentes |
-| DW8 | Alta manual, importación y custom, cuatro orígenes, evidencia externa y auditoría |
-| DW9 | Core independiente, CQRS, PostgreSQL modular, schema `warranty`, RLS y UoW |
-| DW10 | Integración híbrida vía host, outbox/inbox y contratos versionados sin broker |
-| DW11 | Fachada modular, comandos explícitos, DTO y queries tipados |
-| DW12 | TDD incremental, skill obligatoria, gates, benchmarks y verificación observada |
+| ID   | Decisión                                                                                   |
+| ---- | ------------------------------------------------------------------------------------------ |
+| DW1  | Cantidad o unidad física, identificadores opacos y físicos genéricos opcionales            |
+| DW2  | Modelo unificado `issued` / `received`, contraparte y reclamos independientes              |
+| DW3  | Disparadores invoice / delivery / activation / manual, inicio diferido y vigencia derivada |
+| DW4  | Políticas reutilizables, asignaciones independientes, versionado y snapshot congelado      |
+| DW5  | Continuidad `remaining` / `restart` / `manual`, reemplazos parciales y cadena de sucesores |
+| DW6  | Siete estados de reclamo, historial, transiciones explícitas y concurrencia                |
+| DW7  | Resoluciones tipadas con líneas, revisiones y ejecuciones parciales idempotentes           |
+| DW8  | Alta manual, importación y custom, cuatro orígenes, evidencia externa y auditoría          |
+| DW9  | Core independiente, CQRS, PostgreSQL modular, schema `warranty`, RLS y UoW                 |
+| DW10 | Integración híbrida vía host, outbox/inbox y contratos versionados sin broker              |
+| DW11 | Fachada modular, comandos explícitos, DTO y queries tipados                                |
+| DW12 | TDD incremental, skill obligatoria, gates, benchmarks y verificación observada             |
 
 El detalle de cada decisión, los límites y los criterios de aceptación por task están en el
 [plan](odd/tasks/warranty.md); este scaffold no anticipa esas decisiones.
@@ -571,7 +630,9 @@ El detalle de cada decisión, los límites y los criterios de aceptación por ta
 - [`docs/outbox-inbox.md`](../../docs/outbox-inbox.md) — outbox transaccional, inbox, lease y
   coordinación durable del host.
 - [`docs/integrator.md`](docs/integrator.md) — composición de la fachada, DI, DTOs, filtros/cursor,
-  matriz de permisos del host, mapeo de errores, esquema y superficie pública exportada.
+  matriz de permisos del host, mapeo de errores, esquema `0001`–`0017` y superficie pública exportada.
+- [`docs/readiness.md`](docs/readiness.md) — matriz final T10.1–T10.16, mapa E2E de mínimos,
+  benchmarks reproducibles, límites y checklist de release (sin publicar ni mergear).
 
 ## Skill local
 

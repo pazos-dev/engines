@@ -1,5 +1,6 @@
 import { ClaimId, ClaimRules, CounterpartyId, GrantId } from "../../domain/index.js";
 import type { WarrantyGrantStore } from "../grants/index.js";
+import { runWithReadSnapshot } from "../shared/ports.js";
 import { ClaimApplicationError } from "./errors.js";
 import type {
   ClaimDto,
@@ -31,7 +32,7 @@ export class ClaimQueries {
 
   async getClaim(claimIdInput: string): Promise<ClaimDto | null> {
     const claimId = ClaimId.from(claimIdInput);
-    return this.#store.run(this.#store.scope, async () => {
+    return runWithReadSnapshot(this.#store, async () => {
       const snapshot = await this.#store.claims.findByIdWithResolution(claimId);
       if (snapshot === null) return null;
       return claimToDto(snapshot.claim, snapshot.currentResolution?.revision);
@@ -43,7 +44,7 @@ export class ClaimQueries {
       throw ClaimApplicationError.invalidQuery("listClaims filter must be an object");
     }
     const criteria = toCriteria(filter);
-    return this.#store.run(this.#store.scope, async () => {
+    return runWithReadSnapshot(this.#store, async () => {
       const snapshots = await this.#store.claims.listWithResolution(criteria);
       return snapshots.map((snapshot) =>
         claimToDto(snapshot.claim, snapshot.currentResolution?.revision),
@@ -53,7 +54,7 @@ export class ClaimQueries {
 
   async getResolution(claimIdInput: string): Promise<ClaimResolutionDto | null> {
     const claimId = ClaimId.from(claimIdInput);
-    return this.#store.run(this.#store.scope, async () => {
+    return runWithReadSnapshot(this.#store, async () => {
       const resolution = await this.#store.claims.findCurrentResolution(claimId);
       return resolution === null ? null : resolutionToDto(resolution);
     });
@@ -61,7 +62,7 @@ export class ClaimQueries {
 
   async listResolutionRevisions(claimIdInput: string): Promise<readonly ClaimResolutionDto[]> {
     const claimId = ClaimId.from(claimIdInput);
-    return this.#store.run(this.#store.scope, async () => {
+    return runWithReadSnapshot(this.#store, async () => {
       const revisions = await this.#store.claims.listResolutionRevisions(claimId);
       return revisions.map(resolutionToDto);
     });
@@ -69,7 +70,7 @@ export class ClaimQueries {
 
   async getClaimExecutions(claimIdInput: string): Promise<readonly ClaimExecutionDto[]> {
     const claimId = ClaimId.from(claimIdInput);
-    return this.#store.run(this.#store.scope, async () => {
+    return runWithReadSnapshot(this.#store, async () => {
       const executions = await this.#store.claims.listExecutionsByClaim(claimId);
       return executions.map(executionToDto);
     });
@@ -80,7 +81,7 @@ export class ClaimQueries {
       throw ClaimApplicationError.invalidQuery("transferId must be a non-empty string");
     }
     const transferId = transferIdInput;
-    return this.#store.run(this.#store.scope, async () => {
+    return runWithReadSnapshot(this.#store, async () => {
       const transfer = await this.#store.claims.findCoverageTransferById(transferId);
       return transfer === null ? null : coverageTransferToDto(transfer);
     });
@@ -90,7 +91,7 @@ export class ClaimQueries {
     grantIdInput: string,
   ): Promise<readonly CoverageTransferDto[]> {
     const grantId = GrantId.from(grantIdInput);
-    return this.#store.run(this.#store.scope, async () => {
+    return runWithReadSnapshot(this.#store, async () => {
       const transfers = await this.#store.claims.listCoverageTransfersBySourceGrant(grantId);
       return transfers.map(coverageTransferToDto);
     });
@@ -108,7 +109,7 @@ export class ClaimQueries {
     claimIdInput: string,
   ): Promise<readonly CoverageTransferDto[]> {
     const claimId = ClaimId.from(claimIdInput);
-    return this.#store.run(this.#store.scope, async () => {
+    return runWithReadSnapshot(this.#store, async () => {
       const transfers = await this.#store.claims.listCoverageTransfersByClaim(claimId);
       return transfers.map(coverageTransferToDto);
     });
@@ -147,7 +148,7 @@ export class ClaimQueries {
 
   async getClaimHistory(claimIdInput: string): Promise<ClaimHistoryDto | null> {
     const claimId = ClaimId.from(claimIdInput);
-    return this.#store.run(this.#store.scope, async () => {
+    return runWithReadSnapshot(this.#store, async () => {
       const snapshot = await this.#store.claims.readHistory(claimId);
       if (snapshot === null) {
         return null;

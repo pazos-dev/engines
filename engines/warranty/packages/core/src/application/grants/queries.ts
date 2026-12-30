@@ -8,6 +8,7 @@ import {
   UnitId,
 } from "../../domain/index.js";
 import type { Direction, GrantOrigin, WarrantyGrant } from "../../domain/index.js";
+import { runWithReadSnapshot } from "../shared/ports.js";
 import { GrantApplicationError } from "./errors.js";
 import { grantCoverageToDto, grantToDto, resolveCoverageState } from "./mappers.js";
 import type { GrantListCriteria, WarrantyGrantStore } from "./ports.js";
@@ -31,7 +32,7 @@ export class GrantQueries {
 
   async getGrant(grantIdInput: string): Promise<GrantDto | null> {
     const grantId = GrantId.from(grantIdInput);
-    return this.#store.run(this.#store.scope, async () => {
+    return runWithReadSnapshot(this.#store, async () => {
       const grant = await this.#store.grants.findById(grantId);
       return grant === null ? null : grantToDto(grant);
     });
@@ -43,15 +44,7 @@ export class GrantQueries {
     }
     const grantId = GrantId.from(input.grantId);
     const at = parseQueryInstant(input.at, "at");
-    return this.#store.run(this.#store.scope, async () => {
-      const grant = await this.#store.grants.findById(grantId);
-      if (grant === null) return null;
-      const lifecycle = await this.#store.lifecycle.load(grantId);
-      const slices = await this.#store.lifecycle.listInvoiceSlices(grantId);
-      const reservations = await this.#store.claims.listReservationsByGrant(grantId);
-      const executions = await this.#store.claims.listExecutionsByGrant(grantId);
-      return grantCoverageToDto(grant, lifecycle, at, slices, reservations, executions);
-    });
+    return runWithReadSnapshot(this.#store, () => loadGrantCoverage(this.#store, grantId, at));
   }
 
   async listGrants(filter: ListGrantsFilter = {}): Promise<readonly GrantDto[]> {
@@ -64,7 +57,7 @@ export class GrantQueries {
       throw GrantApplicationError.invalidQuery("listGrants status filter requires an at instant");
     }
     const at = filter.at === undefined ? undefined : parseQueryInstant(filter.at, "at");
-    return this.#store.run(this.#store.scope, async () => {
+    return runWithReadSnapshot(this.#store, async () => {
       const grants = await this.#store.grants.list(criteria);
       if (at === undefined) {
         return grants.map((grant) => grantToDto(grant));
@@ -92,7 +85,7 @@ export class GrantQueries {
     const at = parseQueryInstant(filter.at, "at");
     const status = filter.status === undefined ? undefined : GrantRules.parseStatus(filter.status);
     const criteria = toCriteria(filter);
-    return this.#store.run(this.#store.scope, async () => {
+    return runWithReadSnapshot(this.#store, async () => {
       const grants = await this.#store.grants.list(criteria);
       const rows: GrantCoverageDto[] = [];
       for (const grant of grants) {
@@ -123,7 +116,7 @@ export class GrantQueries {
     }
     const at = parseQueryInstant(input.at, "at");
     const criteria = toCriteria(input);
-    return this.#store.run(this.#store.scope, async () => {
+    return runWithReadSnapshot(this.#store, async () => {
       const grants = await this.#store.grants.list(criteria);
       const rows: GrantCoverageDto[] = [];
       for (const grant of grants) {
@@ -152,7 +145,7 @@ export class GrantQueries {
 
   async findGrantsByUnit(unitIdInput: string): Promise<readonly GrantDto[]> {
     const unitId = UnitId.from(unitIdInput);
-    return this.#store.run(this.#store.scope, async () => {
+    return runWithReadSnapshot(this.#store, async () => {
       const grants = await this.#store.grants.list({ unitId });
       return grants.map((grant) => grantToDto(grant));
     });
@@ -163,11 +156,29 @@ export class GrantQueries {
     valueInput: string,
   ): Promise<readonly GrantDto[]> {
     const physicalReference = PhysicalReference.from({ type: typeInput, value: valueInput });
-    return this.#store.run(this.#store.scope, async () => {
+    return runWithReadSnapshot(this.#store, async () => {
       const grants = await this.#store.grants.list({ physicalReference });
       return grants.map((grant) => grantToDto(grant));
     });
   }
+}
+
+/**
+ * Computa la cobertura de un grant sobre los repositorios del store. Se usa desde queries dentro
+ * de una instantanea de lectura y desde comandos que ya corren en su propia transaccion.
+ */
+export async function loadGrantCoverage(
+  store: WarrantyGrantStore,
+  grantId: GrantId,
+  at: Date,
+): Promise<GrantCoverageDto | null> {
+  const grant = await store.grants.findById(grantId);
+  if (grant === null) return null;
+  const lifecycle = await store.lifecycle.load(grantId);
+  const slices = await store.lifecycle.listInvoiceSlices(grantId);
+  const reservations = await store.claims.listReservationsByGrant(grantId);
+  const executions = await store.claims.listExecutionsByGrant(grantId);
+  return grantCoverageToDto(grant, lifecycle, at, slices, reservations, executions);
 }
 
 function toCriteria(filter: GrantSearchFilter): GrantListCriteria {

@@ -80,6 +80,13 @@ export class PostgresWarrantyPolicyStore
     }
     return this.#unitOfWork.run(this.scope, work);
   }
+
+  async withReadSnapshot<T>(work: () => Promise<T>): Promise<T> {
+    if (typeof work !== "function") {
+      throw PolicyApplicationError.invalidCommand("read snapshot requires a function");
+    }
+    return this.#session.readSnapshot(work);
+  }
 }
 
 function requireScope(scope: unknown): CompanyScope {

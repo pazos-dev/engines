@@ -75,6 +75,7 @@ import type {
 } from "../read-models/index.js";
 import { ReadModelQueries } from "../read-models/index.js";
 import type { Clock, IdGenerator } from "../shared/index.js";
+import { runWithReadSnapshot } from "../shared/ports.js";
 import type { CursorPage } from "../shared/pagination/page.js";
 
 /** Opciones de instanciacion de la fachada: store acotado, reloj e ids inyectados por el host. */
@@ -203,6 +204,8 @@ export class Warranty {
       clock: options.clock,
     });
     const readModels = new ReadModelQueries(store);
+    const readSnapshot = <T>(work: () => Promise<T>): Promise<T> =>
+      runWithReadSnapshot(store, work);
 
     this.policies = Object.freeze<WarrantyPoliciesGroup>({
       createPolicy: (input) => policyCommands.createPolicy(input),
@@ -216,10 +219,10 @@ export class Warranty {
           ? policyCommands.deactivatePolicy(policyId)
           : policyCommands.deactivatePolicy(policyId, expectedVersion),
       createPolicySnapshot: (input) => policyCommands.createPolicySnapshot(input),
-      getPolicy: (policyId) => policyQueries.getPolicy(policyId),
-      listPolicies: (filter) => readModels.listPolicies(filter),
-      getApplicablePolicies: (input) => readModels.getApplicablePolicies(input),
-      getPolicySnapshot: (input) => policyQueries.getPolicySnapshot(input),
+      getPolicy: (policyId) => readSnapshot(() => policyQueries.getPolicy(policyId)),
+      listPolicies: (filter) => readSnapshot(() => readModels.listPolicies(filter)),
+      getApplicablePolicies: (input) => readSnapshot(() => readModels.getApplicablePolicies(input)),
+      getPolicySnapshot: (input) => readSnapshot(() => policyQueries.getPolicySnapshot(input)),
     });
 
     this.assignments = Object.freeze<WarrantyAssignmentsGroup>({
@@ -241,14 +244,14 @@ export class Warranty {
       activateFromActivationFact: (input) => grantCommands.activateFromActivationFact(input),
       correctGrantDates: (input) => grantCommands.correctGrantDates(input),
       cancelGrant: (input) => grantCommands.cancelGrant(input),
-      getGrant: (grantId) => grantQueries.getGrant(grantId),
-      getCoverage: (input) => grantQueries.getCoverage(input),
-      listGrants: (filter) => readModels.listGrants(filter),
-      listCoverage: (filter) => readModels.listCoverage(filter),
-      listExpiringGrants: (input) => readModels.listExpiringGrants(input),
-      findGrantsByUnit: (unitId) => grantQueries.findGrantsByUnit(unitId),
+      getGrant: (grantId) => readSnapshot(() => grantQueries.getGrant(grantId)),
+      getCoverage: (input) => readSnapshot(() => grantQueries.getCoverage(input)),
+      listGrants: (filter) => readSnapshot(() => readModels.listGrants(filter)),
+      listCoverage: (filter) => readSnapshot(() => readModels.listCoverage(filter)),
+      listExpiringGrants: (input) => readSnapshot(() => readModels.listExpiringGrants(input)),
+      findGrantsByUnit: (unitId) => readSnapshot(() => grantQueries.findGrantsByUnit(unitId)),
       findGrantsByPhysicalReference: (type, value) =>
-        grantQueries.findGrantsByPhysicalReference(type, value),
+        readSnapshot(() => grantQueries.findGrantsByPhysicalReference(type, value)),
     });
 
     this.claims = Object.freeze<WarrantyClaimsGroup>({
@@ -265,19 +268,27 @@ export class Warranty {
       removeClaimEvidence: (input) => claimCommands.removeClaimEvidence(input),
       addEvidence: (input) => claimCommands.addClaimEvidence(input),
       removeEvidence: (input) => claimCommands.removeClaimEvidence(input),
-      getClaim: (claimId) => claimQueries.getClaim(claimId),
-      listClaims: (filter) => readModels.listClaims(filter),
-      getResolution: (claimId) => claimQueries.getResolution(claimId),
-      listResolutionRevisions: (claimId) => claimQueries.listResolutionRevisions(claimId),
-      getClaimExecutions: (claimId) => claimQueries.getClaimExecutions(claimId),
-      getCoverageTransfer: (transferId) => claimQueries.getCoverageTransfer(transferId),
-      listCoverageTransfersByGrant: (grantId) => claimQueries.listCoverageTransfersByGrant(grantId),
-      listTransfersByGrant: (grantId) => claimQueries.listTransfersByGrant(grantId),
-      getCoverageTransfers: (grantId) => claimQueries.getCoverageTransfers(grantId),
-      listCoverageTransfersByClaim: (claimId) => claimQueries.listCoverageTransfersByClaim(claimId),
-      listTransfersByClaim: (claimId) => claimQueries.listTransfersByClaim(claimId),
-      getClaimHistory: (claimId) => claimQueries.getClaimHistory(claimId),
-      getReplacementHistory: (input) => claimQueries.getReplacementHistory(input),
+      getClaim: (claimId) => readSnapshot(() => claimQueries.getClaim(claimId)),
+      listClaims: (filter) => readSnapshot(() => readModels.listClaims(filter)),
+      getResolution: (claimId) => readSnapshot(() => claimQueries.getResolution(claimId)),
+      listResolutionRevisions: (claimId) =>
+        readSnapshot(() => claimQueries.listResolutionRevisions(claimId)),
+      getClaimExecutions: (claimId) => readSnapshot(() => claimQueries.getClaimExecutions(claimId)),
+      getCoverageTransfer: (transferId) =>
+        readSnapshot(() => claimQueries.getCoverageTransfer(transferId)),
+      listCoverageTransfersByGrant: (grantId) =>
+        readSnapshot(() => claimQueries.listCoverageTransfersByGrant(grantId)),
+      listTransfersByGrant: (grantId) =>
+        readSnapshot(() => claimQueries.listTransfersByGrant(grantId)),
+      getCoverageTransfers: (grantId) =>
+        readSnapshot(() => claimQueries.getCoverageTransfers(grantId)),
+      listCoverageTransfersByClaim: (claimId) =>
+        readSnapshot(() => claimQueries.listCoverageTransfersByClaim(claimId)),
+      listTransfersByClaim: (claimId) =>
+        readSnapshot(() => claimQueries.listTransfersByClaim(claimId)),
+      getClaimHistory: (claimId) => readSnapshot(() => claimQueries.getClaimHistory(claimId)),
+      getReplacementHistory: (input) =>
+        readSnapshot(() => claimQueries.getReplacementHistory(input)),
     });
 
     this.facts = Object.freeze<WarrantyFactsGroup>({
@@ -303,6 +314,12 @@ function requireStore(store: unknown): WarrantyEngineStore {
   }
   if (typeof candidate.run !== "function") {
     throw new TypeError("Warranty store requires a run(scope, work) unit of work");
+  }
+  if (
+    candidate.withReadSnapshot !== undefined &&
+    typeof candidate.withReadSnapshot !== "function"
+  ) {
+    throw new TypeError("Warranty store withReadSnapshot must be a function");
   }
   const readModels = candidate.readModels;
   if (typeof readModels !== "object" || readModels === null) {

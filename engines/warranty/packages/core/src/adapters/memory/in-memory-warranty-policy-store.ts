@@ -53,7 +53,7 @@ export class InMemoryWarrantyPolicyStore
   readonly outbox: OutboxStore;
   readonly readModels: WarrantyReadModel;
   readonly #scope: CompanyScope;
-  readonly #open = new AsyncLocalStorage<{ closed: boolean }>();
+  readonly #open = new AsyncLocalStorage<{ closed: boolean; mode: "write" | "read" }>();
   #state: MemoryState;
   #activeState: MemoryState | undefined;
   #queue: Promise<void> = Promise.resolve();
@@ -72,7 +72,17 @@ export class InMemoryWarrantyPolicyStore
     this.idempotency = createMemoryIdempotencyStore(current);
     this.inbox = createMemoryInboxMessageStore(current);
     this.outbox = createMemoryOutboxStore(current, this.#scope.companyId);
-    this.readModels = createMemoryReadModel(current, this.#scope.companyId);
+    const readModels = createMemoryReadModel(current, this.#scope.companyId);
+    this.readModels = {
+      listPolicies: (filter) => this.withReadSnapshot(() => readModels.listPolicies(filter)),
+      getApplicablePolicies: (input) =>
+        this.withReadSnapshot(() => readModels.getApplicablePolicies(input)),
+      listGrants: (filter) => this.withReadSnapshot(() => readModels.listGrants(filter)),
+      listCoverage: (filter) => this.withReadSnapshot(() => readModels.listCoverage(filter)),
+      listExpiringGrants: (input) =>
+        this.withReadSnapshot(() => readModels.listExpiringGrants(input)),
+      listClaims: (filter) => this.withReadSnapshot(() => readModels.listClaims(filter)),
+    };
   }
 
   get scope(): CompanyScope {
@@ -92,12 +102,17 @@ export class InMemoryWarrantyPolicyStore
       if (open.closed) {
         throw PolicyApplicationError.invalidCommand("unit of work transaction is closed");
       }
+      if (open.mode === "read") {
+        throw PolicyApplicationError.invalidCommand(
+          "unit of work cannot start inside a read snapshot",
+        );
+      }
       return work();
     }
 
     const result = this.#queue.then(async () => {
       const draft = cloneState(this.#state);
-      const transaction = { closed: false };
+      const transaction = { closed: false, mode: "write" as const };
       this.#activeState = draft;
       try {
         return await this.#open.run(transaction, async () => {
@@ -108,6 +123,33 @@ export class InMemoryWarrantyPolicyStore
       } finally {
         transaction.closed = true;
         this.#activeState = undefined;
+      }
+    });
+    this.#queue = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
+
+  async withReadSnapshot<T>(work: () => Promise<T>): Promise<T> {
+    if (typeof work !== "function") {
+      throw PolicyApplicationError.invalidCommand("read snapshot requires a function");
+    }
+    const open = this.#open.getStore();
+    if (open !== undefined) {
+      if (open.closed) {
+        throw PolicyApplicationError.invalidCommand("unit of work transaction is closed");
+      }
+      return work();
+    }
+
+    const result = this.#queue.then(async () => {
+      const transaction = { closed: false, mode: "read" as const };
+      try {
+        return await this.#open.run(transaction, work);
+      } finally {
+        transaction.closed = true;
       }
     });
     this.#queue = result.then(

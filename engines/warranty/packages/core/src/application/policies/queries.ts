@@ -6,6 +6,7 @@ import {
   SellableId,
 } from "../../domain/index.js";
 import type { WarrantyPolicy } from "../../domain/index.js";
+import { runWithReadSnapshot } from "../shared/ports.js";
 import { PolicyApplicationError } from "./errors.js";
 import { policySnapshotToDto, policyToDto } from "./mappers.js";
 import type { WarrantyPolicyStore } from "./ports.js";
@@ -29,7 +30,7 @@ export class PolicyQueries {
 
   async getPolicy(policyIdInput: string): Promise<PolicyDto | null> {
     const policyId = PolicyId.from(policyIdInput);
-    return this.#store.run(this.#store.scope, async () => {
+    return runWithReadSnapshot(this.#store, async () => {
       const policy = await this.#store.policies.findById(policyId);
       return policy === null ? null : policyToDto(policy);
     });
@@ -47,7 +48,7 @@ export class PolicyQueries {
     const sellableId =
       filter.sellableId === undefined ? undefined : SellableId.from(filter.sellableId);
 
-    return this.#store.run(this.#store.scope, async () => {
+    return runWithReadSnapshot(this.#store, async () => {
       let policyIds: readonly PolicyId[] | undefined;
       if (sellableId !== undefined) {
         const assignments = await this.#store.assignments.findBySellable(sellableId);
@@ -80,7 +81,7 @@ export class PolicyQueries {
         ? undefined
         : CounterpartyId.from(input.counterpartyId);
 
-    return this.#store.run(this.#store.scope, async () => {
+    return runWithReadSnapshot(this.#store, async () => {
       const assignments = await this.#store.assignments.findBySellable(sellableId);
       const resolved = new Map<string, WarrantyPolicy | null>();
       const grouped = new Map<string, GroupedCandidate>();
@@ -127,7 +128,7 @@ export class PolicyQueries {
     const policyId = PolicyId.from(input.policyId);
     const policyVersion = PolicyRules.requireVersion(input.policyVersion);
     const tracking = PolicyRules.parseTrackingMode(input.tracking);
-    return this.#store.run(this.#store.scope, async () => {
+    return runWithReadSnapshot(this.#store, async () => {
       const snapshot = await this.#store.snapshots.findByVersion(policyId, policyVersion, tracking);
       return snapshot === null ? null : policySnapshotToDto(snapshot);
     });
