@@ -18,6 +18,10 @@ const BUSINESS_TABLES = [
   "cost_of_sale_records",
   "cost_of_sale_layer_consumptions",
   "cost_adjustments",
+  "cost_outflow_records",
+  "cost_outflow_consumptions",
+  "cost_transfer_records",
+  "cost_transfer_consumptions",
   "closed_periods",
   "idempotency_keys",
   "outbox_message",
@@ -31,7 +35,7 @@ test("migrations: builds the valuation schema from zero with checksum ledger and
 
     assert.deepEqual(
       (await runValuationMigrations(admin, { appliedBy: "migration-test" })).applied,
-      ["0001", "0002", "0003"],
+      ["0001", "0002", "0003", "0004"],
     );
     assert.deepEqual(
       (await runValuationMigrations(admin, { appliedBy: "migration-test" })).applied,
@@ -43,6 +47,7 @@ test("migrations: builds the valuation schema from zero with checksum ledger and
         ["0001", "init", true],
         ["0002", "idempotency_outbox", true],
         ["0003", "adjustment_source", true],
+        ["0004", "outflows_transfers", true],
       ],
     );
 
@@ -55,6 +60,7 @@ test("migrations: builds the valuation schema from zero with checksum ledger and
         ["0001", "init", "migration-test"],
         ["0002", "idempotency_outbox", "migration-test"],
         ["0003", "adjustment_source", "migration-test"],
+        ["0004", "outflows_transfers", "migration-test"],
       ],
     );
     for (const row of ledger.rows) {
@@ -163,6 +169,62 @@ test("migrations: builds the valuation schema from zero with checksum ledger and
           and conname = 'cost_adjustments_source_key'`,
     );
     assert.equal(adjustmentSourceKey.rows[0]?.contype, "u");
+
+    for (const [table, column, type] of [
+      ["cost_outflow_records", "quantity", "text"],
+      ["cost_outflow_records", "cost_minor_units", "bigint"],
+      ["cost_outflow_records", "occurred_at", "timestamp with time zone"],
+      ["cost_transfer_records", "quantity", "text"],
+      ["cost_transfer_records", "cost_minor_units", "bigint"],
+      ["cost_transfer_records", "occurred_at", "timestamp with time zone"],
+      ["cost_outflow_consumptions", "quantity", "text"],
+      ["cost_transfer_consumptions", "cost_minor_units", "bigint"],
+    ]) {
+      const columnInfo = await admin.query(
+        `select data_type from information_schema.columns
+          where table_schema = 'valuation' and table_name = $1 and column_name = $2`,
+        [table, column],
+      );
+      assert.equal(columnInfo.rows[0]?.data_type, type, `${table}.${column} type`);
+    }
+
+    for (const [table, constraint, type] of [
+      ["cost_outflow_records", "cost_outflow_records_source_key", "u"],
+      ["cost_transfer_records", "cost_transfer_records_source_key", "u"],
+      ["cost_outflow_records", "cost_outflow_records_purpose_check", "c"],
+      ["cost_outflow_records", "cost_outflow_records_method_check", "c"],
+      ["cost_transfer_records", "cost_transfer_records_warehouses_check", "c"],
+      ["cost_transfer_records", "cost_transfer_records_method_check", "c"],
+      ["cost_outflow_consumptions", "cost_outflow_consumptions_record_fk", "f"],
+      ["cost_transfer_consumptions", "cost_transfer_consumptions_record_fk", "f"],
+    ]) {
+      const found = await admin.query(
+        `select contype from pg_constraint
+          where conrelid = $1::regclass and conname = $2`,
+        [`valuation.${table}`, constraint],
+      );
+      assert.equal(found.rows[0]?.contype, type, `${table} constraint ${constraint}`);
+    }
+
+    const removedEntryFk = await admin.query(
+      `select conname from pg_constraint
+        where conrelid = 'valuation.cost_layers'::regclass and conname = 'cost_layers_entry_fk'`,
+    );
+    assert.equal(removedEntryFk.rows.length, 0, "transfer chunks release cost_layers entry FK");
+
+    for (const index of [
+      "cost_outflow_records_period_idx",
+      "cost_outflow_records_movement_idx",
+      "cost_transfer_records_period_idx",
+      "cost_transfer_records_origin_idx",
+      "cost_transfer_records_destination_idx",
+    ]) {
+      const found = await admin.query(
+        "select 1 from pg_indexes where schemaname = 'valuation' and indexname = $1",
+        [index],
+      );
+      assert.equal(found.rows.length, 1, `${index} exists`);
+    }
   } finally {
     await admin.end();
   }
@@ -175,6 +237,22 @@ test("migrations: down reverts safely and up reapplies from zero", async () => {
     assert.equal(await rollbackLastValuationMigration(admin), null);
 
     await runValuationMigrations(admin);
+    assert.equal(await rollbackLastValuationMigration(admin), "0004");
+    for (const table of [
+      "cost_outflow_records",
+      "cost_outflow_consumptions",
+      "cost_transfer_records",
+      "cost_transfer_consumptions",
+    ]) {
+      const dropped = await admin.query(`select to_regclass('valuation.${table}') as name`);
+      assert.equal(dropped.rows[0].name, null, `${table} dropped by 0004 down`);
+    }
+    const restoredEntryFk = await admin.query(
+      `select contype from pg_constraint
+        where conrelid = 'valuation.cost_layers'::regclass and conname = 'cost_layers_entry_fk'`,
+    );
+    assert.equal(restoredEntryFk.rows[0]?.contype, "f");
+
     assert.equal(await rollbackLastValuationMigration(admin), "0003");
     const droppedAdjustmentColumns = await admin.query(
       `select column_name from information_schema.columns
@@ -210,7 +288,12 @@ test("migrations: down reverts safely and up reapplies from zero", async () => {
     assert.equal(ledger.rows[0].count, 0);
     assert.equal(await rollbackLastValuationMigration(admin), null);
 
-    assert.deepEqual((await runValuationMigrations(admin)).applied, ["0001", "0002", "0003"]);
+    assert.deepEqual((await runValuationMigrations(admin)).applied, [
+      "0001",
+      "0002",
+      "0003",
+      "0004",
+    ]);
     for (const table of ["method_configs", "cost_entries", "outbox_message"]) {
       const recreated = await admin.query(`select to_regclass('valuation.${table}') as name`);
       assert.equal(recreated.rows[0].name, `valuation.${table}`);
@@ -265,13 +348,14 @@ test("migrations: two concurrent runners apply each migration once", async () =>
       "0001",
       "0002",
       "0003",
+      "0004",
     ]);
     const ledger = await admin.query(
       "select version from valuation.schema_migrations order by version",
     );
     assert.deepEqual(
       ledger.rows.map((row) => row.version),
-      ["0001", "0002", "0003"],
+      ["0001", "0002", "0003", "0004"],
     );
   } finally {
     await admin.end();
@@ -282,7 +366,13 @@ test("migrations: 0003 backfills legacy adjustments across companies and enforce
   const admin = poolFor(adminUrl);
   try {
     await admin.query("drop schema if exists valuation cascade");
-    assert.deepEqual((await runValuationMigrations(admin)).applied, ["0001", "0002", "0003"]);
+    assert.deepEqual((await runValuationMigrations(admin)).applied, [
+      "0001",
+      "0002",
+      "0003",
+      "0004",
+    ]);
+    assert.equal(await rollbackLastValuationMigration(admin), "0004");
     assert.equal(await rollbackLastValuationMigration(admin), "0003");
 
     for (const [companyId, adjustmentId] of [
@@ -302,7 +392,7 @@ test("migrations: 0003 backfills legacy adjustments across companies and enforce
       });
     }
 
-    assert.deepEqual((await runValuationMigrations(admin)).applied, ["0003"]);
+    assert.deepEqual((await runValuationMigrations(admin)).applied, ["0003", "0004"]);
 
     for (const [companyId, adjustmentId] of [
       ["company-legacy", "legacy-adjustment"],

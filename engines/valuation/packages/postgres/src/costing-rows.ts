@@ -91,6 +91,40 @@ export interface ConsumptionRow {
   readonly sequence: number;
 }
 
+export interface CostOutflowRow {
+  readonly id: string;
+  readonly purpose: string;
+  readonly article_id: string;
+  readonly warehouse_id: string;
+  readonly source_kind: string;
+  readonly source_reference_id: string;
+  readonly quantity: string;
+  readonly cost_minor_units: string;
+  readonly currency_code: string;
+  readonly currency_scale: number;
+  readonly method: string;
+  readonly target_entry_id: string | null;
+  readonly occurred_at: Date;
+  readonly recorded_at: Date;
+}
+
+export interface CostTransferRow {
+  readonly id: string;
+  readonly article_id: string;
+  readonly origin_warehouse_id: string;
+  readonly destination_warehouse_id: string;
+  readonly source_kind: string;
+  readonly source_reference_id: string;
+  readonly quantity: string;
+  readonly cost_minor_units: string;
+  readonly currency_code: string;
+  readonly currency_scale: number;
+  readonly origin_method: string;
+  readonly destination_method: string;
+  readonly occurred_at: Date;
+  readonly recorded_at: Date;
+}
+
 export interface AdjustmentRow {
   readonly id: string;
   readonly article_id: string;

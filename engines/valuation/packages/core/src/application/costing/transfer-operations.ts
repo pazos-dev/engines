@@ -61,7 +61,15 @@ export async function recordTransferOperation(
       return alreadyRecordedTransfer(existing);
     }
 
-    const originState = await tx.costStates.find(input.articleId, input.originWarehouseId);
+    const originIsFirst = input.originWarehouseId.value < input.destinationWarehouseId.value;
+    const firstWarehouseId = originIsFirst ? input.originWarehouseId : input.destinationWarehouseId;
+    const secondWarehouseId = originIsFirst
+      ? input.destinationWarehouseId
+      : input.originWarehouseId;
+    const firstState = await tx.costStates.find(input.articleId, firstWarehouseId);
+    const secondState = await tx.costStates.find(input.articleId, secondWarehouseId);
+    const originState = originIsFirst ? firstState : secondState;
+    const existingDestination = originIsFirst ? secondState : firstState;
     if (originState === null) {
       throw CostingApplicationError.costStateNotFound(
         input.articleId.value,
@@ -74,10 +82,6 @@ export async function recordTransferOperation(
     }
     const destinationMethod = CostMethodResolver.resolve(
       await tx.methodConfigs.list(),
-      input.destinationWarehouseId,
-    );
-    const existingDestination = await tx.costStates.find(
-      input.articleId,
       input.destinationWarehouseId,
     );
     const destinationState = stateForMethod(
