@@ -211,3 +211,16 @@ gestión de inversiones o flujo de caja proyectado (posible Reporting).
   `treasury.derived_balances`. Verificación observada: `treasury-core` build OK, `treasury-postgres`
   build y typecheck OK, tests postgres 36/36 contra PostgreSQL real, `pnpm lint` y
   `pnpm format:check` exit 0.
+- **L12** — 2026-12-30: correcciones de la revisión externa de las PRs #118–#122 en `18a35869` y `50c9bad8` (ramas encadenadas, punta `feat/treasury-t8-5`): dirección de obligación
+  (`ObligationSnapshot.direction` `receivable|payable`; cobro imputa a receivable y pago a payable, tambien con
+  `allocations_direction_source_check` en la base); `obligationAmount` como monto bruto de Billing (antes de
+  imputaciones de Treasury); validación de cuenta en movimientos (existe, activa, moneda) con trigger
+  `enforce_movement_account` y lock `FOR SHARE`; estado efectivo `cancelled` en la consulta `movements`;
+  `treasury.outbox_delivery` con RLS, políticas de coordinador y grants; `runRead`/`readTransaction` con
+  `REPEATABLE READ READ ONLY`; `Allocation.idempotencyKey` durable con unicidad por empresa y replay/conflicto
+  que compara también `documentId`, `installmentId`, `dueDate` y `noteId`; alcance de
+  `treasury.derived_balances` documentado como posición de Treasury (snapshot persistido − imputaciones
+  activas, notas = 0; la proyección completa CxC/CxP es del host con Billing). Paginación SQL/N+1 y benchmarks
+  quedan diferidos a una fase posterior por pedido de la revisión. Verificación independiente sobre
+  `b2596b4..50c9bad8`: S9, DT1–DT6 y T8.1–T8.5 `met`; gates core 66/66, postgres 38/38 (PostgreSQL real),
+  lint y format verdes.
