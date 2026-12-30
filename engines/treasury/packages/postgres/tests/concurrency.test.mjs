@@ -298,9 +298,6 @@ test("database trigger enforces the obligation cap across distinct payment sourc
     assert.deepEqual((await rows()).rows, before.rows);
 
     await insert("direct-cap-40", second.payment.id, 4000);
-    assert.deepEqual(
-      (await rows()).rows.map((row) => row.applied),
-      ["6000", "4000"],
-    );
+    assert.deepEqual((await rows()).rows.map((row) => row.applied).toSorted(), ["4000", "6000"]);
   });
 });
