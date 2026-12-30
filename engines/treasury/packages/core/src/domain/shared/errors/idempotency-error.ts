@@ -30,11 +30,12 @@ export class IdempotencyError extends DomainError {
     );
   }
 
-  static keyConflict(operation: string): IdempotencyError {
+  static keyConflict(operation: string, key?: string): IdempotencyError {
+    const named = key === undefined ? "" : ` ${key}`;
     return new IdempotencyError(
       "IDEMPOTENCY_KEY_CONFLICT",
       "IdempotencyKeyConflictError",
-      `the idempotency key was already used with a different fingerprint for operation ${operation}`,
+      `the idempotency key${named} was already used with a different fingerprint for operation ${operation}`,
     );
   }
 

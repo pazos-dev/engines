@@ -36,8 +36,11 @@ begin
      and not exists (
        select 1 from treasury.cancellations c
         where c.company_id = a.company_id
-          and c.target_kind = 'allocation'
-          and c.target_id = a.id
+          and (
+            (c.target_kind = 'allocation' and c.target_id = a.id)
+            or (c.target_kind = 'payment' and c.target_id = a.payment_id)
+            or (c.target_kind = 'receipt' and c.target_id = a.receipt_id)
+          )
      );
 
   balance := p_obligation_amount_minor - note_total - allocated;
@@ -71,8 +74,11 @@ active_allocations as (
   where not exists (
     select 1 from treasury.cancellations c
      where c.company_id = a.company_id
-       and c.target_kind = 'allocation'
-       and c.target_id = a.id
+       and (
+         (c.target_kind = 'allocation' and c.target_id = a.id)
+         or (c.target_kind = 'payment' and c.target_id = a.payment_id)
+         or (c.target_kind = 'receipt' and c.target_id = a.receipt_id)
+       )
   )
   group by a.company_id, a.obligation_id, a.applied_currency_code, a.applied_currency_scale
 )

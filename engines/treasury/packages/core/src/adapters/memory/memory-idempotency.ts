@@ -22,7 +22,7 @@ export function createMemoryIdempotencyStore(
       const existing = state.idempotency.get(recordKey);
       if (existing !== undefined) {
         if (existing.requestFingerprint !== request.fingerprint) {
-          throw IdempotencyError.keyConflict(request.operation);
+          throw IdempotencyError.keyConflict(request.operation, request.key);
         }
         if (existing.status === "completed") {
           return {

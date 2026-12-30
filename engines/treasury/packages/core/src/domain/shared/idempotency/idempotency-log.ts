@@ -64,7 +64,7 @@ export class IdempotencyLog<T> {
       ) ?? null;
     if (existing !== null) {
       if (existing.fingerprint !== input.fingerprint) {
-        throw IdempotencyError.keyConflict(input.operation);
+        throw IdempotencyError.keyConflict(input.operation, input.key);
       }
       return { log: this, result: existing.result, replayed: true };
     }
