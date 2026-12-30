@@ -49,9 +49,8 @@ documento ni integraciones reales con otros motores dentro de Valuation.
   override de ese depósito.
 - `CostMethodResolver` resuelve el override del depósito si existe y, si no, el default de la empresa;
   dentro de cada alcance gana el snapshot más reciente por `recordedAt`. Si no hay configuración
-  aplicable falla con `MissingCostMethodConfigError`: **no hay fallback implícito** aunque
-  `weighted-average` sea el método recomendado por defecto; el host debe registrar la configuración
-  inicial con `setMethodConfig`.
+  aplicable rige `weighted-average` como método por defecto (DV1): registrar configuración solo es
+  necesario para cambiar el método o definir un override por depósito.
 - Cambiar el método de un alcance que ya tiene stock en un estado existente se rechaza con
   `CostMethodConflictError`; si el estado no tiene stock, el siguiente ingreso crea el estado con el
   método nuevo. Los estados con stock no se reescriben ni migran capas.
@@ -165,6 +164,7 @@ Prorrateo con redondeo: `3` unidades por `100.00` y salida de `1` dan costo `33.
 - `CostingCommands` (estático, recibe `CostingUnitOfWork`, `CompanyScope` y DTO):
   - `setMethodConfig(unitOfWork, scope, dto)` → `CostMethodConfigDto`
   - `setFunctionalCurrency(unitOfWork, scope, dto)` → `CurrencyJSON`
+  - `closePeriod(unitOfWork, scope, dto)` → `ClosedPeriodDto`
   - `recordEntry(unitOfWork, scope, dto)` → `RecordCostEntryResult`
   - `recordIssue(unitOfWork, scope, dto)` → `RecordCostIssueResult`
   - `recordAdjustment(unitOfWork, scope, dto)` → `RecordCostAdjustmentResult`
@@ -176,7 +176,7 @@ Prorrateo con redondeo: `3` unidades por `100.00` y salida de `1` dan costo `33.
   - `costAdjustments(unitOfWork, scope, { articleId?, warehouseId? })` → `readonly CostAdjustmentDto[]`
 
 DTOs de aplicación: `SourceReferenceDto`, `SetMethodConfigDto`, `CostMethodConfigDto`,
-`SetFunctionalCurrencyDto`, `CostEntryDto`, `RecordCostEntryDto`, `RecordCostEntryResult`,
+`SetFunctionalCurrencyDto`, `ClosePeriodDto`, `ClosedPeriodDto`, `CostEntryDto`, `RecordCostEntryDto`, `RecordCostEntryResult`,
 `ConsumedCostLayerDto`, `CostOfSaleRecordDto`, `RecordCostIssueDto`, `RecordCostIssueResult`,
 `CostAdjustmentDto`, `RecordCostAdjustmentDto`, `RecordCostAdjustmentResult`, `CostStateQueryDto`,
 `InventoryValueQueryDto`, `CostOfSalesQueryDto`, `CostAdjustmentQueryDto`, `UnitCostDto`,
@@ -199,7 +199,7 @@ Todos los errores de negocio descienden de `DomainError`; los de aplicación des
 
 | Grupo | Nombres estables |
 | --- | --- |
-| Configuración y estados | `MissingCostMethodConfigError`, `InvalidCostMethodError`, `MissingFunctionalCurrencyError`, `FunctionalCurrencyConflictError`, `CostMethodConflictError`, `CostStateNotFoundError` |
+| Configuración y estados | `InvalidCostMethodError`, `MissingFunctionalCurrencyError`, `FunctionalCurrencyConflictError`, `CostMethodConflictError`, `CostStateNotFoundError` |
 | Entradas y conversión (DV3) | `MissingCostEntryExchangeRateError`, `InvalidCostEntryExchangeRateError`, `NegativeCostEntryMoneyError`, `InvalidCostEntryQuantityError` |
 | Cronología y stock (DV2) | `RetroactiveMovementDateError`, `InsufficientWeightedAverageQuantityError`, `InsufficientFifoQuantityError`, `DuplicateFifoLayerEntryError` |
 | Ajustes y período cerrado (DV4) | `CostAdjustmentClosedPeriodError`, `CostAdjustmentZeroStockError`, `CostAdjustmentNegativeCostError`, `CostAdjustmentTargetRequiredError`, `CostAdjustmentTargetNotFoundError`, `CostAdjustmentNegativeLayerCostError`, `CostAdjustmentCurrencyMismatchError`, `ZeroCostAdjustmentAmountError`, `InvalidCostAdjustmentReasonError` |
@@ -256,10 +256,10 @@ El adaptador PostgreSQL expone la misma semántica transaccional y de aislamient
   (payload, campos, replay y única emisión) está cubierta por los tests de paridad. La entrega a
   consumidores (lease, reintentos, routing a `outbox_delivery`) es responsabilidad del coordinador
   del host.
-- **Períodos cerrados:** el host persiste `ClosedPeriod` en `valuation.closed_periods` (o en el
-  estado en memoria) ejecutando `tx.closedPeriods.save(period)` dentro de
-  `CostingUnitOfWork.run`; `recordAdjustment` los lee y rechaza ajustes dentro de la ventana. No hay
-  comando HTTP/DTO de aplicación para períodos cerrados en este alcance.
+- **Períodos cerrados (DV4):** el host registra un `ClosedPeriod` con `CostingCommands.closePeriod`
+  (`{ startsAt, endsAt }`); el comando lo persiste en `valuation.closed_periods` (o en el estado en
+  memoria) con id y `closedAt` generados por la transacción. `recordAdjustment` lee los períodos
+  cerrados y rechaza ajustes cuya fecha caiga dentro de la ventana.
 
 ## Persistencia PostgreSQL (resumen)
 
@@ -288,11 +288,9 @@ El adaptador PostgreSQL expone la misma semántica transaccional y de aislamient
 - **Integraciones y coordinación son del host:** no hay broker, worker de entrega, coordinador de
   outbox ni cliente de Billing/Inventory/Contabilidad dentro de Valuation; los tests usan fixtures
   locales y adaptadores propios. No hay imports entre motores.
-- **Períodos cerrados sin comando público:** la entidad `ClosedPeriod`, la tabla y el puerto
-  `tx.closedPeriods` existen, pero no hay comando/consulta/DTO de aplicación para configurarlos; el
-  host debe usar el puerto dentro de la UoW.
-- **Método inicial explícito:** no hay configuración automática de promedio ponderado; sin una
-  configuración registrada las entradas fallan con `MissingCostMethodConfigError`.
+- **Períodos cerrados sin consulta pública:** se registran con `closePeriod`, pero no hay consulta
+  pública que liste los períodos cerrados; el host los conoce por el resultado del comando o por el
+  puerto `tx.closedPeriods`.
 - **Estado persistido:** el promedio ponderado se guarda como estado y FIFO como capas; las consultas
   rearman el estado FIFO desde sus capas y no reproducen todo el libro de entradas/ajustes en cada
   lectura.

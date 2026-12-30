@@ -2,7 +2,8 @@
 
 Documento de sesión de la tarea T7 del plan maestro `odd/tasks/erp-modular.md`: motor de valoración de
 inventario y costo de ventas en `engines/valuation` con `@pazos-dev/valuation-core` y
-`@pazos-dev/valuation-postgres`. Estado: T7.1–T7.4 hechas (2026-12-30); T7.5 a ejecutar.
+`@pazos-dev/valuation-postgres`. Estado: T7.1–T7.5 hechas (2026-12-30); T7 completa en PRs apiladas
+pendientes de revisión/merge del dueño.
 
 ## Cómo retomar
 
@@ -169,3 +170,15 @@ sin decisión; stock físico.
   considera entradas y salidas (no ajustes), en paridad con el adaptador en memoria. Gates:
   valuation-postgres 19/19, valuation-core 55/55, `pnpm check` raíz exit 0, `pnpm lint` y
   `pnpm format:check` verdes.
+- **L8** — 2026-12-30: T7.5 (documentación y cierre) en rama `feat/valuation-t7-5` (apilada sobre
+  `feat/valuation-t7-4`): README del motor, de `core` y de `postgres` y `docs/integrator.md` con
+  modelo DV1–DV5, fórmulas y vectores de aceptación, superficie pública, catálogo de errores,
+  contratos con Billing/Inventory/host, persistencia/RLS y limitaciones declaradas. La verificación
+  documental detectó dos discrepancias que se corrigieron en `feat/valuation-t7-3` (PR #115):
+  (1) DV1 — sin configuración aplicable rige promedio ponderado por defecto y se retiró
+  `MissingCostMethodConfigError`; (2) DV4 — se agregó el comando público `CostingCommands.closePeriod`
+  con DTOs `ClosePeriodDto`/`ClosedPeriodDto`. Commits de corrección `9bcb7adf` y `42f1523c`.
+  Verificación sobre la combinación corregida: valuation-core 55/55, valuation-postgres 19/19,
+  `pnpm check` raíz exit 0 (reintento tras flake de `identity-node` bajo carga), `pnpm lint` y
+  `pnpm format:check` verdes. T7 (T7.1–T7.5) completa en implementación; PRs apiladas #113–#117
+  pendientes de revisión y merge del dueño.

@@ -16,7 +16,7 @@ PostgreSQL vive en el paquete hermano `@pazos-dev/valuation-postgres`.
 - **Configuración de método (DV1):** `CostMethodConfig` inmutable (`method` `weighted-average` |
   `fifo`, `warehouseId` opcional, `recordedAt`), resuelta por `CostMethodResolver` (override del
   depósito sobre default de empresa; snapshot más reciente dentro del alcance). Sin configuración
-  aplicable: `MissingCostMethodConfigError`.
+  aplicable rige `weighted-average` (DV1).
 - **Entrada de costo (DV3):** `CostEntry` inmutable con `id`, `articleId`, `warehouseId`, `source`,
   `quantity`, `documentMoney`, `exchangeRate` opcional congelado, `functionalMoney`, `unitCost`
   derivado (12 decimales `HALF_UP`), `occurredAt`, `recordedAt`. Misma moneda funcional = sin tasa;
@@ -64,6 +64,7 @@ Métodos estáticos; reciben `unitOfWork: CostingUnitOfWork`, `scope: CompanySco
 | --- | --- | --- |
 | `setMethodConfig` | `SetMethodConfigDto` (`method`, `warehouseId?`) | `CostMethodConfigDto` |
 | `setFunctionalCurrency` | `SetFunctionalCurrencyDto` (`currency: CurrencyJSON`) | `CurrencyJSON` |
+| `closePeriod` | `ClosePeriodDto` (`startsAt`, `endsAt`) | `ClosedPeriodDto` (`id`, `startsAt`, `endsAt`, `closedAt`) |
 | `recordEntry` | `RecordCostEntryDto` | `RecordCostEntryResult` (`created` \| `alreadyRecorded`) |
 | `recordIssue` | `RecordCostIssueDto` | `RecordCostIssueResult` (`created` \| `alreadyRecorded`) |
 | `recordAdjustment` | `RecordCostAdjustmentDto` (con `idempotencyKey` obligatoria) | `RecordCostAdjustmentResult` (`created` \| `alreadyRecorded`) |
@@ -92,7 +93,7 @@ DTO no incluyen `companyId` ni entidades.
 ### DTOs
 
 `SourceReferenceDto`, `SetMethodConfigDto`, `CostMethodConfigDto`, `SetFunctionalCurrencyDto`,
-`CostEntryDto`, `RecordCostEntryDto`, `RecordCostEntryResult`, `ConsumedCostLayerDto`,
+`ClosePeriodDto`, `ClosedPeriodDto`, `CostEntryDto`, `RecordCostEntryDto`, `RecordCostEntryResult`, `ConsumedCostLayerDto`,
 `CostOfSaleRecordDto`, `RecordCostIssueDto`, `RecordCostIssueResult`, `CostAdjustmentDto`,
 `RecordCostAdjustmentDto`, `RecordCostAdjustmentResult`, `CostStateQueryDto`,
 `InventoryValueQueryDto`, `CostOfSalesQueryDto`, `CostAdjustmentQueryDto`, `UnitCostDto`,

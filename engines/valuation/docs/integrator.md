@@ -91,26 +91,17 @@ cierran el recurso del host en `close()`.
 
 1. `CostingCommands.setFunctionalCurrency` con `{ currency: CurrencyJSON }` (`{ code, scale }`). Es
    requisito para registrar entradas y para totalizar consultas sin datos.
-2. `CostingCommands.setMethodConfig` con `{ method: "weighted-average" | "fifo", warehouseId? }`.
-   Sin `warehouseId` es el default de la empresa; con `warehouseId` es el override del depósito. No
-   hay método implícito: sin configuración aplicable `recordEntry` falla con
-   `MissingCostMethodConfigError`.
-3. Opcionalmente, períodos cerrados: el host los guarda por el puerto transaccional con el mismo
-   `uow`/`scope`, ya que no hay comando de aplicación dedicado (DV4):
+2. Opcionalmente, `CostingCommands.setMethodConfig` con `{ method: "weighted-average" | "fifo",
+   warehouseId? }`. Sin `warehouseId` es el default de la empresa; con `warehouseId` es el override
+   del depósito. Si no hay configuración aplicable rige `weighted-average` (DV1); la configuración
+   solo hace falta para cambiar el método o definir un override.
+3. Opcionalmente, períodos cerrados (DV4) con `CostingCommands.closePeriod`:
 
 ```ts
-import { ClosedPeriod, ClosedPeriodId } from "@pazos-dev/valuation-core";
-
-await uow.run(scope, (tx) =>
-  tx.closedPeriods.save(
-    ClosedPeriod.create({
-      id: ClosedPeriodId.from("period-2026-01"),
-      startsAt: "2026-01-01T00:00:00.000Z",
-      endsAt: "2026-02-01T00:00:00.000Z",
-      closedAt: "2026-02-02T00:00:00.000Z",
-    }),
-  ),
-);
+await CostingCommands.closePeriod(uow, scope, {
+  startsAt: "2026-01-01T00:00:00.000Z",
+  endsAt: "2026-02-01T00:00:00.000Z",
+});
 ```
 
 Un ajuste con `occurredAt` dentro de `[startsAt, endsAt)` se rechaza con
@@ -124,6 +115,8 @@ DTO de negocio no llevan `companyId`.
 
 - **`SetMethodConfigDto`**: `{ method: "weighted-average" | "fifo", warehouseId?: string | null }`.
 - **`SetFunctionalCurrencyDto`**: `{ currency: CurrencyJSON }`.
+- **`ClosePeriodDto`**: `{ startsAt, endsAt }` → `ClosedPeriodDto`
+  (`{ id, startsAt, endsAt, closedAt }`).
 - **`RecordCostEntryDto`**:
   `{ articleId, warehouseId, source: { kind: "purchase" | "movement" | "manual", referenceId },
   quantity, documentMoney: MoneyJSON, exchangeRate?: ExchangeRateJSON | null, occurredAt,
@@ -162,7 +155,6 @@ errores del runner de migraciones).
 | `SourceReferenceConflictError` | `CostingApplicationError` | Misma referencia de origen con payload distinto |
 | `CostStateNotFoundError` | `CostingApplicationError` | Salida o ajuste sin estado de costo |
 | `InvalidCostingCommandError` / `InvalidCostingQueryError` | `CostingApplicationError` | Entrada de comando/consulta mal formada |
-| `MissingCostMethodConfigError` | `CostMethodConfigError` | No hay configuración de método aplicable al depósito/empresa |
 | `InvalidCostMethodError` | `CostMethodConfigError` | Método fuera de `weighted-average` / `fifo` |
 | `MissingCostEntryExchangeRateError` | `CostEntryError` | Entrada en moneda extranjera sin `exchangeRate` |
 | `InvalidCostEntryExchangeRateError` | `CostEntryError` | Tasa mal orientada o prohibida en moneda funcional |
