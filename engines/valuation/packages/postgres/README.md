@@ -1,9 +1,10 @@
 # @pazos-dev/valuation-postgres
 
 Adaptador PostgreSQL del motor de valoración y costos Valuation: schema `valuation` con migraciones
-versionadas `0001_init` y `0002_idempotency_outbox`, RLS forzada por empresa y persistencia de
-configuración, estados de costo, capas FIFO, entradas, costo de ventas, ajustes, períodos cerrados,
-idempotencia y outbox. Implementa los puertos de `@pazos-dev/valuation-core`.
+versionadas `0001_init`, `0002_idempotency_outbox` y `0003_adjustment_source`, RLS forzada por
+empresa y persistencia de configuración, estados de costo, capas FIFO, entradas, costo de ventas,
+ajustes con origen durable, períodos cerrados, idempotencia y outbox. Implementa los puertos de
+`@pazos-dev/valuation-core`, incluido `ConfigurationLock` y `CostingUnitOfWork.runReadOnly`.
 
 - Dependencias de runtime: `@pazos-dev/valuation-core`, `@pazos-dev/money` (kernel monetario y
   decimal directo del adaptador) y `pg` 8.23.1.
@@ -16,7 +17,7 @@ La raíz exporta únicamente (fijado por `tests/public-api.test.mjs`, siete clav
 
 - **`PgValuationDb`** — fachada que implementa `CostingUnitOfWork` y administra la sesión/tx.
 - **`PgSession`** — sesión transaccional sobre un pool (`transaction(scope, work)`,
-  `inTransaction`), reutilizable por el host.
+  `readOnlyTransaction(scope, work)`, `inTransaction`), reutilizable por el host.
 - **`loadValuationMigrations`**, **`runValuationMigrations`**, **`rollbackLastValuationMigration`**
   y el tipo `ValuationMigration` — runner de migraciones.
 - **`ValuationMigrationError`**, **`ValuationPostgresError`** — errores propios.
@@ -37,7 +38,9 @@ texto, costo restante en unidades menores, secuencia y FK compuesta a la entrada
 empresa/artículo/depósito), `cost_of_sale_records` (costo de ventas con origen único por empresa,
 método y moneda), `cost_of_sale_layer_consumptions` (tramos consumidos por registro con FK compuesta
 y unicidad por capa), `cost_adjustments` (ajuste append-only con importe firmado no nulo, motivo,
-fecha y `target_entry_id` opcional), `closed_periods` (ventana `starts_at < ends_at` y `closed_at`),
+fecha, `target_entry_id` opcional y origen durable `source_kind`/`source_reference_id` único por
+`(company_id, source_kind, source_reference_id)` con check de `kind` agregado por `0003`),
+`closed_periods` (ventana `starts_at < ends_at` y `closed_at`),
 `idempotency_keys` (clave por `(company_id, scope, operation, key)`, fingerprint, estado
 `in_progress` | `completed`, `operation_id`/`claim_id` UUID, `result_ref`, `result` JSONB y
 `expires_at` por defecto a 30 días), `outbox_message` (PK `(company_id, producer, id)`, único
@@ -55,7 +58,8 @@ los instantes como `timestamptz`.
 
 Los archivos viven en `migrations/` y siguen `NNNN_<nombre>.{up,down}.sql` con versión de cuatro
 dígitos y nombre en minúsculas (`0001_init.up.sql`, `0001_init.down.sql`,
-`0002_idempotency_outbox.up.sql`, `0002_idempotency_outbox.down.sql`). El `up` es obligatorio; el
+`0002_idempotency_outbox.up.sql`, `0002_idempotency_outbox.down.sql`,
+`0003_adjustment_source.up.sql`, `0003_adjustment_source.down.sql`). El `up` es obligatorio; el
 `down` se usa para rollback de desarrollo/tests.
 
 - `loadValuationMigrations(directory?)` lee el directorio (por defecto el del paquete), ordena por
@@ -72,7 +76,12 @@ dígitos y nombre en minúsculas (`0001_init.up.sql`, `0001_init.down.sql`,
   migración en el repo falla con `MIGRATION_MISSING_DOWN`/`MIGRATION_MISSING`. No usa `DROP SCHEMA`:
   `0001 down` elimina solo las tablas de negocio y conserva schema y libro; `0002 down` elimina solo
   `outbox_delivery`, `outbox_message`, `idempotency_keys` y revoca el usage del coordinador, sin
-  borrar el rol ni las tablas de 0001.
+  borrar el rol ni las tablas de 0001; `0003 down` quita las constraints y columnas de origen de
+  `cost_adjustments`.
+- `0003_adjustment_source` agrega `source_kind`/`source_reference_id` a `cost_adjustments`,
+  backfillea las filas existentes con `manual` y el id del ajuste (deshabilitando RLS solo dentro de
+  la transacción de migración y volviendo a habilitarla/forzarla), y agrega los checks de `kind` y
+  texto no vacío más la unicidad por empresa.
 
 Los `down` son de desarrollo/tests; el runner no está pensado como herramienta de migración
 productiva con downtime cero. El host decide cuándo invocar `runValuationMigrations` o aplicar los
@@ -116,12 +125,19 @@ const db3 = PgValuationDb.fromSession(session, { clock, idGenerator });
   `randomUUID()`).
 - `run(scope, work)` (y el alias `unitOfWork.run`) ejecuta `work(tx)` dentro de una transacción con
   `app.company_id` fijado al `CompanyScope`; el `tx: CostingTransaction` expone repositorios ya
-  acotados a la empresa y transacción, reloj, generador, idempotencia, outbox y `closedPeriods`.
+  acotados a la empresa y transacción, reloj, generador, idempotencia, outbox, `closedPeriods` y
+  `configurationLock`.
+- `runReadOnly(scope, work)` (y `unitOfWork.runReadOnly`) abre una transacción
+  `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY` con `app.company_id` local y entrega el mismo
+  `CostingTransaction` con `readOnly: true`; es la instantánea consistente que usan las consultas vía
+  `runWithReadSnapshot`.
 - **Anidamiento y empresa:** el contexto transaccional vive por `Pool` en un `AsyncLocalStorage`. Una
   transacción anidada con la misma empresa se une a la transacción exterior (no abre otra conexión);
-  una anidada con otra empresa falla con `InvalidValuationScopeError`. Una vez terminada la
-  transacción, el cliente se libera; si el `rollback` falla, la conexión se descarta con
-  `client.release(error)` en vez de volver al pool.
+  una anidada con otra empresa falla con `InvalidValuationScopeError`. Abrir un `run` de escritura
+  dentro de una instantánea de solo lectura, o un `runReadOnly` dentro de una transacción de
+  escritura, falla con `ValuationTransactionModeError`. Una vez terminada la transacción, el cliente
+  se libera; si el `rollback` falla, la conexión se descarta con `client.release(error)` en vez de
+  volver al pool.
 - `close()` es idempotente y solo cierra el pool si lo creó `connect`.
 
 Las consultas y comandos del core se usan tal cual pasando `db.unitOfWork` y un `CompanyScope` (ver
@@ -138,6 +154,10 @@ Las consultas y comandos del core se usan tal cual pasando `db.unitOfWork` y un 
   `IdempotencyRecordIncompleteError`. Un rollback descarta la clave junto con el efecto. La columna
   `expires_at` vence por defecto a los 30 días, pero no hay purge automático; la retención es del
   host.
+- **Origen durable de ajustes:** `valuation.cost_adjustments` tiene unicidad por
+  `(company_id, source_kind, source_reference_id)`; un replay con la misma `source` devuelve
+  `alreadyRecorded` aunque la clave idempotente se haya purgado y un payload distinto falla con
+  `SourceReferenceConflictError`.
 - **Outbox (`valuation.outbox_message`):** `enqueue` valida sobre el mensaje (campos de texto no
   vacíos, `companyId` igual al de la transacción, `payloadVersion` entero positivo igual al del
   payload JSON) y lo inserta en estado `pending` en la misma transacción del hecho. Un conflicto de
@@ -148,11 +168,17 @@ Las consultas y comandos del core se usan tal cual pasando `db.unitOfWork` y un 
 - `recordIssue` emite `valuation.cost-of-sale-recorded` (`payloadVersion: 1`) de forma atómica con el
   estado y el costo de ventas; un replay no vuelve a encolarlo.
 
-## Concurrencia
+## Concurrencia y persistencia
 
 El adaptador usa locks consultivos transaccionales con `pg_advisory_xact_lock(hashtextextended(key,
 0))` y reutiliza el lock dentro de la misma transacción (`heldLocks`):
 
+- **Configuración** `valuation:config` + `companyId` con namespace de dos enteros
+  (`pg_advisory_xact_lock_shared`/`pg_advisory_xact_lock`): `acquireShared` serializa registros
+  (`recordEntry`) contra cambios de configuración y es reentrante; `acquireExclusive`
+  (`setMethodConfig`/`setFunctionalCurrency`) serializa cambios entre sí y espera a los holders
+  compartidos. En una misma transacción se puede subir de compartido a exclusivo sin deadlock. El
+  orden de toma es configuración → par/origen; los locks de par no serializan artículos distintos.
 - **Par costo** `["valuation:pair", companyId, articleId, warehouseId]`: serializa cronología,
   lectura-modificación de estado y consumo de capas/ajustes del mismo artículo y depósito; pares
   distintos no se bloquean entre sí. Se toma al buscar/guardar estados, al calcular
@@ -161,21 +187,37 @@ El adaptador usa locks consultivos transaccionales con `pg_advisory_xact_lock(ha
   concurrente de la misma fuente espera al primero y ve el registro guardado antes de consumir
   estado; también se toma en las búsquedas por fuente.
 
+Las lecturas usan `runReadOnly` (`REPEATABLE READ READ ONLY`), por lo que una consulta como
+`inventoryValue` ve una instantánea consistente aunque haya cambios concurrentes. La persistencia FIFO
+es por diff: en `save`, `costing-states.ts` inserta solo las capas nuevas, actualiza solo las filas
+cuyos valores cambiaron y borra solo las ausentes, sin reescribir el resto.
+
+Benchmark reproducible ([`benchmarks/fifo-2026-12-30.md`](benchmarks/fifo-2026-12-30.md), script
+[`scripts/bench-fifo.mjs`](scripts/bench-fifo.mjs), una corrida sin umbrales):
+
+| Capas | Seed (ms) | Salida de 1 unidad (ms) | Filas actualizadas | Filas insertadas | Filas borradas |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1000 | 223.69 | 135.02 | 1 | 0 | 0 |
+| 10000 | 13983.62 | 606.58 | 1 | 0 | 0 |
+
 Los tests reales cubren dos entradas simultáneas con cronología consistente, dos salidas que compiten
 por las últimas unidades (un ganador y nunca stock negativo), fuente duplicada concurrente con un solo
-efecto y una sola fila de outbox, y misma clave idempotente con replay/conflicto.
+efecto y una sola fila de outbox, misma clave idempotente con replay/conflicto, locks de configuración
+y snapshot de lectura.
 
 ## Errores y mapeo
 
 - Los errores de dominio y aplicación del core (por ejemplo `RetroactiveMovementDateError`,
-  `InsufficientWeightedAverageQuantityError`, `SourceReferenceConflictError`,
+  `InsufficientWeightedAverageQuantityError`, `UnorderedFifoCostLayersError`,
+  `InvalidCostAdjustmentSourceError`, `SourceReferenceConflictError`,
   `IdempotencyKeyConflictError`, `OutboxDuplicateMessageError`) pasan sin reescritura cuando la capa
   de aplicación los lanza.
 - `ValuationPostgresError` (raíz de errores del adaptador) con constructores nombrados:
-  `InvalidValuationScopeError` (cambio de empresa en transacción anidada), `InvalidValuationRowError`
-  (fila/estado inesperado al rehidratar), `InvalidStoredValueError` (valor almacenado mal formado),
-  `StoredValueOutOfRangeError` (entero fuera del rango `BIGINT`). Conserva la causa cuando traduce
-  errores de parseo del kernel.
+  `InvalidValuationScopeError` (cambio de empresa en transacción anidada),
+  `ValuationTransactionModeError` (cruce entre transacción de escritura y snapshot de solo lectura),
+  `InvalidValuationRowError` (fila/estado inesperado al rehidratar), `InvalidStoredValueError` (valor
+  almacenado mal formado), `StoredValueOutOfRangeError` (entero fuera del rango `BIGINT`). Conserva
+  la causa cuando traduce errores de parseo del kernel.
 - `ValuationMigrationError` con `code`: `MIGRATION_CHECKSUM_MISMATCH`, `MIGRATION_MISSING`,
   `MIGRATION_INVALID_FILE`, `MIGRATION_MISSING_UP`, `MIGRATION_MISSING_DOWN`.
 - Los errores SQL de constraints/RLS no mapeados explícitamente (por ejemplo `42501` de permisos o
@@ -199,9 +241,11 @@ administrativo**: por cada corrida se crea una base temporal `valuation_test_<he
 aplicación `valuation_app_<hex>` sin `BYPASSRLS`, y ambos se borran al terminar. La suite rechaza
 `NODE_ENV=production` y cualquier base cuyo nombre no sea `valuation_test_<hex>`, prepara el schema
 `valuation` desde cero en cada archivo con las migraciones del paquete y ejecuta `node --test
---test-concurrency=1` en serie porque dos archivos no pueden compartir el schema. Al cierre de T7.4
-la suite tiene 19 tests: migraciones (desde cero, checksum, down/up, runner concurrente), paridad
-memoria/PostgreSQL de DV1–DV5, concurrencia, atomicidad/rollback, RLS y aislamiento multiempresa.
+--test-concurrency=1` en serie porque dos archivos no pueden compartir el schema. La suite actual
+tiene 29 tests: migraciones (desde cero, checksum, down/up, runner concurrente y backfill/constraints
+de `0003`), paridad memoria/PostgreSQL de DV1–DV5, concurrencia, locks de configuración,
+`runReadOnly`/snapshot de lectura, persistencia FIFO por diff, identidad durable de ajustes,
+atomicidad/rollback, RLS y aislamiento multiempresa.
 
 ## Qué no incluye
 

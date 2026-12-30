@@ -182,3 +182,23 @@ sin decisión; stock físico.
   `pnpm check` raíz exit 0 (reintento tras flake de `identity-node` bajo carga), `pnpm lint` y
   `pnpm format:check` verdes. T7 (T7.1–T7.5) completa en implementación; PRs apiladas #113–#117
   pendientes de revisión y merge del dueño.
+- **L9** — 2026-12-30: correcciones de la revisión del dueño sobre las PRs #113–#117, aplicadas sin
+  reescribir ramas pusheadas (fixes por task y merges hacia las ramas dependientes):
+  - T7.2 `3f6fa00b`: `FifoCostState` valida secuencias de capas estrictamente ascendentes y únicas
+    (`UnorderedFifoCostLayersError`); `receive` deriva la secuencia de la última capa; `CostAdjustment`
+    requiere `source: SourceReference` durable (`InvalidCostAdjustmentSourceError`).
+  - T7.3 `a737f536`: dedupe durable por `source` en ajustes (replay `alreadyRecorded` tras purga de
+    idempotencia, conflicto de payload → `SourceReferenceConflictError`); puerto `ConfigurationLock`
+    (exclusivo primero en `setMethodConfig`/`setFunctionalCurrency`, compartido primero en
+    `recordEntry`); `CostingUnitOfWork.runReadOnly` opcional + `runWithReadSnapshot` usado por todas
+    las consultas; 64/64 tests core.
+  - T7.4 `f21db177`: `ConfigurationLock` con advisory locks transaccionales por empresa (namespace
+    propio, shared reentrante y upgrade exclusivo); `runReadOnly` en `PgValuationDb` con transacción
+    `REPEATABLE READ READ ONLY` y `app.company_id` local; persistencia FIFO por diff (insertar solo
+    capas nuevas, actualizar solo las modificadas, borrar solo las ausentes) con test por `xmin` y
+    benchmark reproducible (1k/10k capas: issue de 1 unidad 135.02 ms / 606.58 ms, filas
+    actualizadas/insertadas/borradas 1/0/0; `packages/postgres/benchmarks/fifo-2026-12-30.md`);
+    migración `0003_adjustment_source` con backfill, check de kind y unicidad por empresa; 29/29 tests
+    postgres reales.
+  - T7.5: ramas #116/#117 actualizadas por merge de los fixes de #115; docs corregidas (contradicción
+    de `closePeriod` eliminada y nuevos comportamientos documentados).

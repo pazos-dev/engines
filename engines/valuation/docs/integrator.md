@@ -83,9 +83,12 @@ try {
 ```
 
 Cada `run`/comando/consulta abre una transacción, fija `app.company_id` de forma transaccional y
-aplica RLS. Una transacción anidada con la misma empresa se une a la exterior; cambiar de empresa
-dentro de una transacción activa lanza `InvalidValuationScopeError`. `fromPool`/`fromSession` no
-cierran el recurso del host en `close()`.
+aplica RLS. Las consultas usan `runReadOnly` (`REPEATABLE READ READ ONLY`) a través de
+`runWithReadSnapshot`; mezclar escritura y snapshot de solo lectura en la misma transacción falla con
+`ValuationTransactionModeError`. Los comandos de configuración toman el lock compartido/exclusivo por
+empresa antes de los locks de par/origen. Una transacción anidada con la misma empresa se une a la
+exterior; cambiar de empresa dentro de una transacción activa lanza `InvalidValuationScopeError`.
+`fromPool`/`fromSession` no cierran el recurso del host en `close()`.
 
 ## 2. Secuencia de configuración
 
@@ -126,9 +129,14 @@ DTO de negocio no llevan `companyId`.
 - **`RecordCostIssueDto`**:
   `{ articleId, warehouseId, source, quantity, occurredAt, idempotencyKey? }`.
 - **`RecordCostAdjustmentDto`**:
-  `{ articleId, warehouseId, targetEntryId?: string | null, amount: MoneyJSON, reason, occurredAt,
-  idempotencyKey }`. `amount` no puede ser cero; `targetEntryId` es obligatorio en FIFO y apunta a una
-  capa con remanente.
+  `{ articleId, warehouseId, source: { kind: "purchase" | "movement" | "manual", referenceId },
+  targetEntryId?: string | null, amount: MoneyJSON, reason, occurredAt, idempotencyKey }`. `source` es
+  la identidad durable del ajuste (única por empresa): un replay con la misma `source` devuelve
+  `alreadyRecorded` aunque la clave idempotente se haya purgado, y la misma `source` con otro payload
+  falla con `SourceReferenceConflictError`. `idempotencyKey` sigue siendo obligatoria en este comando
+  (en `recordEntry` y `recordIssue` es opcional); `amount` no puede ser cero; `targetEntryId` es
+  obligatorio en FIFO y apunta a una capa con remanente. `CostAdjustmentDto` es `{ id, articleId,
+  warehouseId, source, targetEntryId, amount, reason, occurredAt, recordedAt }`.
 - **Resultados**: `{ status: "created" | "alreadyRecorded", entry | record | adjustment }` con el DTO
   `CostEntryDto` / `CostOfSaleRecordDto` / `CostAdjustmentDto`.
 - **Consultas**:
@@ -162,6 +170,7 @@ errores del runner de migraciones).
 | `InsufficientWeightedAverageQuantityError` | `WeightedAverageStateError` | Salida mayor al stock en promedio ponderado |
 | `InsufficientFifoQuantityError` | `FifoCostStateError` | Salida mayor al stock en FIFO |
 | `DuplicateFifoLayerEntryError` | `FifoCostStateError` | Entrada repetida en un estado FIFO |
+| `UnorderedFifoCostLayersError` | `FifoCostStateError` | Capas FIFO con secuencias no ascendentes o repetidas |
 | `CostAdjustmentClosedPeriodError` | `ClosedPeriodError` | Ajuste dentro de un período cerrado |
 | `CostAdjustmentZeroStockError` | `CostAdjustmentError` | Ajuste de promedio ponderado con stock cero |
 | `CostAdjustmentNegativeCostError` | `CostAdjustmentError` | Ajuste dejaría costo total negativo |
@@ -169,6 +178,7 @@ errores del runner de migraciones).
 | `CostAdjustmentTargetNotFoundError` | `CostAdjustmentError` | Capa objetivo inexistente o sin remanente |
 | `CostAdjustmentNegativeLayerCostError` | `CostAdjustmentError` | Ajuste dejaría la capa negativa |
 | `CostAdjustmentCurrencyMismatchError` | `CostAdjustmentError` | Moneda del ajuste distinta a la del estado/capa |
+| `InvalidCostAdjustmentSourceError` | `CostAdjustmentError` | `source` ausente o que no es `SourceReference` |
 | `IdempotencyKeyConflictError` | `IdempotencyError` | `IDEMPOTENCY_KEY_CONFLICT`: misma clave, otro fingerprint |
 | `IdempotencyInProgressError` | `IdempotencyError` | `IDEMPOTENCY_IN_PROGRESS`: clave reclamada sin completar |
 | `IdempotencyRecordIncompleteError` | `IdempotencyError` | `IDEMPOTENCY_RECORD_INCOMPLETE`: replay sin resultado válido |
@@ -177,6 +187,7 @@ errores del runner de migraciones).
 | `InvalidOutboxRequestError` | `OutboxError` | `INVALID_OUTBOX_REQUEST`: sobre del mensaje inválido |
 | `OutboxDuplicateMessageError` | `OutboxError` | `OUTBOX_DUPLICATE_MESSAGE`: mensaje duplicado en outbox |
 | `InvalidValuationScopeError` | `ValuationPostgresError` | Cambio de empresa en transacción anidada |
+| `ValuationTransactionModeError` | `ValuationPostgresError` | Escritura dentro de snapshot de solo lectura o viceversa |
 | `InvalidValuationRowError` | `ValuationPostgresError` | Fila/estado persistido inesperado |
 | `InvalidStoredValueError` / `StoredValueOutOfRangeError` | `ValuationPostgresError` | Valor persistido mal formado o fuera de `BIGINT` |
 | `ValuationMigrationError` | runner de migraciones | `MIGRATION_CHECKSUM_MISMATCH`, `MIGRATION_MISSING`, `MIGRATION_INVALID_FILE`, `MIGRATION_MISSING_UP`, `MIGRATION_MISSING_DOWN` |
@@ -215,8 +226,8 @@ mensaje de outbox:
 ## 6. Provisión de base, migraciones y roles
 
 1. **Base y schema:** crear una base PostgreSQL y ejecutar las migraciones del paquete. El runner
-   incluido toma un pool administrativo (o de migración) y aplica `0001_init` y
-   `0002_idempotency_outbox` en orden, con checksum y lock consultivo:
+   incluido toma un pool administrativo (o de migración) y aplica `0001_init`,
+   `0002_idempotency_outbox` y `0003_adjustment_source` en orden, con checksum y lock consultivo:
 
    ```ts
    import { runValuationMigrations } from "@pazos-dev/valuation-postgres";
@@ -231,7 +242,10 @@ mensaje de outbox:
    Las migraciones crean el schema `valuation`; `0002` intenta crear el rol
    `erp_outbox_coordinator` si no existe (para la política de outbox). Si el usuario de migración no
    puede crear roles, el host debe crear antes ese rol con `nologin nosuperuser nocreatedb
-   nocreaterole nobypassrls` o aplicar la migración con un usuario que pueda hacerlo.
+   nocreaterole nobypassrls` o aplicar la migración con un usuario que pueda hacerlo. `0003` agrega
+   `source_kind`/`source_reference_id` a `cost_adjustments`, backfillea las filas existentes como
+   `manual` con el id del ajuste y agrega la unicidad por empresa y los checks de origen; durante el
+   backfill deshabilita RLS de forma transaccional y la vuelve a habilitar/forzar.
 
 2. **Rol de aplicación:** crear un rol de login sin privilegios de owner ni `BYPASSRLS` y otorgarle
    los permisos DML que use el host (en tests: `USAGE` sobre `valuation` y `SELECT, INSERT, UPDATE,

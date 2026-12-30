@@ -59,6 +59,9 @@ documento ni integraciones reales con otros motores dentro de Valuation.
     el costo unitario se deriva y nunca se guarda;
   - FIFO: `FifoCostState` con capas inmutables `CostLayer` en orden de llegada; cada capa conserva
     `quantity`, `remainingQuantity`, `remainingCost`, `sequence` y su entrada de origen.
+    `FifoCostState.create` exige secuencias estrictamente ascendentes y únicas (si no,
+    `UnorderedFifoCostLayersError`) y `receive` asigna la secuencia de la última capa + 1 (empezando
+    en 0).
 - `CostEntry` es inmutable: cantidad positiva, importe de documento no negativo, moneda funcional de
   la empresa, `occurredAt`/`recordedAt` UTC y costo unitario derivado con `Decimal` a 12 decimales
   (`HALF_UP`). `SourceReference` es opaca (`kind`: `purchase` | `movement` | `manual` más
@@ -93,18 +96,23 @@ documento ni integraciones reales con otros motores dentro de Valuation.
 
 ### DV4 · Ajustes de costo append-only y período cerrado
 
-- `CostAdjustment` es un evento inmutable con importe `Money` no nulo (positivo o negativo), motivo no
-  vacío, `occurredAt`/`recordedAt` y `targetEntryId` opcional. `recordAdjustment` exige
-  `idempotencyKey` explícita; el replay por clave devuelve el mismo ajuste y un payload distinto falla
-  con `IdempotencyKeyConflictError` (`IDEMPOTENCY_KEY_CONFLICT`).
+- `CostAdjustment` es un evento inmutable con `source: SourceReference` obligatorio (identidad durable
+  del hecho de negocio), importe `Money` no nulo (positivo o negativo), motivo no vacío,
+  `occurredAt`/`recordedAt` y `targetEntryId` opcional. La fuente es única por empresa: un replay con
+  la misma `source` devuelve `alreadyRecorded` aunque la clave idempotente ya no exista (purga/TTL), y
+  la misma `source` con un payload distinto falla con `SourceReferenceConflictError`.
+- `recordAdjustment` exige `idempotencyKey` explícita; el replay por clave devuelve el mismo ajuste y
+  un payload distinto falla con `IdempotencyKeyConflictError` (`IDEMPOTENCY_KEY_CONFLICT`). La clave
+  idempotente sigue siendo obligatoria en este comando (en `recordEntry` y `recordIssue` es opcional).
 - Un ajuste nunca edita un costo ya registrado: se aplica al estado vigente en la misma unidad de
   trabajo y queda en el historial de ajustes. En promedio ponderado exige stock positivo y que el
   total no quede negativo; en FIFO exige `targetEntryId` apuntando a una capa con cantidad remanente
   y que la capa no quede negativa. La moneda debe coincidir con la del estado/capa.
 - `ClosedPeriod` define una ventana `[startsAt, endsAt)` UTC. Un ajuste cuyo `occurredAt` cae dentro
   de un período cerrado se rechaza con `CostAdjustmentClosedPeriodError`. Los períodos cerrados se
-  consultan y persisten por el puerto `tx.closedPeriods` dentro de `CostingUnitOfWork.run`; no existe
-  un comando público de aplicación para administrarlos (ver [Límites](#limitaciones-y-deuda-declarada)).
+  registran con `CostingCommands.closePeriod` (`ClosePeriodDto` → `ClosedPeriodDto`), que los persiste
+  vía el puerto `tx.closedPeriods`; no hay consulta pública que los liste (ver
+  [Límites](#limitaciones-y-deuda-declarada)).
 
 ### DV5 · Costo de ventas por consulta y outbox versionado
 
@@ -146,7 +154,7 @@ Prorrateo con redondeo: `3` unidades por `100.00` y salida de `1` dan costo `33.
 ### FIFO
 
 - Cada ingreso crea una capa con `remainingQuantity = quantity` y `remainingCost = functionalMoney`
-  (id de capa derivado del id de entrada; secuencia por orden de llegada).
+  (id de capa derivado del id de entrada; secuencia = última capa + 1, empezando en 0).
 - Cada salida consume primero la capa más antigua con remanente y luego las siguientes. El costo de
   cada tramo se reparte con pesos decimales exactos mediante `Money.allocate([consumido, restante])`;
   si la capa se agota se asigna todo su `remainingCost` y queda en `0.00`. La suma de los tramos es
@@ -174,6 +182,9 @@ Prorrateo con redondeo: `3` unidades por `100.00` y salida de `1` dan costo `33.
   - `costOfSales(unitOfWork, scope, { from, to })` → `CostOfSalesDto`
   - `costLayers(unitOfWork, scope, { articleId, warehouseId })` → `readonly CostLayerDto[]`
   - `costAdjustments(unitOfWork, scope, { articleId?, warehouseId? })` → `readonly CostAdjustmentDto[]`
+- `runWithReadSnapshot(unitOfWork, scope, work)`: ejecuta una lectura con
+  `CostingUnitOfWork.runReadOnly` cuando el adaptador lo implementa y cae a `run` si no. Todas las
+  consultas de `CostingQueries` pasan por este helper.
 
 DTOs de aplicación: `SourceReferenceDto`, `SetMethodConfigDto`, `CostMethodConfigDto`,
 `SetFunctionalCurrencyDto`, `ClosePeriodDto`, `ClosedPeriodDto`, `CostEntryDto`, `RecordCostEntryDto`, `RecordCostEntryResult`,
@@ -185,12 +196,13 @@ las cantidades y costos unitarios son strings decimales exactos, los importes us
 fechas son ISO UTC y los resultados de comandos idempotentes son `{ status: "created" |
 "alreadyRecorded", ... }`.
 
-Puertos de aplicación: `CastingUnitOfWork` no existe; el contrato es `CostingUnitOfWork`,
+Puertos de aplicación: el contrato es `CostingUnitOfWork` (`run` y `runReadOnly` opcional),
 `CostingTransaction`, `CostState`, `CostStateFilter`, `CostMethodConfigRepository`,
 `CostingSettingsRepository`, `CostStateRepository`, `CostEntryInsertion`, `CostEntryRepository`,
 `CostOfSaleInsertion`, `CostOfSaleRecordRepository`, `CostAdjustmentRepository`, `CostLedger`,
-`ClosedPeriodRepository`, más los compartidos `Clock`, `IdGenerator`, `IdempotencyStore` y
-`OutboxStore`.
+`ClosedPeriodRepository`, `ConfigurationLock`, más los compartidos `Clock`, `IdGenerator`,
+`IdempotencyStore` y `OutboxStore`. `setMethodConfig` y `setFunctionalCurrency` toman el lock de
+configuración exclusivo antes de leer o escribir; `recordEntry` toma el compartido.
 
 ### Catálogo estable de errores
 
@@ -201,8 +213,8 @@ Todos los errores de negocio descienden de `DomainError`; los de aplicación des
 | --- | --- |
 | Configuración y estados | `InvalidCostMethodError`, `MissingFunctionalCurrencyError`, `FunctionalCurrencyConflictError`, `CostMethodConflictError`, `CostStateNotFoundError` |
 | Entradas y conversión (DV3) | `MissingCostEntryExchangeRateError`, `InvalidCostEntryExchangeRateError`, `NegativeCostEntryMoneyError`, `InvalidCostEntryQuantityError` |
-| Cronología y stock (DV2) | `RetroactiveMovementDateError`, `InsufficientWeightedAverageQuantityError`, `InsufficientFifoQuantityError`, `DuplicateFifoLayerEntryError` |
-| Ajustes y período cerrado (DV4) | `CostAdjustmentClosedPeriodError`, `CostAdjustmentZeroStockError`, `CostAdjustmentNegativeCostError`, `CostAdjustmentTargetRequiredError`, `CostAdjustmentTargetNotFoundError`, `CostAdjustmentNegativeLayerCostError`, `CostAdjustmentCurrencyMismatchError`, `ZeroCostAdjustmentAmountError`, `InvalidCostAdjustmentReasonError` |
+| Cronología y stock (DV2) | `RetroactiveMovementDateError`, `InsufficientWeightedAverageQuantityError`, `InsufficientFifoQuantityError`, `DuplicateFifoLayerEntryError`, `UnorderedFifoCostLayersError` |
+| Ajustes y período cerrado (DV4) | `CostAdjustmentClosedPeriodError`, `CostAdjustmentZeroStockError`, `CostAdjustmentNegativeCostError`, `CostAdjustmentTargetRequiredError`, `CostAdjustmentTargetNotFoundError`, `CostAdjustmentNegativeLayerCostError`, `CostAdjustmentCurrencyMismatchError`, `ZeroCostAdjustmentAmountError`, `InvalidCostAdjustmentReasonError`, `InvalidCostAdjustmentSourceError` |
 | Origen y comandos | `SourceReferenceConflictError`, `InvalidCostingCommandError`, `InvalidCostingQueryError`, `InvalidSourceReferenceKindError`, `InvalidIdempotencyKeyError` |
 | Idempotencia (con `code`) | `IdempotencyKeyConflictError` (`IDEMPOTENCY_KEY_CONFLICT`), `IdempotencyInProgressError` (`IDEMPOTENCY_IN_PROGRESS`), `IdempotencyRecordIncompleteError` (`IDEMPOTENCY_RECORD_INCOMPLETE`), `InvalidIdempotencyKeyError` (`INVALID_IDEMPOTENCY_KEY`) |
 | Outbox (con `code`) | `InvalidOutboxPayloadError` (`INVALID_OUTBOX_PAYLOAD`), `InvalidOutboxRequestError` (`INVALID_OUTBOX_REQUEST`), `OutboxDuplicateMessageError` (`OUTBOX_DUPLICATE_MESSAGE`) |
@@ -217,6 +229,9 @@ El catálogo detallado por constructor y los errores del adaptador PostgreSQL es
 
 - `unitOfWork.run(scope, work)` serializa ejecuciones en una cola y trabaja sobre una copia del
   estado de la empresa; si `work` falla, el estado original queda intacto (rollback atómico).
+- `unitOfWork.runReadOnly(scope, work)` corre en la misma cola sobre una copia clonada del estado y
+  descarta los cambios al terminar (lectura consistente sin commit); es el snapshot que usan las
+  consultas a través de `runWithReadSnapshot`.
 - El estado se aísla por `CompanyScope` (configuración, moneda, estados, entradas, ventas, ajustes,
   períodos, idempotencia y outbox).
 - `listOutboxMessages(scope)` devuelve los mensajes guardados de la empresa (copia inmutable, estado
@@ -263,23 +278,34 @@ El adaptador PostgreSQL expone la misma semántica transaccional y de aislamient
 
 ## Persistencia PostgreSQL (resumen)
 
-- Schema `valuation` con migraciones versionadas `0001_init.{up,down}.sql` y
-  `0002_idempotency_outbox.{up,down}.sql`, runner con bloqueo consultivo, libro
-  `valuation.schema_migrations` y checksum SHA-256.
+- Schema `valuation` con migraciones versionadas `0001_init.{up,down}.sql`,
+  `0002_idempotency_outbox.{up,down}.sql` y `0003_adjustment_source.{up,down}.sql`, runner con
+  bloqueo consultivo, libro `valuation.schema_migrations` y checksum SHA-256. La migración `0003`
+  agrega `source_kind`/`source_reference_id` a `cost_adjustments`, backfillea las filas existentes
+  como `manual` con el id del ajuste y agrega el check de `kind` y la unicidad por empresa.
 - Tablas: `method_configs`, `settings`, `weighted_average_states`, `cost_entries`, `cost_layers`,
-  `cost_of_sale_records`, `cost_of_sale_layer_consumptions`, `cost_adjustments`, `closed_periods`,
-  `idempotency_keys`, `outbox_message` y `outbox_delivery`. Todas tienen `company_id text not null`,
-  claves primarias/únicas/FK compuestas por empresa, checks de cantidades/importes/métodos y RLS
-  `ENABLE` + `FORCE` con la política `tenant_isolation` contra
+  `cost_of_sale_records`, `cost_of_sale_layer_consumptions`, `cost_adjustments` (con origen único por
+  empresa), `closed_periods`, `idempotency_keys`, `outbox_message` y `outbox_delivery`. Todas tienen
+  `company_id text not null`, claves primarias/únicas/FK compuestas por empresa, checks de
+  cantidades/importes/métodos y RLS `ENABLE` + `FORCE` con la política `tenant_isolation` contra
   `current_setting('app.company_id', true)`.
 - El rol de aplicación lo provisiona el host sin `BYPASSRLS` ni ownership; `PgSession` fija
   `app.company_id` de forma transacción-local antes de cada unidad de trabajo. La migración `0002`
   crea condicionalmente el rol `erp_outbox_coordinator` (sin `BYPASSRLS`, `nologin`, sin privilegios)
   con una política permisiva solo sobre `outbox_message` y `outbox_delivery` para el coordinador del
   host.
-- Concurrencia: locks consultivos transaccionales por (empresa, artículo, depósito) y por origen
-  opaco, más upserts/inserciones condicionales para idempotencia y outbox; los tests reales cubren
-  entradas simultáneas, carreras por las últimas unidades, fuente duplicada y misma clave idempotente.
+- Concurrencia y lectura: locks consultivos transaccionales por empresa para configuración
+  (compartido para registros, exclusivo para cambios, con orden config → par/origen), por
+  (empresa, artículo, depósito) y por origen opaco, más upserts/inserciones condicionales para
+  idempotencia y outbox. Las consultas corren en `runReadOnly` con transacción `REPEATABLE READ READ
+  ONLY` y `app.company_id` local. Los tests reales cubren entradas simultáneas, carreras por las
+  últimas unidades, fuente duplicada, misma clave idempotente, locks de configuración y snapshots de
+  lectura.
+- Las capas FIFO se persisten por diff: se insertan solo las capas nuevas, se actualizan solo las
+  modificadas y se borran solo las ausentes. El benchmark reproducible
+  ([`benchmarks/fifo-2026-12-30.md`](packages/postgres/benchmarks/fifo-2026-12-30.md), script
+  `scripts/bench-fifo.mjs`) observó con 1k/10k capas una salida de 1 unidad en 135.02 ms / 606.58 ms
+  y 1/0/0 filas actualizadas/insertadas/borradas.
 - Detalle de schema, roles, locks y runner en el
   [README de PostgreSQL](packages/postgres/README.md).
 
@@ -291,9 +317,9 @@ El adaptador PostgreSQL expone la misma semántica transaccional y de aislamient
 - **Períodos cerrados sin consulta pública:** se registran con `closePeriod`, pero no hay consulta
   pública que liste los períodos cerrados; el host los conoce por el resultado del comando o por el
   puerto `tx.closedPeriods`.
-- **Estado persistido:** el promedio ponderado se guarda como estado y FIFO como capas; las consultas
-  rearman el estado FIFO desde sus capas y no reproducen todo el libro de entradas/ajustes en cada
-  lectura.
+- **Estado persistido:** el promedio ponderado se guarda como estado y FIFO como capas (persistidas
+  por diff, sin reescribir las filas sin cambios); las consultas rearman el estado FIFO desde sus
+  capas y no reproducen todo el libro de entradas/ajustes en cada lectura.
 - **Retención de idempotencia:** `valuation.idempotency_keys.expires_at` existe con vencimiento por
   defecto a 30 días, pero no hay job de purga implementado; la retención es responsabilidad del host.
 - **Avisos de revisión declarados (T7.3, L6):** R3-002 — los tests de aislamiento usan stores
@@ -341,7 +367,9 @@ pnpm --filter @pazos-dev/valuation-postgres run build
 pnpm --filter @pazos-dev/valuation-postgres run test
 ```
 
-Al cierre de T7.4 la suite tenía 55/55 tests en core y 19/19 en PostgreSQL real. Los tests de
+La suite actual tiene 64/64 tests en core y 29/29 en PostgreSQL real (incluye locks de
+configuración, snapshots de lectura, persistencia FIFO por diff, identidad durable de ajustes y
+migración `0003`). Los tests de
 `valuation-postgres` levantan un cluster PostgreSQL descartable en el directorio temporal del sistema
 (`initdb`/`pg_ctl`/`pg_isready`) cuando `VALUATION_TEST_DATABASE_URL` no está definido; si la variable
 existe, se usa como servidor administrativo para crear y borrar una base temporal
