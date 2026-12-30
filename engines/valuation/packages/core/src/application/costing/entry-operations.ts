@@ -26,6 +26,7 @@ export async function recordEntryOperation(
   const authorized = CompanyScope.from(scope);
   const input = parseEntryInput(dto);
   return unitOfWork.run(authorized, async (tx) => {
+    await tx.configurationLock.acquireShared();
     const operation = "record-cost-entry";
     const claim = await claimIdempotency(
       tx,

@@ -124,3 +124,70 @@ test("recordAdjustment requires an idempotency key and a FIFO target entry", asy
   });
   assertMoney(layers[0].remainingCost, "1050.00");
 });
+
+test("recordAdjustment replays by durable source when the idempotency key changes", async () => {
+  const environment = createEnvironment();
+  await seedWeightedStock(environment);
+  const source = { kind: "manual", referenceId: "adjust-source-replay" };
+  const dto = adjustmentDto({
+    source,
+    amount: moneyDto("100.00"),
+    idempotencyKey: "adjust-key-1",
+  });
+
+  const created = await environment.commands.recordAdjustment(dto);
+  assert.equal(created.status, "created");
+  assert.deepEqual(created.adjustment.source, source);
+
+  const replay = await environment.commands.recordAdjustment({
+    ...dto,
+    idempotencyKey: "adjust-key-2",
+  });
+  assert.equal(replay.status, "alreadyRecorded");
+  assert.equal(replay.adjustment.id, created.adjustment.id);
+  assert.deepEqual(replay.adjustment.source, source);
+
+  const listed = await environment.queries.costAdjustments({});
+  assert.equal(listed.length, 1);
+  assert.deepEqual(listed[0].source, source);
+  const current = await environment.queries.unitCost({
+    articleId: "article-1",
+    warehouseId: "warehouse-1",
+  });
+  assertMoney(current.value, "2600.00");
+  assert.equal(current.unitCost, "130.000000000000");
+});
+
+test("recordAdjustment rejects the same source with a different payload", async () => {
+  const environment = createEnvironment();
+  await seedWeightedStock(environment);
+  const source = { kind: "manual", referenceId: "adjust-source-conflict" };
+
+  const created = await environment.commands.recordAdjustment(
+    adjustmentDto({
+      source,
+      amount: moneyDto("100.00"),
+      idempotencyKey: "adjust-conflict-1",
+    }),
+  );
+  assert.equal(created.status, "created");
+
+  await assert.rejects(
+    environment.commands.recordAdjustment(
+      adjustmentDto({
+        source,
+        amount: moneyDto("90.00"),
+        idempotencyKey: "adjust-conflict-2",
+      }),
+    ),
+    (error) => assertApplicationError(error, "SourceReferenceConflictError"),
+  );
+  const listed = await environment.queries.costAdjustments({});
+  assert.equal(listed.length, 1);
+  assertMoney(listed[0].amount, "100.00");
+  const current = await environment.queries.unitCost({
+    articleId: "article-1",
+    warehouseId: "warehouse-1",
+  });
+  assertMoney(current.value, "2600.00");
+});

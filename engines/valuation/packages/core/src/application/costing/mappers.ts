@@ -187,6 +187,7 @@ export function costAdjustmentToDto(adjustment: CostAdjustment): CostAdjustmentD
     id: adjustment.id.value,
     articleId: adjustment.articleId.value,
     warehouseId: adjustment.warehouseId.value,
+    source: sourceReferenceToDto(adjustment.source),
     targetEntryId: adjustment.targetEntryId === undefined ? null : adjustment.targetEntryId.value,
     amount: freezeMoneyDto(adjustment.amount.toJSON()),
     reason: adjustment.reason,
@@ -204,6 +205,7 @@ export function costAdjustmentFromDto(value: unknown): CostAdjustment {
     id: CostAdjustmentId.from(dto.id),
     articleId: ArticleId.from(dto.articleId),
     warehouseId: WarehouseId.from(dto.warehouseId),
+    source: sourceReferenceFromDto(dto.source),
     ...(dto.targetEntryId === null || dto.targetEntryId === undefined
       ? {}
       : { targetEntryId: CostEntryId.from(dto.targetEntryId) }),

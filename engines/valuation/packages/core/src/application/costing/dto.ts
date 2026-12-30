@@ -99,6 +99,7 @@ export interface CostAdjustmentDto {
   readonly id: string;
   readonly articleId: string;
   readonly warehouseId: string;
+  readonly source: SourceReferenceDto;
   readonly targetEntryId: string | null;
   readonly amount: MoneyJSON;
   readonly reason: string;
@@ -109,6 +110,7 @@ export interface CostAdjustmentDto {
 export interface RecordCostAdjustmentDto {
   readonly articleId: string;
   readonly warehouseId: string;
+  readonly source: SourceReferenceDto;
   readonly targetEntryId?: string | null | undefined;
   readonly amount: MoneyJSON;
   readonly reason: string;

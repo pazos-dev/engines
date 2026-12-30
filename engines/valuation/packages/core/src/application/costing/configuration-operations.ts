@@ -31,6 +31,7 @@ export async function setMethodConfigOperation(
   const authorized = CompanyScope.from(scope);
   requireCommandObject(dto);
   return unitOfWork.run(authorized, async (tx) => {
+    await tx.configurationLock.acquireExclusive();
     const warehouseId =
       dto.warehouseId === undefined || dto.warehouseId === null
         ? undefined
@@ -69,6 +70,7 @@ export async function setFunctionalCurrencyOperation(
   const authorized = CompanyScope.from(scope);
   requireCommandObject(dto);
   return unitOfWork.run(authorized, async (tx) => {
+    await tx.configurationLock.acquireExclusive();
     const currency = Currency.fromJSON(dto.currency);
     const states = await tx.costStates.list();
     for (const state of states) {

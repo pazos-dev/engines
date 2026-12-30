@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { CostingQueries, runWithReadSnapshot } from "../../dist/index.js";
 import {
+  adjustmentDto,
   assertMoney,
   configure,
   createEnvironment,
@@ -8,6 +10,7 @@ import {
   issueDto,
   moneyDto,
   seedWeightedStock,
+  USD,
 } from "./support.mjs";
 
 test("inventoryValue lists states with filters and totals", async () => {
@@ -137,26 +140,99 @@ test("costOfSales lists records by [from, to) period and includes total", async 
 test("costAdjustments lists adjustments in deterministic order", async () => {
   const environment = createEnvironment();
   await seedWeightedStock(environment);
-  await environment.commands.recordAdjustment({
-    articleId: "article-1",
-    warehouseId: "warehouse-1",
-    amount: moneyDto("100.00"),
-    reason: "Freight correction",
-    occurredAt: "2026-01-15T10:00:00.000Z",
-    idempotencyKey: "adjust-1",
-  });
-  await environment.commands.recordAdjustment({
-    articleId: "article-1",
-    warehouseId: "warehouse-1",
-    amount: moneyDto("-25.00"),
-    reason: "Discount adjustment",
-    occurredAt: "2026-01-10T10:00:00.000Z",
-    idempotencyKey: "adjust-2",
-  });
+  await environment.commands.recordAdjustment(
+    adjustmentDto({
+      articleId: "article-1",
+      warehouseId: "warehouse-1",
+      amount: moneyDto("100.00"),
+      reason: "Freight correction",
+      occurredAt: "2026-01-15T10:00:00.000Z",
+      idempotencyKey: "adjust-1",
+    }),
+  );
+  await environment.commands.recordAdjustment(
+    adjustmentDto({
+      articleId: "article-1",
+      warehouseId: "warehouse-1",
+      amount: moneyDto("-25.00"),
+      reason: "Discount adjustment",
+      occurredAt: "2026-01-10T10:00:00.000Z",
+      idempotencyKey: "adjust-2",
+    }),
+  );
 
   const adjustments = await environment.queries.costAdjustments({});
   assert.equal(adjustments.length, 2);
   assert.equal(adjustments[0].reason, "Discount adjustment");
   assert.equal(adjustments[1].reason, "Freight correction");
   assert.equal(adjustments[0].targetEntryId, null);
+});
+
+test("queries run on the read-only snapshot when the unit of work provides one", async () => {
+  const environment = createEnvironment();
+  await seedWeightedStock(environment);
+  let runCalls = 0;
+  let readOnlyCalls = 0;
+  const unitOfWork = {
+    run(scope, work) {
+      runCalls += 1;
+      return environment.unitOfWork.run(scope, work);
+    },
+    runReadOnly(scope, work) {
+      readOnlyCalls += 1;
+      return environment.unitOfWork.runReadOnly(scope, work);
+    },
+  };
+
+  await CostingQueries.unitCost(unitOfWork, environment.scope, {
+    articleId: "article-1",
+    warehouseId: "warehouse-1",
+  });
+  await CostingQueries.inventoryValue(unitOfWork, environment.scope, {});
+  await CostingQueries.costOfSales(unitOfWork, environment.scope, {
+    from: "2026-01-01T00:00:00.000Z",
+    to: "2026-02-01T00:00:00.000Z",
+  });
+  await CostingQueries.costLayers(unitOfWork, environment.scope, {
+    articleId: "article-1",
+    warehouseId: "warehouse-1",
+  });
+  await CostingQueries.costAdjustments(unitOfWork, environment.scope, {});
+
+  assert.equal(readOnlyCalls, 5);
+  assert.equal(runCalls, 0);
+});
+
+test("runWithReadSnapshot falls back to run when the unit of work has no read snapshot", async () => {
+  const environment = createEnvironment();
+  await configure(environment, { method: "weighted-average" });
+  let runCalls = 0;
+  const unitOfWork = {
+    run(scope, work) {
+      runCalls += 1;
+      return environment.unitOfWork.run(scope, work);
+    },
+  };
+
+  const currency = await runWithReadSnapshot(unitOfWork, environment.scope, (tx) =>
+    tx.settings.findFunctionalCurrency(),
+  );
+
+  assert.equal(currency?.code, "USD");
+  assert.equal(runCalls, 1);
+});
+
+test("memory runReadOnly discards mutations and leaves stored state unchanged", async () => {
+  const environment = createEnvironment();
+
+  await environment.unitOfWork.runReadOnly(environment.scope, async (tx) => {
+    await tx.settings.saveFunctionalCurrency(USD);
+    const inside = await tx.settings.findFunctionalCurrency();
+    assert.equal(inside?.code, "USD");
+  });
+
+  const persisted = await environment.unitOfWork.run(environment.scope, (tx) =>
+    tx.settings.findFunctionalCurrency(),
+  );
+  assert.equal(persisted, null);
 });
