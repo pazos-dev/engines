@@ -190,24 +190,26 @@ export function createPgWarrantyReadModel(
   session: PgSession,
   companyId: string,
 ): WarrantyReadModel {
+  const inSnapshot = <T>(work: (client: PoolClient) => Promise<T>): Promise<T> =>
+    session.readSnapshot(() => session.withCompany(work));
   return {
     async listPolicies(filter) {
-      return session.withCompany((client) => listPolicies(client, companyId, filter));
+      return inSnapshot((client) => listPolicies(client, companyId, filter));
     },
     async getApplicablePolicies(input) {
-      return session.withCompany((client) => getApplicablePolicies(client, companyId, input));
+      return inSnapshot((client) => getApplicablePolicies(client, companyId, input));
     },
     async listGrants(filter) {
-      return session.withCompany((client) => listGrants(client, companyId, filter));
+      return inSnapshot((client) => listGrants(client, companyId, filter));
     },
     async listCoverage(filter) {
-      return session.withCompany((client) => listCoverage(client, companyId, filter));
+      return inSnapshot((client) => listCoverage(client, companyId, filter));
     },
     async listExpiringGrants(input) {
-      return session.withCompany((client) => listExpiringGrants(client, companyId, input));
+      return inSnapshot((client) => listExpiringGrants(client, companyId, input));
     },
     async listClaims(filter) {
-      return session.withCompany((client) => listClaims(client, companyId, filter));
+      return inSnapshot((client) => listClaims(client, companyId, filter));
     },
   };
 }

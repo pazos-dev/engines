@@ -46,10 +46,7 @@ que implemente los puertos públicos (`WarrantyEngineStore`).
 ```ts
 import { Pool } from "pg";
 import { CompanyScope, createWarrantyEngine } from "@pazos-dev/warranty-core";
-import {
-  PostgresWarrantyPolicyStore,
-  runWarrantyMigrations,
-} from "@pazos-dev/warranty-postgres";
+import { PostgresWarrantyPolicyStore, runWarrantyMigrations } from "@pazos-dev/warranty-postgres";
 
 await runWarrantyMigrations(adminPool); // operación de despliegue, no por request
 const pool = new Pool({ connectionString: process.env.WARRANTY_DATABASE_URL });
@@ -64,16 +61,48 @@ const warranty = createWarrantyEngine({
 });
 ```
 
-Cada método de la fachada delega en comandos/queries que corren dentro de
-`store.run(store.scope, work)`. En PostgreSQL la unidad de trabajo abre una transacción, fija
-`app.company_id` con `set_config(..., true)` de forma transaccion-local y libera el cliente al
+Cada método de comando de la fachada delega en comandos que corren dentro de
+`store.run(store.scope, work)`; cada método de lectura (fachada, `PolicyQueries`/`GrantQueries`/
+`ClaimQueries` y read models paginados) corre dentro de `store.withReadSnapshot(work)`. En PostgreSQL
+la unidad de trabajo de escritura abre una transacción con `BEGIN` por defecto (READ COMMITTED),
+la instantánea de lectura abre `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;`, ambas fijan
+`app.company_id` con `set_config(..., true)` de forma transaccion-local y liberan el cliente al
 terminar; una transacción anidada con el mismo ámbito se une a la exterior y un scope distinto se
 rechaza con `WarrantyCompanyScopeMismatchError`. El host debe crear el store con el `CompanyScope`
 ya autorizado y no reutilizarlo entre empresas.
 
 La fachada valida al construirse que el `store` exista, tenga un `CompanyScope` válido, método
 `run`, repositorios y `readModels`, y que `clock.now()` e `idGenerator.newId()` sean funciones;
-una configuración inválida falla con `TypeError` antes de abrir transacciones.
+`withReadSnapshot`, si está presente, debe ser una función (los stores de compatibilidad sin él
+siguen usando `run`). Una configuración inválida falla con `TypeError` antes de abrir
+transacciones.
+
+### Consistencia de lecturas concurrentes
+
+- En PostgreSQL, las lecturas de la fachada y los read models usan una instantánea de solo lectura
+  con el SQL exacto `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;` (sin parámetros) por cada
+  `withReadSnapshot`. Todos los datasets de una lectura multi-dataset (grants, ciclo de vida,
+  slices, reservas, ejecuciones, reclamos, historial y cobertura) se resuelven con la misma foto.
+- Las escrituras (`store.run` y comandos) conservan el `BEGIN` por defecto (READ COMMITTED) sin
+  cambios; no se debe envolver lecturas de la fachada dentro de una UoW de escritura.
+- Una instantánea de lectura anidada dentro de otra del mismo ámbito se une a la exterior, igual
+  que las llamadas anidadas de fachada/queries/read models. Una lectura con snapshot dentro de una
+  transacción de escritura falla con `WarrantyPostgresError` `ReadSnapshotConflictError` (no se
+  degrada en silencio a READ COMMITTED); una escritura (`run`/comando) dentro de una instantánea de
+  solo lectura falla con `WarrantyPostgresError` `WriteInReadSnapshotError`.
+- Para que varias llamadas o páginas compartan una única foto, el host debe envolverlas en
+  `store.withReadSnapshot(async () => { ... })`; cada llamada individual de la fachada ya usa su
+  propia instantánea. El snapshot retiene una conexión y `xmin`/vacuum mientras esté abierto: mantener
+  páginas y solicitudes acotadas y no esperar I/O externo ni trabajo del host dentro de él.
+- El adaptador en memoria implementa `withReadSnapshot` como operación serializada transparente que
+  preserva su comportamiento transaccional; los fakes de compatibilidad sin el método caen a `run`.
+
+### Errores de consistencia
+
+| Error (`WarrantyPostgresError`) | Cuándo                                                                                                                                                              |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ReadSnapshotConflictError`     | Una lectura que requiere instantánea REPEATABLE READ READ ONLY se ejecuta dentro de una transacción de escritura (`store.run`/comando). No se une a READ COMMITTED. |
+| `WriteInReadSnapshotError`      | Un `store.run`/comando intenta escribir dentro de una instantánea de solo lectura.                                                                                  |
 
 ### DI explícita
 
@@ -89,13 +118,13 @@ una configuración inválida falla con `TypeError` antes de abrir transacciones.
 
 La superficie es explícita por responsabilidad, sin bus genérico ni setters:
 
-| Grupo | Comandos | Consultas |
-| --- | --- | --- |
-| `warranty.policies` | `createPolicy`, `revisePolicy`, `activatePolicy`, `deactivatePolicy`, `createPolicySnapshot` | `getPolicy`, `listPolicies` (paginado), `getApplicablePolicies` (paginado), `getPolicySnapshot` |
-| `warranty.assignments` | `assignPolicy`, `assignPoliciesBulk`, `activateAssignment`, `deactivateAssignment` | — |
-| `warranty.grants` | `registerGrant`, `registerManualGrant`, `registerCustomGrant`, `importGrant`, `addEvidence`, `removeEvidence`, `activateGrant`, `activateFromInvoiceFact`, `activateFromActivationFact`, `correctGrantDates`, `cancelGrant` | `getGrant`, `getCoverage`, `listGrants` (paginado), `listCoverage` (paginado), `listExpiringGrants` (paginado), `findGrantsByUnit`, `findGrantsByPhysicalReference` |
-| `warranty.claims` | `openClaim`, `startClaimReview`, `approveClaim`, `rejectClaim`, `startExecution`, `cancelClaim`, `confirmExecution`, `confirmReplacement`, `reviseResolution`, `addClaimEvidence` (alias `addEvidence`), `removeClaimEvidence` (alias `removeEvidence`) | `getClaim`, `listClaims` (paginado), `getResolution`, `listResolutionRevisions`, `getClaimExecutions`, `getCoverageTransfer`, `listCoverageTransfersByGrant`/`listTransfersByGrant`/`getCoverageTransfers`, `listCoverageTransfersByClaim`/`listTransfersByClaim`, `getClaimHistory`, `getReplacementHistory({ grantId \| claimId })` |
-| `warranty.facts` | `consumeBillingFact(envelope)` | — |
+| Grupo                  | Comandos                                                                                                                                                                                                                                                | Consultas                                                                                                                                                                                                                                                                                                                             |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `warranty.policies`    | `createPolicy`, `revisePolicy`, `activatePolicy`, `deactivatePolicy`, `createPolicySnapshot`                                                                                                                                                            | `getPolicy`, `listPolicies` (paginado), `getApplicablePolicies` (paginado), `getPolicySnapshot`                                                                                                                                                                                                                                       |
+| `warranty.assignments` | `assignPolicy`, `assignPoliciesBulk`, `activateAssignment`, `deactivateAssignment`                                                                                                                                                                      | —                                                                                                                                                                                                                                                                                                                                     |
+| `warranty.grants`      | `registerGrant`, `registerManualGrant`, `registerCustomGrant`, `importGrant`, `addEvidence`, `removeEvidence`, `activateGrant`, `activateFromInvoiceFact`, `activateFromActivationFact`, `correctGrantDates`, `cancelGrant`                             | `getGrant`, `getCoverage`, `listGrants` (paginado), `listCoverage` (paginado), `listExpiringGrants` (paginado), `findGrantsByUnit`, `findGrantsByPhysicalReference`                                                                                                                                                                   |
+| `warranty.claims`      | `openClaim`, `startClaimReview`, `approveClaim`, `rejectClaim`, `startExecution`, `cancelClaim`, `confirmExecution`, `confirmReplacement`, `reviseResolution`, `addClaimEvidence` (alias `addEvidence`), `removeClaimEvidence` (alias `removeEvidence`) | `getClaim`, `listClaims` (paginado), `getResolution`, `listResolutionRevisions`, `getClaimExecutions`, `getCoverageTransfer`, `listCoverageTransfersByGrant`/`listTransfersByGrant`/`getCoverageTransfers`, `listCoverageTransfersByClaim`/`listTransfersByClaim`, `getClaimHistory`, `getReplacementHistory({ grantId \| claimId })` |
+| `warranty.facts`       | `consumeBillingFact(envelope)`                                                                                                                                                                                                                          | —                                                                                                                                                                                                                                                                                                                                     |
 
 `findGrantsByUnit` y `findGrantsByPhysicalReference` devuelven arrays deterministas ordenados por
 `id` con collation bytewise/C; no están paginados. El resto de los listados de la fachada usan el
@@ -132,13 +161,13 @@ devuelven `CursorPage<T>`:
 ```ts
 interface PageRequest {
   cursor?: string; // cursor opaco base64url v1; se rechaza si está vacío o alterado
-  limit?: number;  // entero 1..100; por omisión 50
+  limit?: number; // entero 1..100; por omisión 50
   total?: boolean; // opt-in; por omisión false y no se ejecuta conteo
 }
 interface CursorPage<T> {
   items: readonly T[];
   nextCursor?: string; // presente sólo si hay más filas (fetch limit+1)
-  total?: number;      // presente sólo con total: true
+  total?: number; // presente sólo con total: true
 }
 ```
 
@@ -155,9 +184,11 @@ interface CursorPage<T> {
   `0`, negativo o `> 100` falla con `InvalidPageLimitError` (`INVALID_PAGE_LIMIT`); `page` mal
   formado o `total` no booleano falla con `InvalidPageRequestError`
   (`INVALID_PAGE_REQUEST`). Un rechazo no modifica datos ni consume estado.
-- `total: true` es opt-in y agrega el conteo total del filtro (independiente del cursor); no se
-  garantiza que el total y la página sean una foto única bajo escrituras concurrentes. Para
-  recorrer sin duplicados ni huecos se usa `nextCursor` hasta que no exista.
+- `total: true` es opt-in y agrega el conteo total del filtro (independiente del cursor); dentro de
+  una misma instantánea de lectura el total y la página comparten la misma foto. Llamadas separadas
+  a la fachada abren cada una su propia instantánea; para recorrer varias páginas sin duplicados ni
+  huecos bajo escrituras concurrentes se usa `store.withReadSnapshot` alrededor de todo el recorrido
+  (y `nextCursor` hasta que no exista).
 - Filtros por colección:
   - `listPolicies`: `direction`, `activeOnly`, `sellableId`.
   - `getApplicablePolicies`: `direction`, `sellableId`, `counterpartyId?` (general o del tercero;
@@ -208,21 +239,21 @@ antes de llamar a la fachada. Warranty no implementa RBAC, planes, ACL, membersh
 tampoco acepta `companyId` en DTOs. El `CompanyScope` (empresa + actor de servicio/usuario) se
 construye desde esa autenticación y viaja sólo al store/UoW.
 
-| Operación / grupo | Permiso mínimo sugerido del host | Notas de autorización y auditoría |
-| --- | --- | --- |
-| `policies.getPolicy`, `getPolicySnapshot`, `listPolicies`, `getApplicablePolicies` | `warranty.policy.read` | Acotado a la empresa autorizada; snapshots históricos son inmutables. |
-| `policies.createPolicy`, `revisePolicy`, `activatePolicy`, `deactivatePolicy`, `createPolicySnapshot` | `warranty.policy.write` | Snapshot custom requiere actor/motivo en el alta de grant; el host decide planes/catálogo. |
-| `assignments.*` | `warranty.assignment.write` | El host resuelve categorías/herencia de Catalog; Warranty sólo guarda sellable/tercero opacos. |
-| `grants.getGrant`, `getCoverage`, `listGrants`, `listCoverage`, `listExpiringGrants`, `findGrantsBy*` | `warranty.grant.read` | DTOs sin `companyId`; filtros por referencias opacas. |
-| `grants.registerGrant`, `registerManualGrant`, `registerCustomGrant`, `importGrant` | `warranty.grant.write` | `actorId` obligatorio en manual/custom/import; reclamar `sourceFact`/referencia comercial autorizada. |
-| `grants.addEvidence`, `removeEvidence` | `warranty.grant.write` + acceso a Documents | El host valida tenencia/permiso del `documentId` antes de llamar; Warranty no lee binarios. |
-| `grants.activateGrant`, `activateFrom*Fact`, `correctGrantDates`, `cancelGrant` | `warranty.grant.write` | `actorId`/motivo obligatorios en corrección/anulación y activaciones manuales; hechos idempotentes. |
-| `claims.get*`, `listClaims`, `getClaimHistory`, `getReplacementHistory` | `warranty.claim.read` | Historial y transferencias acotados por empresa. |
+| Operación / grupo                                                                                                                                                    | Permiso mínimo sugerido del host                                       | Notas de autorización y auditoría                                                                                                                                                                                         |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `policies.getPolicy`, `getPolicySnapshot`, `listPolicies`, `getApplicablePolicies`                                                                                   | `warranty.policy.read`                                                 | Acotado a la empresa autorizada; snapshots históricos son inmutables.                                                                                                                                                     |
+| `policies.createPolicy`, `revisePolicy`, `activatePolicy`, `deactivatePolicy`, `createPolicySnapshot`                                                                | `warranty.policy.write`                                                | Snapshot custom requiere actor/motivo en el alta de grant; el host decide planes/catálogo.                                                                                                                                |
+| `assignments.*`                                                                                                                                                      | `warranty.assignment.write`                                            | El host resuelve categorías/herencia de Catalog; Warranty sólo guarda sellable/tercero opacos.                                                                                                                            |
+| `grants.getGrant`, `getCoverage`, `listGrants`, `listCoverage`, `listExpiringGrants`, `findGrantsBy*`                                                                | `warranty.grant.read`                                                  | DTOs sin `companyId`; filtros por referencias opacas.                                                                                                                                                                     |
+| `grants.registerGrant`, `registerManualGrant`, `registerCustomGrant`, `importGrant`                                                                                  | `warranty.grant.write`                                                 | `actorId` obligatorio en manual/custom/import; reclamar `sourceFact`/referencia comercial autorizada.                                                                                                                     |
+| `grants.addEvidence`, `removeEvidence`                                                                                                                               | `warranty.grant.write` + acceso a Documents                            | El host valida tenencia/permiso del `documentId` antes de llamar; Warranty no lee binarios.                                                                                                                               |
+| `grants.activateGrant`, `activateFrom*Fact`, `correctGrantDates`, `cancelGrant`                                                                                      | `warranty.grant.write`                                                 | `actorId`/motivo obligatorios en corrección/anulación y activaciones manuales; hechos idempotentes.                                                                                                                       |
+| `claims.get*`, `listClaims`, `getClaimHistory`, `getReplacementHistory`                                                                                              | `warranty.claim.read`                                                  | Historial y transferencias acotados por empresa.                                                                                                                                                                          |
 | `claims.openClaim`, `startClaimReview`, `approveClaim`, `rejectClaim`, `startExecution`, `cancelClaim`, `reviseResolution`, `confirmExecution`, `confirmReplacement` | `warranty.claim.write` (+ `warranty.execution.confirm` para confirmar) | `actorId` obligatorio en comandos auditados; `externalAuthorization` opaco lo valida el host para aperturas tardías o contraparte distinta; referencia de ejecución/reemplazo autorizada por WorkOrder/Billing/Documents. |
-| `claims.addClaimEvidence`/`addEvidence`, `removeClaimEvidence`/`removeEvidence` | `warranty.claim.write` + acceso a Documents | El host valida tenencia del documento y conserva el binario; retiro con actor/motivo. |
-| `facts.consumeBillingFact` | `warranty.fact.consume` (consumidor `warranty` por empresa) | El host enruta el tema, valida `companyId` contra el scope y reintenta sólo errores `pending`; `WarrantyIntegrationError` clasifica `pending`/`permanent`. |
-| `store.outbox.*` (worker/coordinador) | rol `erp_outbox_coordinator` o permiso de entrega | Grants sólo sobre `warranty.outbox_message`/`outbox_delivery`; sin `BYPASSRLS`; el host decide consumidores y reintentos. |
-| `store.inbox` | permiso del consumidor | Inbox durable por `(producer, consumer, messageId)`; no confiar sólo en TTL. |
+| `claims.addClaimEvidence`/`addEvidence`, `removeClaimEvidence`/`removeEvidence`                                                                                      | `warranty.claim.write` + acceso a Documents                            | El host valida tenencia del documento y conserva el binario; retiro con actor/motivo.                                                                                                                                     |
+| `facts.consumeBillingFact`                                                                                                                                           | `warranty.fact.consume` (consumidor `warranty` por empresa)            | El host enruta el tema, valida `companyId` contra el scope y reintenta sólo errores `pending`; `WarrantyIntegrationError` clasifica `pending`/`permanent`.                                                                |
+| `store.outbox.*` (worker/coordinador)                                                                                                                                | rol `erp_outbox_coordinator` o permiso de entrega                      | Grants sólo sobre `warranty.outbox_message`/`outbox_delivery`; sin `BYPASSRLS`; el host decide consumidores y reintentos.                                                                                                 |
+| `store.inbox`                                                                                                                                                        | permiso del consumidor                                                 | Inbox durable por `(producer, consumer, messageId)`; no confiar sólo en TTL.                                                                                                                                              |
 
 Reglas adicionales:
 
@@ -242,20 +273,21 @@ Reglas adicionales:
 Los errores de negocio heredan de `DomainError`/`ApplicationError` y tienen `name` estable por
 concepto. El host debe mapear por clase/nombre/código, no por mensaje. Sugerencia de mapeo:
 
-| Familia / ejemplos (`name`) | HTTP sugerido | Cuándo |
-| --- | --- | --- |
-| `Invalid*CommandError`, `Invalid*QueryError`, `Invalid*Error` de dominio (`InvalidPolicyNameError`, `InvalidTermLengthError`, `InvalidGrantSubjectError`, `InvalidQuantityError`, `InvalidPhysicalReferenceError`, `DirectionError`, `CompanyScopeError`) | 400 Bad Request | Entrada inválida o invariante de forma; no modifica estado. |
-| `InvalidPageLimitError`, `InvalidPageCursorError`, `InvalidPageRequestError` (`PaginationError`) | 400 Bad Request | `page`, cursor o límite inválidos/alterados; no modifica estado. |
-| `*NotFoundError` (`PolicyNotFoundError`, `GrantNotFoundError`, `ClaimNotFoundError`, `AssignmentNotFoundError`, `OutboxMessageNotFoundError`) | 404 Not Found | Recurso inexistente en la empresa del scope (o RLS lo oculta). |
-| `PolicyVersionConflictError`, `ClaimVersionConflictError`, `PolicySnapshotConflictError`, `AssignmentAlreadyExistsError`, `ClaimAlreadyExistsError`, `GrantIdAlreadyExistsError`, `ExecutionFactConflictError`, `ExecutionReferenceConflictError`, `CoverageTransfer*ConflictError`, `ClaimReplacement*ConflictError`, `Invalid*State`/`*NotAllowedError` de transición | 409 Conflict | Conflicto de versión/estado/unicidad o transición no permitida en el estado actual. |
-| `IdempotencyError` con código `IDEMPOTENCY_KEY_CONFLICT` | 409 Conflict | Misma clave idempotente con fingerprint semántico distinto. |
-| `IdempotencyError` con `IDEMPOTENCY_IN_PROGRESS` / `IDEMPOTENCY_RECORD_INCOMPLETE` | 409 o 503 reintentable | Concurrencia de la misma clave o registro incompleto; el host puede reintentar con la misma clave. |
-| `PolicyInactiveError`, `GrantCancelledError`, `ClaimGrantNotActiveError`, `ClaimGrantCancelledError`, `ClaimCounterpartyMismatchError`, `ClaimExternalAuthorizationRequiredError`, `ClaimInsufficientCoverageError`, `ClaimResolution*Error`, `ClaimExecution*Error`, `CoverageTransfer*Error`, `Execution*Error`, `Resolution*Error` | 422 Unprocessable Entity (o 409 si el host prefiere conflicto de negocio) | Regla de negocio/vigencia/cobertura/contrato de ejecución; no modifica estado. |
-| `WarrantyIntegrationError` `classification: "permanent"` (tema/versión/eventKind/envelope/payload/snapshot inválido, `companyMismatch`) | 400/422 (o dead-letter) | Contrato inválido o ámbito incorrecto; no reintentar. |
-| `WarrantyIntegrationError` `classification: "pending"` (`WarrantyFactSellablePendingError`, `WarrantyFactSnapshotPendingError`, `WarrantyFactGrantPendingError`) | 409/422 con reintento o 503 | Dependencia del host aún no resoluble; rollback y reintento posterior. |
-| `OutboxError` (`INVALID_OUTBOX_*`, `OUTBOX_DUPLICATE_MESSAGE`, `OUTBOX_MESSAGE_NOT_FOUND`) | 400/404/409 según código | Uso incorrecto del protocolo por el host/worker. |
-| `WarrantyPostgresError` `InvalidCompanyScopeError` / `InvalidWarrantyRowError` / `WarrantyMigrationError` | 500/503 de infraestructura | Configuración, fila corrupta o migración; no exponer detalle sensible al cliente. |
-| `WarrantyCompanyScopeMismatchError` | 403 Forbidden | El scope de la invocación no coincide con el store (defensa en profundidad). |
+| Familia / ejemplos (`name`)                                                                                                                                                                                                                                                                                                                                             | HTTP sugerido                                                             | Cuándo                                                                                                                                             |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Invalid*CommandError`, `Invalid*QueryError`, `Invalid*Error` de dominio (`InvalidPolicyNameError`, `InvalidTermLengthError`, `InvalidGrantSubjectError`, `InvalidQuantityError`, `InvalidPhysicalReferenceError`, `DirectionError`, `CompanyScopeError`)                                                                                                               | 400 Bad Request                                                           | Entrada inválida o invariante de forma; no modifica estado.                                                                                        |
+| `InvalidPageLimitError`, `InvalidPageCursorError`, `InvalidPageRequestError` (`PaginationError`)                                                                                                                                                                                                                                                                        | 400 Bad Request                                                           | `page`, cursor o límite inválidos/alterados; no modifica estado.                                                                                   |
+| `*NotFoundError` (`PolicyNotFoundError`, `GrantNotFoundError`, `ClaimNotFoundError`, `AssignmentNotFoundError`, `OutboxMessageNotFoundError`)                                                                                                                                                                                                                           | 404 Not Found                                                             | Recurso inexistente en la empresa del scope (o RLS lo oculta).                                                                                     |
+| `PolicyVersionConflictError`, `ClaimVersionConflictError`, `PolicySnapshotConflictError`, `AssignmentAlreadyExistsError`, `ClaimAlreadyExistsError`, `GrantIdAlreadyExistsError`, `ExecutionFactConflictError`, `ExecutionReferenceConflictError`, `CoverageTransfer*ConflictError`, `ClaimReplacement*ConflictError`, `Invalid*State`/`*NotAllowedError` de transición | 409 Conflict                                                              | Conflicto de versión/estado/unicidad o transición no permitida en el estado actual.                                                                |
+| `IdempotencyError` con código `IDEMPOTENCY_KEY_CONFLICT`                                                                                                                                                                                                                                                                                                                | 409 Conflict                                                              | Misma clave idempotente con fingerprint semántico distinto.                                                                                        |
+| `IdempotencyError` con `IDEMPOTENCY_IN_PROGRESS` / `IDEMPOTENCY_RECORD_INCOMPLETE`                                                                                                                                                                                                                                                                                      | 409 o 503 reintentable                                                    | Concurrencia de la misma clave o registro incompleto; el host puede reintentar con la misma clave.                                                 |
+| `PolicyInactiveError`, `GrantCancelledError`, `ClaimGrantNotActiveError`, `ClaimGrantCancelledError`, `ClaimCounterpartyMismatchError`, `ClaimExternalAuthorizationRequiredError`, `ClaimInsufficientCoverageError`, `ClaimResolution*Error`, `ClaimExecution*Error`, `CoverageTransfer*Error`, `Execution*Error`, `Resolution*Error`                                   | 422 Unprocessable Entity (o 409 si el host prefiere conflicto de negocio) | Regla de negocio/vigencia/cobertura/contrato de ejecución; no modifica estado.                                                                     |
+| `WarrantyIntegrationError` `classification: "permanent"` (tema/versión/eventKind/envelope/payload/snapshot inválido, `companyMismatch`)                                                                                                                                                                                                                                 | 400/422 (o dead-letter)                                                   | Contrato inválido o ámbito incorrecto; no reintentar.                                                                                              |
+| `WarrantyIntegrationError` `classification: "pending"` (`WarrantyFactSellablePendingError`, `WarrantyFactSnapshotPendingError`, `WarrantyFactGrantPendingError`)                                                                                                                                                                                                        | 409/422 con reintento o 503                                               | Dependencia del host aún no resoluble; rollback y reintento posterior.                                                                             |
+| `OutboxError` (`INVALID_OUTBOX_*`, `OUTBOX_DUPLICATE_MESSAGE`, `OUTBOX_MESSAGE_NOT_FOUND`)                                                                                                                                                                                                                                                                              | 400/404/409 según código                                                  | Uso incorrecto del protocolo por el host/worker.                                                                                                   |
+| `WarrantyPostgresError` `InvalidCompanyScopeError` / `InvalidWarrantyRowError` / `WarrantyMigrationError`                                                                                                                                                                                                                                                               | 500/503 de infraestructura                                                | Configuración, fila corrupta o migración; no exponer detalle sensible al cliente.                                                                  |
+| `WarrantyPostgresError` `ReadSnapshotConflictError` / `WriteInReadSnapshotError`                                                                                                                                                                                                                                                                                        | 500 / error de programación del host                                      | Lectura con snapshot dentro de UoW de escritura o escritura dentro de snapshot de solo lectura; corregir el uso de `store.run`/`withReadSnapshot`. |
+| `WarrantyCompanyScopeMismatchError`                                                                                                                                                                                                                                                                                                                                     | 403 Forbidden                                                             | El scope de la invocación no coincide con el store (defensa en profundidad).                                                                       |
 
 El host no debe reintentar comandos con payload distinto usando la misma clave, ni re-ejecutar
 acciones físicas/monetarias a ciegas: consulte el estado (`getClaim`, `getCoverage`,
@@ -267,13 +299,13 @@ acciones físicas/monetarias a ciegas: consulte el estado (`getClaim`, `getCover
 El adaptador publica el esquema `warranty` y sus migraciones `NNNN_nombre.{up,down}.sql` con libro
 `warranty.schema_migrations` (checksum SHA-256, bloqueo consultivo, transacción por migración):
 
-| Rango | Contenido principal |
-| --- | --- |
-| `0001`–`0004` | `policies`, `policy_assignments`, `policy_snapshots`; `grants`, `grant_evidence`, `idempotency_keys`; endurecimiento de constraints/índice único parcial de hecho de origen. |
+| Rango         | Contenido principal                                                                                                                                                                                                            |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `0001`–`0004` | `policies`, `policy_assignments`, `policy_snapshots`; `grants`, `grant_evidence`, `idempotency_keys`; endurecimiento de constraints/índice único parcial de hecho de origen.                                                   |
 | `0005`–`0009` | Hechos append-only de ciclo de vida (`grant_activations`, `grant_date_corrections`, `grant_cancellations`); slices de factura (`grant_invoice_slices`); inbox (`inbox_message`); outbox (`outbox_message`, `outbox_delivery`). |
-| `0010`–`0012` | `claims`, `claim_transitions`, `claim_evidence`; `claim_resolutions`, revisiones/líneas y `grant_coverage_reservations`; `claim_executions`. |
-| `0013`–`0016` | Baseline de reservas; `claim_coverage_transfers`, `replacement_provenance`; cobertura efectiva de sucesoras; identidad de ejecución por `executionId` y unicidad parcial de referencias. |
-| `0017` | Índices de orden/cursor para read models (`grants` por `recorded_at,id` y `direction,recorded_at,id`; `claims` por `opened_at,id`, con `id COLLATE "C"`), con `down` seguro que sólo elimina esos índices. |
+| `0010`–`0012` | `claims`, `claim_transitions`, `claim_evidence`; `claim_resolutions`, revisiones/líneas y `grant_coverage_reservations`; `claim_executions`.                                                                                   |
+| `0013`–`0016` | Baseline de reservas; `claim_coverage_transfers`, `replacement_provenance`; cobertura efectiva de sucesoras; identidad de ejecución por `executionId` y unicidad parcial de referencias.                                       |
+| `0017`        | Índices de orden/cursor para read models (`grants` por `recorded_at,id` y `direction,recorded_at,id`; `claims` por `opened_at,id`, con `id COLLATE "C"`), con `down` seguro que sólo elimina esos índices.                     |
 
 Todas las tablas de negocio tienen `company_id text not null`, PK/unique/FK compuestas por
 empresa, checks/triggers de inmutabilidad y RLS `ENABLE` + `FORCE` con política `tenant_isolation`
@@ -285,11 +317,12 @@ inmutables y se aplican en orden; los cambios futuros agregan migraciones nuevas
 anteriores. El `down` de cada migración elimina sólo lo agregado por ella y no usa `DROP SCHEMA`
 (la de `0016` falla explícitamente si no puede restaurar la unicidad previa sin perder filas).
 
-El store PostgreSQL y sus read models corren dentro de `session.withCompany` (RLS activa) y
-proyectan DTOs directamente desde SQL parametrizado sin rehidratar agregados ni consultar por fila
-(N+1). `getApplicablePolicies` y `listClaims` usan JOIN/proyección; `listGrants`/`listCoverage`
-proyectan filas y hechos en lotes por página para evaluar estado derivado con paridad respecto del
-adaptador en memoria.
+El store PostgreSQL y sus read models corren dentro de una instantánea de lectura
+(`session.readSnapshot` con `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;`) y de
+`session.withCompany` (RLS activa), y proyectan DTOs directamente desde SQL parametrizado sin
+rehidratar agregados ni consultar por fila (N+1). `getApplicablePolicies` y `listClaims` usan
+JOIN/proyección; `listGrants`/`listCoverage` proyectan filas y hechos en lotes por página para
+evaluar estado derivado con paridad respecto del adaptador en memoria.
 
 ## Superficie pública exportada
 
@@ -339,9 +372,10 @@ store.
   reembolsos, y no importa Billing, Inventory, WorkOrder, Documents, Identity, Party ni Catalog.
 - No hay CRUD universal, setters ni acceso a tablas/rows crudas en la API pública; los DTOs de
   salida son proyecciones planas sin `companyId`.
-- La paginación es keyset por cursor opaco; no se garantiza una foto consistente entre páginas bajo
-  escrituras concurrentes ni se soporta `offset` en la fachada (los métodos internos históricos
-  conservan su comportamiento, fuera de la superficie pública).
+- La paginación es keyset por cursor opaco; no se soporta `offset` en la fachada (los métodos
+  internos históricos conservan su comportamiento, fuera de la superficie pública). Cada llamada de
+  lectura ya abre su propia instantánea; para una foto consistente entre páginas bajo escrituras
+  concurrentes el host debe envolver el recorrido en `store.withReadSnapshot`.
 - El adaptador en memoria es un fake de tests/paridad, no persistencia de producción.
 - No se emiten eventos de vencimiento derivado ni de `startClaimReview`/`startExecution`; el host
   consulta el estado o los hechos confirmados. Los límites de integración real (Billing no emite

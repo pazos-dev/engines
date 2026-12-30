@@ -1,5 +1,6 @@
 import type { WarrantyFactStore } from "../inbox/ports.js";
 import type { WarrantyPolicyStore } from "../policies/ports.js";
+import { runWithReadSnapshot } from "../shared/ports.js";
 import type { WarrantyReadModel } from "./ports.js";
 import type {
   ApplicablePoliciesQuery,
@@ -23,30 +24,28 @@ export class ReadModelQueries {
   }
 
   listPolicies(filter: ListPoliciesQuery = {}) {
-    return this.#store.run(this.#store.scope, () => this.#store.readModels.listPolicies(filter));
+    return runWithReadSnapshot(this.#store, () => this.#store.readModels.listPolicies(filter));
   }
 
   getApplicablePolicies(input: ApplicablePoliciesQuery) {
-    return this.#store.run(this.#store.scope, () =>
+    return runWithReadSnapshot(this.#store, () =>
       this.#store.readModels.getApplicablePolicies(input),
     );
   }
 
   listGrants(filter: ListGrantsQuery = {}) {
-    return this.#store.run(this.#store.scope, () => this.#store.readModels.listGrants(filter));
+    return runWithReadSnapshot(this.#store, () => this.#store.readModels.listGrants(filter));
   }
 
   listCoverage(filter: ListCoverageQuery) {
-    return this.#store.run(this.#store.scope, () => this.#store.readModels.listCoverage(filter));
+    return runWithReadSnapshot(this.#store, () => this.#store.readModels.listCoverage(filter));
   }
 
   listExpiringGrants(input: ListExpiringGrantsQuery) {
-    return this.#store.run(this.#store.scope, () =>
-      this.#store.readModels.listExpiringGrants(input),
-    );
+    return runWithReadSnapshot(this.#store, () => this.#store.readModels.listExpiringGrants(input));
   }
 
   listClaims(filter: ListClaimsQuery = {}) {
-    return this.#store.run(this.#store.scope, () => this.#store.readModels.listClaims(filter));
+    return runWithReadSnapshot(this.#store, () => this.#store.readModels.listClaims(filter));
   }
 }

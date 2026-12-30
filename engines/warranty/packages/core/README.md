@@ -38,7 +38,7 @@ persistencia PostgreSQL vive en el paquete hermano `@pazos-dev/warranty-postgres
   `billing | manual | replacement | import`, fechas sin inventar pendientes, `GrantSourceFact` para
   dedupe durable por productor/clase/hecho/línea/unidad y auditoría `actorId`/`reason`), y
   `EvidenceReference` con kinds `purchase-proof | photo | video | technical-report | serial-proof |
-  other`, validación, unicidad de documento dentro del grant y agregado/retiro con historial en el
+other`, validación, unicidad de documento dentro del grant y agregado/retiro con historial en el
   adaptador. `WarrantyPolicySnapshot.custom` y `WarrantyPolicySnapshot.fromJSON`/`toJSON` sostienen
   snapshots a medida y persistencia congelada.
 - Ciclo de vida de garantías (T10.6): hechos append-only `GrantActivationFact`,
@@ -76,7 +76,7 @@ persistencia PostgreSQL vive en el paquete hermano `@pazos-dev/warranty-postgres
   returnId, cantidad decimal string, unitIds de una unidad solo con tracking `unit`, occurredAt
   ISO/null, campos nulos y `warrantyPolicy` opaco con tracking/policyId/policyVersion/extras);
   errores tipados `WarrantyIntegrationError` con clasificación `pending`/`permanent` (`Unsupported
-  WarrantyTopicError`, `UnsupportedWarrantyPayloadVersionError`, `UnsupportedWarrantyEventKindError`,
+WarrantyTopicError`, `UnsupportedWarrantyPayloadVersionError`, `UnsupportedWarrantyEventKindError`,
   `InvalidWarrantyEnvelopeError`, `InvalidWarrantyFactError`, `InvalidWarrantySnapshotError` y los
   pendientes de sellable/snapshot/grant). `WarrantyFactCommands.consumeBillingFact` aplica el
   mapeo del host (entregas/servicio → grant issued; recepción → grant received; devoluciones →
@@ -105,7 +105,7 @@ persistencia PostgreSQL vive en el paquete hermano `@pazos-dev/warranty-postgres
   completa de transiciones vive en `ClaimRules`/`CLAIM_TRANSITIONS`: `resolved`/`rejected`/
   `cancelled` son terminales sin reapertura ni cambios, `closedAt` solo existe en terminales,
   `approved -> resolved` exige confirmación explícita de ejecución inmediata y `inExecution ->
-  cancelled` exige prueba de que nada irreversible ocurrió y se liberó lo pendiente (si no,
+cancelled` exige prueba de que nada irreversible ocurrió y se liberó lo pendiente (si no,
   compensación auditada). `ClaimCommands` (`openClaim`, `startClaimReview`, `approveClaim`,
   `rejectClaim`, `cancelClaim`, `addClaimEvidence`, `removeClaimEvidence`) valida la garantía y su
   cobertura efectiva en `openedAt` con `resolveCoverageState`/hechos/slices, exige que la contraparte
@@ -145,7 +145,14 @@ persistencia PostgreSQL vive en el paquete hermano `@pazos-dev/warranty-postgres
 - Adaptador en memoria: `InMemoryWarrantyPolicyStore`, fijado a un `CompanyScope`, con transacción
   por copia, transacciones anidadas, rollback ante error, idempotencia local y aislamiento por
   empresa; también implementa `WarrantyGrantStore` para grants y evidencia y expone `inbox` y
-  `outbox` con paridad transaccional.
+  `outbox` con paridad transaccional. `withReadSnapshot` serializa la lectura con la cola de
+  transacciones y se une a una transacción ya abierta, preservando el comportamiento existente.
+- Consistencia de lecturas concurrentes: las lecturas de la fachada, las queries históricas y los
+  read models ejecutan el trabajo con `runWithReadSnapshot`, que usa `store.withReadSnapshot` si
+  existe y cae a `run` acotado en fakes de compatibilidad. En PostgreSQL la instantánea de solo
+  lectura usa `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;`, se anida uniendo a la exterior y
+  falla tipado si intenta leerse dentro de una escritura o escribirse dentro de la instantánea; en
+  memoria es una operación transparente serializada que conserva la consistencia transaccional.
 
 La superficie pública completa se consolidó en T10.15 y la verificación de release en T10.16 según
 [`odd/tasks/warranty.md`](../../odd/tasks/warranty.md); el E2E consolidado de release vive en
@@ -219,12 +226,12 @@ benchmark reproducible ([`bench/`](../../bench/README.md)) están documentados e
   contractual DW5 desde la entrega real (`remaining` arranca en `occurredAt` y conserva el `endsAt`
   original; `restart` arranca en `occurredAt` con `term.endsAt(occurredAt)`; `manual` exige
   `startsAt >= effectiveAt`) y disponibilidad efectiva combinada `effectiveStart =
-  max(startsAt corregido por ciclo de vida, effectiveAt)` con `effectiveEnd = endsAt corregido`
+max(startsAt corregido por ciclo de vida, effectiveAt)` con `effectiveEnd = endsAt corregido`
   (`effectiveAt = max(occurredAt, recordedAt)` reduce la original en ese instante y deja la sucesora
   `pending`/0 antes, `active`/completa dentro y `expired`/0 al vencer o con ventana vacía; una
   cancelación prevalece y las correcciones de fechas se respetan históricamente), sucesoras
   `startsOn: invoice` con cobertura derivada de la ventana de continuidad (sin slices, `pending =
-  0`, disponible total dentro de la ventana), original intacto con `transferred` incremental y
+0`, disponible total dentro de la ventana), original intacto con `transferred` incremental y
   estado terminal `replaced`/`terminated` cuando `transferred + terminated` agota la cobertura
   activa, capacidad de apertura/aprobación/revisión y reclamos tardíos descontando transferencias
   efectivas (sin doble contar reservas ejecutadas), revalidación de saldo fuente en
