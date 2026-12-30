@@ -11,6 +11,7 @@ import {
   ReconciliationRules,
 } from "../../domain/index.js";
 import type {
+  Allocation,
   CancellationTargetKind,
   ObligationSnapshot,
   Payment,
@@ -217,11 +218,12 @@ export function allocationFingerprint(input: ParsedAllocationInput): string {
       obligation: {
         id: input.obligation.id,
         partyId: input.obligation.partyId,
+        direction: input.obligation.direction,
         documentId: input.obligation.documentId,
         installmentId: input.obligation.installmentId,
         dueDate: input.obligation.dueDate,
         noteId: input.obligation.noteId,
-        outstandingBalance: input.obligation.outstandingBalance.toJSON(),
+        obligationAmount: input.obligation.obligationAmount.toJSON(),
         currency: input.obligation.currency.toJSON(),
       },
       exchangeRate: input.exchangeRate?.toJSON() ?? null,
@@ -268,6 +270,19 @@ export function sameMovementRecord(
   );
 }
 
+export function sameAllocationRecord(existing: Allocation, candidate: Allocation): boolean {
+  return (
+    existing.sourceKind === candidate.sourceKind &&
+    samePaymentId(existing.paymentId, candidate.paymentId) &&
+    sameReceiptId(existing.receiptId, candidate.receiptId) &&
+    existing.date === candidate.date &&
+    existing.amount.equals(candidate.amount) &&
+    existing.appliedAmount.equals(candidate.appliedAmount) &&
+    sameExchangeRate(existing.exchangeRate, candidate.exchangeRate) &&
+    existing.obligation.equals(candidate.obligation)
+  );
+}
+
 export function paymentIdFromText(value: string): PaymentId {
   return new PaymentId(value);
 }
@@ -277,6 +292,21 @@ export function receiptIdFromText(value: string): ReceiptId {
 }
 
 function sameAccountId(left: AccountId | null, right: AccountId | null): boolean {
+  if (left === null || right === null) return left === right;
+  return left.equals(right);
+}
+
+function samePaymentId(left: PaymentId | null, right: PaymentId | null): boolean {
+  if (left === null || right === null) return left === right;
+  return left.equals(right);
+}
+
+function sameReceiptId(left: ReceiptId | null, right: ReceiptId | null): boolean {
+  if (left === null || right === null) return left === right;
+  return left.equals(right);
+}
+
+function sameExchangeRate(left: ExchangeRate | null, right: ExchangeRate | null): boolean {
   if (left === null || right === null) return left === right;
   return left.equals(right);
 }

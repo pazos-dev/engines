@@ -38,17 +38,22 @@ T8 completa. Correcciones del review nativo del slice T8.2 en `99676cb` y `0f90a
 - **Cajas y cuentas bancarias** — `CashAccount`/`BankAccount` con moneda, estado y saldo? (el saldo de
   caja/banco se deriva de movimientos; ver `## Abiertos`), identificación opaca de cuenta contable si
   corresponde.
-- **Cobros y pagos** — `Payment`/`Receipt` con `partyId` opaco, método/medio, fecha, importe `Money`,
-  moneda, referencia externa opcional, estado; idempotencia por clave de pago.
+- **Cobros y pagos** — `Payment`/`Receipt` con `partyId` opaco, cuenta opcional, método/medio,
+  fecha, importe `Money`, moneda, referencia externa opcional, estado; idempotencia por clave de pago
+  y cobro. Si hay cuenta, el movimiento exige que exista, esté `active` y comparta moneda; en
+  Postgres el trigger `treasury.enforce_movement_account()` lo serializa con el cierre de cuenta.
 - **Anticipos** — cobros/pagos sin obligación asignada, disponibles para imputación futura.
-- **Imputaciones** — `Allocation` que asigna un pago/anticipo a una obligación opaca de Billing
-  (documento, cuota, vencimiento, nota) en parte o totalmente; una imputación no excede el saldo de
-  la obligación ni el monto disponible del pago.
+- **Imputaciones** — `Allocation` que asigna un pago/anticipo (`payable`) o un cobro/anticipo
+  (`receivable`) a una obligación opaca de Billing (dirección, documento, cuota, vencimiento, nota y
+  `obligationAmount` bruto) en parte o totalmente; una imputación no excede el monto bruto de la
+  obligación ni el monto disponible del pago, y lleva clave idempotente durable propia.
 - **Conciliación** — registro de conciliación bancaria/extractos como estado posterior (definir
   alcance inicial en `## Abiertos`); anulaciones por movimiento inverso, no por edición.
-- **Consulta de saldo derivada** — obligaciones menos notas y pagos imputados; el cálculo puede vivir
-  en una vista SQL del host o en un read model de Treasury, pero no se guarda como verdad duplicada
-  en ambos motores.
+- **Consulta de saldo derivada** — `obligationAmount` de la obligación menos notas y pagos
+  imputados; el cálculo puede vivir en una vista SQL del host o en un read model de Treasury, pero
+  no se guarda como verdad duplicada en ambos motores. `treasury.derived_balances` es solo una
+  posición Treasury-side sobre snapshots persistidos con notas = 0; la proyección completa de AR/AP
+  la arma el host combinando obligaciones y notas de Billing con imputaciones activas de Treasury.
 - **Puertos** — repositorios de cuentas, pagos, imputaciones y conciliación; el host coordina la
   lectura de obligaciones de Billing.
 - **Outbox** — eventos posteriores (actualización de vista de saldo, asientos si se decide) siguen
@@ -56,11 +61,14 @@ T8 completa. Correcciones del review nativo del slice T8.2 en `99676cb` y `0f90a
 
 ## Invariantes
 
-- Suma de imputaciones de un pago ≤ su monto; imputaciones a una obligación ≤ su saldo.
+- Suma de imputaciones de un pago o cobro ≤ su monto; imputaciones a una obligación ≤ su
+  `obligationAmount` bruto (pago → obligación `payable`, cobro → obligación `receivable`).
 - Anulación por movimiento inverso con motivo; nunca editar un pago o imputación ya registrado.
-- Idempotencia por clave de pago/cobro; reintento no duplica movimiento ni imputación.
-- El saldo pendiente de una factura es derivado (obligaciones, notas y pagos imputados), no un campo
-  de verdad propio de Treasury.
+- Idempotencia por clave de pago/cobro y por clave durable de imputación (independiente del TTL de
+  idempotencia); reintento no duplica movimiento ni imputación.
+- El saldo pendiente de una factura es derivado (obligación de Billing, notas y pagos imputados), no
+  un campo de verdad propio de Treasury; `treasury.derived_balances` no es una vista AR/AP completa
+  (notas = 0) y el host combina las notas de Billing en la proyección completa.
 - Moneda: sin convertir importes implícitamente; si hay pago en otra moneda, decidir si se rechaza o
   se registra tipo de cambio congelado (ver `## Abiertos`).
 
@@ -77,6 +85,9 @@ gestión de inversiones o flujo de caja proyectado (posible Reporting).
   concurrencia.
 - Adaptador en memoria con paridad; tests de concurrencia (dos cobros imputando a la misma factura),
   anulación, idempotencia y aislamiento.
+- `runRead`/`readTransaction` abren `REPEATABLE READ READ ONLY` para consultas compuestas y
+  `treasury.outbox_delivery` materializa el estado de entrega con RLS y políticas de coordinador
+  (`docs/outbox-inbox.md`).
 
 ## Tasks
 
@@ -180,3 +191,23 @@ gestión de inversiones o flujo de caja proyectado (posible Reporting).
   `pnpm lint` exit 0 (queda advertencia advisory `max-lines` en el test de aplicación), `pnpm
   format:check` exit 0.
 - **L10** — 2026-12-30: PRs encadenadas abiertas: #118 (T8.1 → `main`), #119 (T8.2 → `feat/treasury-engine`), #120 (T8.3 → `feat/treasury-t8-2`), #121 (T8.4 → `feat/treasury-t8-3`) y #122 (T8.5 + fixes → `feat/treasury-t8-4`). Issue #64 cerrada con `estado:hecho`.
+- **L11** — 2026-12-30: correcciones del review nativo aplicadas en la rama `feat/treasury-t8-5`:
+  (1) schema/migraciones: `allocations.obligation_outstanding_minor` renombrada a
+  `obligation_amount_minor`, se agregan `obligation_direction` (`receivable` | `payable`) e
+  `idempotency_key` con único `(company_id, idempotency_key)`; trigger de límites y vista/función
+  0002 actualizados; trigger `treasury.enforce_movement_account()` (FOR SHARE sobre la cuenta) para
+  existencia/estado activo/moneda en altas de pagos y cobros bajo concurrencia; tabla
+  `treasury.outbox_delivery` con PK/FK compuesta, RLS forzada, políticas `tenant_isolation` y
+  `outbox_coordinator`, grants de `erp_outbox_coordinator` y `down` en orden. (2)
+  `PgAllocationRepository.insert` es durable por clave (`alreadyRecorded`) y por id (`idTaken`), con
+  locks de origen/obligación y topes sin contar la fila de la misma clave; `ObligationSnapshot`
+  rehidrata dirección y monto bruto. (3) `PgSession.readTransaction` y `PgUnitOfWork.runRead` abren
+  `REPEATABLE READ READ ONLY` (unión al mismo ámbito, `CompanyScopeMismatchError` si difiere) y las
+  consultas compuestas corren ahí. (4) tests contra PostgreSQL real: validación de cuenta y cierre
+  concurrente, idempotencia durable de imputaciones con purga de claves, foto repeatable read con
+  escritura rechazada, `movements` con estado efectivo, vista/función y `outbox_delivery` con
+  RLS/FK. (5) README y plan actualizados con dirección, `obligationAmount` bruto, validación de
+  cuenta, idempotencia durable, `runRead`, `outbox_delivery` y alcance acotado de
+  `treasury.derived_balances`. Verificación observada: `treasury-core` build OK, `treasury-postgres`
+  build y typecheck OK, tests postgres 36/36 contra PostgreSQL real, `pnpm lint` y
+  `pnpm format:check` exit 0.

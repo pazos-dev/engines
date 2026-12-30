@@ -33,7 +33,7 @@ test("concurrency: two allocations against the same payment let only one win", a
     );
     const obligation = obligationDto({
       id: "concurrent-obligation",
-      outstandingBalance: moneyDto("100.00", UYU),
+      obligationAmount: moneyDto("100.00", UYU),
     });
 
     const results = await settled([
@@ -85,7 +85,7 @@ test("concurrency: two allocations against the same obligation let only one win"
     );
     const obligation = obligationDto({
       id: "shared-obligation",
-      outstandingBalance: moneyDto("100.00", UYU),
+      obligationAmount: moneyDto("100.00", UYU),
     });
 
     const results = await settled([
@@ -133,13 +133,14 @@ test("concurrency: database trigger blocks direct concurrent over-allocation", a
       return db.session.transaction(scope, async () => {
         await db.session.query(
           `insert into treasury.allocations
-             (company_id, id, source_kind, payment_id, receipt_id, date, amount_minor,
-              amount_currency_code, amount_currency_scale, applied_amount_minor,
-              applied_currency_code, applied_currency_scale, obligation_id,
-              obligation_party_id, obligation_outstanding_minor, obligation_currency_code,
+             (company_id, id, idempotency_key, source_kind, payment_id, receipt_id, date,
+              amount_minor, amount_currency_code, amount_currency_scale, applied_amount_minor,
+              applied_currency_code, applied_currency_scale, obligation_id, obligation_party_id,
+              obligation_direction, obligation_amount_minor, obligation_currency_code,
               obligation_currency_scale)
-           values ('company-a', $1, 'payment', $2, null, '2026-01-16'::date,
-                   7000, 'UYU', 2, 7000, 'UYU', 2, 'trigger-obligation', 'party-1', 10000, 'UYU', 2)`,
+           values ('company-a', $1, $1, 'payment', $2, null, '2026-01-16'::date,
+                   7000, 'UYU', 2, 7000, 'UYU', 2, 'trigger-obligation', 'party-1', 'payable',
+                   10000, 'UYU', 2)`,
           [id, payment.payment.id],
         );
       });

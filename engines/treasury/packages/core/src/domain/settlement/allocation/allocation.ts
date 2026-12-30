@@ -21,6 +21,7 @@ import { ObligationSnapshot } from "./value-objects/obligation-snapshot.js";
  */
 export class Allocation {
   readonly id: AllocationId;
+  readonly idempotencyKey: string;
   readonly sourceKind: AllocationSourceKind;
   readonly paymentId: PaymentId | null;
   readonly receiptId: ReceiptId | null;
@@ -47,6 +48,7 @@ export class Allocation {
     }
 
     const id = new AllocationId(dto.id);
+    const idempotencyKey = AllocationRules.idempotencyKey(dto.idempotencyKey);
     const date = AllocationRules.date(dto.date);
     const amount = AllocationRules.amount(dto.amount);
     const obligation =
@@ -80,6 +82,9 @@ export class Allocation {
       if (payment.partyId !== obligation.partyId) {
         throw AllocationError.partyMismatch(payment.partyId, obligation.partyId);
       }
+      if (obligation.direction !== "payable") {
+        throw AllocationError.directionMismatch("payment", obligation.direction);
+      }
       const available = payment.availableAmount(allocations, cancellations);
       if (amount.compare(available) > 0) {
         throw AllocationError.exceedsPaymentAvailability(
@@ -109,6 +114,9 @@ export class Allocation {
       if (receipt.partyId !== obligation.partyId) {
         throw AllocationError.partyMismatch(receipt.partyId, obligation.partyId);
       }
+      if (obligation.direction !== "receivable") {
+        throw AllocationError.directionMismatch("receipt", obligation.direction);
+      }
       const available = receipt.availableAmount(allocations, cancellations);
       if (amount.compare(available) > 0) {
         throw AllocationError.exceedsReceiptAvailability(
@@ -121,22 +129,22 @@ export class Allocation {
     }
 
     const conversion = AllocationRules.resolveConversion(amount, obligation, exchangeRate);
-    // El saldo de la obligacion es acumulativo: las imputaciones activas ya la consumen.
-    let alreadyApplied = MoneyRules.zero(obligation.outstandingBalance.currency);
+    // El monto bruto de la obligacion es acumulativo: las imputaciones activas ya lo consumen.
+    let alreadyApplied = MoneyRules.zero(obligation.obligationAmount.currency);
     for (const existing of allocations) {
       if (existing.obligation.id !== obligation.id || !existing.isActive(cancellations)) {
         continue;
       }
-      if (!existing.appliedAmount.currency.equals(obligation.outstandingBalance.currency)) {
+      if (!existing.appliedAmount.currency.equals(obligation.obligationAmount.currency)) {
         throw AllocationError.exceedsObligationBalance(
           obligation.id,
-          obligation.outstandingBalance.toDecimal(),
+          obligation.obligationAmount.toDecimal(),
           conversion.appliedAmount.toDecimal(),
         );
       }
       alreadyApplied = alreadyApplied.add(existing.appliedAmount);
     }
-    const remaining = obligation.outstandingBalance.subtract(alreadyApplied);
+    const remaining = obligation.obligationAmount.subtract(alreadyApplied);
     if (conversion.appliedAmount.compare(remaining) > 0) {
       throw AllocationError.exceedsObligationBalance(
         obligation.id,
@@ -146,6 +154,7 @@ export class Allocation {
     }
 
     this.id = id;
+    this.idempotencyKey = idempotencyKey;
     this.sourceKind = sourceKind;
     this.paymentId = paymentId;
     this.receiptId = receiptId;

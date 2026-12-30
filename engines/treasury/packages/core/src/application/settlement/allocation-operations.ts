@@ -1,10 +1,11 @@
-import { Allocation, AllocationError, CompanyScope } from "../../domain/index.js";
+import { Allocation, AllocationError, CompanyScope, IdempotencyError } from "../../domain/index.js";
 import type { Allocation as AllocationRecord, Payment, Receipt } from "../../domain/index.js";
 import {
   allocationFingerprint,
   parseAllocationInput,
   paymentIdFromText,
   receiptIdFromText,
+  sameAllocationRecord,
 } from "./command-inputs.js";
 import { claimIdempotency, completeIdempotency, replayAllocation } from "./command-support.js";
 import type { RecordAllocationDto, RecordAllocationResult } from "./dto.js";
@@ -64,12 +65,13 @@ export async function recordAllocationOperation(
     const allocations = [
       ...sourceAllocations,
       ...obligationAllocations.filter((allocation) => !knownIds.has(allocation.id.value)),
-    ];
+    ].filter((allocation) => allocation.idempotencyKey !== input.idempotencyKey);
     const cancellations = await tx.cancellations.list();
 
     const allocation = new Allocation(
       {
         id: tx.idGenerator.newId(),
+        idempotencyKey: input.idempotencyKey,
         ...(input.paymentId === null ? {} : { paymentId: input.paymentId }),
         ...(input.receiptId === null ? {} : { receiptId: input.receiptId }),
         date: input.date,
@@ -85,6 +87,21 @@ export async function recordAllocationOperation(
       },
     );
     const insertion = await tx.allocations.insert(allocation);
+    if (insertion.status === "alreadyRecorded") {
+      if (!sameAllocationRecord(insertion.allocation, allocation)) {
+        throw IdempotencyError.keyConflict(operation, input.idempotencyKey);
+      }
+      const existing = allocationToDto(insertion.allocation);
+      await completeIdempotency(
+        tx,
+        operation,
+        input.idempotencyKey,
+        claim.claimId,
+        insertion.allocation.id.value,
+        existing,
+      );
+      return Object.freeze({ status: "alreadyRecorded" as const, allocation: existing });
+    }
     if (insertion.status === "idTaken") {
       throw SettlementApplicationError.idTaken("allocation", allocation.id.value);
     }

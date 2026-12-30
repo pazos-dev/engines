@@ -47,7 +47,9 @@ export interface ReceiptRepository {
 }
 
 export type AllocationInsertion =
-  { readonly status: "inserted" } | { readonly status: "idTaken"; readonly allocation: Allocation };
+  | { readonly status: "inserted" }
+  | { readonly status: "alreadyRecorded"; readonly allocation: Allocation }
+  | { readonly status: "idTaken"; readonly allocation: Allocation };
 
 export interface AllocationRepository {
   insert(allocation: Allocation): Promise<AllocationInsertion>;
@@ -100,4 +102,5 @@ export interface SettlementTransaction {
 /** Unidad de trabajo que ejecuta hecho, idempotencia y outbox en una sola transaccion. */
 export interface SettlementUnitOfWork {
   run<T>(scope: CompanyScope, work: (tx: SettlementTransaction) => Promise<T>): Promise<T>;
+  runRead<T>(scope: CompanyScope, work: (tx: SettlementTransaction) => Promise<T>): Promise<T>;
 }

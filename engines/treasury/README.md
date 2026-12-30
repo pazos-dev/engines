@@ -40,20 +40,30 @@ adaptador PostgreSQL con schema `treasury`/migraciones/RLS y esta documentación
 ## Modelo
 
 - **Cuenta** (`Account`): tipo `cash` | `bank`, moneda, estado `active` | `closed` y referencia
-  contable opaca opcional. Cerrar una cuenta es un comando explícito; no hay reapertura.
+  contable opaca opcional. Cerrar una cuenta es un comando explícito; no hay reapertura. Todo
+  movimiento con cuenta valida existencia, estado `active` y moneda igual a la del movimiento; en
+  Postgres el trigger `treasury.enforce_movement_account()` toma la fila de la cuenta con `FOR SHARE`
+  al insertar el movimiento, de modo que un cierre concurrente no deja pasar el movimiento sobre
+  una cuenta ya cerrada.
 - **Cobro y pago** (`Receipt` / `Payment`): contraparte opaca, cuenta opcional, medio del catálogo
   cerrado, fecha, importe `Money`, moneda, referencia externa opcional, estado y clave idempotente.
   Sin imputaciones es un anticipo; el disponible es el monto menos sus imputaciones activas.
-- **Obligación opaca** (`ObligationSnapshot`): documento, cuota, vencimiento y nota que entrega el
-  host; incluye contraparte, moneda y saldo pendiente. Treasury no consulta Billing.
-- **Imputación** (`Allocation`): asigna un pago o un cobro a una obligación en parte o totalmente.
-  La suma de imputaciones activas de un movimiento nunca supera su monto y las de una obligación
-  nunca superan su saldo. Si la moneda difiere, convierte con `ExchangeRate` y congela la tasa.
+- **Obligación opaca** (`ObligationSnapshot`): id, contraparte, dirección (`receivable` o
+  `payable`), documento, cuota, vencimiento y nota que entrega el host; incluye moneda y
+  `obligationAmount`, el monto bruto de la obligación antes de las imputaciones de Treasury (nunca
+  el saldo pendiente neto). Treasury no consulta Billing.
+- **Imputación** (`Allocation`): asigna un pago (obligación `payable`) o un cobro (obligación
+  `receivable`) a una obligación en parte o totalmente. La suma de imputaciones activas de un
+  movimiento nunca supera su monto y las de una obligación nunca superan su `obligationAmount`
+  bruto. Si la moneda difiere, convierte con `ExchangeRate` y congela la tasa. Tiene su propia
+  `idempotencyKey` durable: en Postgres el único `(company_id, idempotency_key)` hace que el
+  reintento devuelva `alreadyRecorded` aunque la fila de `treasury.idempotency_keys` ya no exista
+  (purga o vencimiento del TTL de idempotencia).
 - **Anulación** (`Cancellation`): movimiento inverso con motivo sobre pago, cobro o imputación; el
   original no se edita y la anulación devuelve el disponible.
 - **Conciliación** (`Reconciliation`): marca manual de un movimiento como conciliado, con referencia
   de extracto opcional.
-- **Saldo derivado** (`DerivedBalance`): obligación menos notas menos imputaciones activas.
+- **Saldo derivado** (`DerivedBalance`): `obligationAmount` menos notas menos imputaciones activas.
 
 ## Aplicación (`@pazos-dev/treasury-core`)
 
@@ -63,17 +73,32 @@ Comandos (`SettlementCommands`, estáticos, dependencias por parámetro):
 | --- | --- |
 | `registerAccount` / `closeAccount` | alta de cuenta activa y cierre explícito |
 | `registerPayment` / `registerReceipt` | registro idempotente de pago o cobro |
-| `recordAllocation` | imputación a obligación opaca con tope de disponible y saldo |
+| `recordAllocation` | imputación a obligación opaca con tope de disponible y monto bruto |
 | `cancelMovement` | anulación por movimiento inverso con motivo |
 | `reconcileMovement` | conciliación manual con referencia de extracto opcional |
 
 Consultas (`SettlementQueries`): `derivedBalance`, `movements` (paginación keyset estable),
-`movementAvailability` (disponible/anticipo) y `reconciliationStatus`.
+`movementAvailability` (disponible/anticipo) y `reconciliationStatus`. Todas corren con
+`SettlementUnitOfWork.runRead`: en Postgres abre `REPEATABLE READ READ ONLY` (o se une a la
+transacción abierta del mismo ámbito; un ámbito distinto falla con `CompanyScopeMismatchError`), así
+una consulta compuesta ve una foto estable y no puede escribir. `run` sigue siendo la transacción
+de escritura. `movements` y `movementAvailability` devuelven el estado efectivo: un movimiento con
+anulación registrada aparece `cancelled` aunque su fila inmutable siga `active`.
 
 Cada comando corre dentro de una UoW que persiste el efecto, el registro de idempotencia (clave +
 fingerprint canónico SHA-256) y el mensaje de outbox en la misma transacción. Reintentar la misma
 clave devuelve el resultado original; cambiar el payload con la misma clave falla con
-`IdempotencyKeyConflictError`.
+`IdempotencyKeyConflictError`. En Postgres la imputación además conserva su propia clave durable en
+`treasury.allocations` (`unique (company_id, idempotency_key)`), por lo que `insert` distingue por
+clave (`alreadyRecorded`) y por id (`idTaken`) con locks de origen/obligación y topes vigentes.
+
+Eventos outbox (`payloadVersion: 1`, productor `treasury`): `treasury.account-registered`,
+`treasury.account-closed`, `treasury.movement-registered`, `treasury.allocation-recorded`,
+`treasury.movement-cancelled`, `treasury.movement-reconciled`. `treasury.outbox_delivery` cumple el
+contrato transversal de `docs/outbox-inbox.md` (PK `(company_id, producer, message_id, consumer)`,
+FK compuesta a `outbox_message`, RLS forzada y políticas `tenant_isolation` y `outbox_coordinator`
+para `erp_outbox_coordinator`); el lease, `attempts`, `claim_id` y `last_error` son estado de
+entrega propiedad del coordinador del host, no de Treasury.
 
 Puertos (`ports.ts`, interfaces en términos de dominio): `AccountRepository`, `PaymentRepository`,
 `ReceiptRepository`, `AllocationRepository`, `CancellationRepository`, `ReconciliationRepository`,
@@ -82,9 +107,14 @@ Puertos (`ports.ts`, interfaces en términos de dominio): `AccountRepository`, `
 (`CompanyScope`); los DTO de negocio no llevan `companyId`. El adaptador en memoria
 (`createMemorySettlementStore`) implementa todos los puertos con paridad respecto de PostgreSQL.
 
-Eventos outbox (`payloadVersion: 1`, productor `treasury`): `treasury.account-registered`,
-`treasury.account-closed`, `treasury.movement-registered`, `treasury.allocation-recorded`,
-`treasury.movement-cancelled`, `treasury.movement-reconciled`.
+### Adaptador PostgreSQL
+
+El schema `treasury` persiste las fotos de obligación con `obligation_direction` y
+`obligation_amount_minor` (más `idempotency_key` único por empresa) en `treasury.allocations`.
+Además de los triggers de inmutabilidad y de tope de imputación, `treasury.enforce_movement_account()`
+es la barrera de concurrencia entre cierre de cuenta y alta de movimientos. Las migraciones
+`0001_init` y `0002_derived_balance_view` construyen tablas, constraints, triggers, políticas RLS y
+el rol `erp_outbox_coordinator`; el `down` revierte en orden.
 
 ### Errores
 
@@ -99,15 +129,19 @@ tests de cada concepto.
 ## Frontera con Billing y el host
 
 - **Billing** es dueño de obligaciones, notas y vencimientos. Treasury recibe snapshots opacos
-  (con saldo pendiente, contraparte y moneda) y nunca importa el paquete de Billing.
+  (con `direction` `receivable`/`payable`, `obligationAmount` bruto, contraparte y moneda) y nunca
+  importa el paquete de Billing.
 - **El host** fija el `CompanyScope`, entrega reloj/generador si quiere determinismo, coordina la
   lectura de obligaciones de Billing y consume los eventos outbox para pedir asientos a Contabilidad
   (DT6). La conciliación y la anulación son comandos explícitos del host; no hay importación de
   extractos (DT2).
-- **Saldo derivado (DT5)**: `DerivedBalance` en core y `treasury.derived_balance_minor` /
-  `treasury.derived_balances` en Postgres aplican la misma regla. Las notas son de Billing: la vista
-  SQL usa las notas persistidas (0 si no se persistieron) y la función acepta los montos de notas
-  para paridad exacta con el core.
+- **Saldo derivado (DT5)**: `DerivedBalance` en core, `treasury.derived_balance_minor` y
+  `treasury.derived_balances` en Postgres aplican la misma regla. `treasury.derived_balances` es una
+  posición del lado de Treasury sobre las fotos persistidas en imputaciones (con `direction` y
+  `obligation_amount_minor`), que descuenta solo imputaciones activas y fija `notes_minor = 0`: **no
+  es una vista completa de AR/AP**. La proyección completa la arma el host combinando las
+  obligaciones y notas de Billing con las imputaciones activas de Treasury; la función
+  `treasury.derived_balance_minor` acepta los montos de notas para paridad exacta con el core.
 
 ## Contratos transversales
 

@@ -57,7 +57,8 @@ with latest_snapshot as (
   select distinct on (a.company_id, a.obligation_id)
     a.company_id,
     a.obligation_id,
-    a.obligation_outstanding_minor,
+    a.obligation_direction,
+    a.obligation_amount_minor,
     a.obligation_currency_code,
     a.obligation_currency_scale
   from treasury.allocations a
@@ -85,11 +86,12 @@ active_allocations as (
 select
   s.company_id,
   s.obligation_id,
-  s.obligation_outstanding_minor as obligation_amount_minor,
+  s.obligation_direction as direction,
+  s.obligation_amount_minor,
   0::bigint as notes_minor,
   coalesce(x.allocated_minor, 0)::bigint as allocated_minor,
   (
-    s.obligation_outstanding_minor - 0 - coalesce(x.allocated_minor, 0)
+    s.obligation_amount_minor - 0 - coalesce(x.allocated_minor, 0)
   )::bigint as balance_minor,
   s.obligation_currency_code as currency_code,
   s.obligation_currency_scale as currency_scale

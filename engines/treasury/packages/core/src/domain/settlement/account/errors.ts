@@ -31,4 +31,19 @@ export class AccountError extends DomainError {
   static alreadyClosed(accountId: string): AccountError {
     return new AccountError(`account ${accountId} is already closed`, "AccountAlreadyClosedError");
   }
+
+  static closed(accountId: string): AccountError {
+    return new AccountError(`account ${accountId} is closed`, "AccountClosedError");
+  }
+
+  static currencyMismatch(
+    accountId: string,
+    accountCurrencyCode: string,
+    movementCurrencyCode: string,
+  ): AccountError {
+    return new AccountError(
+      `account ${accountId} currency ${accountCurrencyCode} does not match movement currency ${movementCurrencyCode}`,
+      "AccountCurrencyMismatchError",
+    );
+  }
 }

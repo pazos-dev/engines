@@ -21,4 +21,9 @@ export class PgUnitOfWork implements SettlementUnitOfWork {
     const authorized = CompanyScope.from(scope);
     return this.#session.transaction(authorized, () => work(this.#transaction));
   }
+
+  runRead<T>(scope: CompanyScope, work: (tx: SettlementTransaction) => Promise<T>): Promise<T> {
+    const authorized = CompanyScope.from(scope);
+    return this.#session.readTransaction(authorized, () => work(this.#transaction));
+  }
 }

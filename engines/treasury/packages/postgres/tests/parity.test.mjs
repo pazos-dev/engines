@@ -36,10 +36,6 @@ async function runScenario(environment) {
   const accountConflict = await attempt(() =>
     environment.commands.registerAccount({ ...accountInput, kind: "cash" }),
   );
-  const closeInput = { accountId: account.account.id, idempotencyKey: "account-close-1" };
-  const closed = await environment.commands.closeAccount(closeInput);
-  const closedReplay = await environment.commands.closeAccount(closeInput);
-
   const paymentInput = movementDto({
     accountId: account.account.id,
     amount: moneyDto("100.00", USD),
@@ -53,6 +49,19 @@ async function runScenario(environment) {
       ...paymentInput,
       amount: moneyDto("120.00", USD),
     }),
+  );
+
+  const closeInput = { accountId: account.account.id, idempotencyKey: "account-close-1" };
+  const closed = await environment.commands.closeAccount(closeInput);
+  const closedReplay = await environment.commands.closeAccount(closeInput);
+  const closedPayment = await attempt(() =>
+    environment.commands.registerPayment(
+      movementDto({
+        accountId: account.account.id,
+        amount: moneyDto("100.00", USD),
+        idempotencyKey: "payment-closed-account",
+      }),
+    ),
   );
 
   const receipt = await environment.commands.registerReceipt(
@@ -73,7 +82,7 @@ async function runScenario(environment) {
       partyId: "party-1",
       documentId: "invoice-1",
       dueDate: "2026-02-01",
-      outstandingBalance: moneyDto("500.00", UYU),
+      obligationAmount: moneyDto("500.00", UYU),
     }),
     exchangeRate: rateDto("40.5", USD, UYU),
     idempotencyKey: "allocation-fx",
@@ -89,7 +98,8 @@ async function runScenario(environment) {
       obligation: obligationDto({
         id: "obligation-receipt",
         partyId: "customer-1",
-        outstandingBalance: moneyDto("50.00", UYU),
+        direction: "receivable",
+        obligationAmount: moneyDto("50.00", UYU),
       }),
       idempotencyKey: "allocation-receipt",
     }),
@@ -103,7 +113,7 @@ async function runScenario(environment) {
         amount: moneyDto("95.00", USD),
         obligation: obligationDto({
           id: "obligation-over",
-          outstandingBalance: moneyDto("1000.00", UYU),
+          obligationAmount: moneyDto("1000.00", UYU),
         }),
         exchangeRate: rateDto("40.5", USD, UYU),
         idempotencyKey: "allocation-over",
@@ -176,6 +186,7 @@ async function runScenario(environment) {
     payment,
     paymentReplay,
     paymentConflict,
+    closedPayment,
     receipt,
     fxAllocation,
     fxReplay,
@@ -258,7 +269,7 @@ test("parity: foreign-currency rate stays frozen exactly in stored allocation ro
         amount: moneyDto("10.00", USD),
         obligation: obligationDto({
           id: "obligation-fx",
-          outstandingBalance: moneyDto("500.00", UYU),
+          obligationAmount: moneyDto("500.00", UYU),
         }),
         exchangeRate: rateDto("40.125", USD, UYU),
         idempotencyKey: "fx-allocation",
@@ -288,7 +299,7 @@ test("parity: foreign-currency rate stays frozen exactly in stored allocation ro
         amount: moneyDto("10.00", USD),
         obligation: obligationDto({
           id: "obligation-fx",
-          outstandingBalance: moneyDto("500.00", UYU),
+          obligationAmount: moneyDto("500.00", UYU),
         }),
         exchangeRate: rateDto("40.125", USD, UYU),
         idempotencyKey: "fx-allocation",

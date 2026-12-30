@@ -104,11 +104,12 @@ export function obligationDto(overrides = {}) {
   return {
     id: overrides.id ?? "obligation-1",
     partyId: overrides.partyId ?? "party-1",
+    direction: overrides.direction ?? "payable",
     ...(overrides.documentId === undefined ? {} : { documentId: overrides.documentId }),
     ...(overrides.installmentId === undefined ? {} : { installmentId: overrides.installmentId }),
     ...(overrides.dueDate === undefined ? {} : { dueDate: overrides.dueDate }),
     ...(overrides.noteId === undefined ? {} : { noteId: overrides.noteId }),
-    outstandingBalance: overrides.outstandingBalance ?? moneyDto("1000.00", UYU),
+    obligationAmount: overrides.obligationAmount ?? moneyDto("1000.00", UYU),
     ...(overrides.currency === undefined ? {} : { currency: overrides.currency }),
   };
 }

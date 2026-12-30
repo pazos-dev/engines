@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
+import { AccountId } from "../../dist/index.js";
 import {
   accountDto,
   assertApplicationError,
@@ -10,6 +11,7 @@ import {
   movementDto,
   reconciliationDto,
   USD,
+  UYU,
 } from "./support.mjs";
 
 test("registerAccount opens an active account and closeAccount closes it", async () => {
@@ -233,6 +235,82 @@ test("reconcileMovement marks a movement reconciled with optional statement refe
     }),
     (error) => assertDomainError(error, "ReconciliationAlreadyReconciledError"),
   );
+});
+
+test("registerPayment and registerReceipt validate optional account existence, state and currency", async () => {
+  const environment = createEnvironment();
+  const opened = await environment.commands.registerAccount(
+    accountDto({ currency: USD.toJSON(), idempotencyKey: "account-validation" }),
+  );
+
+  await assert.rejects(
+    environment.commands.registerPayment(
+      movementDto({ accountId: "missing-account", idempotencyKey: "pay-missing-account" }),
+    ),
+    (error) => assertApplicationError(error, "SettlementTargetNotFoundError"),
+  );
+  await assert.rejects(
+    environment.commands.registerReceipt(
+      movementDto({ accountId: "missing-account", idempotencyKey: "receipt-missing-account" }),
+    ),
+    (error) => assertApplicationError(error, "SettlementTargetNotFoundError"),
+  );
+
+  await assert.rejects(
+    environment.commands.registerPayment(
+      movementDto({
+        accountId: opened.account.id,
+        amount: moneyDto("100.00", UYU),
+        idempotencyKey: "pay-account-currency",
+      }),
+    ),
+    (error) => assertDomainError(error, "AccountCurrencyMismatchError"),
+  );
+  await assert.rejects(
+    environment.commands.registerReceipt(
+      movementDto({
+        accountId: opened.account.id,
+        amount: moneyDto("100.00", UYU),
+        idempotencyKey: "receipt-account-currency",
+      }),
+    ),
+    (error) => assertDomainError(error, "AccountCurrencyMismatchError"),
+  );
+  const afterMismatch = await environment.unitOfWork.runRead(environment.scope, (tx) =>
+    tx.accounts.findById(new AccountId(opened.account.id)),
+  );
+  assert.equal(afterMismatch.state, "active");
+
+  const payment = await environment.commands.registerPayment(
+    movementDto({ accountId: opened.account.id, idempotencyKey: "pay-with-account" }),
+  );
+  const receipt = await environment.commands.registerReceipt(
+    movementDto({ accountId: opened.account.id, idempotencyKey: "receipt-with-account" }),
+  );
+  assert.equal(payment.status, "created");
+  assert.equal(receipt.status, "created");
+
+  await environment.commands.closeAccount({
+    accountId: opened.account.id,
+    idempotencyKey: "close-validation-account",
+  });
+  await assert.rejects(
+    environment.commands.registerPayment(
+      movementDto({ accountId: opened.account.id, idempotencyKey: "pay-closed-account" }),
+    ),
+    (error) => assertDomainError(error, "AccountClosedError"),
+  );
+  await assert.rejects(
+    environment.commands.registerReceipt(
+      movementDto({ accountId: opened.account.id, idempotencyKey: "receipt-closed-account" }),
+    ),
+    (error) => assertDomainError(error, "AccountClosedError"),
+  );
+  const afterRejection = await environment.unitOfWork.runRead(environment.scope, (tx) =>
+    tx.accounts.findById(new AccountId(opened.account.id)),
+  );
+  assert.equal(afterRejection.state, "closed");
+  assert.equal(environment.store.listOutboxMessages(environment.scope).length, 4);
 });
 
 test("reconcileMovement validates target existence and optional statement reference", async () => {

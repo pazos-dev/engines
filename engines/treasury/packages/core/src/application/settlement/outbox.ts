@@ -128,11 +128,12 @@ export function buildAllocationRecordedMessage(
       obligation: {
         id: allocation.obligation.id,
         partyId: allocation.obligation.partyId,
+        direction: allocation.obligation.direction,
         documentId: allocation.obligation.documentId,
         installmentId: allocation.obligation.installmentId,
         dueDate: allocation.obligation.dueDate,
         noteId: allocation.obligation.noteId,
-        outstandingBalance: moneyToDto(allocation.obligation.outstandingBalance),
+        obligationAmount: moneyToDto(allocation.obligation.obligationAmount),
       },
     },
   };

@@ -23,15 +23,16 @@ test("derived balance: reconciles obligations minus notes and active allocations
   const payment = makePayment({ amount: amount("1000.00"), currency: UYU });
   const obligation = makeObligation({
     id: "obligation-1",
-    outstandingBalance: amount("1000.00"),
+    obligationAmount: amount("1000.00"),
   });
   const otherObligation = makeObligation({
     id: "obligation-2",
-    outstandingBalance: amount("500.00"),
+    obligationAmount: amount("500.00"),
   });
   const a1 = new Allocation(
     {
       id: "allocation-1",
+      idempotencyKey: "allocation-1-key",
       paymentId: payment.id.value,
       date: "2026-01-16",
       amount: amount("200.00"),
@@ -42,6 +43,7 @@ test("derived balance: reconciles obligations minus notes and active allocations
   const a2 = new Allocation(
     {
       id: "allocation-2",
+      idempotencyKey: "allocation-2-key",
       paymentId: payment.id.value,
       date: "2026-01-17",
       amount: amount("150.00"),
@@ -52,6 +54,7 @@ test("derived balance: reconciles obligations minus notes and active allocations
   const a3 = new Allocation(
     {
       id: "allocation-3",
+      idempotencyKey: "allocation-3-key",
       paymentId: payment.id.value,
       date: "2026-01-18",
       amount: amount("400.00"),
@@ -62,6 +65,7 @@ test("derived balance: reconciles obligations minus notes and active allocations
   const a4 = new Allocation(
     {
       id: "allocation-4",
+      idempotencyKey: "allocation-4-key",
       paymentId: payment.id.value,
       date: "2026-01-18",
       amount: amount("50.00"),
@@ -94,11 +98,12 @@ test("derived balance: foreign-currency allocations subtract their frozen applie
   const payment = makePayment({ amount: amount("10.00", USD), currency: USD });
   const obligation = makeObligation({
     id: "obligation-fx",
-    outstandingBalance: amount("1000.00"),
+    obligationAmount: amount("1000.00"),
   });
   const allocation = new Allocation(
     {
       id: "allocation-fx",
+      idempotencyKey: "allocation-fx-key",
       paymentId: payment.id.value,
       date: "2026-01-16",
       amount: amount("10.00", USD),
@@ -122,11 +127,13 @@ test("derived balance: receipt allocations subtract their applied amount", () =>
   const receipt = makeReceipt({ amount: amount("1000.00"), currency: UYU });
   const obligation = makeObligation({
     id: "obligation-receipt",
-    outstandingBalance: amount("1000.00"),
+    direction: "receivable",
+    obligationAmount: amount("1000.00"),
   });
   const allocation = new Allocation(
     {
       id: "receipt-allocation-1",
+      idempotencyKey: "receipt-allocation-1-key",
       receiptId: receipt.id.value,
       date: "2026-01-16",
       amount: amount("300.00"),
@@ -189,10 +196,11 @@ test("derived balance: rejects negative results, currency mismatches and invalid
 
 test("derived balance: an allocation whose source payment is cancelled is not subtracted", () => {
   const payment = makePayment({ amount: amount("1000.00"), currency: UYU });
-  const obligation = makeObligation({ id: "obligation-1", outstandingBalance: amount("1000.00") });
+  const obligation = makeObligation({ id: "obligation-1", obligationAmount: amount("1000.00") });
   const allocation = new Allocation(
     {
       id: "allocation-1",
+      idempotencyKey: "allocation-1-key",
       paymentId: payment.id.value,
       date: "2026-01-16",
       amount: amount("200.00"),

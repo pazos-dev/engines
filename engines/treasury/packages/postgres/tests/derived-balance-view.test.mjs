@@ -20,7 +20,7 @@ test("derived balance view matches core query after allocations and cancellation
     );
     const obligation = obligationDto({
       id: "view-obligation",
-      outstandingBalance: moneyDto("1000.00", UYU),
+      obligationAmount: moneyDto("1000.00", UYU),
     });
     await environment.commands.recordAllocation(
       allocationDto({
@@ -63,7 +63,8 @@ test("derived balance view matches core query after allocations and cancellation
 
     const view = await environment.unitOfWork.run(environment.scope, () =>
       environment.db.session.query(
-        `select obligation_id, obligation_amount_minor::text as obligation_amount_minor,
+        `select obligation_id, direction,
+                obligation_amount_minor::text as obligation_amount_minor,
                 notes_minor::text as notes_minor, allocated_minor::text as allocated_minor,
                 balance_minor::text as balance_minor, currency_code, currency_scale
            from treasury.derived_balances
@@ -74,6 +75,7 @@ test("derived balance view matches core query after allocations and cancellation
     assert.equal(view.rows.length, 1);
     assert.deepEqual(view.rows[0], {
       obligation_id: "view-obligation",
+      direction: "payable",
       obligation_amount_minor: "100000",
       notes_minor: "0",
       allocated_minor: "35000",
@@ -133,7 +135,8 @@ test("source cancellation frees obligation capacity for a new allocation (DT5, T
       const amount = moneyDto("100.00", UYU);
       const obligation = obligationDto({
         id: `obligation-${suffix}`,
-        outstandingBalance: amount,
+        direction: kind === "payment" ? "payable" : "receivable",
+        obligationAmount: amount,
       });
       const register =
         kind === "payment"

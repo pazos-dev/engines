@@ -2,10 +2,25 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
-import { CompanyScope, IdempotencyError } from "@pazos-dev/treasury-core";
+import {
+  Allocation,
+  CompanyScope,
+  IdempotencyError,
+  Money,
+  PaymentId,
+} from "@pazos-dev/treasury-core";
 
 import { withDatabase } from "./support/database.mjs";
-import { accountDto, createPostgresEnvironment } from "./support/environment.mjs";
+import {
+  accountDto,
+  allocationDto,
+  createPostgresEnvironment,
+  moneyDto,
+  movementDto,
+  obligationDto,
+  USD,
+  UYU,
+} from "./support/environment.mjs";
 
 function parts(overrides = {}) {
   return {
@@ -140,6 +155,106 @@ test("idempotency: a rollback leaves no key and the retry acquires it", async ()
       tx.idempotency.claim({ ...key, fingerprint: "fp-1" }),
     );
     assert.equal(retry.status, "acquired");
+  });
+});
+
+test("idempotency: allocation key is durable after the idempotency row is purged", async () => {
+  await withDatabase(async ({ admin, app }) => {
+    const environment = createPostgresEnvironment(app, { companyId: "company-a" });
+    const payment = await environment.commands.registerPayment(
+      movementDto({ amount: moneyDto("100.00", UYU), idempotencyKey: "durable-payment" }),
+    );
+    const dto = allocationDto({
+      paymentId: payment.payment.id,
+      amount: moneyDto("10.00", UYU),
+      obligation: obligationDto({
+        id: "durable-obligation",
+        obligationAmount: moneyDto("100.00", UYU),
+      }),
+      idempotencyKey: "durable-allocation-key",
+    });
+    const created = await environment.commands.recordAllocation(dto);
+    assert.equal(created.status, "created");
+    const counts = () =>
+      admin.query(
+        `select (select count(*)::int from treasury.allocations) as allocations,
+                (select count(*)::int from treasury.outbox_message) as outbox`,
+      );
+    const before = await counts();
+    assert.deepEqual(before.rows[0], { allocations: 1, outbox: 2 });
+
+    await admin.query("delete from treasury.idempotency_keys");
+    const replay = await environment.commands.recordAllocation(dto);
+    assert.equal(replay.status, "alreadyRecorded");
+    assert.equal(replay.allocation.id, created.allocation.id);
+    assert.deepEqual((await counts()).rows[0], before.rows[0]);
+
+    await admin.query("delete from treasury.idempotency_keys");
+    await assert.rejects(
+      environment.commands.recordAllocation({
+        ...dto,
+        amount: moneyDto("20.00", UYU),
+      }),
+      (error) => {
+        assert.ok(error instanceof IdempotencyError);
+        assert.equal(error.code, "IDEMPOTENCY_KEY_CONFLICT");
+        return true;
+      },
+    );
+    assert.deepEqual((await counts()).rows[0], before.rows[0]);
+    const keys = await admin.query(
+      "select count(*)::int as count from treasury.idempotency_keys where operation = 'record-allocation'",
+    );
+    assert.equal(keys.rows[0].count, 0);
+  });
+});
+
+test("idempotency: allocation insert reports idTaken for a duplicate id", async () => {
+  await withDatabase(async ({ app }) => {
+    const environment = createPostgresEnvironment(app, { companyId: "company-a" });
+    const payment = await environment.commands.registerPayment(
+      movementDto({ amount: moneyDto("10.00", USD), idempotencyKey: "id-taken-payment" }),
+    );
+    const obligation = {
+      id: "id-taken-obligation",
+      partyId: "party-1",
+      direction: "payable",
+      obligationAmount: Money.fromJSON(moneyDto("10.00", USD)),
+    };
+    const result = await environment.unitOfWork.run(environment.scope, async (tx) => {
+      const source = await tx.payments.findById(new PaymentId(payment.payment.id));
+      assert.ok(source);
+      const first = await tx.allocations.insert(
+        new Allocation(
+          {
+            id: "fixed-allocation",
+            idempotencyKey: "fixed-key-1",
+            paymentId: payment.payment.id,
+            date: "2026-01-16",
+            amount: Money.fromJSON(moneyDto("10.00", USD)),
+            obligation,
+          },
+          { payment: source },
+        ),
+      );
+      const second = await tx.allocations.insert(
+        new Allocation(
+          {
+            id: "fixed-allocation",
+            idempotencyKey: "fixed-key-2",
+            paymentId: payment.payment.id,
+            date: "2026-01-16",
+            amount: Money.fromJSON(moneyDto("10.00", USD)),
+            obligation,
+          },
+          { payment: source },
+        ),
+      );
+      return { first, second };
+    });
+    assert.equal(result.first.status, "inserted");
+    assert.equal(result.second.status, "idTaken");
+    assert.equal(result.second.allocation.idempotencyKey, "fixed-key-1");
   });
 });
 

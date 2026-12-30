@@ -5,6 +5,7 @@ import type {
   AllocationSourceKind,
   CancellationTargetKind,
   KeysetPage,
+  ObligationDirection,
   PaymentMethod,
   PaymentState,
   ReceiptState,
@@ -98,11 +99,12 @@ export type RegisterReceiptResult =
 export interface ObligationSnapshotDto {
   readonly id: string;
   readonly partyId: string;
+  readonly direction: ObligationDirection;
   readonly documentId?: string | null | undefined;
   readonly installmentId?: string | null | undefined;
   readonly dueDate?: string | null | undefined;
   readonly noteId?: string | null | undefined;
-  readonly outstandingBalance: MoneyJSON;
+  readonly obligationAmount: MoneyJSON;
   readonly currency?: CurrencyJSON | undefined;
 }
 
@@ -118,6 +120,7 @@ export interface RecordAllocationDto {
 
 export interface AllocationDto {
   readonly id: string;
+  readonly idempotencyKey: string;
   readonly sourceKind: AllocationSourceKind;
   readonly paymentId: string | null;
   readonly receiptId: string | null;

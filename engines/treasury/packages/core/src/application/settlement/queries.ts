@@ -64,7 +64,7 @@ export class SettlementQueries {
     requireQueryObject(query);
     const obligationAmount = moneyFromDto(query.obligationAmount);
     const noteAmounts = parseNoteAmounts(query.noteAmounts);
-    return unitOfWork.run(authorized, async (tx) => {
+    return unitOfWork.runRead(authorized, async (tx) => {
       const allocations = await tx.allocations.listByObligation(query.obligationId);
       const cancellations = await tx.cancellations.list();
       const balance = DerivedBalance.compute({
@@ -91,12 +91,13 @@ export class SettlementQueries {
     const limit = PaginationRules.limit(query.limit);
     const cursorToken = PaginationRules.cursor(query.cursor);
     const cursor = cursorToken === null ? null : decodeMovementCursor(cursorToken);
-    return unitOfWork.run(authorized, async (tx) => {
+    return unitOfWork.runRead(authorized, async (tx) => {
       const payments = await tx.payments.list();
       const receipts = await tx.receipts.list();
+      const cancellations = await tx.cancellations.list();
       const rows: readonly MovementRow[] = [
-        ...payments.map((payment) => paymentRow(payment)),
-        ...receipts.map((receipt) => receiptRow(receipt)),
+        ...payments.map((payment) => paymentRow(payment, cancellations)),
+        ...receipts.map((receipt) => receiptRow(receipt, cancellations)),
       ].toSorted((left, right) => compareMovementKey(left.key, right.key));
       const remaining =
         cursor === null ? rows : rows.filter((row) => compareMovementKey(row.key, cursor) > 0);
@@ -129,7 +130,7 @@ export class SettlementQueries {
     if (typeof advanceOnly !== "boolean") {
       throw SettlementApplicationError.invalidQuery("advanceOnly must be a boolean");
     }
-    return unitOfWork.run(authorized, async (tx) => {
+    return unitOfWork.runRead(authorized, async (tx) => {
       const payments = await tx.payments.list();
       const receipts = await tx.receipts.list();
       const allocations = await tx.allocations.list();
@@ -158,7 +159,7 @@ export class SettlementQueries {
     requireQueryObject(query);
     const targetKind = ReconciliationRules.targetKind(query.targetKind);
     const targetId = ReconciliationRules.targetId(query.targetId);
-    return unitOfWork.run(authorized, async (tx) => {
+    return unitOfWork.runRead(authorized, async (tx) => {
       const reconciliations = await tx.reconciliations.listByTarget(targetKind, targetId);
       const record = reconciliations[0] ?? null;
       return Object.freeze({
@@ -185,17 +186,19 @@ function parseNoteAmounts(value: unknown): readonly Money[] {
   return value.map((note) => moneyFromDto(note));
 }
 
-function paymentRow(payment: Payment): MovementRow {
+function paymentRow(payment: Payment, cancellations: readonly Cancellation[]): MovementRow {
+  const state = payment.isCancelled(cancellations) ? "cancelled" : payment.state;
   return {
     key: movementKey("payment", payment.date, payment.id.value),
-    dto: movementToDto("payment", payment),
+    dto: movementToDto("payment", payment, state),
   };
 }
 
-function receiptRow(receipt: Receipt): MovementRow {
+function receiptRow(receipt: Receipt, cancellations: readonly Cancellation[]): MovementRow {
+  const state = receipt.isCancelled(cancellations) ? "cancelled" : receipt.state;
   return {
     key: movementKey("receipt", receipt.date, receipt.id.value),
-    dto: movementToDto("receipt", receipt),
+    dto: movementToDto("receipt", receipt, state),
   };
 }
 

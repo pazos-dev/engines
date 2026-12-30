@@ -40,16 +40,16 @@ export class PgAllocationRepository implements AllocationRepository {
     try {
       const inserted = await this.#session.query<{ id: string }>(
         `insert into treasury.allocations
-           (company_id, id, source_kind, payment_id, receipt_id, date, amount_minor,
-            amount_currency_code, amount_currency_scale, applied_amount_minor,
+           (company_id, id, idempotency_key, source_kind, payment_id, receipt_id, date,
+            amount_minor, amount_currency_code, amount_currency_scale, applied_amount_minor,
             applied_currency_code, applied_currency_scale, exchange_factor, exchange_from_code,
             exchange_from_scale, exchange_to_code, exchange_to_scale, obligation_id,
-            obligation_party_id, obligation_document_id, obligation_installment_id,
-            obligation_due_date, obligation_note_id, obligation_outstanding_minor,
-            obligation_currency_code, obligation_currency_scale)
-         values ($1, $2, $3, $4, $5, $6::date, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-                 $17, $18, $19, $20, $21, $22::date, $23, $24, $25, $26)
-         on conflict (company_id, id) do nothing
+            obligation_party_id, obligation_direction, obligation_document_id,
+            obligation_installment_id, obligation_due_date, obligation_note_id,
+            obligation_amount_minor, obligation_currency_code, obligation_currency_scale)
+         values ($1, $2, $3, $4, $5, $6, $7::date, $8, $9, $10, $11, $12, $13, $14, $15, $16,
+                 $17, $18, $19, $20, $21, $22, $23, $24::date, $25, $26, $27, $28)
+         on conflict do nothing
          returning id`,
         this.#insertValues(scope.companyId, allocation),
       );
@@ -60,13 +60,20 @@ export class PgAllocationRepository implements AllocationRepository {
       translateAllocationInsertError(allocation, error);
     }
 
-    const existing = await this.findById(allocation.id);
-    if (existing === null) {
-      throw TreasuryPostgresError.invalidRow(
-        `allocation ${allocation.id.value} conflicted without an existing row`,
-      );
+    const existingByKey = await this.#selectOne("where company_id = $1 and idempotency_key = $2", [
+      scope.companyId,
+      allocation.idempotencyKey,
+    ]);
+    if (existingByKey !== null) {
+      return { status: "alreadyRecorded", allocation: await this.#hydrate(existingByKey) };
     }
-    return { status: "idTaken", allocation: existing };
+    const existingById = await this.findById(allocation.id);
+    if (existingById !== null) {
+      return { status: "idTaken", allocation: existingById };
+    }
+    throw TreasuryPostgresError.invalidRow(
+      `allocation ${allocation.id.value} conflicted without an existing row`,
+    );
   }
 
   async findById(id: AllocationId): Promise<AllocationRecord | null> {
@@ -157,16 +164,27 @@ export class PgAllocationRepository implements AllocationRepository {
                  where a.company_id = s.company_id
                    and a.source_kind = $3
                    and a.${column} = s.id
+                   and a.id <> $5
+                   and a.idempotency_key <> $4
                    and not exists (
                      select 1 from treasury.cancellations c
                       where c.company_id = a.company_id
-                        and c.target_kind = 'allocation'
-                        and c.target_id = a.id
+                        and (
+                          (c.target_kind = 'allocation' and c.target_id = a.id)
+                          or (c.target_kind = 'payment' and c.target_id = a.payment_id)
+                          or (c.target_kind = 'receipt' and c.target_id = a.receipt_id)
+                        )
                    )
               ), 0)::text as used
          from ${table} s
         where s.company_id = $1 and s.id = $2`,
-      [scope.companyId, sourceId, allocation.sourceKind],
+      [
+        scope.companyId,
+        sourceId,
+        allocation.sourceKind,
+        allocation.idempotencyKey,
+        allocation.id.value,
+      ],
     );
     const sourceRow = source.rows[0];
     if (sourceRow !== undefined) {
@@ -197,6 +215,8 @@ export class PgAllocationRepository implements AllocationRepository {
           and a.obligation_id = $2
           and a.applied_currency_code = $3
           and a.applied_currency_scale = $4
+          and a.id <> $6
+          and a.idempotency_key <> $5
           and not exists (
             select 1 from treasury.cancellations c
              where c.company_id = a.company_id
@@ -211,16 +231,18 @@ export class PgAllocationRepository implements AllocationRepository {
         allocation.obligation.id,
         allocation.obligation.currency.code,
         allocation.obligation.currency.scale,
+        allocation.idempotencyKey,
+        allocation.id.value,
       ],
     );
     const used = decodeMinorUnits(obligationUsed.rows[0]?.used ?? "0");
-    const total = used + allocation.appliedAmount.minorUnits;
-    if (total > allocation.obligation.outstandingBalance.minorUnits) {
-      const requested = Money.fromMinorUnits(total, allocation.obligation.currency);
+    const available = allocation.obligation.obligationAmount.minorUnits - used;
+    if (allocation.appliedAmount.minorUnits > available) {
+      const availableMoney = Money.fromMinorUnits(available, allocation.obligation.currency);
       throw AllocationError.exceedsObligationBalance(
         allocation.obligation.id,
-        allocation.obligation.outstandingBalance.toDecimal(),
-        requested.toDecimal(),
+        availableMoney.toDecimal(),
+        allocation.appliedAmount.toDecimal(),
       );
     }
   }
@@ -231,6 +253,7 @@ export class PgAllocationRepository implements AllocationRepository {
     return [
       companyId,
       allocation.id.value,
+      allocation.idempotencyKey,
       allocation.sourceKind,
       allocation.paymentId === null ? null : allocation.paymentId.value,
       allocation.receiptId === null ? null : allocation.receiptId.value,
@@ -248,11 +271,12 @@ export class PgAllocationRepository implements AllocationRepository {
       rate === null ? null : rate.to.scale,
       obligation.id,
       obligation.partyId,
+      obligation.direction,
       obligation.documentId,
       obligation.installmentId,
       obligation.dueDate,
       obligation.noteId,
-      obligation.outstandingBalance.minorUnits.toString(),
+      obligation.obligationAmount.minorUnits.toString(),
       obligation.currency.code,
       obligation.currency.scale,
     ];

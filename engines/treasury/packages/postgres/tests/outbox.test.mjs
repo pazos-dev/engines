@@ -168,3 +168,46 @@ test("outbox: command writes business row, idempotency key and message in one co
     assert.equal(row.rows[0].payload.accountId, created.account.id);
   });
 });
+
+test("outbox: delivery rows are visible to the coordinator and isolated by company for the app", async () => {
+  await withDatabase(async ({ admin, app }) => {
+    const a = createPostgresEnvironment(app, { companyId: "company-a" });
+    const b = createPostgresEnvironment(app, { companyId: "company-b" });
+    await a.commands.registerAccount(accountDto({ idempotencyKey: "delivery-account-a" }));
+    await b.commands.registerAccount(accountDto({ idempotencyKey: "delivery-account-b" }));
+
+    const coordinator = await admin.connect();
+    try {
+      await coordinator.query("set session authorization erp_outbox_coordinator");
+      await coordinator.query(
+        `insert into treasury.outbox_delivery (company_id, producer, message_id, consumer)
+         select company_id, producer, id, 'accounting' from treasury.outbox_message`,
+      );
+      const rows = await coordinator.query(
+        `select company_id, count(*)::int as count
+           from treasury.outbox_delivery
+          group by company_id order by company_id`,
+      );
+      assert.deepEqual(rows.rows, [
+        { company_id: "company-a", count: 1 },
+        { company_id: "company-b", count: 1 },
+      ]);
+      await coordinator.query("reset session authorization");
+    } finally {
+      coordinator.release();
+    }
+
+    const seenByA = await a.unitOfWork.runRead(a.scope, () =>
+      a.db.session.query(
+        "select company_id, consumer from treasury.outbox_delivery order by company_id",
+      ),
+    );
+    assert.deepEqual(seenByA.rows, [{ company_id: "company-a", consumer: "accounting" }]);
+    const seenByB = await b.unitOfWork.runRead(b.scope, () =>
+      b.db.session.query(
+        "select company_id, consumer from treasury.outbox_delivery order by company_id",
+      ),
+    );
+    assert.deepEqual(seenByB.rows, [{ company_id: "company-b", consumer: "accounting" }]);
+  });
+});

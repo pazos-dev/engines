@@ -114,6 +114,7 @@ create index receipts_list_idx on treasury.receipts (company_id, date, id);
 create table treasury.allocations (
   company_id text not null,
   id text not null,
+  idempotency_key text not null,
   source_kind text not null,
   payment_id text,
   receipt_id text,
@@ -131,15 +132,17 @@ create table treasury.allocations (
   exchange_to_scale integer,
   obligation_id text not null,
   obligation_party_id text not null,
+  obligation_direction text not null,
   obligation_document_id text,
   obligation_installment_id text,
   obligation_due_date date,
   obligation_note_id text,
-  obligation_outstanding_minor bigint not null,
+  obligation_amount_minor bigint not null,
   obligation_currency_code text not null,
   obligation_currency_scale integer not null,
   created_at timestamptz not null default clock_timestamp(),
   primary key (company_id, id),
+  constraint allocations_idempotency_unique unique (company_id, idempotency_key),
   constraint allocations_payment_fk foreign key (company_id, payment_id)
     references treasury.payments (company_id, id),
   constraint allocations_receipt_fk foreign key (company_id, receipt_id)
@@ -152,8 +155,11 @@ create table treasury.allocations (
   constraint allocations_amounts_check check (
     amount_minor > 0
     and applied_amount_minor > 0
-    and obligation_outstanding_minor >= 0
-    and applied_amount_minor <= obligation_outstanding_minor
+    and obligation_amount_minor >= 0
+    and applied_amount_minor <= obligation_amount_minor
+  ),
+  constraint allocations_obligation_direction_check check (
+    obligation_direction in ('receivable', 'payable')
   ),
   constraint allocations_currency_check check (
     length(btrim(amount_currency_code)) > 0
@@ -189,6 +195,7 @@ create table treasury.allocations (
   constraint allocations_text_check check (
     length(btrim(company_id)) > 0
     and length(btrim(id)) > 0
+    and length(btrim(idempotency_key)) > 0
     and length(btrim(obligation_id)) > 0
     and length(btrim(obligation_party_id)) > 0
     and (obligation_document_id is null or length(btrim(obligation_document_id)) > 0)
@@ -289,6 +296,32 @@ create table treasury.outbox_message (
   )
 );
 
+create table treasury.outbox_delivery (
+  company_id text not null,
+  producer text not null,
+  message_id text not null,
+  consumer text not null,
+  status text not null default 'pending',
+  attempts integer not null default 0,
+  available_at timestamptz not null default now(),
+  locked_by text,
+  locked_until timestamptz,
+  claim_id uuid,
+  last_error text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (company_id, producer, message_id, consumer),
+  constraint outbox_delivery_message_fk foreign key (company_id, producer, message_id)
+    references treasury.outbox_message (company_id, producer, id),
+  constraint outbox_delivery_status_check check (
+    status in ('pending', 'processing', 'done', 'failed')
+  ),
+  constraint outbox_delivery_attempts_non_negative check (attempts >= 0)
+);
+
+create index outbox_delivery_claim_idx
+  on treasury.outbox_delivery (company_id, consumer, status, available_at);
+
 create function treasury.reject_row_mutation() returns trigger
 language plpgsql as $$
 begin
@@ -316,6 +349,49 @@ create trigger cancellations_immutable
 create trigger reconciliations_immutable
   before update or delete on treasury.reconciliations
   for each row execute function treasury.reject_row_mutation();
+
+create function treasury.enforce_movement_account() returns trigger
+language plpgsql as $$
+declare
+  account_state text;
+  account_currency_code text;
+  account_currency_scale integer;
+begin
+  if new.account_id is null then
+    return new;
+  end if;
+
+  select a.state, a.currency_code, a.currency_scale
+    into account_state, account_currency_code, account_currency_scale
+    from treasury.accounts a
+   where a.company_id = new.company_id and a.id = new.account_id
+     for share;
+
+  if not found then
+    raise exception 'treasury movement references a missing account'
+      using errcode = '23514';
+  end if;
+  if account_state <> 'active' then
+    raise exception 'treasury movement account is closed'
+      using errcode = '23514';
+  end if;
+  if account_currency_code <> new.currency_code
+     or account_currency_scale <> new.currency_scale then
+    raise exception 'treasury movement account currency % does not match movement currency %',
+      account_currency_code, new.currency_code
+      using errcode = '23514';
+  end if;
+  return new;
+end;
+$$;
+
+create trigger payments_enforce_account
+  before insert on treasury.payments
+  for each row execute function treasury.enforce_movement_account();
+
+create trigger receipts_enforce_account
+  before insert on treasury.receipts
+  for each row execute function treasury.enforce_movement_account();
 
 create function treasury.enforce_allocation_limits() returns trigger
 language plpgsql as $$
@@ -348,6 +424,7 @@ begin
        and a.source_kind = 'payment'
        and a.payment_id = new.payment_id
        and a.id <> new.id
+       and a.idempotency_key <> new.idempotency_key
        and not exists (
          select 1 from treasury.cancellations c
           where c.company_id = new.company_id
@@ -367,6 +444,7 @@ begin
        and a.source_kind = 'receipt'
        and a.receipt_id = new.receipt_id
        and a.id <> new.id
+       and a.idempotency_key <> new.idempotency_key
        and not exists (
          select 1 from treasury.cancellations c
           where c.company_id = new.company_id
@@ -390,6 +468,7 @@ begin
      and a.applied_currency_code = new.applied_currency_code
      and a.applied_currency_scale = new.applied_currency_scale
      and a.id <> new.id
+     and a.idempotency_key <> new.idempotency_key
      and not exists (
        select 1 from treasury.cancellations c
         where c.company_id = new.company_id
@@ -400,7 +479,7 @@ begin
           )
      );
 
-  if obligation_used + new.applied_amount_minor > new.obligation_outstanding_minor then
+  if obligation_used + new.applied_amount_minor > new.obligation_amount_minor then
     raise exception 'treasury allocation exceeds obligation balance'
       using errcode = '23514';
   end if;
@@ -481,5 +560,18 @@ create policy outbox_coordinator on treasury.outbox_message
   for all to erp_outbox_coordinator
   using (true) with check (true);
 
+alter table treasury.outbox_delivery enable row level security;
+alter table treasury.outbox_delivery force row level security;
+
+create policy tenant_isolation on treasury.outbox_delivery
+  for all
+  using (company_id = current_setting('app.company_id', true))
+  with check (company_id = current_setting('app.company_id', true));
+
+create policy outbox_coordinator on treasury.outbox_delivery
+  for all to erp_outbox_coordinator
+  using (true) with check (true);
+
 grant usage on schema treasury to erp_outbox_coordinator;
-grant select, insert, update on table treasury.outbox_message to erp_outbox_coordinator;
+grant select, insert, update on table treasury.outbox_message, treasury.outbox_delivery
+  to erp_outbox_coordinator;

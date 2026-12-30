@@ -23,7 +23,7 @@ test("derivedBalance subtracts notes and active allocations from the obligation 
   );
   const obligation = obligationDto({
     id: "obligation-1",
-    outstandingBalance: moneyDto("1000.00", UYU),
+    obligationAmount: moneyDto("1000.00", UYU),
   });
   const first = await environment.commands.recordAllocation(
     allocationDto({
@@ -47,7 +47,7 @@ test("derivedBalance subtracts notes and active allocations from the obligation 
       amount: moneyDto("400.00", UYU),
       obligation: obligationDto({
         id: "obligation-2",
-        outstandingBalance: moneyDto("500.00", UYU),
+        obligationAmount: moneyDto("500.00", UYU),
       }),
       idempotencyKey: "derived-a3",
     }),
@@ -179,7 +179,7 @@ test("movementAvailability lists advances with current available amounts and fil
       amount: moneyDto("60.00", UYU),
       obligation: obligationDto({
         id: "obligation-availability",
-        outstandingBalance: moneyDto("100.00", UYU),
+        obligationAmount: moneyDto("100.00", UYU),
       }),
       idempotencyKey: "availability-allocation",
     }),
@@ -214,6 +214,64 @@ test("movementAvailability lists advances with current available amounts and fil
   );
   const restored = await environment.queries.movementAvailability({ advanceOnly: true });
   assert.equal(restored.length, 2);
+});
+
+test("movements exposes effective cancelled state while movementAvailability agrees", async () => {
+  const environment = createEnvironment();
+  const cancelledPayment = await environment.commands.registerPayment(
+    movementDto({ date: "2026-01-10", idempotencyKey: "movements-cancel-payment" }),
+  );
+  const cancelledReceipt = await environment.commands.registerReceipt(
+    movementDto({ date: "2026-01-11", idempotencyKey: "movements-cancel-receipt" }),
+  );
+  const activePayment = await environment.commands.registerPayment(
+    movementDto({ date: "2026-01-12", idempotencyKey: "movements-active-payment" }),
+  );
+  await environment.commands.cancelMovement(
+    cancellationDto({
+      targetKind: "payment",
+      targetId: cancelledPayment.payment.id,
+      idempotencyKey: "cancel-movements-payment",
+    }),
+  );
+  await environment.commands.cancelMovement(
+    cancellationDto({
+      targetKind: "receipt",
+      targetId: cancelledReceipt.receipt.id,
+      idempotencyKey: "cancel-movements-receipt",
+    }),
+  );
+
+  const movements = await environment.queries.movements({});
+  assert.deepEqual(
+    movements.items.map((item) => [item.id, item.state]),
+    [
+      [cancelledPayment.payment.id, "cancelled"],
+      [cancelledReceipt.receipt.id, "cancelled"],
+      [activePayment.payment.id, "active"],
+    ],
+  );
+  const availability = await environment.queries.movementAvailability({});
+  assert.deepEqual(
+    availability.map((item) => [item.id, item.state]),
+    [
+      [cancelledPayment.payment.id, "cancelled"],
+      [cancelledReceipt.receipt.id, "cancelled"],
+      [activePayment.payment.id, "active"],
+    ],
+  );
+  const stored = await environment.unitOfWork.runRead(environment.scope, async (tx) => ({
+    payments: await tx.payments.list(),
+    receipts: await tx.receipts.list(),
+  }));
+  assert.deepEqual(
+    stored.payments.map((payment) => payment.state),
+    ["active", "active"],
+  );
+  assert.deepEqual(
+    stored.receipts.map((receipt) => receipt.state),
+    ["active"],
+  );
 });
 
 test("reconciliationStatus reports reconciled and unreconciled movements", async () => {
