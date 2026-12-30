@@ -440,6 +440,9 @@ importers:
 
   engines/valuation/packages/postgres:
     dependencies:
+      '@pazos-dev/money':
+        specifier: workspace:*
+        version: link:../../../../packages/money
       '@pazos-dev/valuation-core':
         specifier: workspace:*
         version: link:../core
