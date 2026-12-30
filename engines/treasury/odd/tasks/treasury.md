@@ -179,3 +179,4 @@ gestión de inversiones o flujo de caja proyectado (posible Reporting).
   payment y receipt). Verificación observada: `treasury-core` 59/59, `treasury-postgres` 26/26,
   `pnpm lint` exit 0 (queda advertencia advisory `max-lines` en el test de aplicación), `pnpm
   format:check` exit 0.
+- **L10** — 2026-12-30: PRs encadenadas abiertas: #118 (T8.1 → `main`), #119 (T8.2 → `feat/treasury-engine`), #120 (T8.3 → `feat/treasury-t8-2`), #121 (T8.4 → `feat/treasury-t8-3`) y #122 (T8.5 + fixes → `feat/treasury-t8-4`). Issue #64 cerrada con `estado:hecho`.
