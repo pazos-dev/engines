@@ -2,8 +2,8 @@
 
 Documento de sesión de la tarea T7 del plan maestro `odd/tasks/erp-modular.md`: motor de valoración de
 inventario y costo de ventas en `engines/valuation` con `@pazos-dev/valuation-core` y
-`@pazos-dev/valuation-postgres`. Estado: plan escrito; el detalle fino se cierra antes de T7.1 (ver
-`## Abiertos`).
+`@pazos-dev/valuation-postgres`. Estado: decisiones DV1–DV5 aprobadas (2026-12-30); T7.1 en
+curso.
 
 ## Cómo retomar
 
@@ -98,16 +98,30 @@ sin decisión; stock físico.
 - **T7.5** · S7 · worker · `docs(valuation): document methods, events and contracts` — README con
   modelo, puertos, errores y contrato con Billing/Inventory/host; verificación final de gates.
 
-## Abiertos (cerrar antes de T7.1)
+## Decisiones aprobadas (DV1–DV5)
 
-- Método inicial y alcance del promedio (empresa, depósito, artículo/lote).
-- Tratamiento de stock negativo o fechas retroactivas.
-- Moneda funcional y conversión de costos en moneda extranjera (cotización congelada).
-- Si los ajustes de costo requieren aprobación o período cerrado explícito.
-- Si el costo de ventas se expone solo por consulta o también por outbox al host.
+- **DV1** — Método inicial y alcance: promedio ponderado por defecto; configuración por empresa con
+  override opcional por depósito (`weighted-average` | `fifo`); capas y estado por
+  empresa/depósito/artículo.
+- **DV2** — Stock negativo y fechas retroactivas: se rechazan ambos. Una salida sin costo o capa
+  suficiente y un movimiento con fecha anterior al último movimiento del artículo/depósito devuelven
+  error nombrado; sin recálculo histórico.
+- **DV3** — Moneda funcional por empresa; un costo en otra moneda se convierte al registrarse con
+  `ExchangeRate` del kernel y la cotización queda congelada en el evento.
+- **DV4** — Ajustes de costo append-only con motivo y fecha; período cerrado opcional configurado por
+  empresa: un ajuste que toca un período cerrado se rechaza.
+- **DV5** — El costo de ventas se expone por consulta (período/empresa) y por outbox versionado al
+  host en la misma UoW del hecho.
 
 ## Log
 
 - **L1** — Sesión habilitada por el dueño: crear la carpeta de cada motor con los `.md` de cada plan
   por separado para abrir sesiones en cada uno. Pedido original, revisión y decisiones de
   arquitectura en `odd/tasks/erp-modular.md` (`## Log`, L1–L5). Esta sesión retoma T7.
+- **L2** — 2026-12-30: pedido del dueño: «bien vamso a continuar trabajando recuerda siempre usar
+  las skill de pragmatic programing y dime que queda penndiente para atacar». Se elige T7
+  Valuation como próxima tarea.
+- **L3** — 2026-12-30: decisiones del dueño DV1–DV5: promedio ponderado por defecto con override
+  opcional por depósito; rechazar stock negativo y fechas retroactivas; moneda funcional por empresa
+  con cotización congelada al registrar; ajustes append-only con motivo y período cerrado opcional;
+  costo de ventas por consulta y outbox versionado en la misma UoW. `## Abiertos` cerrado.
