@@ -33,6 +33,16 @@ export interface CostLayerConsumption {
   readonly cost: Money;
 }
 
+export interface CostLayerChunk {
+  readonly id: CostLayerId;
+  readonly entryId: CostEntryId;
+  readonly quantity: Quantity;
+  readonly cost: Money;
+  readonly source: SourceReference;
+  readonly occurredAt: Date;
+  readonly recordedAt: Date;
+}
+
 /** Capa de costo FIFO inmutable por entrada; su consumo devuelve una capa nueva sin mutar la previa. */
 export class CostLayer {
   readonly id: CostLayerId;
@@ -116,6 +126,31 @@ export class CostLayer {
       sequence,
       occurredAt: entry.occurredAt,
       recordedAt: entry.recordedAt,
+    });
+  }
+
+  static fromChunk(
+    articleId: ArticleId,
+    warehouseId: WarehouseId,
+    sequence: number,
+    chunk: CostLayerChunk,
+  ): CostLayer {
+    if (typeof chunk !== "object" || chunk === null || Array.isArray(chunk)) {
+      throw CostLayerError.invalidLayer("cost layer chunk is invalid");
+    }
+    const quantity = CostLayerRules.requireQuantity(chunk.quantity);
+    return CostLayer.create({
+      id: chunk.id,
+      entryId: chunk.entryId,
+      articleId,
+      warehouseId,
+      source: chunk.source,
+      quantity,
+      remainingQuantity: quantity.value,
+      remainingCost: chunk.cost,
+      sequence,
+      occurredAt: chunk.occurredAt,
+      recordedAt: chunk.recordedAt,
     });
   }
 

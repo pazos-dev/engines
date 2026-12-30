@@ -5,5 +5,7 @@ export * from "./cost-entry/index.js";
 export * from "./cost-layer/index.js";
 export * from "./cost-method/index.js";
 export * from "./cost-of-sale-record/index.js";
+export * from "./cost-outflow-record/index.js";
+export * from "./cost-transfer-record/index.js";
 export * from "./fifo-state/index.js";
 export * from "./weighted-average-state/index.js";

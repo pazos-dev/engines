@@ -8,6 +8,8 @@ import type {
   CostEntry,
   CostMethodConfig,
   CostOfSaleRecord,
+  CostOutflowRecord,
+  CostTransferRecord,
   SourceReference,
   WarehouseId,
 } from "../../domain/index.js";
@@ -30,6 +32,10 @@ export interface MemoryCompanyState {
   readonly costStates: Map<string, CostState>;
   readonly entries: Map<string, CostEntry>;
   readonly costOfSales: Map<string, CostOfSaleRecord>;
+  readonly outflows: Map<string, CostOutflowRecord>;
+  readonly outflowSources: Map<string, CostOutflowRecord>;
+  readonly transfers: Map<string, CostTransferRecord>;
+  readonly transferSources: Map<string, CostTransferRecord>;
   readonly adjustments: Map<string, CostAdjustment>;
   readonly adjustmentSources: Map<string, CostAdjustment>;
   readonly closedPeriods: Map<string, ClosedPeriod>;
@@ -44,6 +50,10 @@ export function emptyCompanyState(): MemoryCompanyState {
     costStates: new Map(),
     entries: new Map(),
     costOfSales: new Map(),
+    outflows: new Map(),
+    outflowSources: new Map(),
+    transfers: new Map(),
+    transferSources: new Map(),
     adjustments: new Map(),
     adjustmentSources: new Map(),
     closedPeriods: new Map(),
@@ -59,6 +69,10 @@ export function cloneCompanyState(state: MemoryCompanyState): MemoryCompanyState
     costStates: new Map(state.costStates),
     entries: new Map(state.entries),
     costOfSales: new Map(state.costOfSales),
+    outflows: new Map(state.outflows),
+    outflowSources: new Map(state.outflowSources),
+    transfers: new Map(state.transfers),
+    transferSources: new Map(state.transferSources),
     adjustments: new Map(state.adjustments),
     adjustmentSources: new Map(state.adjustmentSources),
     closedPeriods: new Map(state.closedPeriods),
@@ -114,7 +128,7 @@ export function findSaleBySource(
   return null;
 }
 
-export function adjustmentSourceKey(source: SourceReference): string {
+export function sourceReferenceKey(source: SourceReference): string {
   return JSON.stringify([source.kind, source.referenceId]);
 }
 
@@ -122,5 +136,19 @@ export function findAdjustmentBySource(
   adjustmentSources: Map<string, CostAdjustment>,
   source: SourceReference,
 ): CostAdjustment | null {
-  return adjustmentSources.get(adjustmentSourceKey(source)) ?? null;
+  return adjustmentSources.get(sourceReferenceKey(source)) ?? null;
+}
+
+export function findOutflowBySource(
+  outflowSources: Map<string, CostOutflowRecord>,
+  source: SourceReference,
+): CostOutflowRecord | null {
+  return outflowSources.get(sourceReferenceKey(source)) ?? null;
+}
+
+export function findTransferBySource(
+  transferSources: Map<string, CostTransferRecord>,
+  source: SourceReference,
+): CostTransferRecord | null {
+  return transferSources.get(sourceReferenceKey(source)) ?? null;
 }

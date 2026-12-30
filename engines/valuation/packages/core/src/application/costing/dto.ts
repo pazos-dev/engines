@@ -1,5 +1,5 @@
 import type { CurrencyJSON, ExchangeRateJSON, MoneyJSON } from "@pazos-dev/money";
-import type { CostMethod, SourceReferenceKind } from "../../domain/index.js";
+import type { CostMethod, CostOutflowPurpose, SourceReferenceKind } from "../../domain/index.js";
 
 export interface SourceReferenceDto {
   readonly kind: SourceReferenceKind;
@@ -95,6 +95,90 @@ export type RecordCostIssueResult =
   | { readonly status: "created"; readonly record: CostOfSaleRecordDto }
   | { readonly status: "alreadyRecorded"; readonly record: CostOfSaleRecordDto };
 
+export interface RecordCostLossDto {
+  readonly articleId: string;
+  readonly warehouseId: string;
+  readonly source: SourceReferenceDto;
+  readonly quantity: string;
+  readonly occurredAt: string;
+  readonly idempotencyKey?: string | undefined;
+}
+
+export interface RecordCostServiceConsumptionDto {
+  readonly articleId: string;
+  readonly warehouseId: string;
+  readonly source: SourceReferenceDto;
+  readonly quantity: string;
+  readonly occurredAt: string;
+  readonly idempotencyKey?: string | undefined;
+}
+
+export interface RecordCostPurchaseReturnDto {
+  readonly articleId: string;
+  readonly warehouseId: string;
+  readonly source: SourceReferenceDto;
+  readonly quantity: string;
+  readonly targetEntryId?: string | null | undefined;
+  readonly occurredAt: string;
+  readonly idempotencyKey?: string | undefined;
+}
+
+export interface CostOutflowRecordDto {
+  readonly id: string;
+  readonly purpose: CostOutflowPurpose;
+  readonly articleId: string;
+  readonly warehouseId: string;
+  readonly source: SourceReferenceDto;
+  readonly quantity: string;
+  readonly cost: MoneyJSON;
+  readonly method: CostMethod;
+  readonly consumedLayers: readonly ConsumedCostLayerDto[];
+  readonly targetEntryId: string | null;
+  readonly occurredAt: string;
+  readonly recordedAt: string;
+}
+
+export type RecordCostOutflowResult =
+  | { readonly status: "created"; readonly record: CostOutflowRecordDto }
+  | { readonly status: "alreadyRecorded"; readonly record: CostOutflowRecordDto };
+
+export type RecordCostLossResult = RecordCostOutflowResult;
+export type RecordCostServiceConsumptionResult = RecordCostOutflowResult;
+export type RecordCostPurchaseReturnResult = RecordCostOutflowResult;
+
+export interface RecordCostTransferDto {
+  readonly articleId: string;
+  readonly originWarehouseId: string;
+  readonly destinationWarehouseId: string;
+  readonly source: SourceReferenceDto;
+  readonly quantity: string;
+  readonly occurredAt: string;
+  readonly idempotencyKey?: string | undefined;
+}
+
+export interface CostTransferRecordDto {
+  readonly id: string;
+  readonly articleId: string;
+  readonly originWarehouseId: string;
+  readonly destinationWarehouseId: string;
+  readonly source: SourceReferenceDto;
+  readonly quantity: string;
+  readonly cost: MoneyJSON;
+  readonly originMethod: CostMethod;
+  readonly destinationMethod: CostMethod;
+  readonly consumedLayers: readonly ConsumedCostLayerDto[];
+  readonly occurredAt: string;
+  readonly recordedAt: string;
+}
+
+export type RecordCostTransferResult =
+  | { readonly status: "created"; readonly record: CostTransferRecordDto }
+  | { readonly status: "alreadyRecorded"; readonly record: CostTransferRecordDto };
+
+export type RecordCostCustomerReturnDto = RecordCostEntryDto;
+
+export type RecordCostCustomerReturnResult = RecordCostEntryResult;
+
 export interface CostAdjustmentDto {
   readonly id: string;
   readonly articleId: string;
@@ -161,6 +245,30 @@ export interface CostOfSalesDto {
   readonly to: string;
   readonly records: readonly CostOfSaleRecordDto[];
   readonly total: MoneyJSON;
+}
+
+export interface CostOutflowQueryDto {
+  readonly purpose?: CostOutflowPurpose | undefined;
+  readonly articleId?: string | undefined;
+  readonly warehouseId?: string | undefined;
+  readonly from?: string | undefined;
+  readonly to?: string | undefined;
+}
+
+export interface CostOutflowQueryResultDto {
+  readonly records: readonly CostOutflowRecordDto[];
+  readonly total: MoneyJSON;
+}
+
+export interface CostTransferQueryDto {
+  readonly articleId?: string | undefined;
+  readonly warehouseId?: string | undefined;
+  readonly from?: string | undefined;
+  readonly to?: string | undefined;
+}
+
+export interface CostTransferQueryResultDto {
+  readonly records: readonly CostTransferRecordDto[];
 }
 
 export interface CostLayerDto {

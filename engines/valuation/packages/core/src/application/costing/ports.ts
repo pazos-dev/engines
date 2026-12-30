@@ -7,6 +7,9 @@ import type {
   CostEntry,
   CostMethodConfig,
   CostOfSaleRecord,
+  CostOutflowPurpose,
+  CostOutflowRecord,
+  CostTransferRecord,
   FifoCostState,
   SourceReference,
   WarehouseId,
@@ -57,6 +60,41 @@ export interface CostOfSaleRecordRepository {
   listByPeriod(from: Date, to: Date): Promise<readonly CostOfSaleRecord[]>;
 }
 
+export interface CostOutflowFilter {
+  readonly articleId?: ArticleId | undefined;
+  readonly warehouseId?: WarehouseId | undefined;
+  readonly purpose?: CostOutflowPurpose | undefined;
+  readonly from?: Date | undefined;
+  readonly to?: Date | undefined;
+}
+
+export type CostOutflowInsertion =
+  | { readonly status: "inserted" }
+  | { readonly status: "alreadyRecorded"; readonly record: CostOutflowRecord };
+
+export interface CostOutflowRepository {
+  insert(record: CostOutflowRecord): Promise<CostOutflowInsertion>;
+  findBySource(source: SourceReference): Promise<CostOutflowRecord | null>;
+  list(filter?: CostOutflowFilter): Promise<readonly CostOutflowRecord[]>;
+}
+
+export interface CostTransferFilter {
+  readonly articleId?: ArticleId | undefined;
+  readonly warehouseId?: WarehouseId | undefined;
+  readonly from?: Date | undefined;
+  readonly to?: Date | undefined;
+}
+
+export type CostTransferInsertion =
+  | { readonly status: "inserted" }
+  | { readonly status: "alreadyRecorded"; readonly record: CostTransferRecord };
+
+export interface CostTransferRepository {
+  insert(record: CostTransferRecord): Promise<CostTransferInsertion>;
+  findBySource(source: SourceReference): Promise<CostTransferRecord | null>;
+  list(filter?: CostTransferFilter): Promise<readonly CostTransferRecord[]>;
+}
+
 export type CostAdjustmentInsertion =
   | { readonly status: "inserted" }
   | { readonly status: "alreadyRecorded"; readonly adjustment: CostAdjustment };
@@ -67,10 +105,15 @@ export interface CostAdjustmentRepository {
   list(filter?: CostStateFilter): Promise<readonly CostAdjustment[]>;
 }
 
-/** Repositorios del libro de costos y la ultima fecha de movimiento del par articulo/deposito. */
+/**
+ * Repositorios del libro de costos y la ultima fecha de movimiento del par articulo/deposito.
+ * `lastMovementAt` considera entradas, ventas, salidas no-venta y transferencias (origen y destino).
+ */
 export interface CostLedger {
   readonly entries: CostEntryRepository;
   readonly costOfSales: CostOfSaleRecordRepository;
+  readonly outflows: CostOutflowRepository;
+  readonly transfers: CostTransferRepository;
   readonly adjustments: CostAdjustmentRepository;
   lastMovementAt(articleId: ArticleId, warehouseId: WarehouseId): Promise<Date | null>;
 }

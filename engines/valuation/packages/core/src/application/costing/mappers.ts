@@ -10,6 +10,12 @@ import {
   CostLayerId,
   CostOfSaleRecord,
   CostOfSaleRecordId,
+  CostOutflowRecord,
+  CostOutflowRecordError,
+  CostOutflowRecordId,
+  CostTransferRecord,
+  CostTransferRecordError,
+  CostTransferRecordId,
   Quantity,
   SourceReference,
   WarehouseId,
@@ -28,6 +34,8 @@ import type {
   CostLayerDto,
   CostMethodConfigDto,
   CostOfSaleRecordDto,
+  CostOutflowRecordDto,
+  CostTransferRecordDto,
   SourceReferenceDto,
 } from "./dto.js";
 
@@ -159,6 +167,98 @@ function consumedLayerToDto(layer: ConsumedCostLayer): ConsumedCostLayerDto {
     layerId: layer.layerId.value,
     quantity: layer.quantity.toDecimal(),
     cost: freezeMoneyDto(layer.cost.toJSON()),
+  });
+}
+
+function consumedLayerFromDto(layer: ConsumedCostLayerDto): ConsumedCostLayer {
+  return {
+    layerId: CostLayerId.from(layer.layerId),
+    quantity: Quantity.fromDecimal(layer.quantity),
+    cost: Money.fromJSON(layer.cost),
+  };
+}
+
+export function costOutflowRecordToDto(record: CostOutflowRecord): CostOutflowRecordDto {
+  return Object.freeze({
+    id: record.id.value,
+    purpose: record.purpose,
+    articleId: record.articleId.value,
+    warehouseId: record.warehouseId.value,
+    source: sourceReferenceToDto(record.source),
+    quantity: record.quantity.toDecimal(),
+    cost: freezeMoneyDto(record.cost.toJSON()),
+    method: record.method,
+    consumedLayers: Object.freeze(record.consumedLayers.map((layer) => consumedLayerToDto(layer))),
+    targetEntryId: record.targetEntryId === undefined ? null : record.targetEntryId.value,
+    occurredAt: record.occurredAt.toISOString(),
+    recordedAt: record.recordedAt.toISOString(),
+  });
+}
+
+export function costOutflowRecordFromDto(value: unknown): CostOutflowRecord {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw CostOutflowRecordError.invalidRecord();
+  }
+  const dto = value as CostOutflowRecordDto;
+  const consumedLayers = Array.isArray(dto.consumedLayers)
+    ? dto.consumedLayers.map((layer) => consumedLayerFromDto(layer))
+    : [];
+  return CostOutflowRecord.create({
+    id: CostOutflowRecordId.from(dto.id),
+    purpose: dto.purpose,
+    articleId: ArticleId.from(dto.articleId),
+    warehouseId: WarehouseId.from(dto.warehouseId),
+    source: sourceReferenceFromDto(dto.source),
+    quantity: Quantity.fromDecimal(dto.quantity),
+    cost: Money.fromJSON(dto.cost),
+    method: dto.method,
+    consumedLayers,
+    ...(dto.targetEntryId === null || dto.targetEntryId === undefined
+      ? {}
+      : { targetEntryId: CostEntryId.from(dto.targetEntryId) }),
+    occurredAt: dto.occurredAt,
+    recordedAt: dto.recordedAt,
+  });
+}
+
+export function costTransferRecordToDto(record: CostTransferRecord): CostTransferRecordDto {
+  return Object.freeze({
+    id: record.id.value,
+    articleId: record.articleId.value,
+    originWarehouseId: record.originWarehouseId.value,
+    destinationWarehouseId: record.destinationWarehouseId.value,
+    source: sourceReferenceToDto(record.source),
+    quantity: record.quantity.toDecimal(),
+    cost: freezeMoneyDto(record.cost.toJSON()),
+    originMethod: record.originMethod,
+    destinationMethod: record.destinationMethod,
+    consumedLayers: Object.freeze(record.consumedLayers.map((layer) => consumedLayerToDto(layer))),
+    occurredAt: record.occurredAt.toISOString(),
+    recordedAt: record.recordedAt.toISOString(),
+  });
+}
+
+export function costTransferRecordFromDto(value: unknown): CostTransferRecord {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw CostTransferRecordError.invalidRecord();
+  }
+  const dto = value as CostTransferRecordDto;
+  const consumedLayers = Array.isArray(dto.consumedLayers)
+    ? dto.consumedLayers.map((layer) => consumedLayerFromDto(layer))
+    : [];
+  return CostTransferRecord.create({
+    id: CostTransferRecordId.from(dto.id),
+    articleId: ArticleId.from(dto.articleId),
+    originWarehouseId: WarehouseId.from(dto.originWarehouseId),
+    destinationWarehouseId: WarehouseId.from(dto.destinationWarehouseId),
+    source: sourceReferenceFromDto(dto.source),
+    quantity: Quantity.fromDecimal(dto.quantity),
+    cost: Money.fromJSON(dto.cost),
+    originMethod: dto.originMethod,
+    destinationMethod: dto.destinationMethod,
+    consumedLayers,
+    occurredAt: dto.occurredAt,
+    recordedAt: dto.recordedAt,
   });
 }
 

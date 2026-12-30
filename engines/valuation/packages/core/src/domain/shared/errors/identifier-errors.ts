@@ -68,6 +68,32 @@ export class CostOfSaleRecordIdError extends DomainError {
   }
 }
 
+/** Errores del identificador opaco de un registro de salida de costo distinta de venta. */
+export class CostOutflowRecordIdError extends DomainError {
+  private constructor(message: string, name: string) {
+    super(message, name);
+  }
+
+  static invalid(
+    message = "cost outflow record id must be a non-empty string",
+  ): CostOutflowRecordIdError {
+    return new CostOutflowRecordIdError(message, "InvalidCostOutflowRecordIdError");
+  }
+}
+
+/** Errores del identificador opaco de un registro de transferencia de costo. */
+export class CostTransferRecordIdError extends DomainError {
+  private constructor(message: string, name: string) {
+    super(message, name);
+  }
+
+  static invalid(
+    message = "cost transfer record id must be a non-empty string",
+  ): CostTransferRecordIdError {
+    return new CostTransferRecordIdError(message, "InvalidCostTransferRecordIdError");
+  }
+}
+
 /** Errores del identificador opaco de una configuracion de metodo de costo. */
 export class CostMethodConfigIdError extends DomainError {
   private constructor(message: string, name: string) {
