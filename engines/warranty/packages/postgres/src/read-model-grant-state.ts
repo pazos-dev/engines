@@ -52,6 +52,39 @@ export function appendGrantSearchConditions(
   }
 }
 
+function rareStatusCandidateCondition(
+  status: GrantStatus,
+  atSql: string,
+): string | null {
+  if (status === "cancelled") {
+    // Las importaciones historicas anuladas tambien resuelven cancelled sin hecho de cancelacion.
+    return (
+      `(g.historical_state = 'annulled' or exists (
+        select 1 from warranty.grant_cancellations c
+         where c.grant_id = g.id and c.recorded_at <= ${atSql}))`
+    );
+  }
+  if (status === "replaced") {
+    // Necesario: replaced exige transferencia efectiva acumulada > 0.
+    return (
+      `exists (
+        select 1 from warranty.claim_executions e
+         where e.grant_id = g.id and e.effect = 'transfer'
+           and greatest(e.occurred_at, e.recorded_at) <= ${atSql})`
+    );
+  }
+  if (status === "terminated") {
+    // Necesario: terminated exige terminacion efectiva acumulada > 0.
+    return (
+      `exists (
+        select 1 from warranty.claim_executions e
+         where e.grant_id = g.id and e.effect = 'terminate'
+           and greatest(e.occurred_at, e.recorded_at) <= ${atSql})`
+    );
+  }
+  return null;
+}
+
 /**
  * SQL de estado derivado de grants para empujar filtros status/vigencia a PostgreSQL.
  *
@@ -70,6 +103,11 @@ export function buildGrantStatePageQuery(input: GrantStatePageQueryInput): Built
   const atSql = `${bind(input.at)}::timestamptz`;
   const searchConditions: string[] = [];
   appendGrantSearchConditions(input.filter, searchConditions, bind);
+  const rareCondition =
+    input.match.kind === "status"
+      ? rareStatusCandidateCondition(input.match.status, atSql)
+      : null;
+  if (rareCondition !== null) searchConditions.push(rareCondition);
   const filteredWhere =
     searchConditions.length === 0 ? "" : `\n   where ${searchConditions.join(" and ")}`;
   const filteredCte = `filtered as (

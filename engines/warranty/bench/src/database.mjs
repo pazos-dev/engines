@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, statSync, statfsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -13,6 +13,11 @@ const { Pool } = require("pg");
 
 const HOST = "127.0.0.1";
 const APPLICATION_TABLES_GRANT = "select, insert, update, delete";
+const TMPFS_MAGIC = 0x01021994;
+const CLUSTER_SETTINGS = {
+  experimental: "-c fsync=off -c full_page_writes=off -c synchronous_commit=off",
+  durable: "-c fsync=on -c synchronous_commit=on -c full_page_writes=on",
+};
 
 function createPool(options) {
   const pool = new Pool(options);
@@ -36,15 +41,19 @@ export function createAppPool(url, max) {
   return createPool({ connectionString: url, max });
 }
 
-export async function openBenchDatabase() {
+export async function openBenchDatabase(options = {}) {
   if (process.env.NODE_ENV === "production") {
     throw new Error("warranty bench refuses to run with NODE_ENV=production");
+  }
+  const durability = options.durability ?? "experimental";
+  if (!Object.hasOwn(CLUSTER_SETTINGS, durability)) {
+    throw new Error(`unknown bench durability mode: ${durability}`);
   }
   const explicit = process.env.WARRANTY_BENCH_DATABASE_URL;
   if (typeof explicit === "string" && explicit.length > 0) {
     return openOnExplicitServer(explicit);
   }
-  return openOnThrowawayCluster();
+  return openOnThrowawayCluster(durability);
 }
 
 function addError(errors, error) {
@@ -87,6 +96,7 @@ function removePath(path, errors, options) {
 
 async function openOnExplicitServer(serverUrl) {
   const parsed = validServerUrl(serverUrl, "WARRANTY_BENCH_DATABASE_URL");
+  const explicitTempDir = null;
   const adminServer = createPool({ connectionString: parsed.toString(), max: 2 });
   try {
     await adminServer.query("select 1");
@@ -106,6 +116,7 @@ async function openOnExplicitServer(serverUrl) {
   let disposePromise = null;
   return {
     ...provisioned,
+    tempDir: explicitTempDir,
     dispose() {
       if (disposePromise === null) {
         disposePromise = (async () => {
@@ -125,9 +136,10 @@ async function openOnExplicitServer(serverUrl) {
   };
 }
 
-async function openOnThrowawayCluster() {
+async function openOnThrowawayCluster(durability) {
   const data = mkdtempSync(join(tmpdir(), "warranty-bench-pg-"));
   const log = `${data}.log`;
+  const tempDir = { path: data, tmpfs: isTmpfs(data) };
   let started = false;
   let adminServer = null;
   try {
@@ -138,7 +150,7 @@ async function openOnThrowawayCluster() {
       data,
       "-o",
       `-p ${port} -c listen_addresses=${HOST} -c unix_socket_directories=${data} ` +
-        "-c fsync=off -c full_page_writes=off -c synchronous_commit=off",
+        CLUSTER_SETTINGS[durability],
       "-l",
       log,
       "start",
@@ -151,6 +163,7 @@ async function openOnThrowawayCluster() {
     let disposePromise = null;
     return {
       ...provisioned,
+      tempDir,
       dispose() {
         if (disposePromise === null) {
           disposePromise = (async () => {
@@ -273,18 +286,66 @@ async function readPgInfo(adminPool, source) {
   const synchronousCommit = String(row.synchronous_commit ?? "unknown");
   const fullPageWrites = String(row.full_page_writes ?? "unknown");
   const durableSettings =
-    source === "explicit-server" &&
-    fsync === "on" &&
-    synchronousCommit === "on" &&
-    fullPageWrites === "on";
+    fsync === "on" && synchronousCommit === "on" && fullPageWrites === "on";
   return {
     version: String(version.rows[0]?.version ?? "unknown"),
     fsync,
     synchronousCommit,
     fullPageWrites,
     source,
-    durabilityClass: durableSettings ? "production-like" : "experimental",
+    durabilityClass: durableSettings ? "durable-settings" : "experimental",
   };
+}
+
+function isTmpfs(path) {
+  try {
+    return statfsSync(path).type === TMPFS_MAGIC;
+  } catch {
+    return null;
+  }
+}
+
+function directorySizeBytes(dir) {
+  let total = 0;
+  const stack = [dir];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    let entries;
+    try {
+      entries = readdirSync(current, { withFileTypes: true });
+    } catch {
+      return null;
+    }
+    for (const entry of entries) {
+      const path = join(current, entry.name);
+      if (entry.isDirectory()) stack.push(path);
+      else if (entry.isFile()) {
+        try {
+          total += statSync(path).size;
+        } catch {
+          return null;
+        }
+      }
+    }
+  }
+  return total;
+}
+
+export async function readBenchDiskUsage(database) {
+  if (database === null || database === undefined) return null;
+  let databaseBytes = null;
+  try {
+    const result = await database.adminPool.query(
+      "select pg_database_size(current_database())::bigint as bytes",
+    );
+    const raw = result.rows[0]?.bytes;
+    const parsed = typeof raw === "number" ? raw : Number(raw);
+    if (Number.isFinite(parsed) && parsed >= 0) databaseBytes = parsed;
+  } catch {
+    databaseBytes = null;
+  }
+  const dataDirBytes = database.tempDir?.path ? directorySizeBytes(database.tempDir.path) : null;
+  return { databaseBytes, dataDirBytes };
 }
 
 function validServerUrl(value, name) {

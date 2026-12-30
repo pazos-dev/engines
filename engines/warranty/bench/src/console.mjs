@@ -25,6 +25,17 @@ export function printConsoleReport({ env, summaries, failures }) {
         `durabilidad=${env.pg.durabilityClass}`,
     );
   }
+  if (env.initialDisk !== null && env.initialDisk !== undefined) {
+    const dbMb =
+      env.initialDisk.databaseBytes === null
+        ? "—"
+        : (env.initialDisk.databaseBytes / 1024 ** 2).toFixed(1);
+    const dirMb =
+      env.initialDisk.dataDirBytes === null
+        ? "—"
+        : (env.initialDisk.dataDirBytes / 1024 ** 2).toFixed(1);
+    console.log(`disco benchmark: database=${dbMb} MB dataDir=${dirMb} MB`);
+  }
   const datasets = exercisedDatasets(env.options);
   console.log(
     `concurrencias=${env.options.concurrencies.join("/")} ` +

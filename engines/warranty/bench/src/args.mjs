@@ -105,6 +105,7 @@ export function parseArgs(argv) {
     iterations: null,
     warmup: null,
     outboxBatch: null,
+    durability: "experimental",
     output: null,
     noWrite: false,
     help: false,
@@ -156,6 +157,9 @@ export function parseArgs(argv) {
         break;
       case "outbox-batch":
         raw.outboxBatch = positiveInteger(text(name, value));
+        break;
+      case "durability":
+        raw.durability = durabilityMode(value);
         break;
       case "output":
         raw.output = text(name, value);
@@ -217,6 +221,7 @@ export function resolveOptions(raw) {
     concurrencies: raw.concurrencies ?? [...base.concurrencies],
     datasets: raw.datasets ?? [...base.datasets],
     outboxBatch: raw.outboxBatch ?? base.outboxBatch,
+    durability: raw.durability,
     workloads,
     warmups,
     output: raw.output,
@@ -242,16 +247,28 @@ Flags:
   --iterations=N            pisa llamadas/unidades/flujos por caso de todos los escenarios
   --warmup=N                pisa el warmup de todos los escenarios
   --outbox-batch=N          lote de claim de pg-outbox-protocol (full/stress 1; quick 4)
+  --durability=experimental|durable
+                            settings del cluster descartable local (experimental)
   --output=ruta             ruta del reporte Markdown (results/<fecha-utc>-<commit>.md)
   --no-write                no escribe reporte Markdown
   --help                    imprime esta ayuda
 
 Variables: WARRANTY_BENCH_DATABASE_URL apunta a un servidor PostgreSQL administrativo
 (se crea y borra warranty_bench_<hex> y un rol de aplicacion NOBYPASSRLS por corrida);
-sin ella se levanta un cluster descartable local en tmpdir con initdb/pg_ctl y
-fsync=off/full_page_writes=off/synchronous_commit=off. Nunca se lee DATABASE_URL y
+sin ella se levanta un cluster descartable local en tmpdir (TMPDIR lo controla) con
+initdb/pg_ctl: --durability=experimental (defecto) usa
+fsync=off/full_page_writes=off/synchronous_commit=off; --durability=durable usa
+fsync=on/synchronous_commit=on/full_page_writes=on. Nunca se lee DATABASE_URL y
 NODE_ENV=production se rechaza.
 `;
+}
+
+function durabilityMode(value) {
+  const mode = text("durability", value);
+  if (mode !== "experimental" && mode !== "durable") {
+    throw new UsageError(`--durability tiene que ser experimental o durable, no ${mode}`);
+  }
+  return mode;
 }
 
 function text(name, value) {

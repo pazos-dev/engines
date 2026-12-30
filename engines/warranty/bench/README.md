@@ -52,7 +52,8 @@ node engines/warranty/bench/src/main.mjs --scenarios=pg-read-models \
   --datasets=100000 --concurrencies=1,8 --runs=1 --iterations=320 --no-write
 ```
 
-El reporte Markdown se escribe por defecto en `results/<fecha-utc>-<commit>.md` (commit corto de 7
+El reporte incluye percentiles p50/p95/p99, ops/s, errores/conflictos, RSS/heap/maxRSS, locks,
+CPU user/sys por repetición y tamaño de base/data dir en disco. El reporte Markdown se escribe por defecto en `results/<fecha-utc>-<commit>.md` (commit corto de 7
 caracteres o `unknown` si no hay git). `--output=ruta` cambia el destino y `--no-write` no escribe
 archivo. No editar fechas, commits ni resultados a mano: el entorno observado se informa en el archivo
 generado. Para la evidencia final de release, correr sobre un commit limpio y conservar el reporte
@@ -119,9 +120,12 @@ y `--datasets=1000000` son válidos si la máquina aguanta la siembra.
 Todos los escenarios usan PostgreSQL real:
 
 - Sin `WARRANTY_BENCH_DATABASE_URL`: se levanta un clúster descartable local con `initdb`/`pg_ctl` en
-  `tmpdir` (mismo patrón que el bootstrap de tests de Warranty) con `fsync=off`,
-  `full_page_writes=off` y `synchronous_commit=off`. Al terminar se detiene y se borra el directorio
-  temporal.
+  `tmpdir` (`TMPDIR` controla la ubicación; usar un disco con espacio para 1M/durable) con
+  `--durability=experimental` (defecto: `fsync=off`, `full_page_writes=off`,
+  `synchronous_commit=off`) o `--durability=durable` (`fsync=on`, `synchronous_commit=on`,
+  `full_page_writes=on`); el reporte declara settings efectivos, filesystem temporal (tmpfs/disco)
+  y tamaño de base/data dir, y clasifica `experimental` vs `durable-settings` (no certifica hardware
+  de producción). Al terminar se detiene y se borra el directorio temporal.
 - Con `WARRANTY_BENCH_DATABASE_URL`: la URL apunta a un servidor administrativo (no a la base de
   negocio); se crea una base temporal `warranty_bench_<hex>` y un rol
   `warranty_bench_app_<hex>` (login, sin dueño, sin `CREATEROLE`/`CREATEDB` ni `BYPASSRLS`), se

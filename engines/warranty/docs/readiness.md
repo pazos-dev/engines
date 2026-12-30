@@ -299,7 +299,8 @@ node engines/warranty/bench/src/main.mjs --scenarios=pg-queries,pg-read-models \
   --datasets=100000 --concurrencies=1,8,16,32 --runs=1 --warmup=4 --iterations=320 \
   --output=engines/warranty/bench/results/<UTC-date>-<commit>-100k.md
 
-# 3) 1M para consultas/read models si el host lo aguanta (grants 1M; claims tope 100k)
+# 3) 1M para consultas/read models con TMPDIR en un disco con espacio (grants 1M; claims tope 100k)
+#    TMPDIR=/ruta/con/espacio node engines/warranty/bench/src/main.mjs \
 node engines/warranty/bench/src/main.mjs --scenarios=pg-queries,pg-read-models \
   --datasets=1000000 --concurrencies=1,8 --runs=1 --warmup=1 --iterations=32 \
   --output=engines/warranty/bench/results/<UTC-date>-<commit>-1m.md
