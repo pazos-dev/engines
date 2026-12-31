@@ -1,3 +1,3 @@
-// Superficie publica de @pazos-dev/workorder-core en T9.1: sin dominio, puertos ni errores todavia.
-// El dominio y la aplicacion se agregan por task segun engines/workorder/odd/tasks/workorder.md.
-export type WorkOrderCoreSurface = never;
+// Superficie publica de @pazos-dev/workorder-core: hasta ahora solo el dominio de la orden.
+// La aplicacion se agrega por task segun engines/workorder/odd/tasks/workorder.md.
+export * from "./domain/index.js";
