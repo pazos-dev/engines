@@ -10,7 +10,7 @@ import {
   rollbackLastWorkOrderMigration,
   runWorkOrderMigrations,
 } from "../dist/index.js";
-import { BUSINESS_TABLES, adminUrl, poolFor } from "./support/database.mjs";
+import { BUSINESS_TABLES, adminUrl, appRole, poolFor } from "./support/database.mjs";
 
 async function withAdmin(work) {
   const admin = poolFor(adminUrl);
@@ -135,6 +135,69 @@ test("0004 upgrades stored lines and history, and its down keeps what was audite
     assert.equal(kept.rows[0].total, 2);
     await assert.rejects(audit("template"), /history_subject_kind_check/);
     assert.deepEqual((await runWorkOrderMigrations(admin)).applied, ["0004"]);
+  });
+});
+
+test("0004 refuses to revert while there are templates, even for an owner under forced RLS", async () => {
+  await withAdmin(async (admin) => {
+    await runWorkOrderMigrations(admin);
+    await admin.query(
+      `insert into workorder.work_templates (company_id, id, position) values ('c1', 't1', 1)`,
+    );
+    await admin.query(
+      `insert into workorder.work_template_versions
+         (company_id, template_id, version, name, lines, actor_id, at)
+       values ('c1', 't1', 1, 'n', '[{}]', 'ana', now())`,
+    );
+    await admin.query(
+      `insert into workorder.orders (company_id, id, number, type, description, place, opened_at,
+         opened_by, promised_at, revision)
+       values ('c1', 'o1', 1000, 'internal', 'd', 'p', now(), 'ana', now(), 1)`,
+    );
+    await admin.query(
+      `insert into workorder.order_lines (company_id, order_id, id, position, description,
+         quantity, item_ids, steps, assignees, materials, status, revision, holds,
+         executed_quantity, consumption, unpublished_facts, template_id, template_version,
+         estimated_minutes)
+       values ('c1', 'o1', 'l1', 1, 'd', 1, '[]', '[]', '[]', '[]', 'authorized', 1, '[]', 0,
+         '[]', '[]', 't1', 1, 30)`,
+    );
+    const stored = async () => {
+      const { rows } = await admin.query(
+        `select (select count(*)::int from workorder.work_templates) as templates,
+                (select count(*)::int from workorder.work_template_versions) as versions,
+                (select jsonb_agg(jsonb_build_array(template_id, template_version,
+                   estimated_minutes)) from workorder.order_lines) as lines,
+                (select max(version) from workorder.schema_migrations) as applied,
+                (select relforcerowsecurity from pg_class
+                  where oid = 'workorder.order_lines'::regclass) as forced`,
+      );
+      return rows[0];
+    };
+    const before = await stored();
+    assert.deepEqual(before.lines, [["t1", 1, 30]]);
+
+    // Un dueno sin BYPASSRLS y sin empresa fijada no ve filas: la guarda debe verlas igual.
+    const owner = appRole.replace("_app_", "_owner_");
+    await admin.query(`create role ${owner} nosuperuser nobypassrls`);
+    const owned = poolFor(adminUrl, { options: `-c role=${owner}` });
+    try {
+      await admin.query(`grant usage, create on schema workorder to ${owner}`);
+      for (const table of await tables(admin)) {
+        await admin.query(`alter table ${table} owner to ${owner}`);
+      }
+      for (const pool of [admin, owned]) {
+        await assert.rejects(
+          rollbackLastWorkOrderMigration(pool),
+          /0004_work_templates no se puede revertir/,
+        );
+        assert.deepEqual(await stored(), before);
+      }
+    } finally {
+      await owned.end();
+      await admin.query("drop schema workorder cascade");
+      await admin.query(`drop role ${owner}`);
+    }
   });
 });
 

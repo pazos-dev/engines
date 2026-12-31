@@ -22,7 +22,11 @@ lee. El coordinador del host usa `PgOutboxDeliveryStore` sobre una conexión con
 const store = new PgOutboxDeliveryStore(new PgSession(coordinatorPool));
 await store.route(scope, { routes: { "workorder.order-closed": ["inventory"] }, limit: 50 });
 const claimed = await store.claim(scope, {
-  consumer: "inventory", worker: "w1", limit: 10, leaseMs: 60_000, maxAttempts: 5,
+  consumer: "inventory",
+  worker: "w1",
+  limit: 10,
+  leaseMs: 60_000,
+  maxAttempts: 5,
 });
 // renewLease mientras trabaja; después markDone o markFailed. requeue reabre las `failed`.
 ```
@@ -39,8 +43,9 @@ de la base. WorkOrder solo produce: no tiene inbox.
 - `intakes`, `notes`, `note_versions`, `history`, `order_counters`, `idempotency_keys`.
 - `authorizations`, `executions`, `material_facts` (solo agregan) y `outbox_message`,
   `outbox_delivery` (migración 0002).
-- `work_templates` y `work_template_versions` (solo agrega), más el origen de las líneas copiadas en
-  `order_lines` (migración 0004).
+- `work_templates`, `work_template_versions` (solo agrega) y `template_counters` (posición del
+  listado por empresa, en orden de confirmación), más el origen de las líneas copiadas en
+  `order_lines` (migración 0004). El `down` de 0004 se niega si hay plantillas o esos datos.
 - El estado técnico no se guarda: el filtro lo deriva de las líneas (R1).
 - Los instantes se guardan entre los años 1 y 9999; fuera de ese rango falla la escritura.
 

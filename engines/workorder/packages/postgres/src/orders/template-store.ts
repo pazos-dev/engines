@@ -15,7 +15,7 @@ import { encodeInstant, epochMs } from "./values.js";
 
 interface TemplateRow {
   readonly id: string;
-  readonly seq: string;
+  readonly position: string;
   readonly retired_ms: string | null;
   readonly retired_by: string | null;
   readonly versions: StoredTemplateDto["versions"];
@@ -47,10 +47,18 @@ export class PgTemplateRepository implements TemplateRepository {
 
   async insert(template: WorkTemplate): Promise<boolean> {
     const { companyId } = this.#session.requireScope();
+    // El contador queda bloqueado hasta confirmar: nadie confirma despues una posicion menor.
+    const { rows } = await this.#session.query<{ last_position: string }>(
+      `insert into workorder.template_counters as counter (company_id, last_position)
+       values ($1, 1)
+       on conflict (company_id) do update set last_position = counter.last_position + 1
+       returning last_position`,
+      [companyId],
+    );
     const inserted = await this.#session.query(
-      `insert into workorder.work_templates (company_id, id) values ($1, $2)
+      `insert into workorder.work_templates (company_id, id, position) values ($1, $2, $3)
        on conflict (company_id, id) do nothing`,
-      [companyId, template.id.value],
+      [companyId, template.id.value, rows[0]?.last_position],
     );
     if (inserted.rowCount !== 1) return false;
     for (const version of template.versions) await this.#append(template.id.value, version);
@@ -107,7 +115,7 @@ export class PgTemplateRepository implements TemplateRepository {
     const filter = this.#where(criteria);
     const next = filter.values.length;
     return this.#select(
-      `${filter.text} and t.seq > $${next + 1} order by t.seq limit $${next + 2}`,
+      `${filter.text} and t.position > $${next + 1} order by t.position limit $${next + 2}`,
       [...filter.values, afterPosition, limit],
     );
   }
@@ -159,7 +167,7 @@ export class PgTemplateRepository implements TemplateRepository {
 
   async #select(tail: string, values: unknown[]) {
     const { rows } = await this.#session.query<TemplateRow>(
-      `select t.id, t.seq, ${epochMs("t.retired_at")} as retired_ms, t.retired_by,
+      `select t.id, t.position, ${epochMs("t.retired_at")} as retired_ms, t.retired_by,
               (select jsonb_agg(jsonb_build_object('name', v.name, 'lines', v.lines,
                  'actorId', v.actor_id, 'at', ${epochMs("v.at")}) order by v.version)
                  from workorder.work_template_versions v
@@ -168,6 +176,6 @@ export class PgTemplateRepository implements TemplateRepository {
         where ${tail}`,
       values,
     );
-    return rows.map((row) => ({ position: Number(row.seq), template: toTemplate(row) }));
+    return rows.map((row) => ({ position: Number(row.position), template: toTemplate(row) }));
   }
 }

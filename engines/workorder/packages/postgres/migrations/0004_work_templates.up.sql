@@ -1,22 +1,28 @@
 -- 0004 · Plantillas de trabajo (S25): la plantilla solo cambia para retirarse y sus versiones solo
 -- se agregan; nada se borra. Las lineas copiadas anotan la plantilla y la version de las que salen.
--- El historial admite plantillas como sujeto. Los grants del rol de aplicacion (select, insert y
--- update sobre work_templates; select e insert sobre work_template_versions) los administra el host.
+-- El historial admite plantillas como sujeto. La posicion del listado sale de un contador por
+-- empresa bloqueado hasta confirmar: sigue el orden de confirmacion y la paginacion no saltea. Los
+-- grants del rol de aplicacion (select, insert y update sobre template_counters y work_templates;
+-- select e insert sobre work_template_versions) los administra el host.
 --
 -- Recuperacion: si la migracion falla, el runner revierte la transaccion completa y no registra la
 -- version; volver a correrla reintenta desde cero.
+
+create table workorder.template_counters (
+  company_id text not null primary key,
+  last_position bigint not null check (last_position >= 1)
+);
 
 create table workorder.work_templates (
   company_id text not null,
   id text not null,
   retired_at timestamptz,
   retired_by text,
-  seq bigint generated always as identity,
+  position bigint not null check (position >= 1),
   primary key (company_id, id),
+  unique (company_id, position),
   check ((retired_at is null) = (retired_by is null))
 );
-
-create index work_templates_list_idx on workorder.work_templates (company_id, seq);
 
 create table workorder.work_template_versions (
   company_id text not null,
@@ -56,7 +62,7 @@ do $$
 declare
   business_table text;
 begin
-  foreach business_table in array array['work_templates', 'work_template_versions'] loop
+  foreach business_table in array array['template_counters', 'work_templates', 'work_template_versions'] loop
     execute format('alter table workorder.%I enable row level security', business_table);
     execute format('alter table workorder.%I force row level security', business_table);
     execute format(

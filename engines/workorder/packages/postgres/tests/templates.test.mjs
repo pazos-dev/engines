@@ -170,6 +170,59 @@ test("an application waits for a retirement in progress and then is rejected", a
   });
 });
 
+test("paging never skips a template whose creation commits after later ones", async () => {
+  await withDatabase(async ({ app }) => {
+    const env = postgresEnvironment(app);
+    const kit = templates(env);
+    await kit.create("cero");
+
+    let reached;
+    let release;
+    const inserted = new Promise((resolve) => (reached = resolve));
+    const gate = new Promise((resolve) => (release = resolve));
+    const held = {
+      run: (who, work) =>
+        env.unitOfWork.run(who, async (repositories) => {
+          const result = await work(repositories);
+          reached();
+          await gate;
+          return result;
+        }),
+    };
+    const pending = TemplateCommands.createTemplate(held, scope, {
+      idempotencyKey: "held",
+      ...content("pendiente"),
+    });
+    let others;
+    let first;
+    try {
+      await inserted;
+      others = Promise.all([kit.create("uno"), kit.create("dos")]);
+      await Promise.race([others, new Promise((resolve) => setTimeout(resolve, 500))]);
+      // Otra empresa no espera por la creacion pendiente.
+      await kit.create("ajena", other);
+      first = await kit.list({}, { limit: 2 });
+    } finally {
+      release();
+    }
+    await Promise.all([pending, others]);
+
+    const walk = async (page) => {
+      const items = [...page.items];
+      for (let cursor = page.nextCursor; cursor !== undefined;) {
+        const next = await kit.list({}, { limit: 2, cursor });
+        items.push(...next.items);
+        cursor = next.nextCursor;
+      }
+      return items.map((template) => template.id);
+    };
+    const seen = await walk(first);
+    const all = await walk(await kit.list({}, { limit: 2 }));
+    assert.equal(all.length, 4);
+    assert.deepEqual(seen, all.slice(0, seen.length));
+  });
+});
+
 test("versions are append-only and a template is never deleted", async () => {
   await withDatabase(async ({ app, admin }) => {
     const kit = templates(postgresEnvironment(app));
