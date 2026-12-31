@@ -3,7 +3,7 @@
 Documento de sesión de la tarea T8 del plan maestro `odd/tasks/erp-modular.md`: motor de tesorería en
 `engines/treasury` con `@pazos-dev/treasury-core` y `@pazos-dev/treasury-postgres`. Estado: plan
 escrito; decisiones DT1–DT6 aprobadas (2026-12-30) y `## Abiertos` cerrado; T8.1 hecha (`444b290`);
-pendientes T8.2–T8.5.
+T8.2 hecha (`af4a0eb`); pendientes T8.3–T8.5.
 
 ## Cómo retomar
 
@@ -129,3 +129,11 @@ gestión de inversiones o flujo de caja proyectado (posible Reporting).
   Verificación observada: `treasury-core` build/typecheck/test 1/1, `treasury-postgres`
   build/typecheck/test 1/1, `pnpm lint` exit 0, `pnpm format:check` exit 0, `pnpm check` raíz exit 0
   (5m 02s).
+- **L5** — 2026-12-30: T8.2 hecha en rama `feat/treasury-t8-2`, commit `af4a0eb`
+  (`feat(treasury): add accounts, payments and allocation domain`): dominio `settlement` (Account
+  `cash|bank`, Payment/Receipt con clave idempotente, anticipos, Allocation sobre Payment o Receipt
+  con tope de disponible y saldo de obligación, conversión con `ExchangeRate` congelada, Cancellation
+  inversa con motivo, Reconciliation manual por movimiento, DerivedBalance) y `shared` (DomainError,
+  CompanyScope, reglas de texto/fecha/moneda, paginación, IdempotencyLog). Verificación observada:
+  `treasury-core` build/typecheck/test 34/34, `pnpm lint` exit 0, `pnpm format:check` exit 0. El
+  commit incluye 68 archivos (~3.8k líneas, dominio + tests); es un único slice de task.

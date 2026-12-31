@@ -1,8 +1,54 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-test("API: the package root starts with an empty surface", async () => {
+test("API: the package root exposes the treasury settlement and shared surface", async () => {
   const root = await import("../dist/index.js");
 
-  assert.deepEqual(Object.keys(root).toSorted(), []);
+  assert.deepEqual(Object.keys(root).toSorted(), [
+    "ACCOUNT_KINDS",
+    "ACCOUNT_STATES",
+    "ALLOCATION_SOURCE_KINDS",
+    "Account",
+    "AccountError",
+    "AccountId",
+    "Allocation",
+    "AllocationError",
+    "AllocationId",
+    "CANCELLATION_TARGET_KINDS",
+    "Cancellation",
+    "CancellationError",
+    "CancellationId",
+    "CancellationRules",
+    "CompanyScope",
+    "CompanyScopeError",
+    "DateRules",
+    "DerivedBalance",
+    "DerivedBalanceError",
+    "DomainError",
+    "IdempotencyError",
+    "IdempotencyLog",
+    "IdempotencyRules",
+    "MoneyRules",
+    "ObligationSnapshot",
+    "PAGE_DEFAULT_LIMIT",
+    "PAGE_MAX_LIMIT",
+    "PAYMENT_METHODS",
+    "PAYMENT_STATES",
+    "PaginationError",
+    "PaginationRules",
+    "Payment",
+    "PaymentError",
+    "PaymentId",
+    "RECEIPT_STATES",
+    "RECONCILIATION_TARGET_KINDS",
+    "Receipt",
+    "ReceiptError",
+    "ReceiptId",
+    "Reconciliation",
+    "ReconciliationError",
+    "ReconciliationId",
+    "ReconciliationRules",
+    "TextRules",
+    "isPaymentMethod",
+  ]);
 });
