@@ -9,8 +9,10 @@ import type {
   WorkOrder,
 } from "../../domain/index.js";
 import type { AuthorizationRepository } from "../authorizations/ports.js";
+import type { ExecutionRepository } from "../executions/ports.js";
+import type { MaterialFactRepository } from "../materials/ports.js";
 import type { NoteRepository } from "../notes/ports.js";
-import type { Clock, IdempotencyStore, IdGenerator } from "../shared/index.js";
+import type { Clock, IdempotencyStore, IdGenerator, OutboxStore } from "../shared/index.js";
 
 /** Criterios del listado, siempre ordenado por numero ascendente. */
 export interface OrderListCriteria {
@@ -78,6 +80,9 @@ export interface WorkOrderTransaction {
   readonly intakes: IntakeRepository;
   readonly notes: NoteRepository;
   readonly authorizations: AuthorizationRepository;
+  readonly executions: ExecutionRepository;
+  readonly materialFacts: MaterialFactRepository;
+  readonly outbox: OutboxStore;
   readonly numbers: OrderNumberSequence;
   readonly history: HistoryRepository;
   readonly idempotency: IdempotencyStore;
@@ -85,7 +90,7 @@ export interface WorkOrderTransaction {
   readonly idGenerator: IdGenerator;
 }
 
-/** Estado, historial y clave idempotente quedan en una sola transaccion o no queda ninguno. */
+/** Estado, historial, outbox y clave idempotente quedan en una sola transaccion o no queda ninguno. */
 export interface WorkOrderUnitOfWork {
   run<T>(scope: CompanyScope, work: (tx: WorkOrderTransaction) => Promise<T>): Promise<T>;
   runRead<T>(scope: CompanyScope, work: (tx: WorkOrderTransaction) => Promise<T>): Promise<T>;

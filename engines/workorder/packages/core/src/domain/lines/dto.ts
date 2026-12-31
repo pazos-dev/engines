@@ -1,4 +1,5 @@
 import type { Decimal } from "@pazos-dev/money";
+import type { MaterialQuantity } from "../materials/dto.js";
 
 /** Referencia opaca a un servicio de Catalog con la foto copiada por el host. */
 export interface ServiceRef {
@@ -37,6 +38,7 @@ export interface CreateLineDto {
   readonly itemIds?: readonly string[];
   readonly steps?: readonly StepDto[];
   readonly assignees?: readonly string[];
+  readonly materials?: readonly MaterialQuantity[];
 }
 
 /** Cambio de alcance (R2). `service: null` quita la referencia. */
@@ -44,4 +46,6 @@ export interface LineScopeDto {
   readonly description?: string;
   readonly quantity?: Decimal;
   readonly service?: ServiceRef | null;
+  /** Reemplaza la lista entera; vacia la quita. */
+  readonly materials?: readonly MaterialQuantity[];
 }

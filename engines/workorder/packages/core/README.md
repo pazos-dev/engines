@@ -5,7 +5,23 @@ framework, I/O, reloj ni base de datos.
 
 - `WorkOrderCommands`: abrir ingreso y orden (número correlativo por empresa desde `OT-1000`), agregar
   cosas y líneas, reprogramar el plazo y operar líneas por nombre (iniciar, poner en espera, retomar,
-  cancelar, cambiar alcance, cosas, responsables y pasos). Autorizar y completar todavía no existen.
+  cancelar, completar, cambiar alcance, cosas, responsables y pasos). El alcance de una línea incluye los
+  materiales previstos; `completeLine` solo cierra una línea cuyas ejecuciones ya alcanzan la cantidad.
+- `AuthorizationCommands` / `AuthorizationQueries`: autorización o rechazo del cliente por línea y
+  revisión, sin importes.
+- `ExecutionCommands` / `ExecutionQueries`: avances inmutables con `executionId` del host; exigen la
+  línea `in_progress`, no superan la cantidad y la dejan `done` al alcanzarla. Se consultan por
+  `executionId`.
+- `MaterialCommands` / `MaterialQueries`: hechos `used`, `discarded` y `returned` con `factId` del host,
+  en cualquier estado de la línea; `returned` no supera el consumo neto (`used + discarded - returned`)
+  de ese material y unidad. No mueven stock.
+- Mismo `executionId` o `factId` con los mismos datos repite el resultado (con la orden vigente, aunque
+  cambie la clave); con otros datos es conflicto.
+- Outbox (producer `workorder`, `payloadVersion: 1`), en la misma unidad de trabajo:
+  `workorder.execution-recorded` en cada ejecución (`executionId`, `workOrderId`, `lineId`, `quantity`,
+  `effectiveAt`) y `workorder.material-fact-recorded` (`factId`, `workOrderId`, `lineId`, `kind`,
+  `materialRef`, `unit`, `quantity`, `recordedAt`) una sola vez por hecho: al quedar la línea `done` o
+  `cancelled` los pendientes, y enseguida los posteriores.
 - `NoteCommands` / `NoteQueries`: notas y diagnósticos versionados de una orden, con adjuntos opacos y
   destino opcional (una línea o una cosa). Viven fuera del agregado: no cambian la orden ni su revisión.
   `correctNote` exige `expectedVersion` y crea una versión nueva con el contenido completo (omitir

@@ -33,7 +33,7 @@ import type { WorkOrderUnitOfWork } from "./ports.js";
 /**
  * Comandos de ingresos y ordenes. Cada uno nombra su operacion: el host nunca entrega una funcion
  * que reemplace una linea. Autorizar vive en
- * AuthorizationCommands; completar (T9.5) llega con sus reglas.
+ * AuthorizationCommands; los avances y consumos, en ExecutionCommands y MaterialCommands.
  */
 export class WorkOrderCommands {
   private constructor() {}
@@ -169,6 +169,16 @@ export class WorkOrderCommands {
   ): Promise<OrderChangeResult> {
     input = capture.line(input);
     return lineCommand(unitOfWork, scope, "start-line", input, {}, (line) => line.start());
+  }
+
+  /** Solo sirve cuando lo ejecutado ya alcanza el objetivo, p. ej. tras reducirlo (R4). */
+  static completeLine(
+    unitOfWork: WorkOrderUnitOfWork,
+    scope: CompanyScope,
+    input: LineInput,
+  ): Promise<OrderChangeResult> {
+    input = capture.line(input);
+    return lineCommand(unitOfWork, scope, "complete-line", input, {}, (line) => line.complete());
   }
 
   static holdLine(

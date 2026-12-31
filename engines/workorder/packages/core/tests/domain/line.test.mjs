@@ -12,7 +12,7 @@ const states = {
   in_progress: () => states.authorized().start(),
   heldAuthorized: () => states.authorized().hold("espera", hour(1)),
   heldInProgress: () => states.in_progress().hold("espera", hour(1)),
-  done: () => states.in_progress().complete(),
+  done: () => states.in_progress().execute(qty("1")),
   cancelled: () => fresh().cancel("no va", hour(1)),
 };
 const actions = {
@@ -20,7 +20,7 @@ const actions = {
   start: (current) => current.start(),
   hold: (current) => current.hold("espera", hour(2)),
   resume: (current) => current.resume(hour(2)),
-  complete: (current) => current.complete(),
+  complete: (current) => current.execute(current.quantity),
   cancel: (current) => current.cancel("no va", hour(2)),
   changeScope: (current) => current.changeScope({ description: "Otra cosa" }, hour(2)),
 };
@@ -168,7 +168,7 @@ test("R1: the order technical status is derived with the stated precedence", () 
     authorized: (current) => current.authorize(),
     in_progress: (current) => current.authorize().start(),
     on_hold: (current) => current.authorize().hold("x", hour(1)),
-    done: (current) => current.authorize().start().complete(),
+    done: (current) => current.authorize().start().execute(current.quantity),
     cancelled: (current) => current.cancel("x", hour(1)),
   };
   const status = (...targets) =>

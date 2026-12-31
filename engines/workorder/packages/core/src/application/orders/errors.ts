@@ -25,6 +25,20 @@ export class WorkOrderApplicationError extends ApplicationError {
     return new WorkOrderApplicationError("the order has no such note", "NoteNotFoundError");
   }
 
+  static executionConflict(): WorkOrderApplicationError {
+    return new WorkOrderApplicationError(
+      "the execution id was already used with different data",
+      "ExecutionFactConflictError",
+    );
+  }
+
+  static materialFactConflict(): WorkOrderApplicationError {
+    return new WorkOrderApplicationError(
+      "the material fact id was already used with different data",
+      "MaterialFactConflictError",
+    );
+  }
+
   static idTaken(): WorkOrderApplicationError {
     return new WorkOrderApplicationError("the generated id is already used", "IdTakenError");
   }

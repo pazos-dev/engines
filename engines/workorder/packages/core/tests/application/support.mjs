@@ -10,7 +10,9 @@ export const other = { companyId: "c2", actorId: "bob" };
 export function engine() {
   let now = OPENED;
   const clock = { now: () => new Date(now.getTime()) };
-  const { unitOfWork } = createMemoryWorkOrderStore({ clock });
+  const store = createMemoryWorkOrderStore({ clock });
+  const { unitOfWork } = store;
+  const messages = (who = scope) => store.listOutboxMessages(who);
   let keys = 0;
   const key = () => `key-${(keys += 1)}`;
   const at = (instant) => {
@@ -52,5 +54,5 @@ export function engine() {
       })
     ).order;
   };
-  return { clock, unitOfWork, key, at, openInput, open, get, history, run, authorize };
+  return { clock, unitOfWork, messages, key, at, openInput, open, get, history, run, authorize };
 }

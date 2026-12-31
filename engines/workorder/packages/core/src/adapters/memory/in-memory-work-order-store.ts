@@ -2,10 +2,15 @@ import { CompanyScope } from "../../domain/index.js";
 import type {
   Clock,
   IdGenerator,
+  StoredOutboxMessage,
   WorkOrderTransaction,
   WorkOrderUnitOfWork,
 } from "../../application/index.js";
 import { createMemoryAuthorizationRepository } from "./memory-authorization-repository.js";
+import {
+  createMemoryExecutionRepository,
+  createMemoryMaterialFactRepository,
+} from "./memory-fact-repositories.js";
 import { createMemoryIdempotencyStore } from "./memory-idempotency.js";
 import {
   createMemoryHistoryRepository,
@@ -14,6 +19,7 @@ import {
   createMemoryOrderRepository,
 } from "./memory-repositories.js";
 import { createMemoryNoteRepository } from "./memory-note-repository.js";
+import { copyOutboxMessage, createMemoryOutboxStore } from "./memory-outbox.js";
 import { cloneCompanyState, emptyCompanyState } from "./memory-state.js";
 
 export interface MemoryWorkOrderStoreOptions {
@@ -24,6 +30,8 @@ export interface MemoryWorkOrderStoreOptions {
 
 export interface MemoryWorkOrderStore {
   readonly unitOfWork: WorkOrderUnitOfWork;
+  /** Lo que un coordinador leeria: los mensajes confirmados de la empresa, copiados. */
+  listOutboxMessages(scope: CompanyScope): readonly StoredOutboxMessage[];
 }
 
 /** Adaptador en memoria: transacciones serializadas sobre un borrador del estado de la empresa. */
@@ -46,6 +54,9 @@ export function createMemoryWorkOrderStore(
         intakes: createMemoryIntakeRepository(draft),
         notes: createMemoryNoteRepository(draft),
         authorizations: createMemoryAuthorizationRepository(draft),
+        executions: createMemoryExecutionRepository(draft),
+        materialFacts: createMemoryMaterialFactRepository(draft),
+        outbox: createMemoryOutboxStore(draft, clock),
         numbers: createMemoryNumberSequence(draft),
         history: createMemoryHistoryRepository(draft),
         idempotency: createMemoryIdempotencyStore(
@@ -62,5 +73,10 @@ export function createMemoryWorkOrderStore(
     return result;
   }
 
-  return { unitOfWork: { run, runRead: run } };
+  function listOutboxMessages(scope: CompanyScope): readonly StoredOutboxMessage[] {
+    const state = companies.get(CompanyScope.from(scope).companyId);
+    return [...(state?.outbox.values() ?? [])].map(copyOutboxMessage);
+  }
+
+  return { unitOfWork: { run, runRead: run }, listOutboxMessages };
 }

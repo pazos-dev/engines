@@ -28,9 +28,25 @@ export class LineError extends DomainError {
   }
 
   static invalidScope(
-    message = "a scope change needs description, quantity or service",
+    message = "a scope change needs description, quantity, service or materials",
   ): LineError {
     return new LineError(message, "InvalidLineScopeError");
+  }
+
+  static exceedsTarget(message = "executions cannot exceed the line quantity"): LineError {
+    return new LineError(message, "ExecutionExceedsTargetError");
+  }
+
+  static targetNotReached(
+    message = "a line is done only when its executions reach the quantity",
+  ): LineError {
+    return new LineError(message, "TargetNotReachedError");
+  }
+
+  static targetBelowExecuted(
+    message = "the quantity cannot be less than what was executed",
+  ): LineError {
+    return new LineError(message, "TargetBelowExecutedError");
   }
 
   static invalidStep(message = "line steps need unique ids and a label"): LineError {

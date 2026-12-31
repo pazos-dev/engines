@@ -5,6 +5,7 @@ import { canonicalJson, sha256Hex } from "../shared/idempotency/index.js";
 import { IdempotencyError } from "../shared/index.js";
 import type { OrderChangeInput, OrderChangeResult, OrderDto } from "./dto.js";
 import { WorkOrderApplicationError } from "./errors.js";
+import { materialFactMessage } from "./events.js";
 import { orderToDto } from "./mappers.js";
 import type { HistorySubject, WorkOrderTransaction, WorkOrderUnitOfWork } from "./ports.js";
 
@@ -19,6 +20,8 @@ export interface Effect<T> {
   readonly result: T;
   /** Datos que la operacion agrega al historial ademas de su entrada. */
   readonly details?: Details;
+  /** El hecho ya estaba registrado: no se audita de nuevo. */
+  readonly replayed?: boolean;
 }
 
 /** Entrada de negocio en forma JSON estable: instantes ISO y cantidades sin ceros sobrantes. */
@@ -75,14 +78,16 @@ export async function runCommand<T>(
     // Copia: el reloj puede reutilizar su Date mientras el efecto espera.
     const at = new Date(tx.clock.now().getTime());
     const effect = await apply(tx, actorId, at);
-    await tx.history.append({
-      subject: effect.subject,
-      operation,
-      revision: effect.revision,
-      actorId,
-      at: at.toISOString(),
-      details: { ...details, ...effect.details },
-    });
+    if (effect.replayed !== true) {
+      await tx.history.append({
+        subject: effect.subject,
+        operation,
+        revision: effect.revision,
+        actorId,
+        at: at.toISOString(),
+        details: { ...details, ...effect.details },
+      });
+    }
     const completed = await tx.idempotency.complete({
       ...identity,
       claimId: claim.claimId,
@@ -90,7 +95,7 @@ export async function runCommand<T>(
       result: effect.result,
     });
     if (!completed) throw IdempotencyError.recordIncomplete(operation);
-    return { status: "applied", value: effect.result };
+    return { status: effect.replayed === true ? "replayed" : "applied", value: effect.result };
   });
 }
 
@@ -131,6 +136,24 @@ export interface OrderChange {
   readonly details?: Details;
 }
 
+/**
+ * Unico guardado de una orden existente: compara la revision y publica los hechos materiales de las
+ * lineas que quedaron done o cancelled (R5).
+ */
+export async function saveOrder(
+  tx: WorkOrderTransaction,
+  companyId: string,
+  changed: WorkOrder,
+  current: WorkOrder,
+): Promise<WorkOrder> {
+  const { order, facts } = changed.releaseMaterialFacts();
+  if (!(await tx.orders.update(order, current.revision))) {
+    throw OrderError.staleRevision(current.revision, current.revision);
+  }
+  for (const fact of facts) await tx.outbox.enqueue(materialFactMessage(companyId, fact));
+  return order;
+}
+
 /** Toda mutacion de una orden existente exige expectedRevision (R6). */
 export async function changeOrder(
   unitOfWork: WorkOrderUnitOfWork,
@@ -141,6 +164,7 @@ export async function changeOrder(
   change: (order: WorkOrder, actorId: string, at: Date, newId: () => string) => OrderChange,
 ): Promise<OrderChangeResult> {
   const { orderId, expectedRevision } = input;
+  const { companyId } = CompanyScope.from(scope);
   const { status, value } = await runCommand<OrderDto>(
     unitOfWork,
     scope,
@@ -153,10 +177,7 @@ export async function changeOrder(
       current.requireRevision(expectedRevision);
       const newId = () => tx.idGenerator.newId();
       const changed = change(current, actorId, at, newId);
-      const next = changed.order;
-      if (!(await tx.orders.update(next, expectedRevision))) {
-        throw OrderError.staleRevision(expectedRevision, current.revision);
-      }
+      const next = await saveOrder(tx, companyId, changed.order, current);
       const recorded = await appendAuthorization(
         tx,
         changed.authorization ?? internalAuthorization(current, next, actorId, at, newId),

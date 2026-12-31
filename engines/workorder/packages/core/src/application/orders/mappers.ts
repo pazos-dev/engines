@@ -16,6 +16,11 @@ function lineToDto(line: Line): LineDto {
     id: line.id.value,
     description: line.description,
     quantity: line.quantity.toDecimal(),
+    executedQuantity: line.executedQuantity.toDecimal(),
+    materials: line.materials.map((material) => ({
+      ...material,
+      quantity: material.quantity.toDecimal(),
+    })),
     ...(service === undefined ? {} : { service }),
     itemIds: line.itemIds.map((id) => id.value),
     steps: line.steps,

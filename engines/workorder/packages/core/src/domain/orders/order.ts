@@ -5,6 +5,7 @@ import { Item } from "../items/item.js";
 import type { CreateItemDto } from "../items/index.js";
 import { Line } from "../lines/line.js";
 import type { CreateLineDto } from "../lines/index.js";
+import type { MaterialFact } from "../materials/material-fact.js";
 import { Customer } from "../shared/value-objects/customer.js";
 import { InstantRules } from "../shared/rules/instant.js";
 import { TextRules } from "../shared/rules/text.js";
@@ -192,6 +193,22 @@ export class WorkOrder {
     return this.next({ lines: this.lines.map((line) => decided.get(line.id.value) ?? line) });
   }
 
+  /**
+   * Entrega los hechos materiales que ya corresponde publicar, los de lineas done o cancelled, y la
+   * orden sin ellos pendientes, con la misma revision: cada hecho sale una sola vez (R5).
+   */
+  releaseMaterialFacts(): {
+    readonly order: WorkOrder;
+    readonly facts: readonly MaterialFact[];
+  } {
+    const due = (line: Line) =>
+      (line.status === "done" || line.status === "cancelled") && line.unpublishedFacts.length > 0;
+    const facts = this.lines.filter(due).flatMap((line) => line.unpublishedFacts);
+    if (facts.length === 0) return { order: this, facts };
+    const lines = this.lines.map((line) => (due(line) ? line.published() : line));
+    return { order: this.copy({ lines }), facts };
+  }
+
   reschedule(dto: RescheduleDto): WorkOrder {
     const change = new DeadlineChange(
       dto,
@@ -206,12 +223,15 @@ export class WorkOrder {
   }
 
   private next(changes: Partial<OrderState>): WorkOrder {
+    return this.copy({ ...changes, revision: this.revision + 1 });
+  }
+
+  private copy(changes: Partial<OrderState>): WorkOrder {
     return new WorkOrder({
       ...this,
       openedAt: this.#openedAt,
       promisedAt: this.#promisedAt,
       ...changes,
-      revision: this.revision + 1,
     });
   }
 }
