@@ -516,21 +516,13 @@ abiertos y log). El plan maestro es el índice de arquitectura y reparto de supe
 
 ### T9 · WorkOrder — `engines/workorder`
 
-- **Fase**: 5 · **Specs**: S14 · **Depende de**: T2, T3 (opcional para datos de cliente), T6.
+- **Fase**: 5 · **Specs**: S17 · **Depende de**: T2, T3 (opcional para datos de cliente), T6.
 - **Superficie de edición**: `engines/workorder/**`.
-- **Objetivo**: motor de órdenes de trabajo para servicios técnicos con
-  `@pazos-dev/workorder-core` y `@pazos-dev/workorder-postgres`.
-- **Modelo mínimo**: orden de trabajo con estados, equipo (snapshot), cliente `partyId` opaco,
-  diagnóstico, tareas, técnico asignable (actor opaco), líneas de servicios con `sellableId` opaco
-  del catálogo y repuestos referenciados por id opaco; consumo de repuestos se pide a Inventory por
-  puerto del host; vínculo opaco con garantía/reclamo y con facturación (el host emite la venta).
-- **Invariantes**: transiciones de estado válidas; snapshot del equipo y del cliente al crear la
-  orden; no descuenta stock ni calcula precios por su cuenta.
-- **Fuera de alcance**: precios/plata, stock, facturación, políticas de garantía, PDFs/adjuntos
-  (Documents).
-- **Verificación**: tests de estados, snapshot, asignación, vínculo con reclamo/factura; gates.
-- **Detalle pendiente**: flujo de estados y presupuesto/aprobación; si la orden maneja
-  estimaciones de tiempo (catálogo ya las modela).
+- **Plan detallado y vigente**: [workorder.md](../../engines/workorder/odd/tasks/workorder.md)
+  (S17–S33, R1–R8, T9.1–T9.14). Reemplaza el brief anterior.
+- **Alcance**: la orden transforma entradas en salidas con destino; líneas con autorización por
+  revisión de alcance, ejecuciones, materiales, historial, plazo de entrega, plantillas, tiempo
+  trabajado, agenda y mantenimiento preventivo. Sin dinero ni stock.
 
 ### T10 · Warranty — `engines/warranty`
 
