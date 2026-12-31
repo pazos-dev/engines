@@ -2,7 +2,8 @@
 
 Documento de sesión de la tarea T8 del plan maestro `odd/tasks/erp-modular.md`: motor de tesorería en
 `engines/treasury` con `@pazos-dev/treasury-core` y `@pazos-dev/treasury-postgres`. Estado: plan
-escrito; el detalle fino se cierra antes de T8.1 (ver `## Abiertos`).
+escrito; decisiones DT1–DT6 aprobadas (2026-12-30) y `## Abiertos` cerrado; T8.1 hecha (`444b290`);
+pendientes T8.2–T8.5.
 
 ## Cómo retomar
 
@@ -91,17 +92,40 @@ gestión de inversiones o flujo de caja proyectado (posible Reporting).
 - **T8.5** · S9 · worker · `docs(treasury): document boundary with billing and derived balance` —
   README con modelo, puertos, errores y contrato con Billing/host; verificación final de gates.
 
-## Abiertos (cerrar antes de T8.1)
+## Decisiones aprobadas (DT1–DT6)
 
-- Granularidad de métodos de pago y de cajas/cuentas bancarias.
-- Alcance inicial de conciliación bancaria (manual vs extracto importado).
-- Anticipos: vida y aplicación; qué pasa con saldo a favor del cliente/proveedor.
-- Multi-moneda: pago en moneda distinta de la obligación, tipo de cambio congelado.
-- Si la vista de saldo derivada vive en Treasury o en Reporting del host (D17/D15).
-- Si Treasury produce asientos contables (caja/bancos) o los coordina el host contra Contabilidad.
+- **DT1** — Medios y cuentas: un único agregado `Account` con tipo (`cash` | `bank`), moneda,
+  estado y referencia contable opaca opcional; `PaymentMethod` como catálogo cerrado (`cash`,
+  `transfer`, `card`, `check`, `other`).
+- **DT2** — Conciliación bancaria manual por movimiento: se marcan movimientos conciliados con
+  referencia de extracto opcional; sin importación de archivos ni cruce automático.
+- **DT3** — Anticipos: un pago sin imputación es anticipo; su disponible (monto − imputaciones) se
+  aplica a obligaciones futuras de la misma contraparte y moneda; la anulación devuelve disponible.
+- **DT4** — Multi-moneda: pago en moneda distinta de la obligación se convierte al imputar con
+  `ExchangeRate` del kernel y la cotización queda congelada en el evento.
+- **DT5** — El saldo derivado se expone con la misma regla en la consulta del core y en una vista
+  SQL del schema `treasury`, sin tabla de saldo como verdad duplicada.
+- **DT6** — Treasury emite eventos outbox versionados (movimiento, anulación, imputación) en la
+  misma UoW; el host coordina el asiento contable contra Contabilidad.
 
 ## Log
 
 - **L1** — Sesión habilitada por el dueño: crear la carpeta de cada motor con los `.md` de cada plan
   por separado para abrir sesiones en cada uno. Pedido original, revisión y decisiones de
   arquitectura en `odd/tasks/erp-modular.md` (`## Log`, L1–L5). Esta sesión retoma T8.
+- **L2** — 2026-12-30: pedido del dueño: «esta un agenta trabajando en el motor de valuation revisa
+  si colocao la issue en el estado de processo si no hazlo y tu vas a seguir con teasure recuerda
+  usar las skill de pragmatic programing». T7 ya estaba en curso (tablero e issue #63); esta sesión
+  sigue con T8 Treasury (issue #64 pasado a `estado:en-curso`).
+- **L3** — 2026-12-30: decisiones del dueño DT1–DT6: cuenta única con tipo y medio cerrado;
+  conciliación manual por movimiento; anticipos como disponible del pago; tipo de cambio congelado
+  al imputar entre monedas; saldo derivado en consulta del core y vista SQL con la misma regla;
+  eventos outbox y asiento en el host. `## Abiertos` cerrado.
+- **L4** — 2026-12-30: T8.1 hecha en rama `feat/treasury-engine`, commit `444b290`
+  (`feat(treasury): scaffold treasury engine packages`): `AGENTS.md`, `README.md`, `LICENSE`,
+  `package.json`, `packages/core` y `packages/postgres` con barriles vacíos y test de API pública,
+  más la edición local de la skill `pragmatic-engineering` adaptada a Treasury (DT1–DT6, módulo
+  `settlement`). El commit es docs/config predominante (skill y READMEs); sin lógica de dominio.
+  Verificación observada: `treasury-core` build/typecheck/test 1/1, `treasury-postgres`
+  build/typecheck/test 1/1, `pnpm lint` exit 0, `pnpm format:check` exit 0, `pnpm check` raíz exit 0
+  (5m 02s).

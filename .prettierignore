@@ -7,3 +7,6 @@ pnpm-lock.yaml
 # El DDL de catalog se escribe como SQL y lo reescribe `pnpm --filter catalog run generate:sql`.
 engines/catalog/src/postgres/schemas/**/*.sql
 engines/catalog/src/postgres/schemas/sql.generated.ts
+
+# Worktrees git anidados en el repo (locales, en .git/info/exclude): no son fuente del proyecto.
+.worktrees/
