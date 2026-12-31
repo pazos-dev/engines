@@ -53,6 +53,22 @@ export class WorkOrderApplicationError extends ApplicationError {
     );
   }
 
+  static invalidSecret(): WorkOrderApplicationError {
+    return new WorkOrderApplicationError(
+      "a secret must be a non-empty string",
+      "InvalidSecretError",
+    );
+  }
+
+  static secretNotFound(): WorkOrderApplicationError {
+    return new WorkOrderApplicationError("the item has no stored secret", "SecretNotFoundError");
+  }
+
+  /** Sin causa ni detalle: podrian traer la clave. */
+  static secretCipherFailed(): WorkOrderApplicationError {
+    return new WorkOrderApplicationError("the secret cipher failed", "SecretCipherError");
+  }
+
   static idTaken(): WorkOrderApplicationError {
     return new WorkOrderApplicationError("the generated id is already used", "IdTakenError");
   }

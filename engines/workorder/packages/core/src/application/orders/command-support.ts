@@ -45,6 +45,13 @@ function toPlain(value: unknown): unknown {
   );
 }
 
+export function requireActor({ actorId }: CompanyScope): string {
+  if (actorId === undefined) {
+    throw WorkOrderApplicationError.actorRequired();
+  }
+  return actorId;
+}
+
 /**
  * Comando reintentable (docs/idempotencia.md): reclamo, efecto, historial y resultado guardado en
  * la misma unidad de trabajo, con el autor y la hora del reloj del backend.
@@ -58,10 +65,7 @@ export async function runCommand<T>(
   apply: (tx: WorkOrderTransaction, actorId: string, at: Date) => Promise<Effect<T>>,
 ): Promise<{ readonly status: "applied" | "replayed"; readonly value: T }> {
   const authorized = CompanyScope.from(scope);
-  const { actorId } = authorized;
-  if (actorId === undefined) {
-    throw WorkOrderApplicationError.actorRequired();
-  }
+  const actorId = requireActor(authorized);
   if (typeof key !== "string" || key.trim() === "") {
     throw IdempotencyError.invalidKey();
   }
@@ -140,8 +144,8 @@ export interface OrderChange {
 }
 
 /**
- * Unico guardado de una orden existente: compara la revision y publica los hechos materiales de las
- * lineas que quedaron done o cancelled (R5).
+ * Unico guardado de una orden existente: compara la revision, borra las claves de las entradas que
+ * ya salieron del taller (R7) y publica los hechos materiales de las lineas done o cancelled (R5).
  */
 export async function saveOrder(
   tx: WorkOrderTransaction,
@@ -153,6 +157,8 @@ export async function saveOrder(
   if (!(await tx.orders.update(order, current.revision))) {
     throw OrderError.staleRevision(current.revision, current.revision);
   }
+  // En la misma transaccion que la entrega o el cierre.
+  for (const itemId of order.departedItemIds()) await tx.secrets.delete(order.id, itemId);
   for (const fact of facts) await tx.outbox.enqueue(materialFactMessage(companyId, fact));
   return order;
 }

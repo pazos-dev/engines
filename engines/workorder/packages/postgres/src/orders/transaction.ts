@@ -2,6 +2,7 @@ import type { Clock, IdGenerator, WorkOrderTransaction } from "@pazos-dev/workor
 
 import { PgOutboxStore } from "../outbox/index.js";
 import type { PgSession } from "../pg/index.js";
+import { PgSecretRepository } from "./device-access-store.js";
 import {
   PgAuthorizationRepository,
   PgExecutionRepository,
@@ -31,6 +32,7 @@ export function createWorkOrderTransaction(
     executions: new PgExecutionRepository(session),
     materialFacts: new PgMaterialFactRepository(session),
     outbox: new PgOutboxStore(session, clock),
+    secrets: new PgSecretRepository(session),
     numbers: new PgNumberSequence(session),
     history: new PgHistoryRepository(session),
     idempotency: new PgIdempotencyStore(session),

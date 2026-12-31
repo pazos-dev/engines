@@ -40,6 +40,7 @@ import type {
   RecordDestinationInput,
 } from "../outputs/dto.js";
 import type { CloseOrderInput, RecordHandoverInput, ReopenOrderInput } from "../closing/dto.js";
+import type { ReadSecretInput, RemoveSecretInput, SetSecretInput } from "../device-access/dto.js";
 
 /** Obliga a nombrar todos los campos del DTO. */
 type Fields<T> = { readonly [K in keyof Required<T>]: T[K & keyof T] | undefined };
@@ -226,6 +227,12 @@ export const capture = {
     })),
   reopenOrder: (input: ReopenOrderInput) =>
     object(input, (i) => ({ ...change(i), reason: i.reason })),
+  setSecret: (input: SetSecretInput) =>
+    object(input, (i) => ({ ...change(i), itemId: i.itemId, secret: i.secret })),
+  removeSecret: (input: RemoveSecretInput) =>
+    object(input, (i) => ({ ...change(i), itemId: i.itemId })),
+  readSecret: (input: ReadSecretInput) =>
+    object(input, (i) => ({ orderId: i.orderId, itemId: i.itemId })),
   openIntake: (input: OpenIntakeInput) =>
     object(input, (i) => ({
       idempotencyKey: i.idempotencyKey,

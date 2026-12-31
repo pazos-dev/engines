@@ -38,6 +38,7 @@ import { ORDER_TYPES, OrderRules } from "./rules.js";
 import type { OrderType, TechnicalStatus } from "./rules.js";
 import type { OrderState } from "./state.js";
 import {
+  departedItemIds,
   findThing,
   replaceThing,
   requireAllowedDestination,
@@ -190,6 +191,30 @@ export class WorkOrder {
       throw OrderError.unknownLine();
     }
     return found;
+  }
+
+  requireItem(itemId: string): void {
+    findThing(this, { kind: "item", id: itemId });
+  }
+
+  /** La clave de una entrada no vive en el agregado (R7); guardarla si cambia una orden abierta. */
+  secretStored(itemId: string): WorkOrder {
+    this.requireItem(itemId);
+    return this.next({});
+  }
+
+  /** Quitarla se admite tambien cerrada. */
+  secretRemoved(itemId: string): WorkOrder {
+    this.requireItem(itemId);
+    return this.record({});
+  }
+
+  /**
+   * Entradas que ya salieron del taller: con la orden cerrada, las que no vuelven al cliente y las
+   * entregadas en este cierre.
+   */
+  departedItemIds(): readonly string[] {
+    return this.closed ? departedItemIds(this.items, this.handovers, this.closures.length) : [];
   }
 
   addItem(dto: CreateItemDto): WorkOrder {

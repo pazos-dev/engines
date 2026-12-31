@@ -117,6 +117,16 @@ export class PgOrderRepository implements OrderRepository {
     return this.#find("o.id", id.value);
   }
 
+  /** El bloqueo serializa con todo update de la orden: entregas y cierres que borran claves. */
+  async findForUpdate(id: { readonly value: string }): Promise<WorkOrder | null> {
+    const { companyId } = this.#session.requireScope();
+    await this.#session.query(
+      "select 1 from workorder.orders where company_id = $1 and id = $2 for no key update",
+      [companyId, id.value],
+    );
+    return this.findById(id);
+  }
+
   async findByNumber(number: { readonly value: number }): Promise<WorkOrder | null> {
     return this.#find("o.number", number.value);
   }
