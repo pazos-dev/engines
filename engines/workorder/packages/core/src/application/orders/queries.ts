@@ -125,7 +125,8 @@ function historyOf(
 function normalizeFilter(filter: OrderListFilter): OrderListFilter {
   const invalid = (detail: string) => WorkOrderApplicationError.invalidQuery(detail);
   if (typeof filter !== "object" || filter === null) throw invalid("filter must be an object");
-  const { type, partyId, intakeId, technicalStatus, overdue, maxRemainingMs } = filter;
+  const { type, partyId, intakeId, originalOrderId } = filter;
+  const { technicalStatus, overdue, maxRemainingMs } = filter;
   if (type !== undefined && !ORDER_TYPES.includes(type)) throw invalid("unknown order type");
   if (technicalStatus !== undefined && !TECHNICAL_STATUSES.includes(technicalStatus)) {
     throw invalid("unknown technical status");
@@ -136,14 +137,17 @@ function normalizeFilter(filter: OrderListFilter): OrderListFilter {
   if (maxRemainingMs !== undefined && !Number.isSafeInteger(maxRemainingMs)) {
     throw invalid("maxRemainingMs must be an integer");
   }
-  const fields = { type, partyId, intakeId, technicalStatus, overdue, maxRemainingMs };
+  const identity = { type, partyId, intakeId, originalOrderId };
+  const fields = { ...identity, technicalStatus, overdue, maxRemainingMs };
   return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
 }
 
 function toCriteria(filter: OrderListFilter, now: Date): OrderListCriteria {
   const { overdue, maxRemainingMs, ...criteria } = filter;
+  const byDeadline = overdue !== undefined || maxRemainingMs !== undefined;
   return {
     ...criteria,
+    ...(byDeadline ? { closed: false } : {}),
     ...(overdue === true ? { promisedBefore: now } : {}),
     ...(overdue === false ? { promisedAtOrAfter: now } : {}),
     ...(maxRemainingMs === undefined

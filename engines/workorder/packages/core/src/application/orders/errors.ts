@@ -39,6 +39,20 @@ export class WorkOrderApplicationError extends ApplicationError {
     );
   }
 
+  static originalNotFound(): WorkOrderApplicationError {
+    return new WorkOrderApplicationError(
+      "the original order does not exist",
+      "OriginalOrderNotFoundError",
+    );
+  }
+
+  static originNotFound(): WorkOrderApplicationError {
+    return new WorkOrderApplicationError(
+      "the origin is not an output of another order of the company",
+      "OriginNotFoundError",
+    );
+  }
+
   static idTaken(): WorkOrderApplicationError {
     return new WorkOrderApplicationError("the generated id is already used", "IdTakenError");
   }

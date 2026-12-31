@@ -1,5 +1,54 @@
-import type { Intake, Line, WorkOrder } from "../../domain/index.js";
-import type { IntakeDto, LineDto, OrderDto, OrderViewDto } from "./dto.js";
+import type {
+  DestinationRecord,
+  Intake,
+  Item,
+  Line,
+  Output,
+  WorkOrder,
+} from "../../domain/index.js";
+import type {
+  ClosureDto,
+  DestinationDto,
+  IntakeDto,
+  ItemDto,
+  LineDto,
+  OrderDto,
+  OrderViewDto,
+  OutputDto,
+} from "./dto.js";
+
+const iso = (time: number) => new Date(time).toISOString();
+
+function destinationToDto(record: DestinationRecord): DestinationDto {
+  return { ...record, at: iso(record.at) };
+}
+
+function itemToDto(item: Item): ItemDto {
+  const { kind, label, identifiers, attributes, origin, plannedDestination, destination } = item;
+  return {
+    id: item.id.value,
+    kind,
+    label,
+    identifiers,
+    attributes,
+    ...(origin === undefined ? {} : { origin }),
+    ...(plannedDestination === undefined ? {} : { plannedDestination }),
+    ...(destination === undefined ? {} : { destination: destinationToDto(destination) }),
+  };
+}
+
+export function outputToDto(output: Output): OutputDto {
+  const { description, identifiers, attributes, plannedDestination, destination } = output;
+  return {
+    id: output.id.value,
+    description,
+    identifiers,
+    attributes,
+    itemIds: output.itemIds.map((id) => id.value),
+    plannedDestination,
+    ...(destination === undefined ? {} : { destination: destinationToDto(destination) }),
+  };
+}
 
 export function intakeToDto(intake: Intake): IntakeDto {
   return {
@@ -33,7 +82,7 @@ function lineToDto(line: Line): LineDto {
 }
 
 export function orderToDto(order: WorkOrder): OrderDto {
-  const { customer, intakeId, description, place } = order;
+  const { customer, intakeId, originalOrderId, description, place } = order;
   return {
     id: order.id.value,
     number: order.number.value,
@@ -41,10 +90,19 @@ export function orderToDto(order: WorkOrder): OrderDto {
     type: order.type,
     ...(customer === undefined ? {} : { customer: { ...customer } }),
     ...(intakeId === undefined ? {} : { intakeId: intakeId.value }),
+    ...(originalOrderId === undefined ? {} : { originalOrderId: originalOrderId.value }),
     ...(description === undefined ? {} : { description }),
     ...(place === undefined ? {} : { place }),
-    items: order.items.map((item) => ({ ...item, id: item.id.value })),
+    items: order.items.map(itemToDto),
     lines: order.lines.map(lineToDto),
+    outputs: order.outputs.map(outputToDto),
+    closed: order.closed,
+    closures: order.closures.map(({ at, reopened, ...closure }): ClosureDto => ({
+      ...closure,
+      at: iso(at),
+      ...(reopened === undefined ? {} : { reopened: { ...reopened, at: iso(reopened.at) } }),
+    })),
+    handovers: order.handovers.map((handover) => ({ ...handover, at: iso(handover.at) })),
     openedAt: order.openedAt.toISOString(),
     openedBy: order.openedBy,
     promisedAt: order.promisedAt.toISOString(),
@@ -63,5 +121,9 @@ export function orderToDto(order: WorkOrder): OrderDto {
 
 export function orderToView(order: WorkOrder, now: Date): OrderViewDto {
   const remainingMs = order.remainingMs(now);
-  return { ...orderToDto(order), remainingMs, overdue: remainingMs < 0 };
+  return {
+    ...orderToDto(order),
+    ...(remainingMs === undefined ? {} : { remainingMs }),
+    overdue: remainingMs !== undefined && remainingMs < 0,
+  };
 }

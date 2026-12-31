@@ -1,18 +1,46 @@
 import type { Authorization } from "../authorizations/authorization.js";
-import { AuthorizationError } from "../authorizations/errors.js";
 import type { IntakeId } from "../intakes/index.js";
 import { Item } from "../items/item.js";
 import type { CreateItemDto } from "../items/index.js";
 import { Line } from "../lines/line.js";
+import { LineError } from "../lines/errors.js";
 import type { CreateLineDto } from "../lines/index.js";
 import type { MaterialFact } from "../materials/material-fact.js";
+import type { CreateOutputDto } from "../outputs/dto.js";
+import { Output } from "../outputs/output.js";
+import { DestinationRules } from "../outputs/rules.js";
 import { Customer } from "../shared/value-objects/customer.js";
 import { InstantRules } from "../shared/rules/instant.js";
 import { TextRules } from "../shared/rules/text.js";
-import type { CreateWorkOrderDto, RescheduleDto } from "./dto.js";
+import type {
+  CloseOrderDto,
+  CreateWorkOrderDto,
+  HandoverDto,
+  PlanDestinationDto,
+  RecordDestinationDto,
+  ReopenDto,
+  RescheduleDto,
+} from "./dto.js";
+import {
+  bornLine,
+  bornOutputs,
+  requireConsistentContent,
+  requireExternalItem,
+  decidedLines,
+  hasDueFacts,
+  originalIdOf,
+} from "./content.js";
 import { OrderError } from "./errors.js";
+import { closureOf, destinationRecord, handoverOf, reopenedClosure } from "./lifecycle.js";
 import { ORDER_TYPES, OrderRules } from "./rules.js";
 import type { OrderType, TechnicalStatus } from "./rules.js";
+import {
+  findThing,
+  replaceThing,
+  requireAllowedDestination,
+  requireDisposedThings,
+} from "./things.js";
+import type { Closure, Handover, ThingRef } from "./value-objects/closure.js";
 import { DeadlineChange } from "./value-objects/deadline-change.js";
 import { OrderId } from "./value-objects/order-id.js";
 import { OrderNumber } from "./value-objects/order-number.js";
@@ -23,10 +51,14 @@ interface OrderState {
   readonly type: OrderType;
   readonly customer: Customer | undefined;
   readonly intakeId: IntakeId | undefined;
+  readonly originalOrderId: OrderId | undefined;
   readonly description: string | undefined;
   readonly place: string | undefined;
   readonly items: readonly Item[];
   readonly lines: readonly Line[];
+  readonly outputs: readonly Output[];
+  readonly closures: readonly Closure[];
+  readonly handovers: readonly Handover[];
   readonly openedAt: Date;
   readonly openedBy: string;
   readonly promisedAt: Date;
@@ -44,10 +76,14 @@ export class WorkOrder {
   readonly type: OrderType;
   readonly customer: Customer | undefined;
   readonly intakeId: IntakeId | undefined;
+  readonly originalOrderId: OrderId | undefined;
   readonly description: string | undefined;
   readonly place: string | undefined;
   readonly items: readonly Item[];
   readonly lines: readonly Line[];
+  readonly outputs: readonly Output[];
+  readonly closures: readonly Closure[];
+  readonly handovers: readonly Handover[];
   readonly openedBy: string;
   readonly deadlineChanges: readonly DeadlineChange[];
   readonly revision: number;
@@ -64,10 +100,14 @@ export class WorkOrder {
     this.type = state.type;
     this.customer = state.customer;
     this.intakeId = state.intakeId;
+    this.originalOrderId = state.originalOrderId;
     this.description = state.description;
     this.place = state.place;
     this.items = Object.freeze([...state.items]);
     this.lines = Object.freeze([...state.lines]);
+    this.outputs = Object.freeze([...state.outputs]);
+    this.closures = Object.freeze([...state.closures]);
+    this.handovers = Object.freeze([...state.handovers]);
     this.openedBy = state.openedBy;
     this.deadlineChanges = Object.freeze([...state.deadlineChanges]);
     this.revision = state.revision;
@@ -92,12 +132,13 @@ export class WorkOrder {
     if (dto.intake !== undefined && dto.intake.customer.partyId !== customer?.partyId) {
       throw OrderError.intakeMismatch();
     }
-    return new WorkOrder({
+    const created = new WorkOrder({
       id: new OrderId(dto.id),
       number: dto.number,
       type: dto.type,
       customer,
       intakeId: dto.intake?.id,
+      originalOrderId: originalIdOf(dto.original, customer),
       description:
         dto.description === undefined
           ? undefined
@@ -108,9 +149,23 @@ export class WorkOrder {
       openedAt: InstantRules.requireInstant(dto.openedAt, invalidInstant),
       openedBy: TextRules.requireText(dto.openedBy, () => OrderError.invalidActor()),
       promisedAt: InstantRules.requireInstant(dto.promisedAt, invalidInstant),
+      outputs: bornOutputs(dto.type, dto.outputs),
+      closures: [],
+      handovers: [],
       deadlineChanges: [],
       revision: 1,
     });
+    created.items.forEach((item) => requireExternalItem(created, item));
+    return created;
+  }
+
+  get closed(): boolean {
+    const last = this.closures.at(-1);
+    return last !== undefined && last.reopened === undefined;
+  }
+
+  get reopened(): boolean {
+    return this.closures.length > 0 && !this.closed;
   }
 
   get openedAt(): Date {
@@ -125,19 +180,14 @@ export class WorkOrder {
     return OrderRules.deriveTechnicalStatus(this.lines.map((line) => line.status));
   }
 
-  /** Tiempo hasta la entrega prometida segun el instante dado; negativo si esta vencida. */
-  remainingMs(at: Date): number {
-    const now = InstantRules.requireInstant(at, () => OrderError.invalidInstant());
-    return this.#promisedAt.getTime() - now.getTime();
+  /** Tiempo hasta la entrega prometida, negativo si esta vencida; cerrada ya no tiene plazo (S33). */
+  remainingMs(at: Date): number | undefined {
+    return OrderRules.remainingMs(this.#promisedAt, at, this.closed);
   }
 
   /** Tiempo con alguna linea en espera hasta el instante dado, incluida la espera en curso. */
   waitedMs(at: Date): number {
-    const until = InstantRules.requireInstant(at, () => OrderError.invalidInstant()).getTime();
-    return OrderRules.waitedOnHoldMs(
-      this.lines.flatMap((line) => line.holds),
-      until,
-    );
+    return OrderRules.waitedMs(this.lines, at);
   }
 
   requireRevision(expected: number): void {
@@ -155,19 +205,81 @@ export class WorkOrder {
   }
 
   addItem(dto: CreateItemDto): WorkOrder {
-    return this.next({ items: [...this.items, Item.create(dto)] });
+    const item = Item.create(dto);
+    requireExternalItem(this, item);
+    return this.next({ items: [...this.items, item] });
   }
 
   addLine(dto: CreateLineDto): WorkOrder {
     return this.next({ lines: [...this.lines, bornLine(this.type, Line.create(dto))] });
   }
 
+  addOutput(dto: CreateOutputDto): WorkOrder {
+    return this.next({ outputs: [...this.outputs, ...bornOutputs(this.type, [dto])] });
+  }
+
+  /** El destino previsto solo cambia con un motivo, que queda en el historial (S20). */
+  changePlannedDestination({ target, destination, reason }: PlanDestinationDto): WorkOrder {
+    this.requireOpen();
+    TextRules.requireText(reason, () => OrderError.reasonRequired("a new plan needs a reason"));
+    const kind = requireAllowedDestination(this.type, DestinationRules.require(destination));
+    return this.changeThing(target, (thing) => thing.withPlannedDestination(kind));
+  }
+
+  /** Registra el destino real; se puede corregir mientras la orden siga abierta (R3). */
+  recordDestination(dto: RecordDestinationDto): WorkOrder {
+    this.requireOpen();
+    const record = destinationRecord(this.type, this.lines, this, dto);
+    return this.changeThing(dto.target, (thing) => thing.withDestination(record));
+  }
+
+  /**
+   * Cierre como hecho guardado (R1). Las salidas a stock quedan marcadas como publicadas. Los
+   * cronometros y turnos todavia no existen (T9.11, T9.12).
+   */
+  close(dto: CloseOrderDto): WorkOrder {
+    this.requireOpen();
+    const closure = closureOf(dto, this.lines.length, this.technicalStatus);
+    requireDisposedThings(this);
+    const outputs = this.outputs.map((output) =>
+      output.destination?.kind === "to_stock" ? output.markStocked() : output,
+    );
+    return this.next({ closures: [...this.closures, closure], outputs });
+  }
+
+  /** Entrega parcial por cosa de una orden de cliente cerrada; no sabe de pagos (S30). */
+  handOver(dto: HandoverDto): WorkOrder {
+    if (this.type !== "customer") throw OrderError.handoverNotAllowed();
+    if (!this.closed) throw OrderError.notClosed();
+    const handover = handoverOf(dto, this, this.handovers, this.closures.length);
+    return this.record({ handovers: [...this.handovers, handover] });
+  }
+
+  /** La garantia y el permiso los controla el host; aca solo motivo y autor (S31). */
+  reopen(dto: ReopenDto): WorkOrder {
+    const last = this.closures.at(-1);
+    if (last === undefined || !this.closed) throw OrderError.notClosed();
+    const closures = [...this.closures.slice(0, -1), reopenedClosure(last, dto)];
+    return this.record({ closures });
+  }
+
+  /** Un consumo o su correccion puede llegar con la orden ya cerrada (R5). */
+  recordMaterial(lineId: string, fact: MaterialFact): WorkOrder {
+    const current = this.line(lineId);
+    const updated = current.recordMaterial(fact);
+    return this.record({ lines: this.lines.map((line) => (line === current ? updated : line)) });
+  }
+
   /** Aplica una operacion de la linea, que conserva sus propias reglas. */
   updateLine(lineId: string, change: (line: Line) => Line): WorkOrder {
+    this.requireOpen();
     const current = this.line(lineId);
     const updated = change(current);
     if (!(updated instanceof Line) || !updated.id.equals(current.id)) {
       throw OrderError.invalidLine();
+    }
+    if (current.status === "done" && updated.status === "pending" && !this.reopened) {
+      throw LineError.requiresReopening();
     }
     const next = updated.revision === current.revision ? updated : bornLine(this.type, updated);
     return this.next({ lines: this.lines.map((line) => (line === current ? next : line)) });
@@ -175,21 +287,7 @@ export class WorkOrder {
 
   /** Aplica una decision del cliente a todas sus lineas, o a ninguna (S22, R2). */
   applyDecision(authorization: Authorization): WorkOrder {
-    if (this.type === "internal") throw AuthorizationError.internalOrder();
-    if (authorization.source !== "customer") throw AuthorizationError.invalid();
-    if (!authorization.orderId.equals(this.id)) throw AuthorizationError.orderMismatch();
-    const { decision, reason = "", at } = authorization;
-    const decided = new Map<string, Line>();
-    for (const { lineId, revision } of authorization.lines) {
-      const current = this.line(lineId.value);
-      if (current.revision !== revision) {
-        throw AuthorizationError.staleLineRevision(revision, current.revision);
-      }
-      decided.set(
-        lineId.value,
-        decision === "approved" ? current.authorize() : current.reject(reason, at),
-      );
-    }
+    const decided = decidedLines(this, authorization);
     return this.next({ lines: this.lines.map((line) => decided.get(line.id.value) ?? line) });
   }
 
@@ -201,11 +299,9 @@ export class WorkOrder {
     readonly order: WorkOrder;
     readonly facts: readonly MaterialFact[];
   } {
-    const due = (line: Line) =>
-      (line.status === "done" || line.status === "cancelled") && line.unpublishedFacts.length > 0;
-    const facts = this.lines.filter(due).flatMap((line) => line.unpublishedFacts);
+    const facts = this.lines.filter(hasDueFacts).flatMap((line) => line.unpublishedFacts);
     if (facts.length === 0) return { order: this, facts };
-    const lines = this.lines.map((line) => (due(line) ? line.published() : line));
+    const lines = this.lines.map((line) => (hasDueFacts(line) ? line.published() : line));
     return { order: this.copy({ lines }), facts };
   }
 
@@ -222,7 +318,27 @@ export class WorkOrder {
     });
   }
 
+  private requireOpen(): void {
+    if (this.closed) throw OrderError.closed();
+  }
+
+  private changeThing(
+    target: ThingRef,
+    change: (thing: Item | Output) => Item | Output,
+  ): WorkOrder {
+    const current = findThing(this, target);
+    if (current instanceof Output && current.stocked) throw OrderError.outputAlreadyStocked();
+    return this.next(replaceThing(this, current, change(current)));
+  }
+
+  /** Cambio de trabajo: una orden cerrada no lo acepta. */
   private next(changes: Partial<OrderState>): WorkOrder {
+    this.requireOpen();
+    return this.record(changes);
+  }
+
+  /** Hecho que se registra aun cerrada: cierre aparte, entrega, reapertura y consumos. */
+  private record(changes: Partial<OrderState>): WorkOrder {
     return this.copy({ ...changes, revision: this.revision + 1 });
   }
 
@@ -233,26 +349,5 @@ export class WorkOrder {
       promisedAt: this.#promisedAt,
       ...changes,
     });
-  }
-}
-
-/** En una orden interna cada revision nace autorizada (R2). */
-function bornLine(type: OrderType, line: Line): Line {
-  return type === "internal" && line.status === "pending" ? line.authorize() : line;
-}
-
-function requireConsistentContent(state: OrderState): void {
-  const itemIds = new Set(state.items.map((item) => item.id.value));
-  if (itemIds.size !== state.items.length) {
-    throw OrderError.duplicateItem();
-  }
-  if (itemIds.size === 0 && (state.description === undefined || state.place === undefined)) {
-    throw OrderError.withoutItems();
-  }
-  if (new Set(state.lines.map((line) => line.id.value)).size !== state.lines.length) {
-    throw OrderError.duplicateLine();
-  }
-  if (state.lines.some((line) => line.itemIds.some((id) => !itemIds.has(id.value)))) {
-    throw OrderError.unknownItem();
   }
 }

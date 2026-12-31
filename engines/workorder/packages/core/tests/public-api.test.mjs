@@ -61,6 +61,14 @@ test("API: the package root exposes the order domain, application and memory sto
       "OutboxError",
       "WORKORDER_PRODUCER",
       "createMemoryWorkOrderStore",
+      "ClosingCommands",
+      "DESTINATIONS",
+      "ORDER_CLOSED_TOPIC",
+      "ORDER_HANDED_OVER_TOPIC",
+      "OUTPUT_TO_STOCK_TOPIC",
+      "OutputCommands",
+      "OutputError",
+      "OutputId",
     ].toSorted(),
   );
 });

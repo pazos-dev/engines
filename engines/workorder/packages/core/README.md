@@ -21,12 +21,35 @@ framework, I/O, reloj ni base de datos.
   `workorder.execution-recorded` en cada ejecución (`executionId`, `workOrderId`, `lineId`, `quantity`,
   `effectiveAt`) y `workorder.material-fact-recorded` (`factId`, `workOrderId`, `lineId`, `kind`,
   `materialRef`, `unit`, `quantity`, `recordedAt`) una sola vez por hecho: al quedar la línea `done` o
-  `cancelled` los pendientes, y enseguida los posteriores.
+  `cancelled` los pendientes, y enseguida los posteriores. Además `workorder.order-closed` (uno por
+  cierre, con el destino de cada cosa), `workorder.order-handed-over` (uno por entrega) y
+  `workorder.output-to-stock` (una sola vez por salida enviada a stock; después no cambia de destino).
 - `NoteCommands` / `NoteQueries`: notas y diagnósticos versionados de una orden, con adjuntos opacos y
   destino opcional (una línea o una cosa). Viven fuera del agregado: no cambian la orden ni su revisión.
   `correctNote` exige `expectedVersion` y crea una versión nueva con el contenido completo (omitir
   `attachmentIds` la deja sin adjuntos); nada se edita ni se borra. El hecho queda en el historial de
   la orden.
+- `OutputCommands`: salidas (`addOutput`, o `outputs` al abrir) con descripción, identificadores,
+  atributos, entradas de origen (ninguna si es algo nuevo) y destino previsto;
+  `changePlannedDestination` (con motivo) y `recordDestination` para el destino real de cada entrada o
+  salida: `returned_repaired`, `returned_unrepaired`, `to_stock`, `turned_into_parts`, `scrap`,
+  `retained_sale`, `retained_abandonment`. El motivo es obligatorio si difiere de lo previsto, vuelve
+  sin reparar o alguna línea que trabaja sobre la cosa no terminó. Las órdenes internas no devuelven ni
+  retienen.
+- `ClosingCommands`: `closeOrder` exige finalización `done` o `cancelled` (sin líneas, un motivo), todas
+  las entradas y salidas con destino y, para lo que queda en el taller (`to_stock`,
+  `turned_into_parts`, `retained_*`), una salida que lo tenga como origen. `recordHandover` entrega por
+  cosa lo devuelto de una orden de cliente cerrada (`receivedBy`; entrega el actor), una vez por cierre.
+  `reopenOrder` exige motivo y conserva todo; la garantía y el permiso los controla el host. Cerrada, la
+  orden solo admite hechos de material (correcciones) y notas. Reabierta, una línea `done` puede cambiar
+  de alcance.
+- Retrabajo (S31): `originalOrderId` al abrir liga la orden nueva, de forma inmutable, a una orden
+  cerrada de la empresa (si es de cliente, del mismo `partyId`); se filtra por él. La garantía la
+  controla el host.
+- Plazo (S33): una orden cerrada no está vencida ni tiene `remainingMs`, y los filtros `overdue` y
+  `maxRemainingMs` la dejan afuera; al reabrirla el plazo vuelve a contar.
+- Encadenado: `origin: { orderId, outputId }` en una entrada o en un hecho material, apuntando a una
+  salida existente de otra orden de la empresa.
 - `WorkOrderQueries`: orden por id o número, listado con filtros y cursor, historial de orden e ingreso
   y tiempo esperado.
 - Cada comando exige `idempotencyKey` y el `actorId` del `CompanyScope` que arma el host; toda mutación

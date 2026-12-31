@@ -185,12 +185,19 @@ export class Line {
   }
 
   /** Sube la revision y devuelve la linea a pending: lo nuevo hay que autorizarlo (R2). */
-  changeScope(scope: LineScopeDto, at: Date): Line {
-    // Pasar de done a pending exige una orden reabierta (R1), que todavia no existe.
-    if (this.status === "done") {
+  changeScope(scope: LineScopeDto, at: Date, { reopened = false } = {}): Line {
+    // Pasar de done a pending exige una orden reabierta (R1).
+    if (this.status === "done" && !reopened) {
       throw LineError.requiresReopening();
     }
-    this.requireStatus("change the scope of", "pending", "authorized", "in_progress", "on_hold");
+    this.requireStatus(
+      "change the scope of",
+      "pending",
+      "authorized",
+      "in_progress",
+      "on_hold",
+      "done",
+    );
     const { description, quantity, service, materials } = scope;
     if ([description, quantity, service, materials].every((entry) => entry === undefined)) {
       throw LineError.invalidScope();

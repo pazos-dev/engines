@@ -1,4 +1,6 @@
 import type { HoldPeriod, LineStatus } from "../lines/index.js";
+import { InstantRules } from "../shared/rules/instant.js";
+import { OrderError } from "./errors.js";
 
 export const ORDER_TYPES = Object.freeze(["customer", "internal"] as const);
 export type OrderType = (typeof ORDER_TYPES)[number];
@@ -39,5 +41,20 @@ export class OrderRules {
     if (active.includes("in_progress")) return "in_progress";
     if (active.includes("on_hold")) return "on_hold";
     return active.includes("done") ? "in_progress" : "open";
+  }
+
+  /** El instante se valida siempre; una orden cerrada no tiene tiempo restante (S33). */
+  static remainingMs(promisedAt: Date, at: Date, closed: boolean): number | undefined {
+    const now = InstantRules.requireInstant(at, () => OrderError.invalidInstant());
+    return closed ? undefined : promisedAt.getTime() - now.getTime();
+  }
+
+  /** Espera acumulada de las lineas hasta un instante valido. */
+  static waitedMs(lines: readonly { readonly holds: readonly HoldPeriod[] }[], at: Date): number {
+    const until = InstantRules.requireInstant(at, () => OrderError.invalidInstant()).getTime();
+    return OrderRules.waitedOnHoldMs(
+      lines.flatMap((line) => line.holds),
+      until,
+    );
   }
 }

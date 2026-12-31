@@ -1,4 +1,5 @@
 import type { Decimal } from "@pazos-dev/money";
+import type { OutputRef } from "../outputs/dto.js";
 import type { MaterialFactKind } from "./rules.js";
 
 /** Material opaco con su cantidad y unidad: lo previsto, o el consumo neto de una linea. */
@@ -15,4 +16,6 @@ export interface CreateMaterialFactDto extends MaterialQuantity {
   readonly kind: MaterialFactKind;
   readonly actorId: string;
   readonly recordedAt: Date;
+  /** Salida de otra orden de la que viene el material. */
+  readonly origin?: OutputRef;
 }

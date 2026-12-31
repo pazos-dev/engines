@@ -3,6 +3,9 @@ export type * from "./dto.js";
 export {
   EXECUTION_RECORDED_TOPIC,
   MATERIAL_FACT_RECORDED_TOPIC,
+  ORDER_CLOSED_TOPIC,
+  ORDER_HANDED_OVER_TOPIC,
+  OUTPUT_TO_STOCK_TOPIC,
   WORKORDER_PRODUCER,
 } from "./events.js";
 export { WorkOrderApplicationError } from "./errors.js";

@@ -1,5 +1,5 @@
 import { CompanyScope, OrderId } from "../../domain/index.js";
-import type { Line } from "../../domain/index.js";
+import type { WorkOrder } from "../../domain/index.js";
 import type { OutboxMessage } from "../shared/index.js";
 import { runCommand, saveOrder } from "./command-support.js";
 import type { LineInput, OrderDto } from "./dto.js";
@@ -15,7 +15,9 @@ export interface LineFactCommand<F extends { sameFact(other: F): boolean }, D> {
   find(tx: WorkOrderTransaction): Promise<F | null>;
   conflict(): Error;
   insert(tx: WorkOrderTransaction, fact: F): Promise<boolean>;
-  apply(line: Line, fact: F): Line;
+  /** Comprobaciones contra otros datos, solo para un hecho nuevo. */
+  validate?(tx: WorkOrderTransaction): Promise<void>;
+  apply(order: WorkOrder, fact: F): WorkOrder;
   messages?(fact: F, companyId: string): readonly OutboxMessage[];
   toDto(fact: F): D;
 }
@@ -33,7 +35,7 @@ export async function recordLineFact<F extends { sameFact(other: F): boolean }, 
   readonly order: OrderDto;
   readonly fact: D;
 }> {
-  const { orderId, expectedRevision, lineId, idempotencyKey } = command.input;
+  const { orderId, expectedRevision, idempotencyKey } = command.input;
   const { companyId } = CompanyScope.from(scope);
   const { status, value } = await runCommand<{ order: OrderDto; fact: D }>(
     unitOfWork,
@@ -57,7 +59,8 @@ export async function recordLineFact<F extends { sameFact(other: F): boolean }, 
         };
       }
       current.requireRevision(expectedRevision);
-      const next = current.updateLine(lineId, (line) => command.apply(line, fact));
+      await command.validate?.(tx);
+      const next = command.apply(current, fact);
       if (!(await command.insert(tx, fact))) throw WorkOrderApplicationError.idTaken();
       const saved = await saveOrder(tx, companyId, next, current);
       for (const message of command.messages?.(fact, companyId) ?? []) {

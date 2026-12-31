@@ -82,4 +82,80 @@ export class OrderError extends DomainError {
       "StaleOrderRevisionError",
     );
   }
+
+  static duplicateOutput(message = "output ids must be unique in the order"): OrderError {
+    return new OrderError(message, "DuplicateOrderOutputError");
+  }
+
+  static unknownOutput(message = "order has no output with that id"): OrderError {
+    return new OrderError(message, "UnknownOrderOutputError");
+  }
+
+  static invalidTarget(message = "a thing is an item or an output of the order"): OrderError {
+    return new OrderError(message, "InvalidOrderTargetError");
+  }
+
+  static selfOrigin(message = "an item cannot come from the same order"): OrderError {
+    return new OrderError(message, "InvalidOutputOriginError");
+  }
+
+  static destinationNotAllowed(
+    message = "internal orders have no customer to return to or retain from",
+  ): OrderError {
+    return new OrderError(message, "DestinationNotAllowedError");
+  }
+
+  static outputAlreadyStocked(message = "the output already went to stock"): OrderError {
+    return new OrderError(message, "OutputAlreadyStockedError");
+  }
+
+  static closed(message = "a closed order accepts no work changes"): OrderError {
+    return new OrderError(message, "OrderClosedError");
+  }
+
+  static notClosed(message = "the order is not closed"): OrderError {
+    return new OrderError(message, "OrderNotClosedError");
+  }
+
+  static notFinished(message = "only a done or cancelled order closes"): OrderError {
+    return new OrderError(message, "OrderNotFinishedError");
+  }
+
+  static pendingDestination(
+    message = "every item and output needs a destination before closing",
+  ): OrderError {
+    return new OrderError(message, "PendingDestinationError");
+  }
+
+  static missingOutput(message = "what the shop keeps must leave as an output"): OrderError {
+    return new OrderError(message, "MissingOutputError");
+  }
+
+  static handoverNotAllowed(message = "only customer orders are handed over"): OrderError {
+    return new OrderError(message, "HandoverNotAllowedError");
+  }
+
+  static invalidHandover(
+    message = "a handover needs distinct things, a receiver and an id",
+  ): OrderError {
+    return new OrderError(message, "InvalidHandoverError");
+  }
+
+  static notReturnable(
+    message = "only things returned to the customer are handed over",
+  ): OrderError {
+    return new OrderError(message, "NotReturnableError");
+  }
+
+  static alreadyHandedOver(message = "the thing was already handed over"): OrderError {
+    return new OrderError(message, "AlreadyHandedOverError");
+  }
+
+  static originalNotClosed(message = "a rework links to a closed order"): OrderError {
+    return new OrderError(message, "OriginalOrderNotClosedError");
+  }
+
+  static originalMismatch(message = "the original order belongs to another customer"): OrderError {
+    return new OrderError(message, "OriginalOrderMismatchError");
+  }
 }

@@ -1,5 +1,7 @@
 import type { Decimal } from "@pazos-dev/money";
 import { LineId } from "../lines/value-objects/line-id.js";
+import type { OutputRef } from "../outputs/dto.js";
+import { requireOutputRef } from "../outputs/rules.js";
 import { OrderId } from "../orders/value-objects/order-id.js";
 import { InstantRules } from "../shared/rules/instant.js";
 import { TextRules } from "../shared/rules/text.js";
@@ -19,6 +21,7 @@ export class MaterialFact {
   readonly quantity: Decimal;
   readonly unit: string;
   readonly actorId: string;
+  readonly origin: OutputRef | undefined;
   readonly #recordedAt: Date;
 
   private constructor(dto: CreateMaterialFactDto) {
@@ -32,6 +35,7 @@ export class MaterialFact {
     this.quantity = MaterialRules.requireQuantity(dto.quantity, invalid);
     this.unit = TextRules.requireText(dto.unit, invalid);
     this.actorId = TextRules.requireText(dto.actorId, invalid);
+    this.origin = dto.origin === undefined ? undefined : requireOutputRef(dto.origin);
     this.#recordedAt = InstantRules.requireInstant(dto.recordedAt, invalid);
     Object.freeze(this);
   }
@@ -52,7 +56,9 @@ export class MaterialFact {
       this.kind === other.kind &&
       this.materialRef === other.materialRef &&
       this.unit === other.unit &&
-      this.quantity.equals(other.quantity)
+      this.quantity.equals(other.quantity) &&
+      this.origin?.orderId === other.origin?.orderId &&
+      this.origin?.outputId === other.origin?.outputId
     );
   }
 }
