@@ -73,7 +73,11 @@ export class LineRules {
 
   static requireAssignees(actorIds: readonly string[]): readonly string[] {
     const invalid = () => LineError.invalidAssignee();
-    const parsed = [...actorIds].map((actorId) => TextRules.requireText(actorId, invalid));
+    // Sin esto el spread partiria un texto en caracteres.
+    if (!Array.isArray(actorIds)) throw invalid();
+    const parsed = [...(actorIds as readonly string[])].map((actorId) =>
+      TextRules.requireText(actorId, invalid),
+    );
     if (new Set(parsed).size !== parsed.length) {
       throw invalid();
     }

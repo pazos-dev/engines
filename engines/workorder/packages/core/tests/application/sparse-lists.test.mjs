@@ -59,3 +59,15 @@ test("S19: items, lines and item identifiers with empty slots are rejected", asy
   }
   assert.equal((await e.open()).number, order.number + 1);
 });
+
+test("S21: a text is not accepted as a list of assignees", async () => {
+  const e = closing();
+  const order = await e.open();
+  await e.rejects(
+    order,
+    () => e.run("assignLine", order, { lineId: "l1", assignees: "joe" }),
+    "InvalidLineAssigneeError",
+  );
+  const born = line("l2", { assignees: "joe" });
+  await e.rejects(order, () => e.run("addLine", order, { line: born }), "InvalidLineAssigneeError");
+});
