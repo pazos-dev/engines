@@ -31,7 +31,7 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` hecho · `[!]` bloqueado.
 
 ## Próximo paso
 
-- **T9** · WorkOrder — `engines/workorder/odd/tasks/workorder.md` · Issue [#65](https://github.com/pazos-dev/engines/issues/65): en curso en `feat/workorder-engine`, T9.1 y T9.2 hechas (7257a1df), sigue T9.3.
+- **T9** · WorkOrder — `engines/workorder/odd/tasks/workorder.md` · Issue [#65](https://github.com/pazos-dev/engines/issues/65): en curso en `feat/workorder-engine`, T9.1 y T9.2 hechas (4cb9431a), sigue T9.3.
 - **T7** · Valuation — `engines/valuation/odd/tasks/valuation.md` · Issue [#63](https://github.com/pazos-dev/engines/issues/63) (Fase 4).
   **T7 completa y mergeada en `main`** (2026-12-31): T7.1–T7.6 hechas y documentadas; PRs #113 → #114 → #115 → #116 → #117 → #123 mergeadas en orden (merge commits `33c32f07`, `d625640e`, `82d66688`, `257c59e5`, `c36c7e13`, `441d7447`); revisión del dueño aplicada en `3f6fa00b` (dominio), `a737f536` (aplicación), `f21db177` (PostgreSQL) y `23911501` (docs). Evidencia en las líneas T7 y en `engines/valuation/odd/tasks/valuation.md` (Log L1–L11); gates de la cabeza mergeada: `pnpm check` raíz exit 0, valuation-core 97/97, valuation-postgres 54/54, lint 0 errores, format verde, CI verde (PR #116 relanzado tras flake de identity-node). Issue #63 cerrado con `estado:hecho`. Después siguen **T8 Treasury** (issue #64), **T9 WorkOrder** (issue #65) y, fuera de este monorepo, **T11/T12** (host, issues #67/#68).
 - **T8** · Treasury — `engines/treasury/odd/tasks/treasury.md` · Issue [#64](https://github.com/pazos-dev/engines/issues/64) (Fase 4).
@@ -166,7 +166,7 @@ Plan: `engines/workorder/odd/tasks/workorder.md` · Issue: [#65](https://github.
 T6 · Abiertos: ninguno. Plan acordado y aprobado; reglas R1–R8 en el plan.
 
 - [x] **T9.1** · `feat(workorder): scaffold workorder engine packages` — hecho 2026-12-31 · commit e21520a5 · gates: pnpm check/lint/format:check raíz exit 0
-- [x] **T9.2** · `feat(workorder): add orders, intakes, items and lines` — hecho 2026-12-31 · commits 247cfc46 + 7257a1df · gates: workorder-core 66/66, pnpm check/lint/format:check raíz exit 0
+- [x] **T9.2** · `feat(workorder): add orders, intakes, items and lines` — hecho 2026-12-31 · commits 247cfc46 + 7257a1df + 6520850f + 4cb9431a · revisión nativa aprobada (review-2062f62bc8bd74f7) · gates: workorder-core 79/79, check en serie/lint/format:check raíz exit 0
 - [ ] **T9.3** · `feat(workorder): add diagnosis and versioned notes`
 - [ ] **T9.4** · `feat(workorder): add scope authorizations`
 - [ ] **T9.5** · `feat(workorder): add executions, materials and outbox events`
