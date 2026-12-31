@@ -235,13 +235,15 @@ test("accounts: a concurrent close blocks the movement insert and rejects it aft
           [id, opened.account.id],
         );
 
-        assert.equal(await waitForLock(admin, pid), true, `${table} insert waits on the account`);
-        await closer.query("commit");
-        await assert.rejects(inserting, (error) => {
+        // La rechazo puede ocurrir en cuanto el cierre hace commit: se engancha antes de esperar.
+        const rejection = assert.rejects(inserting, (error) => {
           assert.equal(error.code, "23514");
           assert.match(error.message, /account is closed/);
           return true;
         });
+        assert.equal(await waitForLock(admin, pid), true, `${table} insert waits on the account`);
+        await closer.query("commit");
+        await rejection;
         await mover.query("rollback").catch(() => undefined);
 
         const stored = await admin.query(
