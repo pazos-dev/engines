@@ -3,7 +3,7 @@
 Documento de sesión de la tarea T8 del plan maestro `odd/tasks/erp-modular.md`: motor de tesorería en
 `engines/treasury` con `@pazos-dev/treasury-core` y `@pazos-dev/treasury-postgres`. Estado: plan
 escrito; decisiones DT1–DT6 aprobadas (2026-12-30) y `## Abiertos` cerrado; T8.1 hecha (`444b290`);
-T8.2 hecha (`af4a0eb`); pendientes T8.3–T8.5.
+T8.2 hecha (`af4a0eb`); T8.3 hecha (`c846531`); pendientes T8.4–T8.5.
 
 ## Cómo retomar
 
@@ -137,3 +137,11 @@ gestión de inversiones o flujo de caja proyectado (posible Reporting).
   CompanyScope, reglas de texto/fecha/moneda, paginación, IdempotencyLog). Verificación observada:
   `treasury-core` build/typecheck/test 34/34, `pnpm lint` exit 0, `pnpm format:check` exit 0. El
   commit incluye 68 archivos (~3.8k líneas, dominio + tests); es un único slice de task.
+- **L6** — 2026-12-30: T8.3 hecha en rama `feat/treasury-t8-3`, commit `c846531`
+  (`feat(treasury): add commands, queries and memory adapter`): `application/settlement` con
+  `SettlementCommands` (cuenta, cobro, pago, imputación, anulación, conciliación), `SettlementQueries`
+  (saldo derivado con la regla del dominio, movimientos con paginación keyset, disponible de
+  anticipos, estado de conciliación), puertos en términos de dominio, idempotencia con fingerprint
+  canónico SHA-256 y outbox versionado (`payloadVersion: 1`) en la misma UoW; `adapters/memory` con
+  store funcional por empresa. Verificación observada: `treasury-core` build/typecheck/test 55/55,
+  `pnpm lint` exit 0, `pnpm format:check` exit 0. 40 archivos nuevos (~4.2k líneas, código + tests).
