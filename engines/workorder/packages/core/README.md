@@ -6,6 +6,11 @@ framework, I/O, reloj ni base de datos.
 - `WorkOrderCommands`: abrir ingreso y orden (número correlativo por empresa desde `OT-1000`), agregar
   cosas y líneas, reprogramar el plazo y operar líneas por nombre (iniciar, poner en espera, retomar,
   cancelar, cambiar alcance, cosas, responsables y pasos). Autorizar y completar todavía no existen.
+- `NoteCommands` / `NoteQueries`: notas y diagnósticos versionados de una orden, con adjuntos opacos y
+  destino opcional (una línea o una cosa). Viven fuera del agregado: no cambian la orden ni su revisión.
+  `correctNote` exige `expectedVersion` y crea una versión nueva con el contenido completo (omitir
+  `attachmentIds` la deja sin adjuntos); nada se edita ni se borra. El hecho queda en el historial de
+  la orden.
 - `WorkOrderQueries`: orden por id o número, listado con filtros y cursor, historial de orden e ingreso
   y tiempo esperado.
 - Cada comando exige `idempotencyKey` y el `actorId` del `CompanyScope` que arma el host; toda mutación

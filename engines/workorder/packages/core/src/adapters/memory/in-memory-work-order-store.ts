@@ -12,6 +12,7 @@ import {
   createMemoryNumberSequence,
   createMemoryOrderRepository,
 } from "./memory-repositories.js";
+import { createMemoryNoteRepository } from "./memory-note-repository.js";
 import { cloneCompanyState, emptyCompanyState } from "./memory-state.js";
 
 export interface MemoryWorkOrderStoreOptions {
@@ -42,6 +43,7 @@ export function createMemoryWorkOrderStore(
       const value = await work({
         orders: createMemoryOrderRepository(draft),
         intakes: createMemoryIntakeRepository(draft),
+        notes: createMemoryNoteRepository(draft),
         numbers: createMemoryNumberSequence(draft),
         history: createMemoryHistoryRepository(draft),
         idempotency: createMemoryIdempotencyStore(

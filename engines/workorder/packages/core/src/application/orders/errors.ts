@@ -21,6 +21,10 @@ export class WorkOrderApplicationError extends ApplicationError {
     return new WorkOrderApplicationError("the intake does not exist", "IntakeNotFoundError");
   }
 
+  static noteNotFound(): WorkOrderApplicationError {
+    return new WorkOrderApplicationError("the order has no such note", "NoteNotFoundError");
+  }
+
   static idTaken(): WorkOrderApplicationError {
     return new WorkOrderApplicationError("the generated id is already used", "IdTakenError");
   }
