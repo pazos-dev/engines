@@ -40,4 +40,9 @@ export class NoteError extends DomainError {
       "StaleNoteVersionError",
     );
   }
+
+  /** El repositorio rechazo el agregado y no informa la version que gano. */
+  static lostAppend(expected: number): NoteError {
+    return new NoteError(`note version ${expected} is no longer current`, "StaleNoteVersionError");
+  }
 }

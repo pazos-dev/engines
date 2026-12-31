@@ -8,9 +8,10 @@ export function createMemoryNoteRepository(state: MemoryCompanyState): NoteRepos
       state.notes.set(note.id.value, note);
       return true;
     },
-    async appendVersion(note, expectedVersion) {
-      if (state.notes.get(note.id.value)?.version !== expectedVersion) return false;
-      state.notes.set(note.id.value, note);
+    async appendVersion(id, content, expectedVersion) {
+      const current = state.notes.get(id.value);
+      if (current?.version !== expectedVersion) return false;
+      state.notes.set(id.value, current.correct(content));
       return true;
     },
     async findById(id) {

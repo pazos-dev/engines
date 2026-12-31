@@ -261,3 +261,43 @@ test("copies the clock instant", async () => {
 
   assert.equal(read.versions[0].at, OPENED.toISOString());
 });
+
+test("S23: the note repository only appends, keeping every stored version", async () => {
+  const t = await setup();
+  const first = await t.add({ kind: "diagnosis" });
+  const current = await t.correct(first);
+  const content = { text: "rewritten", actorId: scope.actorId, at: hour(2) };
+  const append = (expected) =>
+    t.e.unitOfWork.run(scope, (tx) =>
+      tx.notes.appendVersion(new core.NoteId(first.id), content, expected),
+    );
+
+  assert.equal(await append(first.version), false);
+  assert.deepEqual(await t.read(first.id), current);
+  assert.equal(await append(current.version), true);
+  const after = await t.read(first.id);
+  assert.equal(after.kind, "diagnosis");
+  assert.deepEqual(after.versions.slice(0, 2), current.versions);
+});
+
+test("S23: a lost append race does not claim a current version", async () => {
+  const t = await setup();
+  const first = await t.add();
+  const racing = {
+    run: (who, work) =>
+      t.e.unitOfWork.run(who, (tx) =>
+        work({ ...tx, notes: { ...tx.notes, appendVersion: async () => false } }),
+      ),
+    runRead: (who, work) => t.e.unitOfWork.runRead(who, work),
+  };
+  await assert.rejects(
+    core.NoteCommands.correctNote(racing, scope, {
+      idempotencyKey: "race",
+      orderId: t.order.id,
+      noteId: first.id,
+      expectedVersion: first.version,
+      text: "late",
+    }),
+    { name: "StaleNoteVersionError", message: "note version 1 is no longer current" },
+  );
+});

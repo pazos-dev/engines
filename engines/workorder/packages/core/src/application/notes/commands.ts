@@ -67,14 +67,15 @@ export class NoteCommands {
           throw WorkOrderApplicationError.noteNotFound();
         }
         current.requireVersion(expectedVersion);
-        const next = current.correct({
+        const content = {
           text,
           ...(attachmentIds === undefined ? {} : { attachmentIds }),
           at,
           actorId,
-        });
-        if (!(await tx.notes.appendVersion(next, expectedVersion))) {
-          throw NoteError.staleVersion(expectedVersion, current.version);
+        };
+        const next = current.correct(content);
+        if (!(await tx.notes.appendVersion(current.id, content, expectedVersion))) {
+          throw NoteError.lostAppend(expectedVersion);
         }
         return effect(order, next);
       },
