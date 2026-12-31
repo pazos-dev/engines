@@ -121,3 +121,38 @@ test("S18: internal orders cannot use customer destinations", async () => {
     name: "DestinationNotAllowedError",
   });
 });
+
+test("S20: a cancelled line leaves its item unfinished, so the destination needs a reason", async () => {
+  const e = closing();
+  const on = { itemIds: ["i1"] };
+  let order = await e.open({
+    items: [{ ...item(), plannedDestination: "returned_repaired" }],
+    lines: [line("l1", on), line("l2", on)],
+  });
+  order = await e.finish(order);
+  order = await e.run("cancelLine", order, { lineId: "l2", reason: "no quiere" });
+  await e.rejects(order, () => e.dispose(order, thing(), "returned_repaired"), "OrderReasonError");
+  order = await e.dispose(order, thing(), "returned_repaired", "sin la bateria");
+  assert.equal(order.items[0].destination.reason, "sin la bateria");
+});
+
+test("S20: a new plan that differs from an unexplained actual destination blocks closing", async () => {
+  const e = closing();
+  let order = await e.closable();
+  order = await e.plan(order, thing(), "scrap", "cambio de idea");
+  await e.rejects(order, () => e.close(order), "PendingDestinationError");
+  await e.rejects(order, () => e.dispose(order, thing(), "returned_repaired"), "OrderReasonError");
+  order = await e.dispose(order, thing(), "returned_repaired", "el cliente la quiere");
+  assert.equal((await e.close(order)).closed, true);
+});
+
+test("S20: a new plan keeps a matching or already explained actual destination", async () => {
+  const e = closing();
+  let order = await e.closable();
+  order = await e.plan(order, thing(), "returned_repaired", "se confirma");
+  order = await e.close(order);
+  assert.equal(order.closed, true);
+  order = await e.dispose(await e.reopen(order), thing(), "scrap", "se rompio");
+  order = await e.plan(order, thing(), "returned_unrepaired", "cambio de idea");
+  assert.equal((await e.close(order)).closed, true);
+});

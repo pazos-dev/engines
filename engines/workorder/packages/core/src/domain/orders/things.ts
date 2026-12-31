@@ -6,7 +6,6 @@ import { DestinationRules } from "../outputs/rules.js";
 import type { Destination } from "../outputs/rules.js";
 import { TextRules } from "../shared/rules/text.js";
 import { OrderError } from "./errors.js";
-import { OrderRules } from "./rules.js";
 import type { OrderType } from "./rules.js";
 import type { Handover, ThingRef } from "./value-objects/closure.js";
 
@@ -62,12 +61,20 @@ export function isUnfinished(lines: readonly Line[], target: ThingRef, things: T
       line.itemIds.some((id) => itemIds.includes(id.value)),
   );
   if (working.length === 0) return false;
-  return OrderRules.deriveTechnicalStatus(working.map((line) => line.status)) !== "done";
+  return working.some((line) => line.status !== "done");
 }
 
 export function requireDisposedThings({ items, outputs }: Things): void {
   if ([...items, ...outputs].some((thing) => thing.destination === undefined)) {
     throw OrderError.pendingDestination();
+  }
+  // Un plan cambiado despues del destino real exige registrarlo de nuevo, con su motivo (S20).
+  const unexplained = [...items, ...outputs].some(
+    ({ plannedDestination: planned, destination: actual }) =>
+      planned !== undefined && actual?.kind !== planned && actual?.reason === undefined,
+  );
+  if (unexplained) {
+    throw OrderError.pendingDestination("confirm the destination that differs from the new plan");
   }
   const withoutOutput = items.some(
     (item) =>
