@@ -25,6 +25,13 @@ export class WorkOrderApplicationError extends ApplicationError {
     return new WorkOrderApplicationError("the generated id is already used", "IdTakenError");
   }
 
+  static numberImmutable(): WorkOrderApplicationError {
+    return new WorkOrderApplicationError(
+      "the number of an order cannot change",
+      "OrderNumberImmutableError",
+    );
+  }
+
   /** El numero es unico por empresa (S29). */
   static numberTaken(): WorkOrderApplicationError {
     return new WorkOrderApplicationError(

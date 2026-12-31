@@ -148,6 +148,12 @@ function toCriteria(filter: OrderListFilter, now: Date): OrderListCriteria {
     ...(overdue === false ? { promisedAtOrAfter: now } : {}),
     ...(maxRemainingMs === undefined
       ? {}
-      : { promisedAtOrBefore: new Date(now.getTime() + maxRemainingMs) }),
+      : { promisedAtOrBefore: deadlineWithin(now, maxRemainingMs) }),
   };
+}
+
+/** Acota al rango de Date: fuera de el la comparacion descartaria todas las ordenes. */
+function deadlineWithin(now: Date, remainingMs: number): Date {
+  const limit = 8.64e15;
+  return new Date(Math.max(-limit, Math.min(limit, now.getTime() + remainingMs)));
 }

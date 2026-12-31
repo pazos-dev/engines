@@ -72,7 +72,8 @@ export async function runCommand<T>(
       if (claim.result === null) throw IdempotencyError.recordIncomplete(operation);
       return { status: "replayed", value: claim.result as T };
     }
-    const at = tx.clock.now();
+    // Copia: el reloj puede reutilizar su Date mientras el efecto espera.
+    const at = new Date(tx.clock.now().getTime());
     const effect = await apply(tx, actorId, at);
     await tx.history.append({
       subject: effect.subject,

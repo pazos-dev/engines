@@ -24,7 +24,7 @@ export interface OrderListCriteria {
 export interface OrderRepository {
   /** false si el id ya existe; falla si otra orden de la empresa ya tiene el numero (S29). */
   insert(order: WorkOrder): Promise<boolean>;
-  /** Reemplaza solo si la revision guardada es `expectedRevision` (R6). */
+  /** Reemplaza solo si la revision guardada es `expectedRevision` (R6); el numero no cambia. */
   update(order: WorkOrder, expectedRevision: number): Promise<boolean>;
   findById(id: OrderId): Promise<WorkOrder | null>;
   findByNumber(number: OrderNumber): Promise<WorkOrder | null>;

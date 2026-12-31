@@ -40,7 +40,9 @@ export function createMemoryOrderRepository(state: MemoryCompanyState): OrderRep
       return true;
     },
     async update(order, expectedRevision) {
-      if (state.orders.get(order.id.value)?.revision !== expectedRevision) return false;
+      const current = state.orders.get(order.id.value);
+      if (current?.revision !== expectedRevision) return false;
+      if (!current.number.equals(order.number)) throw WorkOrderApplicationError.numberImmutable();
       state.orders.set(order.id.value, order);
       return true;
     },
