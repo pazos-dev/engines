@@ -16,11 +16,15 @@ if (!/^\/workorder_test_[0-9a-f]{16}$/.test(new URL(testUrl).pathname)) {
 export const adminUrl = testUrl;
 export const appRole = `workorder_app_${new URL(testUrl).pathname.slice("/workorder_test_".length)}`;
 const appPassword = randomBytes(16).toString("hex");
+export const coordinatorRole = appRole.replace("_app_", "_coordinator_");
 
 export const APPEND_ONLY_TABLES = [
   "workorder.notes",
   "workorder.note_versions",
   "workorder.history",
+  "workorder.authorizations",
+  "workorder.executions",
+  "workorder.material_facts",
 ];
 export const MUTABLE_TABLES = [
   "workorder.intakes",
@@ -33,6 +37,8 @@ export const MUTABLE_TABLES = [
   "workorder.order_deadline_changes",
   "workorder.order_counters",
   "workorder.idempotency_keys",
+  "workorder.outbox_message",
+  "workorder.outbox_delivery",
 ];
 export const BUSINESS_TABLES = [...MUTABLE_TABLES, ...APPEND_ONLY_TABLES];
 
@@ -44,6 +50,13 @@ export function appUrl() {
   const url = new URL(adminUrl);
   url.username = appRole;
   url.password = appPassword;
+  return url.toString();
+}
+
+/** Login miembro de `erp_outbox_coordinator`, el rol que crean las migraciones. */
+export function coordinatorUrl() {
+  const url = new URL(appUrl());
+  url.username = coordinatorRole;
   return url.toString();
 }
 
@@ -61,6 +74,11 @@ export async function prepareSchema(admin) {
     `grant select, insert, update, delete on table ${MUTABLE_TABLES.join(", ")} to ${appRole}`,
   );
   await admin.query(`grant select, insert on table ${APPEND_ONLY_TABLES.join(", ")} to ${appRole}`);
+  const member = await admin.query("select 1 from pg_roles where rolname = $1", [coordinatorRole]);
+  await admin.query(
+    `${member.rowCount === 0 ? "create" : "alter"} role ${coordinatorRole} login password '${appPassword}' nosuperuser nocreatedb nocreaterole nobypassrls`,
+  );
+  await admin.query(`grant erp_outbox_coordinator to ${coordinatorRole}`);
 }
 
 export async function withDatabase(work, appOptions = {}) {

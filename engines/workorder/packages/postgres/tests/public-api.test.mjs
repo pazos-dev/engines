@@ -5,6 +5,7 @@ test("API: the package root exposes the adapter, its session, migrations and err
   const root = await import("../dist/index.js");
 
   assert.deepEqual(Object.keys(root).toSorted(), [
+    "PgOutboxDeliveryStore",
     "PgSession",
     "PgUnitOfWork",
     "WorkOrderDb",

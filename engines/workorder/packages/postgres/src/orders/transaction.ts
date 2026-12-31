@@ -1,11 +1,16 @@
 import type { Clock, IdGenerator, WorkOrderTransaction } from "@pazos-dev/workorder-core";
 
+import { PgOutboxStore } from "../outbox/index.js";
 import type { PgSession } from "../pg/index.js";
+import {
+  PgAuthorizationRepository,
+  PgExecutionRepository,
+  PgMaterialFactRepository,
+} from "./fact-stores.js";
 import { PgIdempotencyStore } from "./idempotency-store.js";
 import { PgNoteRepository } from "./note-store.js";
 import { PgOrderRepository } from "./order-store.js";
 import { PgHistoryRepository, PgIntakeRepository, PgNumberSequence } from "./record-stores.js";
-import { unavailablePorts } from "./unavailable.js";
 
 export interface TransactionOptions {
   readonly clock: Clock;
@@ -22,7 +27,10 @@ export function createWorkOrderTransaction(
     orders,
     intakes: new PgIntakeRepository(session),
     notes: new PgNoteRepository(session, orders),
-    ...unavailablePorts(),
+    authorizations: new PgAuthorizationRepository(session),
+    executions: new PgExecutionRepository(session),
+    materialFacts: new PgMaterialFactRepository(session),
+    outbox: new PgOutboxStore(session, clock),
     numbers: new PgNumberSequence(session),
     history: new PgHistoryRepository(session),
     idempotency: new PgIdempotencyStore(session),

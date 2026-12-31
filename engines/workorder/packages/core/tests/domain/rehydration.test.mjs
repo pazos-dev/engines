@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { WorkOrder } from "../../dist/index.js";
+import { Execution, MaterialFact, WorkOrder } from "../../dist/index.js";
 import { OPENED, PROMISED, customer, hour, named } from "./fixtures.mjs";
 
 const at = (n) => hour(n).getTime();
@@ -146,4 +146,34 @@ test("rehydration rejects stored state the domain could never have produced", ()
   line({ executedQuantity: "3" });
   line({ revision: 0 });
   line({ quantity: "0" }, "InvalidLineQuantityError");
+});
+
+test("stored executions and material facts are rebuilt from exact decimal text", () => {
+  const owner = { id: "x1", orderId: "o1", lineId: "l1", actorId: "tec", recordedAt: hour(2) };
+  const execution = Execution.rehydrate({ ...owner, quantity: "1.250", effectiveAt: hour(1) });
+  const fact = MaterialFact.rehydrate({
+    ...owner,
+    kind: "used",
+    materialRef: "flux",
+    unit: "ml",
+    quantity: "0.000000000001",
+  });
+  assert.equal(execution.quantity.toDecimal(), "1.250");
+  assert.equal(fact.quantity.toDecimal(), "0.000000000001");
+  assert.ok(Object.isFrozen(execution) && Object.isFrozen(fact));
+  assert.throws(
+    () => Execution.rehydrate({ ...owner, quantity: "0", effectiveAt: hour(1) }),
+    named("InvalidExecutionError"),
+  );
+  assert.throws(
+    () =>
+      MaterialFact.rehydrate({
+        ...owner,
+        kind: "used",
+        materialRef: "f",
+        unit: "u",
+        quantity: "0",
+      }),
+    named("InvalidMaterialFactError"),
+  );
 });

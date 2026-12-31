@@ -1,7 +1,8 @@
 # @pazos-dev/workorder-postgres
 
 Adaptador PostgreSQL del motor de órdenes de trabajo WorkOrder. Implementa la unidad de trabajo de
-`@pazos-dev/workorder-core` para órdenes, ingresos, notas, historial, numeración e idempotencia.
+`@pazos-dev/workorder-core` para órdenes, ingresos, notas, historial, numeración, idempotencia,
+autorizaciones, ejecuciones, hechos materiales y outbox.
 
 ```js
 import { Pool } from "pg";
@@ -11,12 +12,24 @@ await runWorkOrderMigrations(ownerPool);
 const db = WorkOrderDb.connect(appUrl, { clock }); // el reloj es el del backend (S30)
 ```
 
-## Qué todavía no persiste
+## Outbox y coordinador del host
 
-Los puertos de autorizaciones, ejecuciones, hechos materiales y outbox llegan en T9.8: toda llamada
-falla con `PersistenceNotAvailableError` y la transacción completa se revierte. Por eso, hasta
-entonces, fallan también los comandos que los usan: autorizar, ejecutar, consumir material, abrir o
-ampliar una orden interna con líneas, cerrar y registrar entregas.
+Los comandos escriben `outbox_message` en la transacción del hecho; `db.listOutboxMessages(scope)` los
+lee. El coordinador del host usa `PgOutboxDeliveryStore` sobre una conexión con un rol miembro de
+`erp_outbox_coordinator` ([docs/outbox-inbox.md](../../../../docs/outbox-inbox.md)):
+
+```js
+const store = new PgOutboxDeliveryStore(new PgSession(coordinatorPool));
+await store.route(scope, { routes: { "workorder.order-closed": ["inventory"] }, limit: 50 });
+const claimed = await store.claim(scope, {
+  consumer: "inventory", worker: "w1", limit: 10, leaseMs: 60_000, maxAttempts: 5,
+});
+// renewLease mientras trabaja; después markDone o markFailed. requeue reabre las `failed`.
+```
+
+Cada llamada se acota a una empresa: el coordinador puede listar `company_id` pendientes porque su
+política ve todas las filas del outbox, y no accede a otras tablas. Leases y reintentos usan el reloj
+de la base. WorkOrder solo produce: no tiene inbox.
 
 ## Esquema `workorder`
 
@@ -24,6 +37,8 @@ ampliar una orden interna con líneas, cerrar y registrar entregas.
   `order_handovers`, `order_deadline_changes`. Pasos, responsables, esperas, materiales, consumo y
   hechos pendientes de publicar van como `jsonb` dentro de la línea.
 - `intakes`, `notes`, `note_versions`, `history`, `order_counters`, `idempotency_keys`.
+- `authorizations`, `executions`, `material_facts` (solo agregan) y `outbox_message`,
+  `outbox_delivery` (migración 0002).
 - El estado técnico no se guarda: el filtro lo deriva de las líneas (R1).
 - Los instantes se guardan entre los años 1 y 9999; fuera de ese rango falla la escritura.
 
@@ -32,7 +47,8 @@ ampliar una orden interna con líneas, cerrar y registrar entregas.
 Todas las tablas tienen `ENABLE` + `FORCE ROW LEVEL SECURITY` sobre `app.company_id`, que el
 adaptador fija en cada transacción. Las migraciones corren con el rol dueño; el host crea el rol de
 la aplicación (ni dueño ni `BYPASSRLS`) y le otorga `usage` sobre el schema, `select, insert, update,
-delete` sobre las tablas, y solo `select, insert` sobre `notes`, `note_versions` e `history`.
+delete` sobre las tablas, y solo `select, insert` sobre `notes`, `note_versions`, `history`,
+`authorizations`, `executions`, `material_facts` y `outbox_message` (no necesita `outbox_delivery`).
 
 `runRead` abre `REPEATABLE READ READ ONLY`. Las claves idempotentes vencen a los 30 días
 (`expires_at`); su limpieza periódica queda a cargo del host.

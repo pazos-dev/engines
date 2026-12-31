@@ -1,10 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  AuthorizationQueries,
   ClosingCommands,
-  ExecutionQueries,
-  MaterialQueries,
   NoteCommands,
   NoteQueries,
   OrderNumber,
@@ -239,45 +236,6 @@ const storedLine = (id, status) => ({
   executedQuantity: status === "done" ? "1" : "0",
   consumption: [],
   unpublishedFacts: [],
-});
-
-test("ports of T9.8 fail with a named error and leave nothing behind", async () => {
-  await withDatabase(async ({ app, admin }) => {
-    const env = postgresEnvironment(app);
-    const { unitOfWork } = env;
-    const unavailable = "PersistenceNotAvailableError";
-    const internal = env.openInput({
-      type: "internal",
-      customer: undefined,
-      items: [item("i1", "scrap")],
-    });
-    assert.equal(
-      await failure(WorkOrderCommands.openOrder(unitOfWork, scope, internal)),
-      unavailable,
-    );
-    const rows = await admin.query(
-      `select (select count(*) from workorder.orders) + (select count(*) from workorder.history)
-            + (select count(*) from workorder.order_counters)
-            + (select count(*) from workorder.idempotency_keys) as total`,
-    );
-    assert.equal(rows.rows[0].total, "0");
-
-    const order = await env.open();
-    for (const queries of [AuthorizationQueries, ExecutionQueries, MaterialQueries]) {
-      const list = Object.getOwnPropertyNames(queries).find((name) => name.startsWith("list"));
-      assert.equal(await failure(queries[list](unitOfWork, scope, order.id)), unavailable);
-    }
-    await unitOfWork.run(scope, async (tx) => {
-      for (const port of [tx.authorizations, tx.executions, tx.materialFacts]) {
-        await assert.rejects(port.insert({}), { name: unavailable });
-        await assert.rejects(port.listByOrder({}), { name: unavailable });
-      }
-      for (const port of [tx.executions, tx.materialFacts]) {
-        await assert.rejects(port.findById({}), { name: unavailable });
-      }
-      await assert.rejects(tx.outbox.enqueue({}), { name: unavailable });
-    });
-  });
 });
 
 test("runRead is a read-only transaction", async () => {

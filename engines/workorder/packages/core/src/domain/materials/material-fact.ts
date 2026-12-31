@@ -1,4 +1,4 @@
-import type { Decimal } from "@pazos-dev/money";
+import { Decimal } from "@pazos-dev/money";
 import { LineId } from "../lines/value-objects/line-id.js";
 import type { OutputRef } from "../outputs/dto.js";
 import { requireOutputRef } from "../outputs/rules.js";
@@ -42,6 +42,13 @@ export class MaterialFact {
 
   static create(dto: CreateMaterialFactDto): MaterialFact {
     return new MaterialFact(dto);
+  }
+
+  /** Reconstruccion desde la cantidad guardada como texto exacto; solo la usan los adaptadores. */
+  static rehydrate(
+    stored: Omit<CreateMaterialFactDto, "quantity"> & { readonly quantity: string },
+  ): MaterialFact {
+    return new MaterialFact({ ...stored, quantity: Decimal.fromDecimal(stored.quantity) });
   }
 
   get recordedAt(): Date {
