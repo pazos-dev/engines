@@ -1,7 +1,8 @@
 import { WorkOrderPostgresError } from "../errors.js";
 
 /** Rango que `timestamptz` y el formato ISO de cuatro cifras representan sin ambiguedad. */
-const MIN_INSTANT = Date.UTC(1, 0, 1);
+// Date.UTC toma los anios 0 a 99 como 1900 a 1999.
+const MIN_INSTANT = Date.parse("0001-01-01T00:00:00.000Z");
 const MAX_INSTANT = Date.UTC(9999, 11, 31, 23, 59, 59, 999);
 
 /** Instante a guardar; fuera de rango falla en vez de guardar otra cosa. */

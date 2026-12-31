@@ -24,7 +24,8 @@ export class DeadlineChange {
     storedWaitedMs?: number,
   ) {
     const invalid = () => OrderError.invalidInstant();
-    this.#previousPromisedAt = previousPromisedAt;
+    // Copia: al reconstruir, la fecha llega de quien guardo la orden.
+    this.#previousPromisedAt = InstantRules.requireInstant(previousPromisedAt, invalid);
     this.#promisedAt = InstantRules.requireInstant(dto.promisedAt, invalid);
     this.#at = InstantRules.requireInstant(dto.at, invalid);
     this.reason = TextRules.requireText(dto.reason, () => OrderError.reasonRequired());
