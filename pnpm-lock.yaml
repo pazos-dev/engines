@@ -520,6 +520,35 @@ importers:
         specifier: 5.9.3
         version: 5.9.3
 
+  engines/workorder/packages/core:
+    dependencies:
+      '@pazos-dev/money':
+        specifier: workspace:*
+        version: link:../../../../packages/money
+    devDependencies:
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+
+  engines/workorder/packages/postgres:
+    dependencies:
+      '@pazos-dev/workorder-core':
+        specifier: workspace:*
+        version: link:../core
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
+    devDependencies:
+      '@types/node':
+        specifier: 24.10.1
+        version: 24.10.1
+      '@types/pg':
+        specifier: 8.15.6
+        version: 8.15.6
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+
   packages/money:
     devDependencies:
       typescript:
