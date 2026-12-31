@@ -9,7 +9,12 @@
 do $$
 begin
   if not exists (select 1 from pg_roles where rolname = 'erp_outbox_coordinator') then
-    create role erp_outbox_coordinator nologin nosuperuser nocreatedb nocreaterole nobypassrls;
+    -- El rol es del cluster: otro motor puede crearlo entre la consulta y el create.
+    begin
+      create role erp_outbox_coordinator nologin nosuperuser nocreatedb nocreaterole nobypassrls;
+    exception when duplicate_object or unique_violation then
+      null;
+    end;
   end if;
 end
 $$;
