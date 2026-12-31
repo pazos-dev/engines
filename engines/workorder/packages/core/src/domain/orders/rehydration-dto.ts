@@ -3,7 +3,7 @@
  * texto decimal exacto e instantes de hechos en milisegundos de epoca.
  */
 import type { CreateItemDto } from "../items/dto.js";
-import type { HoldPeriod, LineStep, ServiceRef } from "../lines/dto.js";
+import type { HoldPeriod, LineStep, ServiceRef, TemplateRef } from "../lines/dto.js";
 import type { LineStatus } from "../lines/rules.js";
 import type { CreateMaterialFactDto } from "../materials/dto.js";
 import type { CreateOutputDto, DestinationRecord } from "../outputs/dto.js";
@@ -38,6 +38,8 @@ export interface StoredLineDto {
   readonly executedQuantity: string;
   readonly consumption: readonly StoredMaterialDto[];
   readonly unpublishedFacts: readonly StoredMaterialFactDto[];
+  readonly template?: TemplateRef;
+  readonly estimatedMinutes?: number;
 }
 
 export type StoredItemDto = CreateItemDto & { readonly destination?: DestinationRecord };

@@ -122,6 +122,9 @@ export async function writeParts(
       executed_quantity: line.executedQuantity.toDecimal(),
       consumption: line.consumption.map(quantity),
       unpublished_facts: line.unpublishedFacts.map(storedFact),
+      template_id: line.template?.templateId ?? null,
+      template_version: line.template?.version ?? null,
+      estimated_minutes: line.estimatedMinutes ?? null,
     })),
   );
   await upsert(

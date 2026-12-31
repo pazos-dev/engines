@@ -25,6 +25,10 @@ export class WorkOrderApplicationError extends ApplicationError {
     return new WorkOrderApplicationError("the order has no such note", "NoteNotFoundError");
   }
 
+  static templateNotFound(): WorkOrderApplicationError {
+    return new WorkOrderApplicationError("the template does not exist", "TemplateNotFoundError");
+  }
+
   static executionConflict(): WorkOrderApplicationError {
     return new WorkOrderApplicationError(
       "the execution id was already used with different data",

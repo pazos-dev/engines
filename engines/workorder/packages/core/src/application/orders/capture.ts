@@ -26,10 +26,19 @@ import type {
   OpenIntakeInput,
   OpenOrderInput,
   OrderChangeInput,
+  ApplyTemplateInput,
+  TemplateApplication,
   RescheduleInput,
   SetLineItemsInput,
   SetLineStepsInput,
 } from "./dto.js";
+import type {
+  CreateTemplateInput,
+  RetireTemplateInput,
+  ReviseTemplateInput,
+  TemplateContentInput,
+} from "../templates/dto.js";
+import type { TemplateLineDto, TemplateStep } from "../../domain/index.js";
 import type { AuthorizeLinesInput, RejectLinesInput } from "../authorizations/dto.js";
 import type { AddNoteInput, CorrectNoteInput } from "../notes/dto.js";
 import type { RecordExecutionInput } from "../executions/dto.js";
@@ -143,6 +152,31 @@ const lineScope = (value: LineScopeDto) =>
     materials: list(s.materials, material),
   }));
 
+const application = (value: TemplateApplication) =>
+  object(value, (a) => ({
+    templateId: a.templateId,
+    version: a.version,
+    lineIds: list(a.lineIds),
+  }));
+
+/** El paso de plantilla no tiene `done`. */
+const templateStep = (value: TemplateStep) => object(value, (s) => ({ id: s.id, label: s.label }));
+
+const templateLine = (value: TemplateLineDto) =>
+  object(value, (l) => ({
+    description: l.description,
+    quantity: l.quantity,
+    service: service(l.service),
+    steps: list(l.steps, templateStep),
+    materials: list(l.materials, material),
+    estimatedMinutes: l.estimatedMinutes,
+  }));
+
+const templateContent = (input: TemplateContentInput) => ({
+  name: input.name,
+  lines: list(input.lines, templateLine),
+});
+
 const change = (input: OrderChangeInput) => ({
   idempotencyKey: input.idempotencyKey,
   orderId: input.orderId,
@@ -253,8 +287,31 @@ export const capture = {
         lines: list(i.lines, line),
         outputs: list(i.outputs, output),
         promisedAt: date(i.promisedAt),
+        template: i.template === undefined ? undefined : application(i.template),
       };
     }),
+  createTemplate: (input: CreateTemplateInput) =>
+    object(input, (i) => ({ idempotencyKey: i.idempotencyKey, ...templateContent(i) })),
+  reviseTemplate: (input: ReviseTemplateInput) =>
+    object(input, (i) => ({
+      idempotencyKey: i.idempotencyKey,
+      templateId: i.templateId,
+      expectedVersion: i.expectedVersion,
+      ...templateContent(i),
+    })),
+  retireTemplate: (input: RetireTemplateInput) =>
+    object(input, (i) => ({
+      idempotencyKey: i.idempotencyKey,
+      templateId: i.templateId,
+      expectedVersion: i.expectedVersion,
+    })),
+  applyTemplate: (input: ApplyTemplateInput) =>
+    object(input, (i) => ({
+      ...change(i),
+      templateId: i.templateId,
+      version: i.version,
+      lineIds: list(i.lineIds),
+    })),
   addItem: (input: AddItemInput) => object(input, (i) => ({ ...change(i), item: item(i.item) })),
   addLine: (input: AddLineInput) => object(input, (i) => ({ ...change(i), line: line(i.line) })),
   reschedule: (input: RescheduleInput) =>

@@ -12,6 +12,7 @@ import { PgIdempotencyStore } from "./idempotency-store.js";
 import { PgNoteRepository } from "./note-store.js";
 import { PgOrderRepository } from "./order-store.js";
 import { PgHistoryRepository, PgIntakeRepository, PgNumberSequence } from "./record-stores.js";
+import { PgTemplateRepository } from "./template-store.js";
 
 export interface TransactionOptions {
   readonly clock: Clock;
@@ -33,6 +34,7 @@ export function createWorkOrderTransaction(
     materialFacts: new PgMaterialFactRepository(session),
     outbox: new PgOutboxStore(session, clock),
     secrets: new PgSecretRepository(session),
+    templates: new PgTemplateRepository(session),
     numbers: new PgNumberSequence(session),
     history: new PgHistoryRepository(session),
     idempotency: new PgIdempotencyStore(session),

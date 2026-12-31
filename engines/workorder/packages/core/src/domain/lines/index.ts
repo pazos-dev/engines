@@ -1,10 +1,12 @@
 export type {
+  CopiedLineDto,
   CreateLineDto,
   HoldPeriod,
   LineScopeDto,
   LineStep,
   ServiceRef,
   StepDto,
+  TemplateRef,
 } from "./dto.js";
 export { LineError } from "./errors.js";
 export type { Line } from "./line.js";

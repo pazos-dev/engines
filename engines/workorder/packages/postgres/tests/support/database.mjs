@@ -25,6 +25,7 @@ export const APPEND_ONLY_TABLES = [
   "workorder.authorizations",
   "workorder.executions",
   "workorder.material_facts",
+  "workorder.work_template_versions",
 ];
 export const MUTABLE_TABLES = [
   "workorder.intakes",
@@ -40,6 +41,7 @@ export const MUTABLE_TABLES = [
   "workorder.outbox_message",
   "workorder.outbox_delivery",
   "workorder.device_access",
+  "workorder.work_templates",
 ];
 export const BUSINESS_TABLES = [...MUTABLE_TABLES, ...APPEND_ONLY_TABLES];
 

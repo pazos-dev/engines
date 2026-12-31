@@ -1,6 +1,6 @@
 import type { Intake } from "../intakes/index.js";
 import type { CreateItemDto } from "../items/index.js";
-import type { CreateLineDto } from "../lines/index.js";
+import type { CopiedLineDto, CreateLineDto } from "../lines/index.js";
 import type { CreateOutputDto } from "../outputs/dto.js";
 import type { Destination } from "../outputs/rules.js";
 import type { CustomerDto } from "../shared/index.js";
@@ -21,6 +21,8 @@ export interface CreateWorkOrderDto {
   readonly place?: string;
   readonly items?: readonly CreateItemDto[];
   readonly lines?: readonly CreateLineDto[];
+  /** Lineas de una plantilla; van despues de las cargadas a mano (S25). */
+  readonly copiedLines?: readonly CopiedLineDto[];
   readonly outputs?: readonly CreateOutputDto[];
   readonly openedAt: Date;
   readonly openedBy: string;

@@ -13,6 +13,7 @@ import type { ExecutionRepository } from "../executions/ports.js";
 import type { MaterialFactRepository } from "../materials/ports.js";
 import type { SecretRepository } from "../device-access/ports.js";
 import type { NoteRepository } from "../notes/ports.js";
+import type { TemplateRepository } from "../templates/ports.js";
 import type { Clock, IdempotencyStore, IdGenerator, OutboxStore } from "../shared/index.js";
 
 /** Criterios del listado, siempre ordenado por numero ascendente. */
@@ -59,7 +60,7 @@ export interface OrderNumberSequence {
 }
 
 export interface HistorySubject {
-  readonly kind: "order" | "intake";
+  readonly kind: "order" | "intake" | "template";
   readonly id: string;
 }
 
@@ -67,7 +68,7 @@ export interface HistorySubject {
 export interface HistoryEntry {
   readonly subject: HistorySubject;
   readonly operation: string;
-  /** Revision de la orden que dejo el cambio; 1 para un ingreso. */
+  /** Revision de la orden que dejo el cambio, o version de la plantilla; 1 para un ingreso. */
   readonly revision: number;
   readonly actorId: string;
   readonly at: string;
@@ -90,6 +91,7 @@ export interface WorkOrderTransaction {
   readonly materialFacts: MaterialFactRepository;
   readonly outbox: OutboxStore;
   readonly secrets: SecretRepository;
+  readonly templates: TemplateRepository;
   readonly numbers: OrderNumberSequence;
   readonly history: HistoryRepository;
   readonly idempotency: IdempotencyStore;

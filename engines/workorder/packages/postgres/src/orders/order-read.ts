@@ -23,7 +23,10 @@ const LINES = `'id', c.id, 'description', c.description, 'quantity', c.quantity:
   'service', c.service, 'itemIds', c.item_ids, 'steps', c.steps, 'assignees', c.assignees,
   'materials', c.materials, 'status', c.status, 'revision', c.revision, 'reason', c.reason,
   'heldFrom', c.held_from, 'holds', c.holds, 'executedQuantity', c.executed_quantity::text,
-  'consumption', c.consumption, 'unpublishedFacts', c.unpublished_facts`;
+  'consumption', c.consumption, 'unpublishedFacts', c.unpublished_facts,
+  'template', case when c.template_id is not null then
+    jsonb_build_object('templateId', c.template_id, 'version', c.template_version) end,
+  'estimatedMinutes', c.estimated_minutes`;
 
 const OUTPUTS = `'id', c.id, 'kind', c.kind, 'label', c.label, 'description', c.description,
   'identifiers', c.identifiers, 'attributes', c.attributes, 'itemIds', c.item_ids,
