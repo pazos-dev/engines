@@ -313,3 +313,61 @@ test("S23, D2: decisions need an actor, stay in their company and cannot be alte
   assert.equal(stored.lines[0].revision, 1);
   assert.equal(stored.channel, "whatsapp");
 });
+
+test("R6: a failed decision insert rolls back the order, history and claim", async () => {
+  let fixed = false;
+  let ids = 0;
+  const { unitOfWork } = core.createMemoryWorkOrderStore({
+    clock: { now: () => hour(1) },
+    idGenerator: { newId: () => (fixed ? "same" : `id-${(ids += 1)}`) },
+  });
+  const open = async (key) =>
+    (
+      await core.WorkOrderCommands.openOrder(unitOfWork, scope, {
+        ...engine().openInput(),
+        idempotencyKey: key,
+      })
+    ).order;
+  const one = await open("open-1");
+  const second = await open("open-2");
+  const authorize = (order, key) =>
+    AuthorizationCommands.authorizeLines(unitOfWork, scope, {
+      idempotencyKey: key,
+      ...decision(order, first),
+    });
+  fixed = true;
+  await authorize(one, "decide-1");
+  const before = await core.WorkOrderQueries.getOrder(unitOfWork, scope, second.id);
+
+  await assert.rejects(authorize(second, "decide-2"), named("IdTakenError"));
+  assert.deepEqual(await core.WorkOrderQueries.getOrder(unitOfWork, scope, second.id), before);
+  assert.deepEqual(await AuthorizationQueries.listAuthorizations(unitOfWork, scope, second.id), []);
+  assert.equal((await core.WorkOrderQueries.history(unitOfWork, scope, second.id)).length, 1);
+  fixed = false;
+  assert.equal((await authorize(second, "decide-2")).status, "applied");
+});
+
+test("S22/R2/R6: a decision and a scope edit cannot both commit at the same revision", async () => {
+  for (const command of ["authorizeLines", "rejectLines"]) {
+    for (const editFirst of [true, false]) {
+      const e = setup();
+      const order = await e.open(two);
+      const pairs = [
+        { lineId: "l1", revision: 1 },
+        { lineId: "l2", revision: 1 },
+      ];
+      const operations = [
+        () => e.decide(command, order, pairs, { reason: "customer decision" }),
+        () => e.run("changeLineScope", order, { lineId: "l2", scope: { description: "Changed" } }),
+      ];
+      if (editFirst) operations.reverse();
+
+      const [winner, loser] = await Promise.allSettled(operations.map((run) => run()));
+      assert.equal(winner.status, "fulfilled");
+      assert.equal(loser.reason.name, "StaleOrderRevisionError");
+      assert.equal((await e.get(order.id)).revision, 2);
+      assert.equal((await e.history(order.id)).length, 2);
+      assert.equal((await e.records(order.id)).length, editFirst ? 0 : 1);
+    }
+  }
+});

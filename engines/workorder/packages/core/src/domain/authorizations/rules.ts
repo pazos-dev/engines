@@ -19,7 +19,8 @@ export class AuthorizationRules {
   static requireLines(lines: readonly AuthorizedLineDto[]): readonly AuthorizedLine[] {
     const invalid = () => AuthorizationError.invalidLines();
     if (!Array.isArray(lines) || lines.length === 0) throw invalid();
-    const parsed = (lines as readonly AuthorizedLineDto[]).map((entry) => {
+    // Array.from convierte los huecos en undefined, que map saltearia.
+    const parsed = Array.from(lines as readonly AuthorizedLineDto[]).map((entry) => {
       const revision = entry?.revision;
       if (!Number.isSafeInteger(revision) || revision < 1) throw invalid();
       return Object.freeze({ lineId: new LineId(entry.lineId), revision });

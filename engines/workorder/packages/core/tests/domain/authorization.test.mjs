@@ -60,3 +60,11 @@ test("S22: the reason given with an approval is kept", () => {
     named("AuthorizationReasonError"),
   );
 });
+
+test("R2: a decision list with an empty slot is rejected", () => {
+  const lines = [, { lineId: "l1", revision: 1 }];
+  assert.throws(
+    () => Authorization.decide(dto({ lines })),
+    named("InvalidAuthorizationLinesError"),
+  );
+});
