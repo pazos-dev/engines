@@ -1,0 +1,94 @@
+import { OrderNumber } from "../../domain/index.js";
+import type { WorkOrder } from "../../domain/index.js";
+import type {
+  HistoryEntry,
+  HistoryRepository,
+  IntakeRepository,
+  OrderListCriteria,
+  OrderNumberSequence,
+  OrderRepository,
+} from "../../application/index.js";
+import type { MemoryCompanyState } from "./memory-state.js";
+
+function matches(order: WorkOrder, criteria: OrderListCriteria): boolean {
+  const { type, partyId, intakeId, technicalStatus } = criteria;
+  const { promisedBefore, promisedAtOrAfter, promisedAtOrBefore } = criteria;
+  return (
+    (type === undefined || order.type === type) &&
+    (partyId === undefined || order.customer?.partyId === partyId) &&
+    (intakeId === undefined || order.intakeId?.value === intakeId) &&
+    (technicalStatus === undefined || order.technicalStatus === technicalStatus) &&
+    (promisedBefore === undefined || order.promisedAt < promisedBefore) &&
+    (promisedAtOrAfter === undefined || order.promisedAt >= promisedAtOrAfter) &&
+    (promisedAtOrBefore === undefined || order.promisedAt <= promisedAtOrBefore)
+  );
+}
+
+export function createMemoryOrderRepository(state: MemoryCompanyState): OrderRepository {
+  const select = (criteria: OrderListCriteria) =>
+    [...state.orders.values()]
+      .filter((order) => matches(order, criteria))
+      .toSorted((left, right) => left.number.value - right.number.value);
+  return {
+    async insert(order) {
+      if (state.orders.has(order.id.value)) return false;
+      state.orders.set(order.id.value, order);
+      return true;
+    },
+    async update(order, expectedRevision) {
+      if (state.orders.get(order.id.value)?.revision !== expectedRevision) return false;
+      state.orders.set(order.id.value, order);
+      return true;
+    },
+    async findById(id) {
+      return state.orders.get(id.value) ?? null;
+    },
+    async findByNumber(number) {
+      return [...state.orders.values()].find((order) => order.number.equals(number)) ?? null;
+    },
+    async list(criteria, limit, afterNumber = 0) {
+      return select(criteria)
+        .filter((order) => order.number.value > afterNumber)
+        .slice(0, limit);
+    },
+    async count(criteria) {
+      return select(criteria).length;
+    },
+  };
+}
+
+export function createMemoryIntakeRepository(state: MemoryCompanyState): IntakeRepository {
+  return {
+    async insert(intake) {
+      if (state.intakes.has(intake.id.value)) return false;
+      state.intakes.set(intake.id.value, intake);
+      return true;
+    },
+    async findById(id) {
+      return state.intakes.get(id.value) ?? null;
+    },
+  };
+}
+
+export function createMemoryNumberSequence(state: MemoryCompanyState): OrderNumberSequence {
+  return {
+    async next() {
+      state.lastNumber += 1;
+      return new OrderNumber(state.lastNumber);
+    },
+  };
+}
+
+export function createMemoryHistoryRepository(state: MemoryCompanyState): HistoryRepository {
+  return {
+    async append(entry) {
+      state.history.push(JSON.stringify(entry));
+    },
+    async list(subject) {
+      return state.history
+        .map((text) => JSON.parse(text) as HistoryEntry)
+        .filter((entry) => entry.subject.kind === subject.kind && entry.subject.id === subject.id)
+        .map((entry) => Object.freeze(entry));
+    },
+  };
+}

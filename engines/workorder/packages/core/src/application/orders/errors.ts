@@ -1,0 +1,31 @@
+import { ApplicationError } from "../shared/index.js";
+
+/** Errores de los casos de uso de ordenes e ingresos. */
+export class WorkOrderApplicationError extends ApplicationError {
+  private constructor(message: string, name: string) {
+    super(message, name);
+  }
+
+  static actorRequired(): WorkOrderApplicationError {
+    return new WorkOrderApplicationError(
+      "every change needs the actorId of the company scope",
+      "ActorRequiredError",
+    );
+  }
+
+  static orderNotFound(): WorkOrderApplicationError {
+    return new WorkOrderApplicationError("the order does not exist", "OrderNotFoundError");
+  }
+
+  static intakeNotFound(): WorkOrderApplicationError {
+    return new WorkOrderApplicationError("the intake does not exist", "IntakeNotFoundError");
+  }
+
+  static idTaken(): WorkOrderApplicationError {
+    return new WorkOrderApplicationError("the generated id is already used", "IdTakenError");
+  }
+
+  static invalidQuery(detail: string): WorkOrderApplicationError {
+    return new WorkOrderApplicationError(`invalid query: ${detail}`, "InvalidOrderQueryError");
+  }
+}

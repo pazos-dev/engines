@@ -128,6 +128,15 @@ export class WorkOrder {
     return this.#promisedAt.getTime() - now.getTime();
   }
 
+  /** Tiempo con alguna linea en espera hasta el instante dado, incluida la espera en curso. */
+  waitedMs(at: Date): number {
+    const until = InstantRules.requireInstant(at, () => OrderError.invalidInstant()).getTime();
+    return OrderRules.waitedOnHoldMs(
+      this.lines.flatMap((line) => line.holds),
+      until,
+    );
+  }
+
   requireRevision(expected: number): void {
     if (expected !== this.revision) {
       throw OrderError.staleRevision(expected, this.revision);
