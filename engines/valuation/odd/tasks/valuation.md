@@ -2,7 +2,7 @@
 
 Documento de sesión de la tarea T7 del plan maestro `odd/tasks/erp-modular.md`: motor de valoración de
 inventario y costo de ventas en `engines/valuation` con `@pazos-dev/valuation-core` y
-`@pazos-dev/valuation-postgres`. Estado: T7.1–T7.3 hechas (2026-12-30); T7.4–T7.5 a ejecutar.
+`@pazos-dev/valuation-postgres`. Estado: T7.1–T7.4 hechas (2026-12-30); T7.5 a ejecutar.
 
 ## Cómo retomar
 
@@ -154,4 +154,18 @@ sin decisión; stock físico.
   quemada. Avisos no bloqueantes informativos: R3-002 (tests de aislamiento usan stores separados
   en vez de partición dentro de un mismo store) y R3-003 (ramas de rechazo del outbox sin cubrir)
   quedan como deuda declarada. Gates: valuation-core 55/55, `pnpm check` raíz exit 0, `pnpm lint` y
+  `pnpm format:check` verdes.
+- **L7** — 2026-12-30: T7.4 (adaptador PostgreSQL con RLS) en rama `feat/valuation-t7-4` (apilada sobre
+  `feat/valuation-t7-3`): paquete `@pazos-dev/valuation-postgres` con schema `valuation`, migraciones
+  `0001_init` y `0002_idempotency_outbox` up/down con runner versionado/checksum y lock consultivo;
+  RLS `ENABLE` + `FORCE` con `app.company_id` local a transacción, rol de aplicación sin
+  `BYPASSRLS`, FKs compuestas por empresa y checks; `PgValuationDb` implementa `CostingUnitOfWork`
+  en una transacción con locks consultivos por (empresa, artículo, depósito) y por fuente, más
+  repositorios de configuración, estados promedio/FIFO, ledger, ajustes, períodos, idempotencia y
+  outbox; `@pazos-dev/money` queda como dependencia directa declarada del paquete. Tests reales:
+  19/19 (migraciones desde cero/checksum/down+up/concurrente, paridad memoria/Postgres con
+  vectores DV1–DV5, concurrencia de entradas/salida de últimas unidades/fuente duplicada/clave
+  idempotente, atomicidad y rollback de outbox, RLS y aislamiento multiempresa). `lastMovementAt`
+  considera entradas y salidas (no ajustes), en paridad con el adaptador en memoria. Gates:
+  valuation-postgres 19/19, valuation-core 55/55, `pnpm check` raíz exit 0, `pnpm lint` y
   `pnpm format:check` verdes.
