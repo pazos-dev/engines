@@ -226,10 +226,11 @@ test("R6: state, history and outbox are atomic", async () => {
       ),
   };
   const before = await e.get(order.id);
+  const history = await e.history(order.id);
   const { ExecutionCommands } = await import("../../dist/index.js");
-  await assert.rejects(
+  const record = (unitOfWork) =>
     ExecutionCommands.recordExecution(
-      failing,
+      unitOfWork,
       { companyId: "c1", actorId: "ana" },
       {
         idempotencyKey: "atomic",
@@ -240,10 +241,34 @@ test("R6: state, history and outbox are atomic", async () => {
         quantity: qty("1"),
         effectiveAt: hour(1),
       },
-    ),
-    /history down/,
-  );
+    );
+  await assert.rejects(record(failing), /history down/);
   assert.deepEqual(await e.get(order.id), before);
+  assert.deepEqual(await e.history(order.id), history);
   assert.equal(await e.getExecution("x1"), null);
   assert.deepEqual(e.messages(), []);
+
+  assert.equal((await record(e.unitOfWork)).status, "applied");
+  assert.equal((await e.history(order.id)).length, history.length + 1);
+  assert.equal((await e.executions(order.id)).length, 1);
+  assert.deepEqual(
+    e
+      .messages()
+      .map((message) => message.messageId)
+      .toSorted(),
+    ["execution:x1:recorded", "material-fact:f1:recorded"],
+  );
+});
+
+test("R2: null planned materials are rejected when creating a line", async () => {
+  const e = setup();
+  const invalid = line("l2", { materials: null });
+  await assert.rejects(e.open({ lines: [invalid] }), { name: "InvalidPlannedMaterialError" });
+  const order = await e.working();
+  await e.rejects(
+    order,
+    () => e.run("addLine", order, { line: invalid }),
+    "InvalidPlannedMaterialError",
+  );
+  await e.rejects(order, () => change(e, order, null), "InvalidPlannedMaterialError");
 });

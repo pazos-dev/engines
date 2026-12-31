@@ -94,7 +94,7 @@ export class Line {
       reason: undefined,
       heldFrom: undefined,
       holds: Object.freeze([]),
-      materials: MaterialRules.requirePlanned(dto.materials ?? []),
+      materials: MaterialRules.requirePlanned(dto.materials === undefined ? [] : dto.materials),
       executedQuantity: Decimal.fromDecimal("0"),
       consumption: Object.freeze([]),
       unpublishedFacts: Object.freeze([]),
@@ -195,12 +195,14 @@ export class Line {
     if ([description, quantity, service, materials].every((entry) => entry === undefined)) {
       throw LineError.invalidScope();
     }
+    // La descripcion se valida antes que la cantidad.
+    const nextDescription =
+      description === undefined ? this.description : LineRules.requireDescription(description);
     const target = quantity === undefined ? this.quantity : LineRules.requireQuantity(quantity);
     if (target.compare(this.executedQuantity) < 0) throw LineError.targetBelowExecuted();
     return new Line({
       ...this.state(),
-      description:
-        description === undefined ? this.description : LineRules.requireDescription(description),
+      description: nextDescription,
       quantity: target,
       materials: materials === undefined ? this.materials : MaterialRules.requirePlanned(materials),
       service:

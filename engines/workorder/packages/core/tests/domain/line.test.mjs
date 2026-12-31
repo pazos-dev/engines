@@ -230,3 +230,14 @@ test("S33: hold instants are valid and never go backwards", () => {
   assert.equal(held.status, "on_hold");
   assert.equal(held.waitedMs, 0);
 });
+
+test("R2: a scope change validates the description before the quantity", () => {
+  assert.throws(
+    () => fresh().changeScope({ description: " ", quantity: qty("0") }, hour(1)),
+    named("InvalidLineDescriptionError"),
+  );
+  assert.throws(() => fresh().changeScope({}, hour(1)), {
+    name: "InvalidLineScopeError",
+    message: "a scope change needs description, quantity, service or materials",
+  });
+});

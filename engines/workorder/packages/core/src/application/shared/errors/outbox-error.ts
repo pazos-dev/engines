@@ -1,6 +1,7 @@
 import { ApplicationError } from "./application-error.js";
 
-export type OutboxErrorCode = "OUTBOX_DUPLICATE_MESSAGE";
+export type OutboxErrorCode =
+  "INVALID_OUTBOX_PAYLOAD" | "INVALID_OUTBOX_REQUEST" | "OUTBOX_DUPLICATE_MESSAGE";
 
 /** Errores del protocolo de mensajes durables del outbox. */
 export class OutboxError extends ApplicationError {
@@ -9,6 +10,22 @@ export class OutboxError extends ApplicationError {
   private constructor(code: OutboxErrorCode, name: string, message: string) {
     super(message, name);
     this.code = code;
+  }
+
+  static invalidPayload(detail: string): OutboxError {
+    return new OutboxError(
+      "INVALID_OUTBOX_PAYLOAD",
+      "InvalidOutboxPayloadError",
+      `invalid outbox payload: ${detail}`,
+    );
+  }
+
+  static invalidRequest(detail: string): OutboxError {
+    return new OutboxError(
+      "INVALID_OUTBOX_REQUEST",
+      "InvalidOutboxRequestError",
+      `invalid outbox request: ${detail}`,
+    );
   }
 
   static duplicateMessage(topic: string, idempotencyKey: string): OutboxError {

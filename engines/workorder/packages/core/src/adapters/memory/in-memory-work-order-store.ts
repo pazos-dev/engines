@@ -56,7 +56,7 @@ export function createMemoryWorkOrderStore(
         authorizations: createMemoryAuthorizationRepository(draft),
         executions: createMemoryExecutionRepository(draft),
         materialFacts: createMemoryMaterialFactRepository(draft),
-        outbox: createMemoryOutboxStore(draft, clock),
+        outbox: createMemoryOutboxStore(draft, CompanyScope.from(scope), clock),
         numbers: createMemoryNumberSequence(draft),
         history: createMemoryHistoryRepository(draft),
         idempotency: createMemoryIdempotencyStore(
