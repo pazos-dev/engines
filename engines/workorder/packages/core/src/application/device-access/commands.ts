@@ -10,7 +10,7 @@ import type { SecretCipher } from "./ports.js";
 
 /**
  * El error del cifrador se descarta entero: su mensaje o su causa podrian traer la clave. Tampoco
- * se acepta un resultado vacio o que no se pueda guardar como texto.
+ * se acepta un resultado vacio.
  */
 async function ciphered(call: () => Promise<string>): Promise<string> {
   let value: unknown;
@@ -19,7 +19,7 @@ async function ciphered(call: () => Promise<string>): Promise<string> {
   } catch {
     throw WorkOrderApplicationError.secretCipherFailed();
   }
-  if (typeof value !== "string" || value === "" || value.includes("\0")) {
+  if (typeof value !== "string" || value === "") {
     throw WorkOrderApplicationError.secretCipherFailed();
   }
   return value;
@@ -62,7 +62,10 @@ export class SecretCommands {
         const next = order.secretStored(itemId);
         const context = { companyId, orderId: order.id.value, itemId };
         const ciphertext = await ciphered(() => cipher.encrypt(secret, context));
-        if (ciphertext === secret) throw WorkOrderApplicationError.secretCipherFailed();
+        // Solo el cifrado se guarda, y PostgreSQL no admite el caracter nulo en texto.
+        if (ciphertext === secret || ciphertext.includes("\0")) {
+          throw WorkOrderApplicationError.secretCipherFailed();
+        }
         await lockOrder(tx, order);
         await tx.secrets.save(order.id, itemId, ciphertext);
         return { order: next };

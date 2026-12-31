@@ -318,3 +318,29 @@ test("secrets: another company sees no order and keeps its own secrets", async (
   assert.equal(await e.read(order), PIN);
   assert.equal(e.clock.now().getTime(), OPENED.getTime());
 });
+
+test("secrets: any value that can be stored can be read back, a null character included", async () => {
+  const e = setup();
+  let order = await e.open();
+  order = (
+    await core.SecretCommands.setSecret(
+      e.unitOfWork,
+      scope,
+      {
+        idempotencyKey: "null-char",
+        orderId: order.id,
+        expectedRevision: order.revision,
+        itemId: "i1",
+        secret: "12\u000034",
+      },
+      e.cipher,
+    )
+  ).order;
+  const read = await core.SecretCommands.readSecret(
+    e.unitOfWork,
+    scope,
+    { orderId: order.id, itemId: "i1" },
+    e.cipher,
+  );
+  assert.equal(read.secret, "12\u000034");
+});
