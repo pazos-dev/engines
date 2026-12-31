@@ -5,7 +5,13 @@ test("API: the package root exposes the order domain, application and memory sto
   const root = await import("../dist/index.js");
 
   assert.deepEqual(Object.keys(root).toSorted(), [
+    "AUTHORIZATION_DECISIONS",
     "ApplicationError",
+    "Authorization",
+    "AuthorizationCommands",
+    "AuthorizationError",
+    "AuthorizationId",
+    "AuthorizationQueries",
     "CompanyScope",
     "CompanyScopeError",
     "CustomerError",

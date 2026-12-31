@@ -1,5 +1,4 @@
-import assert from "node:assert/strict";
-import { OrderId, WorkOrderCommands, WorkOrderQueries } from "../../dist/index.js";
+import { AuthorizationCommands, WorkOrderCommands, WorkOrderQueries } from "../../dist/index.js";
 import { createMemoryWorkOrderStore } from "../../dist/index.js";
 import { OPENED, PROMISED, customer, hour, item, line, named } from "../domain/fixtures.mjs";
 
@@ -39,13 +38,19 @@ export function engine() {
         ...extra,
       })
     ).order;
-  /** La autorizacion llega en T9.4: hasta entonces se siembra por el puerto de ordenes. */
-  const authorize = (orderId, lineId = "l1") =>
-    unitOfWork.run(scope, async (tx) => {
-      const current = await tx.orders.findById(new OrderId(orderId));
-      const next = current.updateLine(lineId, (found) => found.authorize());
-      assert.equal(await tx.orders.update(next, current.revision), true);
-      return { id: orderId, revision: next.revision };
-    });
+  const authorize = async (orderId, lineId = "l1") => {
+    const order = await get(orderId);
+    const { revision } = order.lines.find((entry) => entry.id === lineId);
+    return (
+      await AuthorizationCommands.authorizeLines(unitOfWork, scope, {
+        idempotencyKey: key(),
+        orderId,
+        expectedRevision: order.revision,
+        decidedBy: "cliente",
+        channel: "phone",
+        lines: [{ lineId, revision }],
+      })
+    ).order;
+  };
   return { clock, unitOfWork, key, at, openInput, open, get, history, run, authorize };
 }

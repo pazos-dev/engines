@@ -1,5 +1,5 @@
 import { Decimal } from "@pazos-dev/money";
-import { CompanyScope, OrderError, OrderId } from "../../domain/index.js";
+import { Authorization, CompanyScope, OrderError, OrderId } from "../../domain/index.js";
 import type { WorkOrder } from "../../domain/index.js";
 import { canonicalJson, sha256Hex } from "../shared/idempotency/index.js";
 import { IdempotencyError } from "../shared/index.js";
@@ -94,6 +94,43 @@ export async function runCommand<T>(
   });
 }
 
+/**
+ * Deja registradas, con su autor, las revisiones que una orden interna acaba de crear autorizadas
+ * (R2); undefined si no hay ninguna.
+ */
+export function internalAuthorization(
+  previous: WorkOrder | null,
+  next: WorkOrder,
+  actorId: string,
+  at: Date,
+  newId: () => string,
+): Authorization | undefined {
+  if (next.type !== "internal") return undefined;
+  const known = new Set(previous?.lines.map((line) => `${line.revision}:${line.id.value}`));
+  const lines = next.lines
+    .filter((line) => !known.has(`${line.revision}:${line.id.value}`))
+    .map((line) => ({ lineId: line.id.value, revision: line.revision }));
+  if (lines.length === 0) return undefined;
+  return Authorization.internal({ id: newId(), orderId: next.id.value, lines, at, actorId });
+}
+
+export async function appendAuthorization(
+  tx: WorkOrderTransaction,
+  authorization: Authorization | undefined,
+): Promise<Details> {
+  if (authorization === undefined) return {};
+  if (!(await tx.authorizations.insert(authorization))) throw WorkOrderApplicationError.idTaken();
+  return { authorizationId: authorization.id.value };
+}
+
+/** Lo que un cambio de orden produce. */
+export interface OrderChange {
+  readonly order: WorkOrder;
+  /** Decision externa a registrar junto con la orden. */
+  readonly authorization?: Authorization;
+  readonly details?: Details;
+}
+
 /** Toda mutacion de una orden existente exige expectedRevision (R6). */
 export async function changeOrder(
   unitOfWork: WorkOrderUnitOfWork,
@@ -101,8 +138,7 @@ export async function changeOrder(
   operation: string,
   input: OrderChangeInput,
   payload: Details,
-  change: (order: WorkOrder, actorId: string, at: Date) => WorkOrder,
-  historyDetails?: (next: WorkOrder) => Details,
+  change: (order: WorkOrder, actorId: string, at: Date, newId: () => string) => OrderChange,
 ): Promise<OrderChangeResult> {
   const { orderId, expectedRevision } = input;
   const { status, value } = await runCommand<OrderDto>(
@@ -115,15 +151,21 @@ export async function changeOrder(
       const current = await tx.orders.findById(new OrderId(orderId));
       if (current === null) throw WorkOrderApplicationError.orderNotFound();
       current.requireRevision(expectedRevision);
-      const next = change(current, actorId, at);
+      const newId = () => tx.idGenerator.newId();
+      const changed = change(current, actorId, at, newId);
+      const next = changed.order;
       if (!(await tx.orders.update(next, expectedRevision))) {
         throw OrderError.staleRevision(expectedRevision, current.revision);
       }
+      const recorded = await appendAuthorization(
+        tx,
+        changed.authorization ?? internalAuthorization(current, next, actorId, at, newId),
+      );
       return {
         subject: { kind: "order", id: orderId },
         revision: next.revision,
         result: orderToDto(next),
-        ...(historyDetails === undefined ? {} : { details: historyDetails(next) }),
+        details: { ...changed.details, ...recorded },
       };
     },
   );

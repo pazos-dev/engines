@@ -5,6 +5,7 @@ import type {
   WorkOrderTransaction,
   WorkOrderUnitOfWork,
 } from "../../application/index.js";
+import { createMemoryAuthorizationRepository } from "./memory-authorization-repository.js";
 import { createMemoryIdempotencyStore } from "./memory-idempotency.js";
 import {
   createMemoryHistoryRepository,
@@ -44,6 +45,7 @@ export function createMemoryWorkOrderStore(
         orders: createMemoryOrderRepository(draft),
         intakes: createMemoryIntakeRepository(draft),
         notes: createMemoryNoteRepository(draft),
+        authorizations: createMemoryAuthorizationRepository(draft),
         numbers: createMemoryNumberSequence(draft),
         history: createMemoryHistoryRepository(draft),
         idempotency: createMemoryIdempotencyStore(

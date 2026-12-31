@@ -1,7 +1,12 @@
 import { Intake, IntakeId, WorkOrder } from "../../domain/index.js";
 import type { CompanyScope } from "../../domain/index.js";
 import { capture } from "./capture.js";
-import { changeOrder, runCommand } from "./command-support.js";
+import {
+  appendAuthorization,
+  changeOrder,
+  internalAuthorization,
+  runCommand,
+} from "./command-support.js";
 import type {
   AddItemInput,
   AddLineInput,
@@ -27,7 +32,8 @@ import type { WorkOrderUnitOfWork } from "./ports.js";
 
 /**
  * Comandos de ingresos y ordenes. Cada uno nombra su operacion: el host nunca entrega una funcion
- * que reemplace una linea. Autorizar (T9.4) y completar (T9.5) llegan con sus reglas.
+ * que reemplace una linea. Autorizar vive en
+ * AuthorizationCommands; completar (T9.5) llega con sus reglas.
  */
 export class WorkOrderCommands {
   private constructor() {}
@@ -90,11 +96,16 @@ export class WorkOrderCommands {
           promisedAt,
         });
         if (!(await tx.orders.insert(order))) throw WorkOrderApplicationError.idTaken();
+        const newId = () => tx.idGenerator.newId();
+        const recorded = await appendAuthorization(
+          tx,
+          internalAuthorization(null, order, actorId, at, newId),
+        );
         return {
           subject: { kind: "order", id: order.id.value },
           revision: order.revision,
           result: orderToDto(order),
-          details: { number: order.number.value },
+          details: { number: order.number.value, ...recorded },
         };
       },
     );
@@ -108,9 +119,9 @@ export class WorkOrderCommands {
   ): Promise<OrderChangeResult> {
     input = capture.addItem(input);
     const { item } = input;
-    return changeOrder(unitOfWork, scope, "add-item", input, { item }, (order) =>
-      order.addItem(item),
-    );
+    return changeOrder(unitOfWork, scope, "add-item", input, { item }, (order) => ({
+      order: order.addItem(item),
+    }));
   }
 
   static addLine(
@@ -120,9 +131,9 @@ export class WorkOrderCommands {
   ): Promise<OrderChangeResult> {
     input = capture.addLine(input);
     const { line } = input;
-    return changeOrder(unitOfWork, scope, "add-line", input, { line }, (order) =>
-      order.addLine(line),
-    );
+    return changeOrder(unitOfWork, scope, "add-line", input, { line }, (order) => ({
+      order: order.addLine(line),
+    }));
   }
 
   /** Reprogramar exige motivo y guarda cuanto se habia esperado (S33). */
@@ -139,13 +150,14 @@ export class WorkOrderCommands {
       "reschedule",
       input,
       { promisedAt, reason },
-      (order, actorId, at) => order.reschedule({ promisedAt, reason, at, actorId }),
-      (next) => {
+      (order, actorId, at) => {
+        const next = order.reschedule({ promisedAt, reason, at, actorId });
         const change = next.deadlineChanges.at(-1);
-        return {
+        const details = {
           previousPromisedAt: change?.previousPromisedAt.toISOString(),
           waitedMs: change?.waitedMs,
         };
+        return { order: next, details };
       },
     );
   }
