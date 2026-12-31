@@ -50,9 +50,10 @@ const state = await CostingQueries.unitCost(uow, scope, {
 });
 ```
 
-`store.listOutboxMessages(scope)` permite inspeccionar en memoria los mensajes encolados por
-`recordIssue`; en PostgreSQL los mensajes quedan en `valuation.outbox_message` para el coordinador
-del host.
+`store.listOutboxMessages(scope)` permite inspeccionar en memoria los mensajes encolados por los
+comandos que emiten outbox (`recordIssue`, salidas no-venta, `recordTransfer` y
+`recordCustomerReturn`); en PostgreSQL los mensajes quedan en `valuation.outbox_message` para el
+coordinador del host.
 
 ### Con PostgreSQL
 
@@ -127,7 +128,24 @@ DTO de negocio no llevan `companyId`.
   obligatorio y orientado de moneda del documento a moneda funcional cuando son distintas; prohibido
   cuando coinciden.
 - **`RecordCostIssueDto`**:
-  `{ articleId, warehouseId, source, quantity, occurredAt, idempotencyKey? }`.
+  `{ articleId, warehouseId, source, quantity, occurredAt, idempotencyKey? }` (venta/COGS).
+- **`RecordCostLossDto`** y **`RecordCostServiceConsumptionDto`**:
+  `{ articleId, warehouseId, source, quantity, occurredAt, idempotencyKey? }`; crean un
+  `CostOutflowRecordDto` con `purpose` `loss` o `service-consumption` y su evento outbox.
+- **`RecordCostPurchaseReturnDto`**:
+  mismo shape que loss más `targetEntryId?: string | null`; crea un `CostOutflowRecordDto` con
+  `purpose: "purchase-return"`. En FIFO con target consume solo esa entrada/layer (error
+  `InsufficientFifoEntryQuantityError` si no alcanza); sin target usa el método vigente. En promedio
+  ponderado el target se guarda para trazabilidad pero el costo sale del promedio actual.
+- **`RecordCostTransferDto`**:
+  `{ articleId, originWarehouseId, destinationWarehouseId, source, quantity, occurredAt,
+  idempotencyKey? }`; origen y destino deben ser distintos (`SameCostTransferWarehouseError`).
+  Devuelve un `CostTransferRecordDto` con métodos de ambos lados y bloques exactos de costo (sin
+  COGS). Acepta métodos distintos origen/destino.
+- **`RecordCostCustomerReturnDto`** (= `RecordCostEntryDto`) → **`RecordCostCustomerReturnResult`**
+  (= `RecordCostEntryResult`): entrada con `documentMoney`/`exchangeRate` opcional convertida con
+  DV3; crea un `CostEntryDto` e ingresa stock al depósito (capa FIFO si corresponde), con su tema
+  outbox propio.
 - **`RecordCostAdjustmentDto`**:
   `{ articleId, warehouseId, source: { kind: "purchase" | "movement" | "manual", referenceId },
   targetEntryId?: string | null, amount: MoneyJSON, reason, occurredAt, idempotencyKey }`. `source` es
@@ -138,19 +156,69 @@ DTO de negocio no llevan `companyId`.
   obligatorio en FIFO y apunta a una capa con remanente. `CostAdjustmentDto` es `{ id, articleId,
   warehouseId, source, targetEntryId, amount, reason, occurredAt, recordedAt }`.
 - **Resultados**: `{ status: "created" | "alreadyRecorded", entry | record | adjustment }` con el DTO
-  `CostEntryDto` / `CostOfSaleRecordDto` / `CostAdjustmentDto`.
+  `CostEntryDto` / `CostOfSaleRecordDto` / `CostOutflowRecordDto` / `CostTransferRecordDto` /
+  `CostAdjustmentDto` según el comando.
 - **Consultas**:
   `unitCost({ articleId, warehouseId })` → `UnitCostDto | null`
   `{ articleId, warehouseId, method, quantity, value, unitCost }`;
   `inventoryValue({ articleId?, warehouseId? })` → `{ items: UnitCostDto[], totalValue }`;
-  `costOfSales({ from, to })` → `{ from, to, records: CostOfSaleRecordDto[], total }`;
+  `costOfSales({ from, to })` → `{ from, to, records: CostOfSaleRecordDto[], total }` (solo ventas);
   `costLayers({ articleId, warehouseId })` → `CostLayerDto[]` (vacío en promedio ponderado);
   `costAdjustments({ articleId?, warehouseId? })` → `CostAdjustmentDto[]` ordenados por
-  `occurredAt` e `id`.
+  `occurredAt` e `id`;
+  `costOutflows({ purpose?, articleId?, warehouseId?, from?, to? })` →
+  `{ records: CostOutflowRecordDto[], total }`, filtros opcionales y ventana `[from, to)` sobre
+  `occurredAt`, ordenado por `occurredAt` e `id`; `purpose` inválido o `from >= to` (si se dan ambos) fallan con
+  `InvalidCostingQueryError`;
+  `costTransfers({ articleId?, warehouseId?, from?, to? })` → `{ records: CostTransferRecordDto[] }`,
+  ordenado por `occurredAt` e `id`, con `warehouseId` matcheando origen **o** destino.
 - **`CostOfSaleRecordDto`**: `{ id, articleId, warehouseId, source, quantity, cost, method,
   consumedLayers: { layerId, quantity, cost }[], occurredAt, recordedAt }`.
+- **`CostOutflowRecordDto`**: `{ id, purpose, articleId, warehouseId, source, quantity, cost, method,
+  consumedLayers: { layerId, quantity, cost }[], targetEntryId: string | null, occurredAt,
+  recordedAt }`; `targetEntryId` solo puede ser no nulo en `purchase-return`.
+- **`CostTransferRecordDto`**: `{ id, articleId, originWarehouseId, destinationWarehouseId, source,
+  quantity, cost, originMethod, destinationMethod, consumedLayers: { layerId, quantity, cost }[],
+  occurredAt, recordedAt }`; `consumedLayers` describe las capas consumidas del origen FIFO (vacío si
+  el origen es promedio ponderado).
 
-## 4. Tabla de errores para el host
+## 4. Mapeo de hechos del host a comandos de Valuation
+
+El host es el único coordinador entre Inventory/Billing y Valuation. Inventory sigue siendo
+**quantity-only**: administra cantidades y movimientos físicos, no manda dinero ni llama a
+Valuation; Billing aporta documentos/componentes de costo. El host traduce `Inventory
+movement.reason/kind` y los documentos de Billing a una intención de costo cerrada; Valuation no
+interpreta texto libre ni importa otros motores.
+
+| Hecho en el host (Inventory/Billing) | Comando de Valuation | Notas del contrato |
+| --- | --- | --- |
+| `purchase` / recepción con costo (Billing aporta el importe del documento) | `recordEntry` | Cantidad exacta, `documentMoney`, `exchangeRate` DV3 si la moneda difiere y `source` `purchase` del documento/línea |
+| `sale` | `recordIssue` | Venta/COGS (DV5); emite `valuation.cost-of-sale-recorded` |
+| `repair` (consumo de repuesto/servicio) | `recordServiceConsumption` | Salida no-venta; no es COGS; emite `valuation.cost-service-consumption-recorded` |
+| `writeOff` / faltante de conteo (count loss adjustment) | `recordLoss` | Salida no-venta; no es COGS; emite `valuation.cost-loss-recorded` |
+| Devolución a proveedor (supplier return) | `recordPurchaseReturn` | `targetEntryId` original si se conoce; si no, se omite y consume por el método vigente; en promedio ponderado el target solo traza |
+| Devolución de cliente / sobrante de conteo (count gain) | `recordCustomerReturn` | Crea una entrada con costo/DV3; aumenta stock; emite `valuation.customer-return-cost-recorded`; no es COGS |
+| Traslado `originWarehouseId` → `destinationWarehouseId` (transfer kind) | `recordTransfer` | Puede cruzar métodos distintos preservando bloques exactos de costo; no es COGS; emite `valuation.cost-transferred-recorded` |
+
+Reglas de integración:
+
+- **Inventory no calcula ni envía dinero** (salvo el costo que el host obtenga de Billing/documento
+  para una entrada o devolución de cliente). Si un ingreso no trae costo, Valuation no lo inventa:
+  el host debe proveer el importe correspondiente.
+- **Sin imports cruzados:** todo pasa por ids opacos (`articleId`, `warehouseId`, `SourceReference`
+  con `kind` `purchase` | `movement` | `manual`) y snapshots; Valuation no lee tablas de otro schema
+  ni interpreta reglas de Inventory/Billing.
+- **Idempotencia uniforme:** cada operación es idempotente por `SourceReference` durable más
+  `idempotencyKey` opcional. Un replay con el mismo payload devuelve `alreadyRecorded` sin duplicar
+  stock, registro ni outbox; la misma fuente con otro payload falla con
+  `SourceReferenceConflictError`, y la misma clave con otro fingerprint falla con
+  `IdempotencyKeyConflictError` (`IDEMPOTENCY_KEY_CONFLICT`).
+- **COGS separado:** `costOfSales` y `valuation.cost-of-sale-recorded` son solo ventas;
+  `recordLoss`, `recordServiceConsumption`, `recordPurchaseReturn`, `recordTransfer` y
+  `recordCustomerReturn` no aparecen en `costOfSales` (las salidas no-venta se consultan con
+  `costOutflows` y las transferencias con `costTransfers`).
+
+## 5. Tabla de errores para el host
 
 El `name` del error es estable; `code` solo existe en `IdempotencyError` y `OutboxError` (y en los
 errores del runner de migraciones).
@@ -171,6 +239,14 @@ errores del runner de migraciones).
 | `InsufficientFifoQuantityError` | `FifoCostStateError` | Salida mayor al stock en FIFO |
 | `DuplicateFifoLayerEntryError` | `FifoCostStateError` | Entrada repetida en un estado FIFO |
 | `UnorderedFifoCostLayersError` | `FifoCostStateError` | Capas FIFO con secuencias no ascendentes o repetidas |
+| `InsufficientFifoEntryQuantityError` | `FifoCostStateError` | Devolución a proveedor con `targetEntryId` FIFO inexistente o sin remanente suficiente |
+| `InvalidFifoEntryTargetError` / `InvalidFifoQuantityError` / `InvalidFifoCostChunksError` | `FifoCostStateError` | Target de entrada, cantidad o chunks inválidos en consumo/transferencia FIFO |
+| `SameCostTransferWarehouseError` | `CostTransferRecordError` | Transferencia con depósito origen igual al destino |
+| `InvalidCostOutflowPurposeError` / `InvalidCostOutflowTargetError` / `UnexpectedCostOutflowTargetError` | `CostOutflowRecordError` | `purpose` fuera de `loss`/`service-consumption`/`purchase-return`, o `targetEntryId` inválido o usado fuera de `purchase-return` |
+| `InvalidCostOutflowRecordError` / `InvalidCostOutflowRecordQuantityError` / `InvalidCostOutflowRecordCostError` / `NegativeCostOutflowRecordCostError` / `InvalidCostOutflowRecordConsumedLayersError` / `UnexpectedWeightedAverageCostOutflowLayersError` / `MissingFifoCostOutflowLayersError` / `CostOutflowConsumedLayersMismatchError` / `InvalidCostOutflowRecordOccurredAtError` / `InvalidCostOutflowRecordRecordedAtError` | `CostOutflowRecordError` | Validación de registro, importe, fechas y consumos de una salida no-venta |
+| `InvalidCostOutflowRecordIdError` | `CostOutflowRecordIdError` | Id opaco de salida vacío o inválido |
+| `InvalidCostTransferRecordError` / `InvalidCostTransferRecordQuantityError` / `InvalidCostTransferRecordCostError` / `NegativeCostTransferRecordCostError` / `InvalidCostTransferRecordConsumedLayersError` / `UnexpectedWeightedAverageCostTransferLayersError` / `MissingFifoCostTransferLayersError` / `CostTransferConsumedLayersMismatchError` / `InvalidCostTransferRecordOccurredAtError` / `InvalidCostTransferRecordRecordedAtError` | `CostTransferRecordError` | Validación de registro, importe, fechas y consumos de origen de una transferencia |
+| `InvalidCostTransferRecordIdError` | `CostTransferRecordIdError` | Id opaco de transferencia vacío o inválido |
 | `CostAdjustmentClosedPeriodError` | `ClosedPeriodError` | Ajuste dentro de un período cerrado |
 | `CostAdjustmentZeroStockError` | `CostAdjustmentError` | Ajuste de promedio ponderado con stock cero |
 | `CostAdjustmentNegativeCostError` | `CostAdjustmentError` | Ajuste dejaría costo total negativo |
@@ -192,42 +268,48 @@ errores del runner de migraciones).
 | `InvalidStoredValueError` / `StoredValueOutOfRangeError` | `ValuationPostgresError` | Valor persistido mal formado o fuera de `BIGINT` |
 | `ValuationMigrationError` | runner de migraciones | `MIGRATION_CHECKSUM_MISMATCH`, `MIGRATION_MISSING`, `MIGRATION_INVALID_FILE`, `MIGRATION_MISSING_UP`, `MIGRATION_MISSING_DOWN` |
 
-Los rechazos transaccionales (validaciones de entidades, cronología, stock, período cerrado,
-idempotencia y outbox) revierten la UoW completa: no dejan estado, clave idempotente ni mensaje de
-outbox a medias. Los errores SQL de RLS/constraints no mapeados (por ejemplo `42501`, `23503`) se
-propagan con el código de `pg`.
+No hay nombres nuevos de `CostingApplicationError` en T7.6: los comandos nuevos reutilizan
+`SourceReferenceConflictError`, `CostStateNotFoundError`, `MissingFunctionalCurrencyError`,
+`InvalidCostingCommandError`, `InvalidCostingQueryError`, `IdempotencyKeyConflictError` e
+`IdempotencyRecordIncompleteError`. Los rechazos transaccionales (validaciones de entidades,
+cronología, stock, target FIFO, período cerrado, idempotencia y outbox) revierten la UoW completa:
+no dejan estado, clave idempotente ni mensaje de outbox a medias. Los errores SQL de RLS/constraints
+no mapeados (por ejemplo `42501`, `23503`) se propagan con el código de `pg`.
 
-## 5. Consumo del evento DV5 y relación con Contabilidad
+## 6. Outbox v1: temas, payloads y relación con Contabilidad
 
-Al crear una salida nueva (`status: "created"`), `recordIssue` encola en la **misma transacción** el
-mensaje de outbox:
+Cada creación efectiva de una venta, salida no-venta, transferencia o devolución de cliente encola
+en la **misma transacción** del hecho un mensaje de `valuation.outbox_message` con
+`producer: "valuation"`, `companyId` del `CompanyScope`, `aggregateId` igual al id del registro y
+`payloadVersion: 1`. Un replay por origen o clave idempotente no emite un segundo mensaje.
 
-| Campo | Valor |
-| --- | --- |
-| `producer` | `"valuation"` |
-| `messageId` | `"cost-of-sale:<costOfSaleRecordId>"` |
-| `topic` | `"valuation.cost-of-sale-recorded"` |
-| `companyId` | Empresa del `CompanyScope` |
-| `aggregateId` | `costOfSaleRecordId` |
-| `idempotencyKey` | `"cost-of-sale:<costOfSaleRecordId>:recorded"` |
-| `payloadVersion` | `1` |
-| `payload` | `{ payloadVersion: 1, costOfSaleRecordId, articleId, warehouseId, source: { kind, referenceId }, quantity, cost: MoneyJSON, method, occurredAt }` |
+| `topic` | Disparador / `purpose` | `messageId` / `idempotencyKey` | `payload` (además de `payloadVersion: 1`) |
+| --- | --- | --- | --- |
+| `valuation.cost-of-sale-recorded` | `recordIssue` | `cost-of-sale:<costOfSaleRecordId>` / `cost-of-sale:<costOfSaleRecordId>:recorded` | `{ costOfSaleRecordId, articleId, warehouseId, source, quantity, cost, method, occurredAt }` |
+| `valuation.cost-loss-recorded` | `recordLoss` (`purpose: "loss"`) | `cost-outflow:<recordId>` / `cost-outflow:<recordId>:recorded` | `{ recordId, purpose, articleId, warehouseId, source, quantity, cost, method, occurredAt }` (sin `targetEntryId`) |
+| `valuation.cost-service-consumption-recorded` | `recordServiceConsumption` (`purpose: "service-consumption"`) | `cost-outflow:<recordId>` / `cost-outflow:<recordId>:recorded` | igual al anterior con `purpose: "service-consumption"` |
+| `valuation.purchase-return-cost-recorded` | `recordPurchaseReturn` (`purpose: "purchase-return"`) | `cost-outflow:<recordId>` / `cost-outflow:<recordId>:recorded` | `{ recordId, purpose, articleId, warehouseId, source, quantity, cost, method, targetEntryId?, occurredAt }`; `targetEntryId` solo está presente si el comando lo recibió |
+| `valuation.cost-transferred-recorded` | `recordTransfer` | `cost-transfer:<recordId>` / `cost-transfer:<recordId>:recorded` | `{ recordId, articleId, originWarehouseId, destinationWarehouseId, source, quantity, cost, originMethod, destinationMethod, occurredAt }` |
+| `valuation.customer-return-cost-recorded` | `recordCustomerReturn` | `customer-return:<entryId>` / `customer-return:<entryId>:recorded` | `{ entryId, articleId, warehouseId, source, quantity, cost, occurredAt }`; `cost` es el costo funcional (`functionalMoney`) |
 
-- El payload no incluye `companyId` de negocio ni capas consumidas; el `cost` es el costo de ventas
-  en moneda funcional y `method` es el método aplicado (`weighted-average` o `fifo`).
+- En todos los temas `source` es `{ kind, referenceId }`, `cost` es `MoneyJSON` en moneda funcional,
+  `aggregateId` es el id del registro/entrada y el payload no incluye `companyId` de negocio ni
+  capas consumidas. El tema de cliente no incluye tasa de cambio ni `documentMoney`.
 - En memoria el mensaje queda en `store.listOutboxMessages(scope)` con estado `pending`. En
   PostgreSQL queda en `valuation.outbox_message` con estado inicial `pending`; la tabla
   `valuation.outbox_delivery` y el lease/entrega son del coordinador del host
   (`docs/outbox-inbox.md`). Valuation no crea filas en `outbox_delivery`.
-- Replays por origen o por clave idempotente no emiten un segundo mensaje. El host debe consumir el
-  mensaje con idempotencia por `messageId.idempotencyKey` y pedir el asiento a Contabilidad usando el
-  `cost` y los ids opacos del payload (D13: Valuation no crea asientos ni guarda saldo contable).
+- El host debe consumir con idempotencia por `messageId.idempotencyKey` y pedir el asiento a
+  Contabilidad usando los IDs opacos y el `cost` del payload que corresponda. Solo el tema
+  `valuation.cost-of-sale-recorded` y `costOfSales` representan venta/COGS; Valuation no crea
+  asientos ni guarda saldo contable (D13).
 
-## 6. Provisión de base, migraciones y roles
+## 7. Provisión de base, migraciones y roles
 
 1. **Base y schema:** crear una base PostgreSQL y ejecutar las migraciones del paquete. El runner
    incluido toma un pool administrativo (o de migración) y aplica `0001_init`,
-   `0002_idempotency_outbox` y `0003_adjustment_source` en orden, con checksum y lock consultivo:
+   `0002_idempotency_outbox`, `0003_adjustment_source` y `0004_outflows_transfers` en orden, con
+   checksum y lock consultivo:
 
    ```ts
    import { runValuationMigrations } from "@pazos-dev/valuation-postgres";
@@ -245,7 +327,15 @@ mensaje de outbox:
    nocreaterole nobypassrls` o aplicar la migración con un usuario que pueda hacerlo. `0003` agrega
    `source_kind`/`source_reference_id` a `cost_adjustments`, backfillea las filas existentes como
    `manual` con el id del ajuste y agrega la unicidad por empresa y los checks de origen; durante el
-   backfill deshabilita RLS de forma transaccional y la vuelve a habilitar/forzar.
+   backfill deshabilita RLS de forma transaccional y la vuelve a habilitar/forzar. `0004` crea
+   `cost_outflow_records`, `cost_outflow_consumptions`, `cost_transfer_records` y
+   `cost_transfer_consumptions` con PK/unique/FK compuestas, checks, índices y RLS forzada; agrega
+   unicidad `(company_id, source_kind, source_reference_id)` en `cost_outflow_records` y
+   `cost_transfer_records`, deja `target_entry_id` sin FK (igual que ajustes) y **quita
+   `cost_layers_entry_fk`** para permitir capas FIFO creadas por transferencias con `entry_id`
+   sintético `<transferId>:<index>`. `0004.down` borra las cuatro tablas y restaura
+   `cost_layers_entry_fk`; revertir con capas de transferencia existentes puede fallar porque sus
+   `entry_id` no están en `cost_entries`.
 
 2. **Rol de aplicación:** crear un rol de login sin privilegios de owner ni `BYPASSRLS` y otorgarle
    los permisos DML que use el host (en tests: `USAGE` sobre `valuation` y `SELECT, INSERT, UPDATE,

@@ -50,4 +50,29 @@ export class FifoCostStateError extends DomainError {
   ): FifoCostStateError {
     return new FifoCostStateError(message, "InsufficientFifoQuantityError");
   }
+
+  static invalidQuantity(
+    message = "fifo consumption quantity must be a Quantity",
+  ): FifoCostStateError {
+    return new FifoCostStateError(message, "InvalidFifoQuantityError");
+  }
+
+  static invalidEntryTarget(
+    message = "fifo entry consumption target must be a CostEntryId",
+  ): FifoCostStateError {
+    return new FifoCostStateError(message, "InvalidFifoEntryTargetError");
+  }
+
+  static insufficientEntryQuantity(entryId: string): FifoCostStateError {
+    return new FifoCostStateError(
+      `fifo cost state does not have enough stock for entry ${entryId} (DV2)`,
+      "InsufficientFifoEntryQuantityError",
+    );
+  }
+
+  static invalidChunks(
+    message = "fifo cost state chunks must be a list of cost layer chunks",
+  ): FifoCostStateError {
+    return new FifoCostStateError(message, "InvalidFifoCostChunksError");
+  }
 }

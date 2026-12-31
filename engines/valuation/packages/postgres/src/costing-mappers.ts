@@ -12,6 +12,10 @@ import {
   CostMethodConfigId,
   CostOfSaleRecord,
   CostOfSaleRecordId,
+  CostOutflowRecord,
+  CostOutflowRecordId,
+  CostTransferRecord,
+  CostTransferRecordId,
   FifoCostState,
   Quantity,
   SourceReference,
@@ -30,6 +34,8 @@ import {
   type CostEntryRow,
   type CostLayerRow,
   type CostOfSaleRow,
+  type CostOutflowRow,
+  type CostTransferRow,
   type MethodConfigRow,
   type WeightedStateRow,
 } from "./costing-rows.js";
@@ -175,6 +181,72 @@ export function saleFromRow(
     quantity: Quantity.fromDecimal(row.quantity),
     cost: moneyFromRow(row.cost_minor_units, row.currency_code, row.currency_scale, "cost"),
     method: row.method,
+    consumedLayers: consumptions.map((consumption) => ({
+      layerId: CostLayerId.from(consumption.layer_id),
+      quantity: Quantity.fromDecimal(consumption.quantity),
+      cost: moneyFromRow(
+        consumption.cost_minor_units,
+        consumption.currency_code,
+        consumption.currency_scale,
+        "consumedLayerCost",
+      ),
+    })),
+    occurredAt: row.occurred_at,
+    recordedAt: row.recorded_at,
+  });
+}
+
+export function outflowFromRow(
+  row: CostOutflowRow,
+  consumptions: readonly ConsumptionRow[],
+): CostOutflowRecord {
+  return CostOutflowRecord.create({
+    id: CostOutflowRecordId.from(row.id),
+    purpose: row.purpose,
+    articleId: ArticleId.from(row.article_id),
+    warehouseId: WarehouseId.from(row.warehouse_id),
+    source: SourceReference.create({
+      kind: row.source_kind,
+      referenceId: row.source_reference_id,
+    }),
+    quantity: Quantity.fromDecimal(row.quantity),
+    cost: moneyFromRow(row.cost_minor_units, row.currency_code, row.currency_scale, "cost"),
+    method: row.method,
+    consumedLayers: consumptions.map((consumption) => ({
+      layerId: CostLayerId.from(consumption.layer_id),
+      quantity: Quantity.fromDecimal(consumption.quantity),
+      cost: moneyFromRow(
+        consumption.cost_minor_units,
+        consumption.currency_code,
+        consumption.currency_scale,
+        "consumedLayerCost",
+      ),
+    })),
+    ...(row.target_entry_id === null
+      ? {}
+      : { targetEntryId: CostEntryId.from(row.target_entry_id) }),
+    occurredAt: row.occurred_at,
+    recordedAt: row.recorded_at,
+  });
+}
+
+export function transferFromRow(
+  row: CostTransferRow,
+  consumptions: readonly ConsumptionRow[],
+): CostTransferRecord {
+  return CostTransferRecord.create({
+    id: CostTransferRecordId.from(row.id),
+    articleId: ArticleId.from(row.article_id),
+    originWarehouseId: WarehouseId.from(row.origin_warehouse_id),
+    destinationWarehouseId: WarehouseId.from(row.destination_warehouse_id),
+    source: SourceReference.create({
+      kind: row.source_kind,
+      referenceId: row.source_reference_id,
+    }),
+    quantity: Quantity.fromDecimal(row.quantity),
+    cost: moneyFromRow(row.cost_minor_units, row.currency_code, row.currency_scale, "cost"),
+    originMethod: row.origin_method,
+    destinationMethod: row.destination_method,
     consumedLayers: consumptions.map((consumption) => ({
       layerId: CostLayerId.from(consumption.layer_id),
       quantity: Quantity.fromDecimal(consumption.quantity),

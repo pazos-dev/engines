@@ -53,6 +53,12 @@ export function createEnvironment({ companyId = "company-a" } = {}) {
       recordEntry: (dto) => CostingCommands.recordEntry(unitOfWork, scope, dto),
       recordIssue: (dto) => CostingCommands.recordIssue(unitOfWork, scope, dto),
       recordAdjustment: (dto) => CostingCommands.recordAdjustment(unitOfWork, scope, dto),
+      recordLoss: (dto) => CostingCommands.recordLoss(unitOfWork, scope, dto),
+      recordServiceConsumption: (dto) =>
+        CostingCommands.recordServiceConsumption(unitOfWork, scope, dto),
+      recordPurchaseReturn: (dto) => CostingCommands.recordPurchaseReturn(unitOfWork, scope, dto),
+      recordTransfer: (dto) => CostingCommands.recordTransfer(unitOfWork, scope, dto),
+      recordCustomerReturn: (dto) => CostingCommands.recordCustomerReturn(unitOfWork, scope, dto),
     },
     queries: {
       unitCost: (dto) => CostingQueries.unitCost(unitOfWork, scope, dto),
@@ -60,6 +66,8 @@ export function createEnvironment({ companyId = "company-a" } = {}) {
       costOfSales: (dto) => CostingQueries.costOfSales(unitOfWork, scope, dto),
       costLayers: (dto) => CostingQueries.costLayers(unitOfWork, scope, dto),
       costAdjustments: (dto) => CostingQueries.costAdjustments(unitOfWork, scope, dto),
+      costOutflows: (dto) => CostingQueries.costOutflows(unitOfWork, scope, dto),
+      costTransfers: (dto) => CostingQueries.costTransfers(unitOfWork, scope, dto),
     },
   };
 }
@@ -125,6 +133,36 @@ export function adjustmentDto(overrides = {}) {
     reason: overrides.reason ?? "Freight correction",
     occurredAt: overrides.occurredAt ?? "2026-01-15T10:00:00.000Z",
     idempotencyKey,
+  };
+}
+
+export function outflowDto(overrides = {}) {
+  return {
+    articleId: overrides.articleId ?? "article-1",
+    warehouseId: overrides.warehouseId ?? "warehouse-1",
+    source: overrides.source ?? {
+      kind: "movement",
+      referenceId: overrides.referenceId ?? "outflow-1",
+    },
+    quantity: overrides.quantity ?? "4",
+    occurredAt: overrides.occurredAt ?? "2026-01-05T10:00:00.000Z",
+    ...(overrides.targetEntryId === undefined ? {} : { targetEntryId: overrides.targetEntryId }),
+    ...(overrides.idempotencyKey === undefined ? {} : { idempotencyKey: overrides.idempotencyKey }),
+  };
+}
+
+export function transferDto(overrides = {}) {
+  return {
+    articleId: overrides.articleId ?? "article-1",
+    originWarehouseId: overrides.originWarehouseId ?? "warehouse-1",
+    destinationWarehouseId: overrides.destinationWarehouseId ?? "warehouse-2",
+    source: overrides.source ?? {
+      kind: "movement",
+      referenceId: overrides.referenceId ?? "transfer-1",
+    },
+    quantity: overrides.quantity ?? "4",
+    occurredAt: overrides.occurredAt ?? "2026-01-10T10:00:00.000Z",
+    ...(overrides.idempotencyKey === undefined ? {} : { idempotencyKey: overrides.idempotencyKey }),
   };
 }
 

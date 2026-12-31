@@ -7,6 +7,8 @@ import type {
   CostLedger,
   CostMethodConfigRepository,
   CostOfSaleRecordRepository,
+  CostOutflowRepository,
+  CostTransferRepository,
   CostingSettingsRepository,
   CostingTransaction,
   CostingUnitOfWork,
@@ -18,13 +20,15 @@ import { createMemoryIdempotencyStore } from "./memory-idempotency.js";
 import type { ClaimCounter } from "./memory-idempotency.js";
 import { createMemoryOutboxStore } from "./memory-outbox.js";
 import {
-  adjustmentSourceKey,
   cloneCompanyState,
   cloneStoredOutboxMessage,
   emptyCompanyState,
   findAdjustmentBySource,
   findEntryBySource,
+  findOutflowBySource,
   findSaleBySource,
+  findTransferBySource,
+  sourceReferenceKey,
   stateKey,
 } from "./memory-state.js";
 import type { MemoryCompanyState } from "./memory-state.js";
@@ -210,7 +214,7 @@ function createTransaction(
         return { status: "alreadyRecorded", adjustment: existing };
       }
       state.adjustments.set(adjustment.id.value, adjustment);
-      state.adjustmentSources.set(adjustmentSourceKey(adjustment.source), adjustment);
+      state.adjustmentSources.set(sourceReferenceKey(adjustment.source), adjustment);
       return { status: "inserted" };
     },
     async findBySource(source) {
@@ -225,9 +229,80 @@ function createTransaction(
     },
   };
 
+  const outflows: CostOutflowRepository = {
+    async insert(record) {
+      const existing = findOutflowBySource(state.outflowSources, record.source);
+      if (existing !== null) {
+        return { status: "alreadyRecorded", record: existing };
+      }
+      state.outflows.set(record.id.value, record);
+      state.outflowSources.set(sourceReferenceKey(record.source), record);
+      return { status: "inserted" };
+    },
+    async findBySource(source) {
+      return findOutflowBySource(state.outflowSources, source);
+    },
+    async list(filter = {}) {
+      const fromMs = filter.from?.getTime();
+      const toMs = filter.to?.getTime();
+      return [...state.outflows.values()].filter((record) => {
+        if (filter.articleId !== undefined && !record.articleId.equals(filter.articleId)) {
+          return false;
+        }
+        if (filter.warehouseId !== undefined && !record.warehouseId.equals(filter.warehouseId)) {
+          return false;
+        }
+        if (filter.purpose !== undefined && record.purpose !== filter.purpose) {
+          return false;
+        }
+        const occurredAt = record.occurredAt.getTime();
+        if (fromMs !== undefined && occurredAt < fromMs) return false;
+        if (toMs !== undefined && occurredAt >= toMs) return false;
+        return true;
+      });
+    },
+  };
+
+  const transfers: CostTransferRepository = {
+    async insert(record) {
+      const existing = findTransferBySource(state.transferSources, record.source);
+      if (existing !== null) {
+        return { status: "alreadyRecorded", record: existing };
+      }
+      state.transfers.set(record.id.value, record);
+      state.transferSources.set(sourceReferenceKey(record.source), record);
+      return { status: "inserted" };
+    },
+    async findBySource(source) {
+      return findTransferBySource(state.transferSources, source);
+    },
+    async list(filter = {}) {
+      const fromMs = filter.from?.getTime();
+      const toMs = filter.to?.getTime();
+      return [...state.transfers.values()].filter((record) => {
+        if (filter.articleId !== undefined && !record.articleId.equals(filter.articleId)) {
+          return false;
+        }
+        if (
+          filter.warehouseId !== undefined &&
+          !record.originWarehouseId.equals(filter.warehouseId) &&
+          !record.destinationWarehouseId.equals(filter.warehouseId)
+        ) {
+          return false;
+        }
+        const occurredAt = record.occurredAt.getTime();
+        if (fromMs !== undefined && occurredAt < fromMs) return false;
+        if (toMs !== undefined && occurredAt >= toMs) return false;
+        return true;
+      });
+    },
+  };
+
   const ledger: CostLedger = {
     entries,
     costOfSales,
+    outflows,
+    transfers,
     adjustments,
     async lastMovementAt(articleId, warehouseId) {
       let latest: number | undefined;
@@ -243,6 +318,24 @@ function createTransaction(
           continue;
         }
         const time = record.occurredAt.getTime();
+        if (latest === undefined || time > latest) latest = time;
+      }
+      for (const outflow of state.outflows.values()) {
+        if (!outflow.articleId.equals(articleId) || !outflow.warehouseId.equals(warehouseId)) {
+          continue;
+        }
+        const time = outflow.occurredAt.getTime();
+        if (latest === undefined || time > latest) latest = time;
+      }
+      for (const transfer of state.transfers.values()) {
+        if (!transfer.articleId.equals(articleId)) continue;
+        if (
+          !transfer.originWarehouseId.equals(warehouseId) &&
+          !transfer.destinationWarehouseId.equals(warehouseId)
+        ) {
+          continue;
+        }
+        const time = transfer.occurredAt.getTime();
         if (latest === undefined || time > latest) latest = time;
       }
       return latest === undefined ? null : new Date(latest);

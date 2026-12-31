@@ -5,9 +5,12 @@ import type {
   ArticleId,
   CostAdjustment,
   CostEntry,
+  ConsumedCostLayer,
+  CostEntryId,
   CostMethod,
   CostOfSaleRecord,
   IssueCostRequest,
+  Quantity,
   WarehouseId,
 } from "../../domain/index.js";
 import { CostingApplicationError } from "./errors.js";
@@ -83,6 +86,39 @@ export function receiveIntoState(state: CostState, entry: CostEntry): CostState 
     return state.receive(entry);
   }
   return state.receive(entry);
+}
+
+export interface StateConsumption {
+  readonly state: CostState;
+  readonly cost: Money;
+  readonly consumedLayers: readonly ConsumedCostLayer[];
+  readonly method: CostMethod;
+}
+
+export function consumeFromState(
+  state: CostState,
+  quantity: Quantity,
+  targetEntryId?: CostEntryId,
+): StateConsumption {
+  if (state instanceof WeightedAverageState) {
+    const consumed = state.consumeQuantity(quantity);
+    return {
+      state: consumed.state,
+      cost: consumed.cost,
+      consumedLayers: [],
+      method: "weighted-average",
+    };
+  }
+  const consumed =
+    targetEntryId === undefined
+      ? state.consumeQuantity(quantity)
+      : state.consumeFromEntry(targetEntryId, quantity);
+  return {
+    state: consumed.state,
+    cost: consumed.cost,
+    consumedLayers: consumed.consumedLayers,
+    method: "fifo",
+  };
 }
 
 export function issueFromState(

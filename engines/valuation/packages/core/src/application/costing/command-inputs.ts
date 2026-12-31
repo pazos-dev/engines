@@ -5,6 +5,8 @@ import {
   CostEntryError,
   CostEntryId,
   CostOfSaleRecordError,
+  CostOutflowRecordError,
+  CostTransferRecordError,
   InstantRules,
   Quantity,
   WarehouseId,
@@ -13,11 +15,22 @@ import type {
   CostAdjustment,
   CostEntry,
   CostOfSaleRecord,
+  CostOutflowPurpose,
+  CostOutflowRecord,
+  CostTransferRecord,
   SourceReference,
 } from "../../domain/index.js";
 import { IdempotencyError } from "../shared/index.js";
 import { canonicalJson, sha256Hex } from "../shared/idempotency/fingerprint.js";
-import type { RecordCostAdjustmentDto, RecordCostEntryDto, RecordCostIssueDto } from "./dto.js";
+import type {
+  RecordCostAdjustmentDto,
+  RecordCostEntryDto,
+  RecordCostIssueDto,
+  RecordCostLossDto,
+  RecordCostPurchaseReturnDto,
+  RecordCostServiceConsumptionDto,
+  RecordCostTransferDto,
+} from "./dto.js";
 import { CostingApplicationError } from "./errors.js";
 import { exchangeRateFromDto, moneyFromDto, sourceReferenceFromDto } from "./mappers.js";
 
@@ -35,6 +48,27 @@ export interface ParsedEntryInput {
 export interface ParsedIssueInput {
   readonly articleId: ArticleId;
   readonly warehouseId: WarehouseId;
+  readonly source: SourceReference;
+  readonly quantity: Quantity;
+  readonly occurredAt: Date;
+  readonly idempotencyKey: string | undefined;
+}
+
+export interface ParsedOutflowInput {
+  readonly purpose: CostOutflowPurpose;
+  readonly articleId: ArticleId;
+  readonly warehouseId: WarehouseId;
+  readonly source: SourceReference;
+  readonly quantity: Quantity;
+  readonly targetEntryId: CostEntryId | undefined;
+  readonly occurredAt: Date;
+  readonly idempotencyKey: string | undefined;
+}
+
+export interface ParsedTransferInput {
+  readonly articleId: ArticleId;
+  readonly originWarehouseId: WarehouseId;
+  readonly destinationWarehouseId: WarehouseId;
   readonly source: SourceReference;
   readonly quantity: Quantity;
   readonly occurredAt: Date;
@@ -104,6 +138,100 @@ export function parseIssueInput(dto: RecordCostIssueDto): ParsedIssueInput {
     ),
     idempotencyKey: optionalIdempotencyKey(dto.idempotencyKey),
   };
+}
+
+export function parseLossInput(dto: RecordCostLossDto): ParsedOutflowInput {
+  requireCommandObject(dto);
+  return buildOutflowInput(dto, "loss", undefined);
+}
+
+export function parseServiceConsumptionInput(
+  dto: RecordCostServiceConsumptionDto,
+): ParsedOutflowInput {
+  requireCommandObject(dto);
+  return buildOutflowInput(dto, "service-consumption", undefined);
+}
+
+export function parsePurchaseReturnInput(dto: RecordCostPurchaseReturnDto): ParsedOutflowInput {
+  requireCommandObject(dto);
+  return buildOutflowInput(dto, "purchase-return", dto.targetEntryId);
+}
+
+export function parseTransferInput(dto: RecordCostTransferDto): ParsedTransferInput {
+  requireCommandObject(dto);
+  const originWarehouseId = WarehouseId.from(dto.originWarehouseId);
+  const destinationWarehouseId = WarehouseId.from(dto.destinationWarehouseId);
+  if (originWarehouseId.equals(destinationWarehouseId)) {
+    throw CostTransferRecordError.sameWarehouse();
+  }
+  return {
+    articleId: ArticleId.from(dto.articleId),
+    originWarehouseId,
+    destinationWarehouseId,
+    source: sourceReferenceFromDto(dto.source),
+    quantity: Quantity.fromDecimal(dto.quantity),
+    occurredAt: InstantRules.parseInstant(dto.occurredAt, () =>
+      CostTransferRecordError.invalidOccurredAt(),
+    ),
+    idempotencyKey: optionalIdempotencyKey(dto.idempotencyKey),
+  };
+}
+
+function buildOutflowInput(
+  dto: {
+    readonly articleId: string;
+    readonly warehouseId: string;
+    readonly source: unknown;
+    readonly quantity: string;
+    readonly occurredAt: string;
+    readonly idempotencyKey?: string | undefined;
+  },
+  purpose: CostOutflowPurpose,
+  rawTargetEntryId: unknown,
+): ParsedOutflowInput {
+  const targetEntryId =
+    rawTargetEntryId === undefined || rawTargetEntryId === null
+      ? undefined
+      : CostEntryId.from(rawTargetEntryId);
+  return {
+    purpose,
+    articleId: ArticleId.from(dto.articleId),
+    warehouseId: WarehouseId.from(dto.warehouseId),
+    source: sourceReferenceFromDto(dto.source),
+    quantity: Quantity.fromDecimal(dto.quantity),
+    targetEntryId,
+    occurredAt: InstantRules.parseInstant(dto.occurredAt, () =>
+      CostOutflowRecordError.invalidOccurredAt(),
+    ),
+    idempotencyKey: optionalIdempotencyKey(dto.idempotencyKey),
+  };
+}
+
+export function sameOutflowInput(record: CostOutflowRecord, input: ParsedOutflowInput): boolean {
+  const targetEntryMatches =
+    record.targetEntryId === undefined
+      ? input.targetEntryId === undefined
+      : input.targetEntryId !== undefined && record.targetEntryId.equals(input.targetEntryId);
+  return (
+    record.purpose === input.purpose &&
+    record.articleId.equals(input.articleId) &&
+    record.warehouseId.equals(input.warehouseId) &&
+    record.source.equals(input.source) &&
+    record.quantity.equals(input.quantity) &&
+    targetEntryMatches &&
+    record.occurredAt.getTime() === input.occurredAt.getTime()
+  );
+}
+
+export function sameTransferInput(record: CostTransferRecord, input: ParsedTransferInput): boolean {
+  return (
+    record.articleId.equals(input.articleId) &&
+    record.originWarehouseId.equals(input.originWarehouseId) &&
+    record.destinationWarehouseId.equals(input.destinationWarehouseId) &&
+    record.source.equals(input.source) &&
+    record.quantity.equals(input.quantity) &&
+    record.occurredAt.getTime() === input.occurredAt.getTime()
+  );
 }
 
 export function sameEntryInput(entry: CostEntry, input: ParsedEntryInput): boolean {
@@ -191,6 +319,33 @@ export function issueFingerprint(input: ParsedIssueInput): string {
     canonicalJson({
       articleId: input.articleId.value,
       warehouseId: input.warehouseId.value,
+      source: input.source.toJSON(),
+      quantity: input.quantity.toDecimal(),
+      occurredAt: input.occurredAt.toISOString(),
+    }),
+  );
+}
+
+export function outflowFingerprint(input: ParsedOutflowInput): string {
+  return sha256Hex(
+    canonicalJson({
+      purpose: input.purpose,
+      articleId: input.articleId.value,
+      warehouseId: input.warehouseId.value,
+      source: input.source.toJSON(),
+      quantity: input.quantity.toDecimal(),
+      targetEntryId: input.targetEntryId?.value ?? null,
+      occurredAt: input.occurredAt.toISOString(),
+    }),
+  );
+}
+
+export function transferFingerprint(input: ParsedTransferInput): string {
+  return sha256Hex(
+    canonicalJson({
+      articleId: input.articleId.value,
+      originWarehouseId: input.originWarehouseId.value,
+      destinationWarehouseId: input.destinationWarehouseId.value,
       source: input.source.toJSON(),
       quantity: input.quantity.toDecimal(),
       occurredAt: input.occurredAt.toISOString(),

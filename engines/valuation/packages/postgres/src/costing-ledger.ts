@@ -9,6 +9,8 @@ import type {
 
 import { createAdjustmentsRepository } from "./costing-adjustments.js";
 import { entryFromRow, saleFromRow } from "./costing-mappers.js";
+import { createOutflowsRepository } from "./costing-outflows.js";
+import { createTransfersRepository } from "./costing-transfers.js";
 import {
   encodeMinorUnits,
   type ConsumptionRow,
@@ -240,6 +242,8 @@ export function createCostLedger(tx: PgTx): CostLedger {
   return {
     entries: createEntriesRepository(tx),
     costOfSales: createCostOfSaleRepository(tx),
+    outflows: createOutflowsRepository(tx),
+    transfers: createTransfersRepository(tx),
     adjustments: createAdjustmentsRepository(tx),
     async lastMovementAt(articleId, warehouseId) {
       await lockCostPair(tx, articleId.value, warehouseId.value);
@@ -251,6 +255,13 @@ export function createCostLedger(tx: PgTx): CostLedger {
              union all
              select occurred_at from valuation.cost_of_sale_records
               where company_id = $1 and article_id = $2 and warehouse_id = $3
+             union all
+             select occurred_at from valuation.cost_outflow_records
+              where company_id = $1 and article_id = $2 and warehouse_id = $3
+             union all
+             select occurred_at from valuation.cost_transfer_records
+              where company_id = $1 and article_id = $2
+                and (origin_warehouse_id = $3 or destination_warehouse_id = $3)
            ) movements`,
         [tx.companyId, articleId.value, warehouseId.value],
       );

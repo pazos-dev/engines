@@ -16,6 +16,10 @@ import {
   CostMethodConfigId,
   CostOfSaleRecordError,
   CostOfSaleRecordId,
+  CostOutflowRecordError,
+  CostOutflowRecordId,
+  CostTransferRecordError,
+  CostTransferRecordId,
   DomainError,
   FifoCostStateError,
   MovementChronologyError,
@@ -90,9 +94,15 @@ test("error catalog keeps named constructors with stable names and DomainError l
     [CostLayerError.negativeRemainingCost(), "NegativeCostLayerCostError"],
     [CostMethodConfigError.invalidMethod(), "InvalidCostMethodError"],
     [CostOfSaleRecordError.invalidConsumedLayers(), "InvalidCostOfSaleRecordConsumedLayersError"],
+    [CostOutflowRecordError.invalidPurpose(), "InvalidCostOutflowPurposeError"],
+    [CostOutflowRecordError.unexpectedTarget(), "UnexpectedCostOutflowTargetError"],
+    [CostOutflowRecordError.consumedLayersMismatch(), "CostOutflowConsumedLayersMismatchError"],
+    [CostTransferRecordError.sameWarehouse(), "SameCostTransferWarehouseError"],
+    [CostTransferRecordError.consumedLayersMismatch(), "CostTransferConsumedLayersMismatchError"],
     [FifoCostStateError.duplicateEntry("entry-1"), "DuplicateFifoLayerEntryError"],
     [FifoCostStateError.unorderedLayers(), "UnorderedFifoCostLayersError"],
     [FifoCostStateError.insufficientQuantity(), "InsufficientFifoQuantityError"],
+    [FifoCostStateError.insufficientEntryQuantity("entry-1"), "InsufficientFifoEntryQuantityError"],
     [MovementChronologyError.retroactive(), "RetroactiveMovementDateError"],
     [WeightedAverageStateError.insufficientQuantity(), "InsufficientWeightedAverageQuantityError"],
   ];
@@ -130,6 +140,14 @@ test("rejected operations do not leave partial state behind", () => {
   assert.throws(
     () => CostOfSaleRecordId.from(""),
     (error) => error instanceof DomainError && error.name === "InvalidCostOfSaleRecordIdError",
+  );
+  assert.throws(
+    () => CostOutflowRecordId.from(""),
+    (error) => error instanceof DomainError && error.name === "InvalidCostOutflowRecordIdError",
+  );
+  assert.throws(
+    () => CostTransferRecordId.from(""),
+    (error) => error instanceof DomainError && error.name === "InvalidCostTransferRecordIdError",
   );
   assert.throws(
     () => CostAdjustmentId.from(""),

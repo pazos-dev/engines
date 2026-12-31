@@ -2,8 +2,8 @@
 
 Documento de sesión de la tarea T7 del plan maestro `odd/tasks/erp-modular.md`: motor de valoración de
 inventario y costo de ventas en `engines/valuation` con `@pazos-dev/valuation-core` y
-`@pazos-dev/valuation-postgres`. Estado: T7.1–T7.5 hechas (2026-12-30); T7 completa en PRs apiladas
-pendientes de revisión/merge del dueño.
+`@pazos-dev/valuation-postgres`. Estado: T7.1–T7.5 hechas en PRs apiladas pendientes de revisión/merge;
+T7.6 (integración de salidas) implementada (2026-12-30).
 
 ## Cómo retomar
 
@@ -97,6 +97,45 @@ sin decisión; stock físico.
   migraciones, RLS, idempotencia y tests de concurrencia/paridad/aislamiento.
 - **T7.5** · S7 · worker · `docs(valuation): document methods, events and contracts` — README con
   modelo, puertos, errores y contrato con Billing/Inventory/host; verificación final de gates.
+- **T7.6** · S7 · worker · `feat(valuation): add outflow, transfer and return cost operations` —
+  contrato de integración de salidas no-venta: comandos `recordLoss`, `recordServiceConsumption`,
+  `recordPurchaseReturn`, `recordTransfer`, `recordCustomerReturn`; registros `CostOutflowRecord`
+  (purpose `loss` | `service-consumption` | `purchase-return`) y `CostTransferRecord`; eventos
+  outbox v1 por propósito; consultas `costOutflows` y `costTransfers`; migración Postgres `0004` y
+  tests de contrato/paridad/concurrencia/RLS.
+
+## T7.6 · Integración de salidas (contrato host ↔ Valuation)
+
+- El host traduce `Inventory movement.reason + kind` y documentos de Billing a una intención de costo
+  cerrada; Valuation no interpreta texto libre ni importa otros motores. Mapeo sugerido: `sale` →
+  `recordIssue` (COGS); `repair` (consumo de repuesto) → `recordServiceConsumption`; `writeOff` o
+  faltante de conteo → `recordLoss`; `return` a proveedor → `recordPurchaseReturn`; `return` de
+  cliente o sobrante de conteo → `recordCustomerReturn`; traslado origen→destino → `recordTransfer`.
+- Comandos nuevos en `CostingCommands`: `recordLoss`, `recordServiceConsumption`,
+  `recordPurchaseReturn` (con `targetEntryId` opcional), `recordTransfer` (origen→destino en una
+  sola UoW) y `recordCustomerReturn`. `recordIssue` se mantiene como venta/COGS (DV5) sin cambios.
+- Registros: `CostOutflowRecord` inmutable con `purpose` (`loss` | `service-consumption` |
+  `purchase-return`), artículo, depósito, `SourceReference`, cantidad, costo `Money`, método,
+  consumos de capas FIFO, `targetEntryId` opcional y fechas; `CostTransferRecord` con origen,
+  destino, cantidad, costo, métodos de ambos lados y consumos de origen. `recordCustomerReturn`
+  crea un `CostEntry` (entrada) con costo explícito/convertido por `ExchangeRate`.
+- Transferencia: preserva la suma exacta de costo entre métodos distintos con bloques
+  cantidad+`Money` (sin redondeos); destino promedio suma cantidad y costo; destino FIFO crea capas
+  con esos bloques; no genera COGS; toma locks de ambos pares en orden determinista.
+- Devolución a proveedor: con `targetEntryId` consume de la capa/entrada original si hay remanente
+  suficiente (error propio si no); sin target usa el método vigente y conserva la referencia de
+  compra para trazabilidad. No es COGS.
+- Idempotencia durable por `SourceReference` (mismo patrón que entradas/salidas) más clave
+  idempotente opcional: replay `alreadyRecorded`, conflicto de payload `SourceReferenceConflictError`.
+- Outbox v1 por propósito en la misma UoW: `valuation.cost-loss-recorded`,
+  `valuation.cost-service-consumption-recorded`, `valuation.purchase-return-cost-recorded`,
+  `valuation.cost-transferred-recorded`, `valuation.customer-return-cost-recorded`.
+- Consultas: `costOutflows` (filtro por `purpose`, artículo, depósito y período; totales por moneda
+  funcional) y `costTransfers` (filtro por artículo, depósitos y período); `costOfSales` sigue
+  devolviendo solo ventas.
+- Persistencia Postgres: migración `0004_outflows_transfers` con tablas `cost_outflow_records`,
+  `cost_outflow_consumptions`, `cost_transfer_records` y `cost_transfer_consumptions` (o
+  equivalente), RLS forzada, FKs compuestas, unicidad por empresa y `source`, checks e índices.
 
 ## Decisiones aprobadas (DV1–DV5)
 
@@ -202,3 +241,21 @@ sin decisión; stock físico.
     postgres reales.
   - T7.5: ramas #116/#117 actualizadas por merge de los fixes de #115; docs corregidas (contradicción
     de `closePeriod` eliminada y nuevos comportamientos documentados).
+- **L10** — 2026-12-30: integración de salidas (T7.6) aprobada por el dueño en sesión de revisión:
+  (1) se implementa ahora; (2) comandos separados por propósito (`recordLoss`,
+  `recordServiceConsumption`, `recordPurchaseReturn`, `recordTransfer`, `recordCustomerReturn`;
+  `recordIssue` sigue siendo venta); (3) la transferencia soporta métodos distintos origen/destino
+  con bloques exactos de costo; (4) devolución a proveedor: target original si existe, si no método
+  vigente con la referencia de compra. Se abre rama `feat/valuation-t7-6` apilada sobre
+  `feat/valuation-t7-5`. Spec en `## T7.6`.
+- **L11** — 2026-12-30: T7.6 (integración de salidas) en rama `feat/valuation-t7-6`: core
+  `66c29750` con `CostOutflowRecord`, `CostTransferRecord`, nuevos métodos de estado FIFO/promedio,
+  comandos `recordLoss`, `recordServiceConsumption`, `recordPurchaseReturn`, `recordTransfer`,
+  `recordCustomerReturn`, 5 topics outbox v1 nuevos, consultas `costOutflows`/`costTransfers`,
+  idempotencia durable por `source`, DV2 y adaptador en memoria (97/97 tests core); PostgreSQL
+  `e526c382` con migración `0004_outflows_transfers` (4 tablas con RLS forzada, checks, FKs
+  compuestas, unicidad por empresa+source e índices; quita `cost_layers_entry_fk` por entry ids
+  sinteticos de transferencia y `down` la restaura), repositorios de outflows/transfers,
+  `lastMovementAt` ampliado y tests de paridad/concurrencia/RLS/atomicidad (54/54 tests postgres
+  reales); transferencia con orden determinista de locks por `warehouseId`; docs `7491650a` con
+  tabla de mapeo host Inventory/Billing → Valuation.

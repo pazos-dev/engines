@@ -7,7 +7,7 @@ import {
   WarehouseId,
   WeightedAverageState,
 } from "../../domain/index.js";
-import type { CostAdjustment } from "../../domain/index.js";
+import type { CostAdjustment, CostOutflowPurpose } from "../../domain/index.js";
 import { summarizeState } from "./cost-state.js";
 import type { CostStateSummary } from "./cost-state.js";
 import type {
@@ -16,7 +16,11 @@ import type {
   CostLayerDto,
   CostOfSalesDto,
   CostOfSalesQueryDto,
+  CostOutflowQueryDto,
+  CostOutflowQueryResultDto,
   CostStateQueryDto,
+  CostTransferQueryDto,
+  CostTransferQueryResultDto,
   InventoryValueDto,
   InventoryValueQueryDto,
   UnitCostDto,
@@ -26,9 +30,17 @@ import {
   costAdjustmentToDto,
   costLayerToDto,
   costOfSaleRecordToDto,
+  costOutflowRecordToDto,
+  costTransferRecordToDto,
   freezeMoneyDto,
 } from "./mappers.js";
-import type { CostingUnitOfWork, CostState, CostStateFilter } from "./ports.js";
+import type {
+  CostingUnitOfWork,
+  CostOutflowFilter,
+  CostState,
+  CostStateFilter,
+  CostTransferFilter,
+} from "./ports.js";
 import { runWithReadSnapshot } from "./read-snapshot.js";
 
 /** Consultas de solo lectura sobre el costo vigente, existencias, ventas y ajustes. */
@@ -176,6 +188,56 @@ export class CostingQueries {
       return Object.freeze(adjustments.map(costAdjustmentToDto));
     });
   }
+
+  static async costOutflows(
+    unitOfWork: CostingUnitOfWork,
+    scope: CompanyScope,
+    query: CostOutflowQueryDto = {},
+  ): Promise<CostOutflowQueryResultDto> {
+    const authorized = CompanyScope.from(scope);
+    const filter = parseOutflowFilter(query);
+    return runWithReadSnapshot(unitOfWork, authorized, async (tx) => {
+      const fetched = [...(await tx.ledger.outflows.list(filter))].toSorted(
+        (left, right) =>
+          left.occurredAt.getTime() - right.occurredAt.getTime() ||
+          compareText(left.id.value, right.id.value),
+      );
+      const first = fetched[0];
+      let total: Money;
+      if (first === undefined) {
+        const currency = await tx.settings.findFunctionalCurrency();
+        if (currency === null) {
+          throw CostingApplicationError.missingFunctionalCurrency();
+        }
+        total = Money.fromMinorUnits(0n, currency);
+      } else {
+        total = fetched.slice(1).reduce((sum, record) => sum.add(record.cost), first.cost);
+      }
+      return Object.freeze({
+        records: Object.freeze(fetched.map(costOutflowRecordToDto)),
+        total: freezeMoneyDto(total.toJSON()),
+      });
+    });
+  }
+
+  static async costTransfers(
+    unitOfWork: CostingUnitOfWork,
+    scope: CompanyScope,
+    query: CostTransferQueryDto = {},
+  ): Promise<CostTransferQueryResultDto> {
+    const authorized = CompanyScope.from(scope);
+    const filter = parseTransferFilter(query);
+    return runWithReadSnapshot(unitOfWork, authorized, async (tx) => {
+      const fetched = [...(await tx.ledger.transfers.list(filter))].toSorted(
+        (left, right) =>
+          left.occurredAt.getTime() - right.occurredAt.getTime() ||
+          compareText(left.id.value, right.id.value),
+      );
+      return Object.freeze({
+        records: Object.freeze(fetched.map(costTransferRecordToDto)),
+      });
+    });
+  }
 }
 
 function unitCostDtoFromSummary(state: CostState, summary: CostStateSummary): UnitCostDto {
@@ -203,6 +265,59 @@ function parseStateFilter(query: InventoryValueQueryDto | CostAdjustmentQueryDto
       ? {}
       : { warehouseId: WarehouseId.from(query.warehouseId) }),
   };
+}
+
+function parseOutflowFilter(query: CostOutflowQueryDto): CostOutflowFilter {
+  requireQueryObject(query);
+  const from = parseQueryInstant(query.from, "from");
+  const to = parseQueryInstant(query.to, "to");
+  requireQueryPeriod(from, to);
+  return {
+    ...(query.articleId === undefined ? {} : { articleId: ArticleId.from(query.articleId) }),
+    ...(query.warehouseId === undefined
+      ? {}
+      : { warehouseId: WarehouseId.from(query.warehouseId) }),
+    ...(query.purpose === undefined ? {} : { purpose: parseQueryPurpose(query.purpose) }),
+    ...(from === undefined ? {} : { from }),
+    ...(to === undefined ? {} : { to }),
+  };
+}
+
+function parseTransferFilter(query: CostTransferQueryDto): CostTransferFilter {
+  requireQueryObject(query);
+  const from = parseQueryInstant(query.from, "from");
+  const to = parseQueryInstant(query.to, "to");
+  requireQueryPeriod(from, to);
+  return {
+    ...(query.articleId === undefined ? {} : { articleId: ArticleId.from(query.articleId) }),
+    ...(query.warehouseId === undefined
+      ? {}
+      : { warehouseId: WarehouseId.from(query.warehouseId) }),
+    ...(from === undefined ? {} : { from }),
+    ...(to === undefined ? {} : { to }),
+  };
+}
+
+function parseQueryInstant(value: unknown, field: string): Date | undefined {
+  if (value === undefined) return undefined;
+  return InstantRules.parseInstant(value, () =>
+    CostingApplicationError.invalidQuery(`${field} must be a valid UTC instant`),
+  );
+}
+
+function requireQueryPeriod(from: Date | undefined, to: Date | undefined): void {
+  if (from !== undefined && to !== undefined && from.getTime() >= to.getTime()) {
+    throw CostingApplicationError.invalidQuery("from must be earlier than to");
+  }
+}
+
+function parseQueryPurpose(value: unknown): CostOutflowPurpose {
+  if (value === "loss" || value === "service-consumption" || value === "purchase-return") {
+    return value;
+  }
+  throw CostingApplicationError.invalidQuery(
+    "purpose must be loss, service-consumption or purchase-return",
+  );
 }
 
 function compareAdjustments(left: CostAdjustment, right: CostAdjustment): number {

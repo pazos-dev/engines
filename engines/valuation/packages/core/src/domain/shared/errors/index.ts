@@ -8,6 +8,8 @@ export {
   CostLayerIdError,
   CostMethodConfigIdError,
   CostOfSaleRecordIdError,
+  CostOutflowRecordIdError,
+  CostTransferRecordIdError,
   WarehouseIdError,
 } from "./identifier-errors.js";
 export { QuantityError } from "./quantity-error.js";

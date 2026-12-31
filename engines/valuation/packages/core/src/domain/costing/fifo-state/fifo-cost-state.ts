@@ -1,9 +1,10 @@
 import { Decimal } from "@pazos-dev/money";
 import type { Currency, Money } from "@pazos-dev/money";
-import { ArticleId, CostLayerId, Quantity, WarehouseId } from "../../shared/index.js";
+import { ArticleId, CostEntryId, CostLayerId, Quantity, WarehouseId } from "../../shared/index.js";
 import { CostAdjustment, CostAdjustmentError } from "../cost-adjustment/index.js";
 import { CostEntry } from "../cost-entry/index.js";
 import { CostLayer } from "../cost-layer/index.js";
+import type { CostLayerChunk } from "../cost-layer/index.js";
 import { CostOfSaleRecord } from "../cost-of-sale-record/index.js";
 import type { ConsumedCostLayer, IssueCostRequest } from "../cost-of-sale-record/index.js";
 import { CostOfSaleRecordRules } from "../cost-of-sale-record/index.js";
@@ -20,6 +21,12 @@ export interface FifoCostStateProps {
 export interface FifoIssueResult {
   readonly state: FifoCostState;
   readonly record: CostOfSaleRecord;
+}
+
+export interface FifoConsumeResult {
+  readonly state: FifoCostState;
+  readonly cost: Money;
+  readonly consumedLayers: readonly ConsumedCostLayer[];
 }
 
 /** Estado FIFO inmutable: capas en orden de llegada y salidas que consumen desde la mas antigua. */
@@ -110,22 +117,117 @@ export class FifoCostState {
     );
   }
 
+  receiveCostChunks(chunks: readonly CostLayerChunk[]): FifoCostState {
+    if (!Array.isArray(chunks)) {
+      throw FifoCostStateError.invalidChunks();
+    }
+    const last = this.layers[this.layers.length - 1];
+    let sequence = last === undefined ? 0 : last.sequence + 1;
+    const created: CostLayer[] = [];
+    for (const chunk of chunks) {
+      created.push(CostLayer.fromChunk(this.articleId, this.warehouseId, sequence, chunk));
+      sequence += 1;
+    }
+    if (created.length === 0) {
+      return this;
+    }
+    return FifoCostState.create({
+      articleId: this.articleId,
+      warehouseId: this.warehouseId,
+      layers: [...this.layers, ...created],
+    });
+  }
+
+  consumeQuantity(quantity: Quantity | unknown): FifoConsumeResult {
+    if (!(quantity instanceof Quantity)) {
+      throw FifoCostStateError.invalidQuantity();
+    }
+    const consumed = this.consumeWhere(
+      quantity,
+      () => true,
+      () => FifoCostStateError.insufficientQuantity(),
+    );
+    return Object.freeze({
+      state: new FifoCostState(this.articleId, this.warehouseId, consumed.layers),
+      cost: consumed.cost,
+      consumedLayers: consumed.consumedLayers,
+    });
+  }
+
+  consumeFromEntry(
+    targetEntryId: CostEntryId | unknown,
+    quantity: Quantity | unknown,
+  ): FifoConsumeResult {
+    if (!(targetEntryId instanceof CostEntryId)) {
+      throw FifoCostStateError.invalidEntryTarget();
+    }
+    if (!(quantity instanceof Quantity)) {
+      throw FifoCostStateError.invalidQuantity();
+    }
+    const consumed = this.consumeWhere(
+      quantity,
+      (layer) => layer.entryId.equals(targetEntryId),
+      () => FifoCostStateError.insufficientEntryQuantity(targetEntryId.value),
+    );
+    return Object.freeze({
+      state: new FifoCostState(this.articleId, this.warehouseId, consumed.layers),
+      cost: consumed.cost,
+      consumedLayers: consumed.consumedLayers,
+    });
+  }
+
   issue(request: IssueCostRequest): FifoIssueResult {
     const parsed = CostOfSaleRecordRules.parseIssueRequest(request);
+    const consumed = this.consumeWhere(
+      parsed.quantity,
+      () => true,
+      () => FifoCostStateError.insufficientQuantity(),
+    );
+    const record = CostOfSaleRecord.create({
+      id: parsed.id,
+      articleId: this.articleId,
+      warehouseId: this.warehouseId,
+      source: parsed.source,
+      quantity: parsed.quantity,
+      cost: consumed.cost,
+      method: "fifo",
+      consumedLayers: consumed.consumedLayers,
+      occurredAt: parsed.occurredAt,
+      recordedAt: parsed.recordedAt,
+    });
+    const state = new FifoCostState(this.articleId, this.warehouseId, consumed.layers);
+    return Object.freeze({ state, record });
+  }
+
+  private consumeWhere(
+    quantity: Quantity,
+    include: (layer: CostLayer) => boolean,
+    insufficient: () => FifoCostStateError,
+  ): {
+    readonly layers: readonly CostLayer[];
+    readonly cost: Money;
+    readonly consumedLayers: readonly ConsumedCostLayer[];
+  } {
     let available = ZERO;
     for (const layer of this.layers) {
-      available = available.add(layer.remainingQuantity);
+      if (include(layer)) {
+        available = available.add(layer.remainingQuantity);
+      }
     }
-    if (available.compare(parsed.quantity.value) < 0) {
-      throw FifoCostStateError.insufficientQuantity();
+    if (available.compare(quantity.value) < 0) {
+      throw insufficient();
     }
 
-    let remaining = parsed.quantity.value;
+    let remaining = quantity.value;
     const updatedLayers: CostLayer[] = [];
     const consumedLayers: ConsumedCostLayer[] = [];
     let totalCost: Money | undefined;
     for (const layer of this.layers) {
-      if (remaining.compare(ZERO) <= 0 || layer.remainingQuantity.compare(ZERO) <= 0) {
+      if (
+        !include(layer) ||
+        remaining.compare(ZERO) <= 0 ||
+        layer.remainingQuantity.compare(ZERO) <= 0
+      ) {
         updatedLayers.push(layer);
         continue;
       }
@@ -145,23 +247,13 @@ export class FifoCostState {
       remaining = remaining.subtract(take);
     }
     if (remaining.compare(ZERO) !== 0 || totalCost === undefined) {
-      throw FifoCostStateError.insufficientQuantity();
+      throw insufficient();
     }
-
-    const record = CostOfSaleRecord.create({
-      id: parsed.id,
-      articleId: this.articleId,
-      warehouseId: this.warehouseId,
-      source: parsed.source,
-      quantity: parsed.quantity,
+    return {
+      layers: Object.freeze(updatedLayers),
       cost: totalCost,
-      method: "fifo",
-      consumedLayers,
-      occurredAt: parsed.occurredAt,
-      recordedAt: parsed.recordedAt,
-    });
-    const state = new FifoCostState(this.articleId, this.warehouseId, Object.freeze(updatedLayers));
-    return Object.freeze({ state, record });
+      consumedLayers: Object.freeze(consumedLayers),
+    };
   }
 
   applyAdjustment(adjustment: CostAdjustment): FifoCostState {
