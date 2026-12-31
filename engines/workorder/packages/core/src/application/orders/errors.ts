@@ -25,6 +25,14 @@ export class WorkOrderApplicationError extends ApplicationError {
     return new WorkOrderApplicationError("the generated id is already used", "IdTakenError");
   }
 
+  /** El numero es unico por empresa (S29). */
+  static numberTaken(): WorkOrderApplicationError {
+    return new WorkOrderApplicationError(
+      "the company already has an order with that number",
+      "OrderNumberTakenError",
+    );
+  }
+
   static invalidQuery(detail: string): WorkOrderApplicationError {
     return new WorkOrderApplicationError(`invalid query: ${detail}`, "InvalidOrderQueryError");
   }

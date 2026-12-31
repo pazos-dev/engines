@@ -8,6 +8,7 @@ import type {
   OrderNumberSequence,
   OrderRepository,
 } from "../../application/index.js";
+import { WorkOrderApplicationError } from "../../application/index.js";
 import type { MemoryCompanyState } from "./memory-state.js";
 
 function matches(order: WorkOrder, criteria: OrderListCriteria): boolean {
@@ -29,9 +30,12 @@ export function createMemoryOrderRepository(state: MemoryCompanyState): OrderRep
     [...state.orders.values()]
       .filter((order) => matches(order, criteria))
       .toSorted((left, right) => left.number.value - right.number.value);
+  const byNumber = (number: OrderNumber) =>
+    [...state.orders.values()].find((order) => order.number.equals(number)) ?? null;
   return {
     async insert(order) {
       if (state.orders.has(order.id.value)) return false;
+      if (byNumber(order.number) !== null) throw WorkOrderApplicationError.numberTaken();
       state.orders.set(order.id.value, order);
       return true;
     },
@@ -44,7 +48,7 @@ export function createMemoryOrderRepository(state: MemoryCompanyState): OrderRep
       return state.orders.get(id.value) ?? null;
     },
     async findByNumber(number) {
-      return [...state.orders.values()].find((order) => order.number.equals(number)) ?? null;
+      return byNumber(number);
     },
     async list(criteria, limit, afterNumber = 0) {
       return select(criteria)

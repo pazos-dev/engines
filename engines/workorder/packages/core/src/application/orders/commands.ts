@@ -1,6 +1,7 @@
 import { Intake, IntakeId, WorkOrder } from "../../domain/index.js";
 import type { CompanyScope } from "../../domain/index.js";
-import { changeOrder, runCommand, snapshot } from "./command-support.js";
+import { capture } from "./capture.js";
+import { changeOrder, runCommand } from "./command-support.js";
 import type {
   AddItemInput,
   AddLineInput,
@@ -36,7 +37,7 @@ export class WorkOrderCommands {
     scope: CompanyScope,
     input: OpenIntakeInput,
   ): Promise<OpenIntakeResult> {
-    input = snapshot(input);
+    input = capture.openIntake(input);
     const { customer } = input;
     const { status, value } = await runCommand<IntakeDto>(
       unitOfWork,
@@ -59,7 +60,7 @@ export class WorkOrderCommands {
     scope: CompanyScope,
     input: OpenOrderInput,
   ): Promise<OrderChangeResult> {
-    input = snapshot(input);
+    input = capture.openOrder(input);
     const { type, customer, intakeId, description, place, items, lines, promisedAt } = input;
     const business = { type, customer, intakeId, description, place, items, lines, promisedAt };
     const { status, value } = await runCommand<OrderDto>(
@@ -105,7 +106,7 @@ export class WorkOrderCommands {
     scope: CompanyScope,
     input: AddItemInput,
   ): Promise<OrderChangeResult> {
-    input = snapshot(input);
+    input = capture.addItem(input);
     const { item } = input;
     return changeOrder(unitOfWork, scope, "add-item", input, { item }, (order) =>
       order.addItem(item),
@@ -117,7 +118,7 @@ export class WorkOrderCommands {
     scope: CompanyScope,
     input: AddLineInput,
   ): Promise<OrderChangeResult> {
-    input = snapshot(input);
+    input = capture.addLine(input);
     const { line } = input;
     return changeOrder(unitOfWork, scope, "add-line", input, { line }, (order) =>
       order.addLine(line),
@@ -130,7 +131,7 @@ export class WorkOrderCommands {
     scope: CompanyScope,
     input: RescheduleInput,
   ): Promise<OrderChangeResult> {
-    input = snapshot(input);
+    input = capture.reschedule(input);
     const { promisedAt, reason } = input;
     return changeOrder(
       unitOfWork,
@@ -154,7 +155,7 @@ export class WorkOrderCommands {
     scope: CompanyScope,
     input: LineInput,
   ): Promise<OrderChangeResult> {
-    input = snapshot(input);
+    input = capture.line(input);
     return lineCommand(unitOfWork, scope, "start-line", input, {}, (line) => line.start());
   }
 
@@ -163,7 +164,7 @@ export class WorkOrderCommands {
     scope: CompanyScope,
     input: LineReasonInput,
   ): Promise<OrderChangeResult> {
-    input = snapshot(input);
+    input = capture.lineReason(input);
     const { reason } = input;
     return lineCommand(unitOfWork, scope, "hold-line", input, { reason }, (line, at) =>
       line.hold(reason, at),
@@ -175,7 +176,7 @@ export class WorkOrderCommands {
     scope: CompanyScope,
     input: LineInput,
   ): Promise<OrderChangeResult> {
-    input = snapshot(input);
+    input = capture.line(input);
     return lineCommand(unitOfWork, scope, "resume-line", input, {}, (line, at) => line.resume(at));
   }
 
@@ -184,7 +185,7 @@ export class WorkOrderCommands {
     scope: CompanyScope,
     input: LineReasonInput,
   ): Promise<OrderChangeResult> {
-    input = snapshot(input);
+    input = capture.lineReason(input);
     const { reason } = input;
     return lineCommand(unitOfWork, scope, "cancel-line", input, { reason }, (line, at) =>
       line.cancel(reason, at),
@@ -196,7 +197,7 @@ export class WorkOrderCommands {
     scope: CompanyScope,
     input: ChangeLineScopeInput,
   ): Promise<OrderChangeResult> {
-    input = snapshot(input);
+    input = capture.changeLineScope(input);
     const changes = input.scope;
     return lineCommand(
       unitOfWork,
@@ -213,7 +214,7 @@ export class WorkOrderCommands {
     scope: CompanyScope,
     input: SetLineItemsInput,
   ): Promise<OrderChangeResult> {
-    input = snapshot(input);
+    input = capture.setLineItems(input);
     const { itemIds } = input;
     return lineCommand(unitOfWork, scope, "set-line-items", input, { itemIds }, (line) =>
       line.workOn(itemIds),
@@ -225,7 +226,7 @@ export class WorkOrderCommands {
     scope: CompanyScope,
     input: AssignLineInput,
   ): Promise<OrderChangeResult> {
-    input = snapshot(input);
+    input = capture.assignLine(input);
     const { assignees } = input;
     return lineCommand(unitOfWork, scope, "assign-line", input, { assignees }, (line) =>
       line.assign(assignees),
@@ -237,7 +238,7 @@ export class WorkOrderCommands {
     scope: CompanyScope,
     input: SetLineStepsInput,
   ): Promise<OrderChangeResult> {
-    input = snapshot(input);
+    input = capture.setLineSteps(input);
     const { steps } = input;
     return lineCommand(unitOfWork, scope, "set-line-steps", input, { steps }, (line) =>
       line.withSteps(steps),
@@ -249,7 +250,7 @@ export class WorkOrderCommands {
     scope: CompanyScope,
     input: CheckLineStepInput,
   ): Promise<OrderChangeResult> {
-    input = snapshot(input);
+    input = capture.checkLineStep(input);
     const { stepId, done } = input;
     return lineCommand(unitOfWork, scope, "check-line-step", input, { stepId, done }, (line) =>
       line.checkStep(stepId, done),

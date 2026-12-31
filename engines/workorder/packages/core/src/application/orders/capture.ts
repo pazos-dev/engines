@@ -1,0 +1,151 @@
+/**
+ * Captura de la entrada de cada comando antes de cualquier espera: lee por acceso a propiedad, una
+ * sola vez, solo los campos soportados, para que huella, historial y efecto vean los mismos valores.
+ */
+import type {
+  CreateItemDto,
+  CreateLineDto,
+  CustomerDto,
+  ItemIdentifier,
+  LineScopeDto,
+  ServiceRef,
+  StepDto,
+} from "../../domain/index.js";
+import type {
+  AddItemInput,
+  AddLineInput,
+  AssignLineInput,
+  ChangeLineScopeInput,
+  CheckLineStepInput,
+  LineInput,
+  LineReasonInput,
+  OpenIntakeInput,
+  OpenOrderInput,
+  OrderChangeInput,
+  RescheduleInput,
+  SetLineItemsInput,
+  SetLineStepsInput,
+} from "./dto.js";
+
+/** Obliga a nombrar todos los campos del DTO. */
+type Fields<T> = { readonly [K in keyof Required<T>]: T[K & keyof T] | undefined };
+
+/** Lo que no es objeto pasa tal cual para que lo rechace el dominio; los ausentes no se copian. */
+function object<T>(value: T, read: (source: T) => Fields<T>): T {
+  if (typeof value !== "object" || value === null) return value;
+  const present = Object.entries(read(value)).filter(([, field]) => field !== undefined);
+  return Object.fromEntries(present) as T;
+}
+
+function list<E>(
+  value: readonly E[] | undefined,
+  each: (entry: E) => E = (entry) => entry,
+): readonly E[] | undefined {
+  return Array.isArray(value) ? value.map(each) : value;
+}
+
+/** Los mapas de atributos libres se copian enteros: sus claves no se conocen de antemano. */
+function record<T>(value: T): T {
+  return typeof value === "object" && value !== null ? { ...value } : value;
+}
+
+function date(value: Date): Date {
+  return value instanceof Date ? new Date(value.getTime()) : value;
+}
+
+const customer = (value: CustomerDto) =>
+  object(value, (c) => ({
+    partyId: c.partyId,
+    snapshot: object(c.snapshot, (s) => ({ name: s.name, attributes: record(s.attributes) })),
+  }));
+
+const identifier = (value: ItemIdentifier) =>
+  object(value, (i) => ({ type: i.type, value: i.value }));
+
+const item = (value: CreateItemDto) =>
+  object(value, (i) => ({
+    id: i.id,
+    kind: i.kind,
+    label: i.label,
+    identifiers: list(i.identifiers, identifier),
+    attributes: record(i.attributes),
+  }));
+
+const service = <T extends ServiceRef | null | undefined>(value: T) =>
+  object<ServiceRef>(value as ServiceRef, (s) => ({
+    serviceId: s.serviceId,
+    variantId: s.variantId,
+    snapshot: object(s.snapshot, (snapshot) => ({
+      name: snapshot.name,
+      variantName: snapshot.variantName,
+      estimatedMinutes: snapshot.estimatedMinutes,
+    })),
+  })) as T;
+
+const step = (value: StepDto) => object(value, (s) => ({ id: s.id, label: s.label, done: s.done }));
+
+const line = (value: CreateLineDto) =>
+  object(value, (l) => ({
+    id: l.id,
+    description: l.description,
+    quantity: l.quantity,
+    service: service(l.service),
+    itemIds: list(l.itemIds),
+    steps: list(l.steps, step),
+    assignees: list(l.assignees),
+  }));
+
+const lineScope = (value: LineScopeDto) =>
+  object(value, (s) => ({
+    description: s.description,
+    quantity: s.quantity,
+    service: service(s.service),
+  }));
+
+const change = (input: OrderChangeInput) => ({
+  idempotencyKey: input.idempotencyKey,
+  orderId: input.orderId,
+  expectedRevision: input.expectedRevision,
+});
+
+const lineChange = (input: LineInput) => ({ ...change(input), lineId: input.lineId });
+
+export const capture = {
+  openIntake: (input: OpenIntakeInput) =>
+    object(input, (i) => ({
+      idempotencyKey: i.idempotencyKey,
+      customer: customer(i.customer),
+    })),
+  openOrder: (input: OpenOrderInput) =>
+    object(input, (i) => {
+      const { customer: party } = i;
+      return {
+        idempotencyKey: i.idempotencyKey,
+        type: i.type,
+        customer: party === undefined ? undefined : customer(party),
+        intakeId: i.intakeId,
+        description: i.description,
+        place: i.place,
+        items: list(i.items, item),
+        lines: list(i.lines, line),
+        promisedAt: date(i.promisedAt),
+      };
+    }),
+  addItem: (input: AddItemInput) => object(input, (i) => ({ ...change(i), item: item(i.item) })),
+  addLine: (input: AddLineInput) => object(input, (i) => ({ ...change(i), line: line(i.line) })),
+  reschedule: (input: RescheduleInput) =>
+    object(input, (i) => ({ ...change(i), promisedAt: date(i.promisedAt), reason: i.reason })),
+  line: (input: LineInput) => object(input, lineChange),
+  lineReason: (input: LineReasonInput) =>
+    object(input, (i) => ({ ...lineChange(i), reason: i.reason })),
+  changeLineScope: (input: ChangeLineScopeInput) =>
+    object(input, (i) => ({ ...lineChange(i), scope: lineScope(i.scope) })),
+  setLineItems: (input: SetLineItemsInput) =>
+    object(input, (i) => ({ ...lineChange(i), itemIds: list(i.itemIds) })),
+  assignLine: (input: AssignLineInput) =>
+    object(input, (i) => ({ ...lineChange(i), assignees: list(i.assignees) })),
+  setLineSteps: (input: SetLineStepsInput) =>
+    object(input, (i) => ({ ...lineChange(i), steps: list(i.steps, step) })),
+  checkLineStep: (input: CheckLineStepInput) =>
+    object(input, (i) => ({ ...lineChange(i), stepId: i.stepId, done: i.done })),
+};
