@@ -45,7 +45,8 @@ cosa + descripción     líneas, pasos, materiales,           cosa + destino pre
 - **S21** — Líneas y estados. Línea: `pending → authorized → in_progress → done`, más `on_hold` (con
   motivo) y `cancelled`. El estado de la orden se deriva de sus líneas. Las etapas propias del negocio
   son etiquetas del host. Cada línea tiene pasos/checklist, responsables (`actorId`) y referencia
-  opaca de servicio con snapshot.
+  opaca de servicio con snapshot. La referencia es **opcional**: una línea puede cargarse a mano con
+  descripción libre (decisión del dueño).
 - **S22** — Autorización sin importes. En órdenes de cliente registra quién decidió, cuándo, por qué
   medio, sobre qué líneas y qué versión del alcance, con referencia opaca al presupuesto. Cambiar el
   alcance exige autorizar lo nuevo. Las órdenes internas no la necesitan.
@@ -228,3 +229,4 @@ con PostgreSQL trae su migración `up`/`down`, RLS, paridad y las verificaciones
   ligada; "no enttiendo lo del reloj bien explicamelo si se da un tiempo a una orden tiene ese cronometro simepre no es por tecnico es el tiempo de entrega que hayq ue darle al cliente eso es para todas las ordenes"; plazo que no se pausa pero se reprograma; tiempo trabajado con varios cronómetros a la vez.
 - **L7** — "si arranca yaa tiene stodo el plan hazle una revision con el agente de openai y ponte deacuerdo y cuando est epuedes arrancar con el motor recuerda usar pragmatic progrmaing y usar la forma de programar que uso". Revisión con Codex: 11 hallazgos aceptados (R1–R8 y tasks T9.1–T9.14).
 - **L8** — Porción 1 de la rama: plan acordado (`92d3dd40`) y T9.1 (`e21520a5`, cierre `61affbd5`); revisión nativa no requerida (riesgo medio, bajo presupuesto). T9.2 se entrega en dos unidades: dominio y aplicación.
+- **L9** — Líneas sin servicio de catálogo permitidas: "Se puede a mano". Revisión de T9.2 (`review-28f49e279285fb48`) escalada: el validador rechazó la copia genérica de entradas; se reemplaza por lectura explícita de campos. Pendientes informativos para T9.7: `runRead` de solo lectura, paginación con filtros dependientes del reloj, costo del historial en memoria.
