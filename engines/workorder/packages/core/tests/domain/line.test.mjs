@@ -23,23 +23,41 @@ const actions = {
   complete: (current) => current.execute(current.quantity),
   cancel: (current) => current.cancel("no va", hour(2)),
   changeScope: (current) => current.changeScope({ description: "Otra cosa" }, hour(2)),
+  reject: (current) => current.reject("no quiere", hour(2)),
 };
 const allowed = {
-  pending: { authorize: "authorized", cancel: "cancelled", changeScope: "pending" },
+  pending: {
+    authorize: "authorized",
+    cancel: "cancelled",
+    reject: "cancelled",
+    changeScope: "pending",
+  },
   authorized: {
     start: "in_progress",
     hold: "on_hold",
     cancel: "cancelled",
+    reject: "cancelled",
     changeScope: "pending",
   },
   in_progress: {
     complete: "done",
     hold: "on_hold",
     cancel: "cancelled",
+    reject: "cancelled",
     changeScope: "pending",
   },
-  heldAuthorized: { resume: "authorized", cancel: "cancelled", changeScope: "pending" },
-  heldInProgress: { resume: "in_progress", cancel: "cancelled", changeScope: "pending" },
+  heldAuthorized: {
+    resume: "authorized",
+    cancel: "cancelled",
+    reject: "cancelled",
+    changeScope: "pending",
+  },
+  heldInProgress: {
+    resume: "in_progress",
+    cancel: "cancelled",
+    reject: "cancelled",
+    changeScope: "pending",
+  },
   done: {},
   cancelled: {},
 };

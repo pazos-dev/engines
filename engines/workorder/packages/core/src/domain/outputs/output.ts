@@ -85,7 +85,7 @@ export class Output {
   }
 
   withDestination(destination: DestinationRecord): Output {
-    return new Output({ ...this, destination });
+    return new Output({ ...this, destination: Object.freeze({ ...destination }) });
   }
 
   markStocked(): Output {

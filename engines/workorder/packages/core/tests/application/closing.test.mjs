@@ -261,6 +261,9 @@ test("R1: a reopened order takes new lines and a done line goes back to pending,
   order = await e.run("addLine", order, { line: line("l2") });
   order = await e.run("cancelLine", order, { lineId: "l2", reason: "no hace falta" });
   order = await e.finish(order);
+  // La linea cancelada despues del destino deja trabajo sin terminar: hay que explicarlo.
+  await e.rejects(order, () => e.close(order), "PendingDestinationError");
+  order = await e.dispose(order, thing(), "returned_repaired", "sin el segundo trabajo");
   order = await e.close(order);
   assert.equal(order.closures.length, 2);
   assert.equal(e.published(CLOSED).length, 2);
@@ -290,4 +293,37 @@ test("S24: an output already sent to stock is published once and keeps its desti
   );
   assert.equal((await e.close(order)).closed, true);
   assert.equal(e.published(STOCKED).length, 1);
+});
+
+test("S20: unfinished work added after a destination needs its reason to close", async () => {
+  for (const [lines, outputs, target] of [
+    [[line()], [], thing()],
+    [[line()], [output()], thing("out1", "output")],
+  ]) {
+    const e = closing();
+    let order = await e.finish(await e.open({ lines, outputs }));
+    order = await e.dispose(order, thing(), "returned_repaired");
+    for (const made of outputs) {
+      order = await e.dispose(order, thing(made.id, "output"), "returned_repaired");
+    }
+    order = await e.run("addLine", order, { line: line("l2", { itemIds: ["i1"] }) });
+    order = await e.run("cancelLine", order, { lineId: "l2", reason: "no quiere" });
+    await e.rejects(order, () => e.close(order), "PendingDestinationError");
+    for (const current of [thing(), ...outputs.map((made) => thing(made.id, "output"))]) {
+      order = await e.dispose(order, current, "returned_repaired", "falto una parte");
+    }
+    assert.equal((await e.close(order)).closed, true, target.kind);
+  }
+});
+
+test("S20/S31: an output already in stock does not block closing again", async () => {
+  const e = closing();
+  let order = await e.closable({ outputs: [output("out1", { plannedDestination: "to_stock" })] });
+  order = await e.dispose(order, thing("out1", "output"), "to_stock");
+  order = await e.reopen(await e.close(order));
+  order = await e.run("addLine", order, { line: line("l2") });
+  order = await e.run("cancelLine", order, { lineId: "l2", reason: "no quiere" });
+  await e.rejects(order, () => e.close(order), "PendingDestinationError");
+  order = await e.dispose(order, thing(), "returned_repaired", "falto una parte");
+  assert.equal((await e.close(order)).closed, true);
 });

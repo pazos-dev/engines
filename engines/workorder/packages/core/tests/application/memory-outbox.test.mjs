@@ -82,3 +82,15 @@ test("outbox: nested payloads are copied on write and on read", async () => {
   assert.deepEqual(list()[0].payload, { payloadVersion: 1, nested: { list: ["a"] } });
   assert.deepEqual(list()[0].createdAt, OPENED);
 });
+
+test("outbox: the serialized payload that gets stored is the one validated", async () => {
+  const valid = { payloadVersion: 1 };
+  for (const stored of [null, undefined, ["a"], "text", {}, { payloadVersion: 2 }]) {
+    await rejects({ payload: { ...valid, toJSON: () => stored } }, "InvalidOutboxPayloadError");
+  }
+  await rejects({ payload: { ...valid, big: 1n } }, "InvalidOutboxPayloadError");
+
+  const { enqueue, list } = store();
+  await enqueue(message({ payload: { toJSON: () => ({ payloadVersion: 1, a: "b" }) } }));
+  assert.deepEqual(list()[0].payload, { payloadVersion: 1, a: "b" });
+});

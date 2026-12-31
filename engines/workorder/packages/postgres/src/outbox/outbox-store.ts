@@ -32,7 +32,7 @@ export class PgOutboxStore implements OutboxStore {
   /** El mensaje queda en la transaccion del hecho; un duplicado falla sin abortarla. */
   async enqueue(message: OutboxMessage): Promise<void> {
     const { companyId } = this.#session.requireScope();
-    validateMessage(message, companyId);
+    const payload = validateMessage(message, companyId);
     const inserted = await this.#session.query(
       `insert into workorder.outbox_message
          (company_id, producer, id, topic, aggregate_id, payload, idempotency_key, created_at,
@@ -45,7 +45,7 @@ export class PgOutboxStore implements OutboxStore {
         message.messageId,
         message.topic,
         message.aggregateId,
-        JSON.stringify(message.payload),
+        JSON.stringify(payload),
         message.idempotencyKey,
         encodeInstant(this.#clock.now()),
       ],
@@ -98,7 +98,7 @@ export async function selectOutboxMessages(session: PgSession): Promise<StoredOu
 }
 
 /** El mismo contrato del sobre que aplica el adaptador en memoria. */
-function validateMessage(message: OutboxMessage, companyId: string): void {
+function validateMessage(message: OutboxMessage, companyId: string): OutboxPayload {
   if (message.companyId !== companyId) {
     throw OutboxError.invalidRequest("companyId must match the authorized company");
   }
@@ -108,14 +108,25 @@ function validateMessage(message: OutboxMessage, companyId: string): void {
       throw OutboxError.invalidRequest(`${field} must be a non-empty string`);
     }
   }
-  const { payload, payloadVersion } = message;
+  const { payloadVersion } = message;
   if (!Number.isSafeInteger(payloadVersion) || payloadVersion <= 0) {
     throw OutboxError.invalidPayload("payloadVersion must be a positive integer");
   }
+  const payload = serializedPayload(message.payload);
   if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
     throw OutboxError.invalidPayload("payload must be a JSON object");
   }
   if (payload["payloadVersion"] !== payloadVersion) {
     throw OutboxError.invalidPayload("payload.payloadVersion must match the message");
+  }
+  return payload;
+}
+
+/** Lo que de verdad se guarda: un `toJSON` puede cambiar o anular el objeto recibido. */
+function serializedPayload(value: unknown): OutboxPayload {
+  try {
+    return JSON.parse(JSON.stringify(value)) as OutboxPayload;
+  } catch {
+    throw OutboxError.invalidPayload("payload must be serializable as JSON");
   }
 }

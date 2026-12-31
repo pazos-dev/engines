@@ -45,13 +45,14 @@ export class Item {
   static create(dto: CreateItemDto): Item {
     const invalidIdentifier = () => ItemError.invalidIdentifier();
     return new Item({
-      id: new ItemId(dto.id),
+      id: new ItemId(dto?.id),
       kind: TextRules.requireText(dto.kind, () => ItemError.invalidKind()),
       label: TextRules.requireText(dto.label, () => ItemError.invalidLabel()),
       identifiers: Object.freeze(
-        (dto.identifiers ?? []).map((identifier) =>
+        // El spread convierte los huecos en undefined, que map saltearia.
+        [...(dto.identifiers ?? [])].map((identifier) =>
           Object.freeze({
-            type: TextRules.requireText(identifier.type, invalidIdentifier),
+            type: TextRules.requireText(identifier?.type, invalidIdentifier),
             value: TextRules.requireText(identifier.value, invalidIdentifier),
           }),
         ),
@@ -70,6 +71,6 @@ export class Item {
   }
 
   withDestination(destination: DestinationRecord): Item {
-    return new Item({ ...this, destination });
+    return new Item({ ...this, destination: Object.freeze({ ...destination }) });
   }
 }

@@ -3,4 +3,4 @@ export { OutputError } from "./errors.js";
 export type { Output } from "./output.js";
 export { DESTINATIONS } from "./rules.js";
 export type { Destination } from "./rules.js";
-export { OutputId } from "./value-objects/output-id.js";
+export { OutputId } from "./value-objects/index.js";

@@ -130,23 +130,75 @@ test("R2: a decision must target the current revision of every line", async () =
   );
 });
 
-test("R1: a decision only applies to pending lines, all or none", async () => {
+test("R1: an approval only applies to pending lines, all or none", async () => {
   const e = setup();
   const order = await e.open({ lines: [line("l1"), line("l2"), line("l3")] });
   const { order: approved } = await e.decide("authorizeLines", order, first);
   const next = await e.run("cancelLine", approved, { lineId: "l2", reason: "x" });
   for (const lineId of ["l1", "l2"]) {
-    for (const command of ["authorizeLines", "rejectLines"]) {
-      const lines = [
-        { lineId: "l3", revision: 1 },
-        { lineId, revision: 1 },
-      ];
-      await e.rejects(
-        next,
-        () => e.decide(command, next, lines, { reason: "x" }),
-        "InvalidLineTransitionError",
-      );
-    }
+    const lines = [
+      { lineId: "l3", revision: 1 },
+      { lineId, revision: 1 },
+    ];
+    await e.rejects(
+      next,
+      () => e.decide("authorizeLines", next, lines),
+      "InvalidLineTransitionError",
+    );
+  }
+});
+
+test("R1/R2: a rejection applies to every state that can be cancelled", async () => {
+  const states = {
+    pending: async (e, order) => order,
+    authorized: async (e, order) => (await e.decide("authorizeLines", order, first)).order,
+    in_progress: async (e, order) =>
+      e.run("startLine", await states.authorized(e, order), { lineId: "l1" }),
+    on_hold: async (e, order) =>
+      e.run("holdLine", await states.in_progress(e, order), { lineId: "l1", reason: "espera" }),
+  };
+  for (const [status, reach] of Object.entries(states)) {
+    const e = setup();
+    const order = await reach(e, await e.open(two));
+    assert.equal(order.lines[0].status, status);
+    const before = await e.records(order.id);
+    e.at(hour(5));
+    const { order: next } = await e.decide("rejectLines", order, first, { reason: "muy caro" });
+
+    assert.equal(next.lines[0].status, "cancelled", status);
+    assert.equal(next.lines[0].reason, "muy caro", status);
+    assert.equal(next.lines[1].status, "pending", status);
+    const records = await e.records(order.id);
+    assert.equal(records.length, before.length + 1, status);
+    assert.equal(records.at(-1).decision, "rejected", status);
+    assert.equal(records.at(-1).reason, "muy caro", status);
+    assert.equal((await e.history(order.id)).at(-1).operation, "reject-lines", status);
+  }
+});
+
+test("R1: a cancelled or done line accepts no rejection", async () => {
+  const e = setup();
+  let order = await e.open(two);
+  order = (await e.decide("authorizeLines", order, first)).order;
+  order = await e.run("startLine", order, { lineId: "l1" });
+  order = (
+    await core.ExecutionCommands.recordExecution(e.unitOfWork, scope, {
+      idempotencyKey: e.key(),
+      orderId: order.id,
+      expectedRevision: order.revision,
+      lineId: "l1",
+      executionId: "exec-1",
+      quantity: qty("1"),
+      effectiveAt: hour(1),
+    })
+  ).order;
+  order = await e.run("cancelLine", order, { lineId: "l2", reason: "x" });
+  for (const lineId of ["l1", "l2"]) {
+    await e.rejects(
+      order,
+      () => e.decide("rejectLines", order, [{ lineId, revision: 1 }], { reason: "x" }),
+      "InvalidLineTransitionError",
+    );
   }
 });
 

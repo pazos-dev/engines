@@ -84,7 +84,7 @@ export class Line {
 
   static create(dto: CreateLineDto): Line {
     return new Line({
-      id: new LineId(dto.id),
+      id: new LineId(dto?.id),
       description: LineRules.requireDescription(dto.description),
       quantity: LineRules.requireQuantity(dto.quantity),
       service: dto.service === undefined ? undefined : LineRules.requireService(dto.service),
@@ -185,9 +185,8 @@ export class Line {
     return this.moveTo("cancelled", LineRules.requireReason(reason), this.closeHold(at));
   }
 
-  /** Rechazo del cliente: solo sobre una linea sin decidir (R2). */
+  /** Rechazo del cliente: cancela desde cualquier estado que R1 permite cancelar (R2). */
   reject(reason: string, at: Date): Line {
-    this.requireStatus("reject", "pending");
     return this.cancel(reason, at);
   }
 

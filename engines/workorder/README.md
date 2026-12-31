@@ -33,11 +33,11 @@ La tabla describe el destino de cada paquete según el plan. `@pazos-dev/workord
 
 ## Contratos transversales
 
-- [`docs/engineering-standard.md`](../../docs/engineering-standard.md)
-- [`docs/multiempresa.md`](../../docs/multiempresa.md)
-- [`docs/migraciones.md`](../../docs/migraciones.md)
-- [`docs/idempotencia.md`](../../docs/idempotencia.md)
-- [`docs/outbox-inbox.md`](../../docs/outbox-inbox.md)
+- [`docs/engineering-standard.md`](../../../docs/engineering-standard.md)
+- [`docs/multiempresa.md`](../../../docs/multiempresa.md)
+- [`docs/migraciones.md`](../../../docs/migraciones.md)
+- [`docs/idempotencia.md`](../../../docs/idempotencia.md)
+- [`docs/outbox-inbox.md`](../../../docs/outbox-inbox.md)
 
 ## Skill local
 
