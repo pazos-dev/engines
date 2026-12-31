@@ -32,7 +32,7 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` hecho · `[!]` bloqueado.
 ## Próximo paso
 
 - **T7** · Valuation — `engines/valuation/odd/tasks/valuation.md` · Issue [#63](https://github.com/pazos-dev/engines/issues/63) (Fase 4).
-  **T7 en curso** (2026-12-30): decisiones DV1–DV5 aprobadas y `## Abiertos` cerrado; T7.1 en curso. Pendientes T7.2–T7.5. Después siguen **T8 Treasury** (issue #64), **T9 WorkOrder** (issue #65) y, fuera de este monorepo, **T11/T12** (host, issues #67/#68).
+  **T7 completa en implementación** (2026-12-30): T7.1–T7.5 hechas y documentadas, en PRs apiladas pendientes de revisión/merge del dueño: #113 (T7.1) → #114 (T7.2) → #115 (T7.3 + fixes DV1/DV4) → #116 (T7.4) → #117 (T7.5). Evidencia por task en las líneas T7 y en `engines/valuation/odd/tasks/valuation.md` (Log L1–L9). Revisión del dueño (2026-12-30) aplicada: fixes de dominio `3f6fa00b`, aplicación `a737f536` y PostgreSQL `f21db177` (locks de configuración, snapshots de lectura, FIFO por diff + benchmark, identidad durable de ajustes, migración 0003); ramas #116/#117 actualizadas por merge. Después siguen **T8 Treasury** (issue #64), **T9 WorkOrder** (issue #65) y, fuera de este monorepo, **T11/T12** (host, issues #67/#68).
 - **T8** · Treasury — `engines/treasury/odd/tasks/treasury.md` · Issue [#64](https://github.com/pazos-dev/engines/issues/64) (Fase 4).
   **T8 en curso** (2026-12-30): decisiones DT1–DT6 aprobadas y `## Abiertos` cerrado; T8.1 en curso. Pendientes T8.2–T8.5.
 - **T5** · Billing — `engines/billing/odd/tasks/billing.md` · Issue [#61](https://github.com/pazos-dev/engines/issues/61) (Fase 3).
@@ -145,7 +145,7 @@ Decisiones DV1–DV5 aprobadas (2026-12-30); todos los abiertos cerrados.
 - [x] **T7.2** · `feat(valuation): add average and fifo costing domain` — configuración de método, capas FIFO, promedio ponderado, cálculo de costo de venta, ajustes append-only y errores; tests con el ejemplo 10×100 + 10×150 = 20 a 125 y costo de venta/margen. — hecho 2026-12-30 · commit eb589e9 · gates: valuation-core 25/25, pnpm check/lint/format:check raíz exit 0 · PR apilada sobre feat/valuation-engine
 - [x] **T7.3** · `feat(valuation): add costing commands, queries and memory adapter` — registro idempotente de ingresos/salidas desde referencias opacas, ajustes, consultas de costo unitario/valor/costo de ventas; tests de contrato. — hecho 2026-12-30 · commit 67b39276 · gates: valuation-core 55/55, pnpm check/lint/format:check raíz exit 0 · revisión nativa aprobada (review-6d9509587cc9a00a)
 - [x] **T7.4** · `feat(valuation): persist valuation in postgres with rls` — schema, migraciones, RLS, idempotencia y tests de concurrencia/paridad/aislamiento. — hecho 2026-12-30 · commit d9aab5b9 · gates: valuation-core 55/55, valuation-postgres 19/19, pnpm check/lint/format:check raíz exit 0
-- [ ] **T7.5** · `docs(valuation): document methods, events and contracts` — README con modelo, puertos, errores y contrato con Billing/Inventory/host; verificación final de gates.
+- [x] **T7.5** · `docs(valuation): document methods, events and contracts` — README con modelo, puertos, errores y contrato con Billing/Inventory/host; verificación final de gates. — hecho 2026-12-30 · commit e45c0cae · gates: valuation-core 55/55, valuation-postgres 19/19, pnpm check/lint/format:check raíz exit 0 · PR #117
 
 ## T8 · Treasury — `engines/treasury`
 

@@ -2,7 +2,8 @@
 
 Documento de sesión de la tarea T7 del plan maestro `odd/tasks/erp-modular.md`: motor de valoración de
 inventario y costo de ventas en `engines/valuation` con `@pazos-dev/valuation-core` y
-`@pazos-dev/valuation-postgres`. Estado: T7.1–T7.4 hechas (2026-12-30); T7.5 a ejecutar.
+`@pazos-dev/valuation-postgres`. Estado: T7.1–T7.5 hechas (2026-12-30); T7 completa en PRs apiladas
+pendientes de revisión/merge del dueño.
 
 ## Cómo retomar
 
@@ -169,3 +170,35 @@ sin decisión; stock físico.
   considera entradas y salidas (no ajustes), en paridad con el adaptador en memoria. Gates:
   valuation-postgres 19/19, valuation-core 55/55, `pnpm check` raíz exit 0, `pnpm lint` y
   `pnpm format:check` verdes.
+- **L8** — 2026-12-30: T7.5 (documentación y cierre) en rama `feat/valuation-t7-5` (apilada sobre
+  `feat/valuation-t7-4`): README del motor, de `core` y de `postgres` y `docs/integrator.md` con
+  modelo DV1–DV5, fórmulas y vectores de aceptación, superficie pública, catálogo de errores,
+  contratos con Billing/Inventory/host, persistencia/RLS y limitaciones declaradas. La verificación
+  documental detectó dos discrepancias que se corrigieron en `feat/valuation-t7-3` (PR #115):
+  (1) DV1 — sin configuración aplicable rige promedio ponderado por defecto y se retiró
+  `MissingCostMethodConfigError`; (2) DV4 — se agregó el comando público `CostingCommands.closePeriod`
+  con DTOs `ClosePeriodDto`/`ClosedPeriodDto`. Commits de corrección `9bcb7adf` y `42f1523c`.
+  Verificación sobre la combinación corregida: valuation-core 55/55, valuation-postgres 19/19,
+  `pnpm check` raíz exit 0 (reintento tras flake de `identity-node` bajo carga), `pnpm lint` y
+  `pnpm format:check` verdes. T7 (T7.1–T7.5) completa en implementación; PRs apiladas #113–#117
+  pendientes de revisión y merge del dueño.
+- **L9** — 2026-12-30: correcciones de la revisión del dueño sobre las PRs #113–#117, aplicadas sin
+  reescribir ramas pusheadas (fixes por task y merges hacia las ramas dependientes):
+  - T7.2 `3f6fa00b`: `FifoCostState` valida secuencias de capas estrictamente ascendentes y únicas
+    (`UnorderedFifoCostLayersError`); `receive` deriva la secuencia de la última capa; `CostAdjustment`
+    requiere `source: SourceReference` durable (`InvalidCostAdjustmentSourceError`).
+  - T7.3 `a737f536`: dedupe durable por `source` en ajustes (replay `alreadyRecorded` tras purga de
+    idempotencia, conflicto de payload → `SourceReferenceConflictError`); puerto `ConfigurationLock`
+    (exclusivo primero en `setMethodConfig`/`setFunctionalCurrency`, compartido primero en
+    `recordEntry`); `CostingUnitOfWork.runReadOnly` opcional + `runWithReadSnapshot` usado por todas
+    las consultas; 64/64 tests core.
+  - T7.4 `f21db177`: `ConfigurationLock` con advisory locks transaccionales por empresa (namespace
+    propio, shared reentrante y upgrade exclusivo); `runReadOnly` en `PgValuationDb` con transacción
+    `REPEATABLE READ READ ONLY` y `app.company_id` local; persistencia FIFO por diff (insertar solo
+    capas nuevas, actualizar solo las modificadas, borrar solo las ausentes) con test por `xmin` y
+    benchmark reproducible (1k/10k capas: issue de 1 unidad 135.02 ms / 606.58 ms, filas
+    actualizadas/insertadas/borradas 1/0/0; `packages/postgres/benchmarks/fifo-2026-12-30.md`);
+    migración `0003_adjustment_source` con backfill, check de kind y unicidad por empresa; 29/29 tests
+    postgres reales.
+  - T7.5: ramas #116/#117 actualizadas por merge de los fixes de #115; docs corregidas (contradicción
+    de `closePeriod` eliminada y nuevos comportamientos documentados).
