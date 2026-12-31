@@ -2,7 +2,7 @@
 
 Documento de sesión de la tarea T7 del plan maestro `odd/tasks/erp-modular.md`: motor de valoración de
 inventario y costo de ventas en `engines/valuation` con `@pazos-dev/valuation-core` y
-`@pazos-dev/valuation-postgres`. Estado: T7.1 y T7.2 hechas (2026-12-30); T7.3–T7.5 a ejecutar.
+`@pazos-dev/valuation-postgres`. Estado: T7.1–T7.3 hechas (2026-12-30); T7.4–T7.5 a ejecutar.
 
 ## Cómo retomar
 
@@ -141,3 +141,17 @@ sin decisión; stock físico.
   `pnpm format:check` verdes. Sin puertos ni adaptador (T7.3) ni Postgres (T7.4). Slice: una
   PR apilada sobre `feat/valuation-engine`; el dominio es una unidad indivisa (capa + pruebas +
   superficie pública), se revisa como una sola pieza.
+- **L6** — 2026-12-30: T7.3 (comandos, consultas y adaptador en memoria) en rama `feat/valuation-t7-3`
+  (apilada sobre `feat/valuation-t7-2`): capa `application` con puertos, `CostingUnitOfWork`
+  transaccional, idempotencia por origen/clave con fingerprint canónico, outbox versionado v1
+  `valuation.cost-of-sale-recorded` (DV5), comandos `setMethodConfig`, `setFunctionalCurrency`,
+  `recordEntry`, `recordIssue`, `recordAdjustment` y consultas de costo unitario, valor de
+  existencias, costo de ventas por período, capas y ajustes; adaptador `adapters/memory` con
+  aislamiento por empresa y rollback atómico. 55 tests `node:test` (25 dominio + 30 aplicación).
+  Revisión nativa `review-6d9509587cc9a00a` (lente reliability) detectó 1 crítico R3-001
+  (`setFunctionalCurrency` pisaba la moneda con estados existentes en otra moneda): corregido con
+  `FunctionalCurrencyConflictError` y test de regresión; validación dirigida aprobada y autoridad
+  quemada. Avisos no bloqueantes informativos: R3-002 (tests de aislamiento usan stores separados
+  en vez de partición dentro de un mismo store) y R3-003 (ramas de rechazo del outbox sin cubrir)
+  quedan como deuda declarada. Gates: valuation-core 55/55, `pnpm check` raíz exit 0, `pnpm lint` y
+  `pnpm format:check` verdes.

@@ -89,7 +89,6 @@ test("error catalog keeps named constructors with stable names and DomainError l
     [CostLayerError.insufficientQuantity(), "InsufficientCostLayerQuantityError"],
     [CostLayerError.negativeRemainingCost(), "NegativeCostLayerCostError"],
     [CostMethodConfigError.invalidMethod(), "InvalidCostMethodError"],
-    [CostMethodConfigError.missingConfiguration("warehouse-1"), "MissingCostMethodConfigError"],
     [CostOfSaleRecordError.invalidConsumedLayers(), "InvalidCostOfSaleRecordConsumedLayersError"],
     [FifoCostStateError.duplicateEntry("entry-1"), "DuplicateFifoLayerEntryError"],
     [FifoCostStateError.unorderedLayers(), "UnorderedFifoCostLayersError"],

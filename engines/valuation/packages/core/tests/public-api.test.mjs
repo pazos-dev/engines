@@ -1,10 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-test("API: the package root exposes the pure costing domain surface", async () => {
+test("API: the package root exposes the valuation domain and application surface", async () => {
   const root = await import("../dist/index.js");
 
   assert.deepEqual(Object.keys(root).toSorted(), [
+    "ApplicationError",
     "ArticleId",
     "ArticleIdError",
     "COST_METHODS",
@@ -40,12 +41,17 @@ test("API: the package root exposes the pure costing domain surface", async () =
     "CostOfSaleRecordId",
     "CostOfSaleRecordIdError",
     "CostOfSaleRecordRules",
+    "CostingApplicationError",
+    "CostingCommands",
+    "CostingQueries",
     "DomainError",
     "FifoCostState",
     "FifoCostStateError",
+    "IdempotencyError",
     "InstantRules",
     "MovementChronologyError",
     "MovementChronologyRules",
+    "OutboxError",
     "Quantity",
     "QuantityError",
     "SOURCE_REFERENCE_KINDS",
@@ -58,5 +64,7 @@ test("API: the package root exposes the pure costing domain surface", async () =
     "WarehouseIdError",
     "WeightedAverageState",
     "WeightedAverageStateError",
+    "createMemoryCostingStore",
+    "runWithReadSnapshot",
   ]);
 });
