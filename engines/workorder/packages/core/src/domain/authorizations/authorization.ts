@@ -57,10 +57,11 @@ export class Authorization {
       decidedBy: AuthorizationRules.requireText(dto.decidedBy),
       channel: AuthorizationRules.requireText(dto.channel),
       quoteRef: quoteRef === undefined ? undefined : AuthorizationRules.requireText(quoteRef),
+      // El rechazo exige motivo; en una aprobacion es opcional, pero no se descarta.
       reason:
-        decision === "rejected"
-          ? TextRules.requireText(reason, () => AuthorizationError.reasonRequired())
-          : undefined,
+        decision === "approved" && reason === undefined
+          ? undefined
+          : TextRules.requireText(reason, () => AuthorizationError.reasonRequired()),
     });
   }
 

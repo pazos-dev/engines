@@ -49,3 +49,14 @@ test("S22: an order only applies its own customer decisions", () => {
   assert.throws(() => order.applyDecision(foreign), named("AuthorizationOrderMismatchError"));
   assert.throws(() => order.applyDecision(internal), named("InvalidAuthorizationError"));
 });
+
+test("S22: the reason given with an approval is kept", () => {
+  const record = Authorization.decide(dto({ reason: "warranty exception approved" }));
+
+  assert.equal(record.reason, "warranty exception approved");
+  assert.equal(Authorization.decide(dto()).reason, undefined);
+  assert.throws(
+    () => Authorization.decide(dto({ reason: " " })),
+    named("AuthorizationReasonError"),
+  );
+});
