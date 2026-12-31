@@ -8,6 +8,15 @@ export type {
   RescheduleDto,
 } from "./dto.js";
 export { OrderError } from "./errors.js";
+export type {
+  StoredDeadlineChangeDto,
+  StoredItemDto,
+  StoredLineDto,
+  StoredMaterialDto,
+  StoredMaterialFactDto,
+  StoredOrderDto,
+  StoredOutputDto,
+} from "./rehydration-dto.js";
 export { WorkOrder } from "./order.js";
 export { ORDER_TYPES, TECHNICAL_STATUSES } from "./rules.js";
 export type { OrderType, TechnicalStatus } from "./rules.js";

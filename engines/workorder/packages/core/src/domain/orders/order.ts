@@ -31,9 +31,12 @@ import {
   originalIdOf,
 } from "./content.js";
 import { OrderError } from "./errors.js";
+import type { StoredOrderDto } from "./rehydration-dto.js";
+import { restoredOrderState } from "./rehydration.js";
 import { closureOf, destinationRecord, handoverOf, reopenedClosure } from "./lifecycle.js";
 import { ORDER_TYPES, OrderRules } from "./rules.js";
 import type { OrderType, TechnicalStatus } from "./rules.js";
+import type { OrderState } from "./state.js";
 import {
   findThing,
   replaceThing,
@@ -44,27 +47,6 @@ import type { Closure, Handover, ThingRef } from "./value-objects/closure.js";
 import { DeadlineChange } from "./value-objects/deadline-change.js";
 import { OrderId } from "./value-objects/order-id.js";
 import { OrderNumber } from "./value-objects/order-number.js";
-
-interface OrderState {
-  readonly id: OrderId;
-  readonly number: OrderNumber;
-  readonly type: OrderType;
-  readonly customer: Customer | undefined;
-  readonly intakeId: IntakeId | undefined;
-  readonly originalOrderId: OrderId | undefined;
-  readonly description: string | undefined;
-  readonly place: string | undefined;
-  readonly items: readonly Item[];
-  readonly lines: readonly Line[];
-  readonly outputs: readonly Output[];
-  readonly closures: readonly Closure[];
-  readonly handovers: readonly Handover[];
-  readonly openedAt: Date;
-  readonly openedBy: string;
-  readonly promisedAt: Date;
-  readonly deadlineChanges: readonly DeadlineChange[];
-  readonly revision: number;
-}
 
 /**
  * Raiz inmutable de la orden de trabajo. Toda mutacion devuelve otra instancia con la revision
@@ -157,6 +139,11 @@ export class WorkOrder {
     });
     created.items.forEach((item) => requireExternalItem(created, item));
     return created;
+  }
+
+  /** Reconstruccion validada desde el estado guardado; solo la usan los adaptadores. */
+  static rehydrate(stored: StoredOrderDto): WorkOrder {
+    return new WorkOrder(restoredOrderState(stored));
   }
 
   get closed(): boolean {

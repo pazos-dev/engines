@@ -14,6 +14,10 @@ export class OrderError extends DomainError {
     return new OrderError(message, "InvalidOrderNumberError");
   }
 
+  static invalidStoredState(detail: string): OrderError {
+    return new OrderError(`invalid stored order: ${detail}`, "InvalidStoredOrderError");
+  }
+
   static invalidType(message = "order type must be customer or internal"): OrderError {
     return new OrderError(message, "InvalidOrderTypeError");
   }

@@ -1,0 +1,76 @@
+import { randomBytes } from "node:crypto";
+
+import { Pool } from "pg";
+
+import { runWorkOrderMigrations } from "../../dist/index.js";
+
+// Nunca DATABASE_URL: solo la base temporal que crea `pnpm test`.
+const testUrl = process.env.WORKORDER_TEST_DATABASE_URL;
+if (typeof testUrl !== "string" || testUrl.length === 0) {
+  throw new Error("run the suite with `pnpm test`: it creates the disposable test database");
+}
+if (!/^\/workorder_test_[0-9a-f]{16}$/.test(new URL(testUrl).pathname)) {
+  throw new Error("tests only run against the temporary workorder_test_* database");
+}
+
+export const adminUrl = testUrl;
+export const appRole = `workorder_app_${new URL(testUrl).pathname.slice("/workorder_test_".length)}`;
+const appPassword = randomBytes(16).toString("hex");
+
+export const APPEND_ONLY_TABLES = [
+  "workorder.notes",
+  "workorder.note_versions",
+  "workorder.history",
+];
+export const MUTABLE_TABLES = [
+  "workorder.intakes",
+  "workorder.orders",
+  "workorder.order_items",
+  "workorder.order_lines",
+  "workorder.order_outputs",
+  "workorder.order_closures",
+  "workorder.order_handovers",
+  "workorder.order_deadline_changes",
+  "workorder.order_counters",
+  "workorder.idempotency_keys",
+];
+export const BUSINESS_TABLES = [...MUTABLE_TABLES, ...APPEND_ONLY_TABLES];
+
+export function poolFor(url, options = {}) {
+  return new Pool({ connectionString: url, ...options });
+}
+
+export function appUrl() {
+  const url = new URL(adminUrl);
+  url.username = appRole;
+  url.password = appPassword;
+  return url.toString();
+}
+
+/** Schema desde cero con las migraciones del paquete y el rol de aplicacion sin privilegios. */
+export async function prepareSchema(admin) {
+  await admin.query("drop schema if exists workorder cascade");
+  await runWorkOrderMigrations(admin, { appliedBy: "workorder-test" });
+  const existing = await admin.query("select 1 from pg_roles where rolname = $1", [appRole]);
+  const verb = existing.rowCount === 0 ? "create" : "alter";
+  await admin.query(
+    `${verb} role ${appRole} login password '${appPassword}' nosuperuser nocreatedb nocreaterole nobypassrls`,
+  );
+  await admin.query(`grant usage on schema workorder to ${appRole}`);
+  await admin.query(
+    `grant select, insert, update, delete on table ${MUTABLE_TABLES.join(", ")} to ${appRole}`,
+  );
+  await admin.query(`grant select, insert on table ${APPEND_ONLY_TABLES.join(", ")} to ${appRole}`);
+}
+
+export async function withDatabase(work, appOptions = {}) {
+  const admin = poolFor(adminUrl);
+  const app = poolFor(appUrl(), appOptions);
+  try {
+    await prepareSchema(admin);
+    await work({ admin, app });
+  } finally {
+    await app.end().catch(() => {});
+    await admin.end().catch(() => {});
+  }
+}

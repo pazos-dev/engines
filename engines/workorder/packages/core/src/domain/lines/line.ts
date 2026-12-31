@@ -1,4 +1,5 @@
 import { Decimal } from "@pazos-dev/money";
+import type { StoredLineDto } from "../orders/rehydration-dto.js";
 import { InstantRules } from "../shared/rules/instant.js";
 import { ItemId } from "../items/index.js";
 import type { MaterialQuantity } from "../materials/dto.js";
@@ -13,11 +14,12 @@ import type {
   StepDto,
 } from "./dto.js";
 import { LineError } from "./errors.js";
+import { restoredLineState } from "./rehydration.js";
 import { LineRules } from "./rules.js";
 import type { LineStatus } from "./rules.js";
 import { LineId } from "./value-objects/line-id.js";
 
-interface LineState {
+export interface LineState {
   readonly id: LineId;
   readonly description: string;
   readonly quantity: Decimal;
@@ -99,6 +101,11 @@ export class Line {
       consumption: Object.freeze([]),
       unpublishedFacts: Object.freeze([]),
     });
+  }
+
+  /** `born` es el alcance guardado; los invariantes del ciclo de vida se validan aparte. */
+  static rehydrate(stored: StoredLineDto, born: CreateLineDto): Line {
+    return new Line(restoredLineState(Line.create(born), stored));
   }
 
   /** Tiempo ya esperado; la espera en curso se cuenta recien al salir de on_hold. */

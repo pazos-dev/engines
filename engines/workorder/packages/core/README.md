@@ -72,3 +72,9 @@ pnpm --filter @pazos-dev/workorder-core run test
 
 El hub del motor y los contratos transversales están en el
 [README de WorkOrder](../../README.md).
+
+## Reconstrucción
+
+`WorkOrder.rehydrate(estado)` reconstruye una orden guardada para un adaptador persistente. Recibe
+datos planos (`StoredOrderDto`), los pasa por las mismas entidades y objetos de valor que la creación
+y rechaza con `InvalidStoredOrderError` lo que el dominio no podría haber producido.
