@@ -287,3 +287,45 @@ test("history cannot be altered through what a query returns", async () => {
   entry.details.type = "internal";
   assert.equal((await e.history(order.id))[0].details.type, "customer");
 });
+
+test("mutating the input after the call changes neither the order, history nor replay", async () => {
+  const e = engine();
+  const make = () => e.openInput({ idempotencyKey: "same", promisedAt: new Date(PROMISED) });
+  const input = make();
+  const pending = WorkOrderCommands.openOrder(e.unitOfWork, scope, input);
+  input.promisedAt.setTime(hour(500).getTime());
+  input.lines[0].description = "mutada";
+  const { order } = await pending;
+
+  assert.equal((await e.get(order.id)).promisedAt, PROMISED.toISOString());
+  assert.equal(order.lines[0].description, make().lines[0].description);
+  const [entry] = await e.history(order.id);
+  assert.equal(entry.details.promisedAt, PROMISED.toISOString());
+  assert.equal(entry.details.lines[0].description, order.lines[0].description);
+  const replay = await WorkOrderCommands.openOrder(e.unitOfWork, scope, make());
+  assert.deepEqual([replay.status, replay.order], ["replayed", order]);
+
+  const promisedAt = hour(20);
+  const changing = e.run("reschedule", order, { promisedAt, reason: "repuesto" });
+  promisedAt.setTime(hour(900).getTime());
+  const changed = await changing;
+  assert.equal(changed.promisedAt, hour(20).toISOString());
+  assert.equal((await e.history(order.id))[1].details.promisedAt, changed.promisedAt);
+});
+
+test("input exposed through getters is applied and recorded alike", async () => {
+  const e = engine();
+  class Customer {
+    get partyId() {
+      return customer.partyId;
+    }
+    get snapshot() {
+      return customer.snapshot;
+    }
+  }
+  const order = await e.open({ customer: new Customer() });
+
+  assert.equal(order.customer.partyId, customer.partyId);
+  const [entry] = await e.history(order.id);
+  assert.equal(entry.details.customer.partyId, customer.partyId);
+});

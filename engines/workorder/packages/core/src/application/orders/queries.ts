@@ -52,12 +52,12 @@ export class WorkOrderQueries {
     filter: OrderListFilter = {},
     page: PageRequest = {},
   ): Promise<CursorPage<OrderViewDto>> {
-    requireFilter(filter);
+    const criterion = normalizeFilter(filter);
     const { companyId } = CompanyScope.from(scope);
-    const window = pageWindow(page, { companyId, filter });
+    const window = pageWindow(page, { companyId, filter: criterion });
     return read(unitOfWork, scope, async (tx) => {
       const now = tx.clock.now();
-      const criteria = toCriteria(filter, now);
+      const criteria = toCriteria(criterion, now);
       const found = await tx.orders.list(criteria, window.limit + 1, window.after);
       const visible = found.slice(0, window.limit);
       const last = visible.at(-1);
@@ -121,10 +121,11 @@ function historyOf(
   });
 }
 
-function requireFilter(filter: OrderListFilter): void {
+/** Lee cada campo soportado, tambien si es un getter, y descarta los ausentes. */
+function normalizeFilter(filter: OrderListFilter): OrderListFilter {
   const invalid = (detail: string) => WorkOrderApplicationError.invalidQuery(detail);
   if (typeof filter !== "object" || filter === null) throw invalid("filter must be an object");
-  const { type, technicalStatus, overdue, maxRemainingMs } = filter;
+  const { type, partyId, intakeId, technicalStatus, overdue, maxRemainingMs } = filter;
   if (type !== undefined && !ORDER_TYPES.includes(type)) throw invalid("unknown order type");
   if (technicalStatus !== undefined && !TECHNICAL_STATUSES.includes(technicalStatus)) {
     throw invalid("unknown technical status");
@@ -135,6 +136,8 @@ function requireFilter(filter: OrderListFilter): void {
   if (maxRemainingMs !== undefined && !Number.isSafeInteger(maxRemainingMs)) {
     throw invalid("maxRemainingMs must be an integer");
   }
+  const fields = { type, partyId, intakeId, technicalStatus, overdue, maxRemainingMs };
+  return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
 }
 
 function toCriteria(filter: OrderListFilter, now: Date): OrderListCriteria {

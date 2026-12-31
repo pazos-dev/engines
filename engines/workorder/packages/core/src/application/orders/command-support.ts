@@ -21,6 +21,25 @@ export interface Effect<T> {
   readonly details?: Details;
 }
 
+/**
+ * Copia la entrada antes de cualquier espera, leyendo tambien los getters, para que huella,
+ * historial y efecto vean los mismos valores.
+ */
+export function snapshot<T>(value: T): T {
+  if (value instanceof Date) return new Date(value.getTime()) as T;
+  if (value instanceof Decimal || typeof value !== "object" || value === null) return value;
+  if (Array.isArray(value)) return value.map(snapshot) as T;
+  const names = new Set(Object.keys(value));
+  let proto: object | null = Object.getPrototypeOf(value);
+  for (; proto !== null && proto !== Object.prototype; proto = Object.getPrototypeOf(proto)) {
+    for (const [name, property] of Object.entries(Object.getOwnPropertyDescriptors(proto))) {
+      if (property.get !== undefined) names.add(name);
+    }
+  }
+  const source = value as Record<string, unknown>;
+  return Object.fromEntries([...names].map((name) => [name, snapshot(source[name])])) as T;
+}
+
 /** Entrada de negocio en forma JSON estable: instantes ISO y cantidades sin ceros sobrantes. */
 function toPlain(value: unknown): unknown {
   if (value instanceof Date) {

@@ -96,3 +96,21 @@ test("waited time counts the hold in progress against the clock", async () => {
   assert.deepEqual(await waited(), { orderId: order.id, waitedMs: 4 * 3600000 });
   assert.equal(await WorkOrderQueries.waitedTime(e.unitOfWork, scope, "nope"), null);
 });
+
+test("a filter exposed through getters is applied and binds the cursor", async () => {
+  const e = engine();
+  await e.open();
+  await e.open({ type: "internal", customer: undefined, lines: [] });
+  await e.open({ type: "internal", customer: undefined, lines: [] });
+  class Filter {
+    get type() {
+      return "internal";
+    }
+  }
+  const first = await list(e, new Filter(), { limit: 1, total: true });
+
+  assert.deepEqual([numbers(first), first.total], [[1001], 2]);
+  const next = await list(e, { type: "internal" }, { cursor: first.nextCursor });
+  assert.deepEqual(numbers(next), [1002]);
+  await assert.rejects(list(e, {}, { cursor: first.nextCursor }), named("InvalidPageCursorError"));
+});
