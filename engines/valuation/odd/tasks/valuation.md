@@ -2,7 +2,7 @@
 
 Documento de sesión de la tarea T7 del plan maestro `odd/tasks/erp-modular.md`: motor de valoración de
 inventario y costo de ventas en `engines/valuation` con `@pazos-dev/valuation-core` y
-`@pazos-dev/valuation-postgres`. Estado: T7.1 hecha (2026-12-30); T7.2–T7.5 a ejecutar.
+`@pazos-dev/valuation-postgres`. Estado: T7.1 y T7.2 hechas (2026-12-30); T7.3–T7.5 a ejecutar.
 
 ## Cómo retomar
 
@@ -130,3 +130,14 @@ sin decisión; stock físico.
   `pragmatic-engineering` adaptada; `pnpm-lock.yaml` con los dos importers. Gates observados:
   valuation-core 1/1, valuation-postgres 1/1, `pnpm check` raíz exit 0 (5m 08s), `pnpm lint` y
   `pnpm format:check` exit 0.
+- **L5** — 2026-12-30: T7.2 (dominio de costos) en rama `feat/valuation-t7-2`; dominio puro en
+  `packages/core/src/domain`: `CostMethodConfig` + `CostMethodResolver` (DV1), `CostEntry` con
+  conversión por `ExchangeRate` congelada y `UnitCost` derivado (DV3), regla
+  `MovementChronologyRules.assertNotRetroactive` (DV2), `CostLayer`/`FifoCostState` con consumo
+  exacto vía `Money.allocate`, `WeightedAverageState` con prorrateo HALF_UP y reconciliación exacta
+  (vector 10×100 + 10×150 = 20 a 125), `CostOfSaleRecord`, `CostAdjustment` append-only,
+  `ClosedPeriod` y `CostAdjustmentRules.assertAdjustmentAllowed` (DV4). 25 tests `node:test` verde y
+  superficie pública fijada en `public-api.test.mjs`; `pnpm check` raíz exit 0, `pnpm lint` y
+  `pnpm format:check` verdes. Sin puertos ni adaptador (T7.3) ni Postgres (T7.4). Slice: una
+  PR apilada sobre `feat/valuation-engine`; el dominio es una unidad indivisa (capa + pruebas +
+  superficie pública), se revisa como una sola pieza.
