@@ -17,6 +17,8 @@ export interface DestinationRecord {
 
 export interface CreateOutputDto {
   readonly id: string;
+  readonly kind: string;
+  readonly label: string;
   readonly description: string;
   readonly identifiers?: readonly ItemIdentifier[];
   readonly attributes?: Readonly<Record<string, string>>;

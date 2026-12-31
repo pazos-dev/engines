@@ -11,7 +11,7 @@ export class OutputError extends DomainError {
   }
 
   static invalid(
-    message = "an output needs a description, valid identifiers, attributes and origin items",
+    message = "an output needs a kind, a label, a description, valid identifiers, attributes and origin items",
   ): OutputError {
     return new OutputError(message, "InvalidOutputError");
   }

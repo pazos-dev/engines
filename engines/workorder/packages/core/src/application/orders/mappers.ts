@@ -32,15 +32,18 @@ function itemToDto(item: Item): ItemDto {
     identifiers,
     attributes,
     ...(origin === undefined ? {} : { origin }),
-    ...(plannedDestination === undefined ? {} : { plannedDestination }),
+    plannedDestination,
     ...(destination === undefined ? {} : { destination: destinationToDto(destination) }),
   };
 }
 
 export function outputToDto(output: Output): OutputDto {
-  const { description, identifiers, attributes, plannedDestination, destination } = output;
+  const { kind, label, description, identifiers, attributes } = output;
+  const { plannedDestination, destination } = output;
   return {
     id: output.id.value,
+    kind,
+    label,
     description,
     identifiers,
     attributes,

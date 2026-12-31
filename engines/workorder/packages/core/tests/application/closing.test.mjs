@@ -89,6 +89,8 @@ test("S20: closing is a stored fact with history and publishes what the host nee
       payloadVersion: 1,
       workOrderId: order.id,
       outputId: "out2",
+      kind: "board",
+      label: "Placa",
       description: "Placa reparada",
       identifiers: [],
       attributes: { a: "b" },

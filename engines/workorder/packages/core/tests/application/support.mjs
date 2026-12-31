@@ -22,7 +22,7 @@ export function engine() {
     idempotencyKey: key(),
     type: "customer",
     customer,
-    items: [item()],
+    items: [item("i1", extra.type === "internal" ? "scrap" : "returned_repaired")],
     lines: [line("l1", { steps: [{ id: "s1", label: "Probar" }] })],
     promisedAt: PROMISED,
     ...extra,

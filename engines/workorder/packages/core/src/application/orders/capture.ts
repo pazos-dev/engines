@@ -86,6 +86,8 @@ const thingRef = (value: ThingRef) => object(value, (t) => ({ kind: t.kind, id: 
 const output = (value: CreateOutputDto) =>
   object(value, (o) => ({
     id: o.id,
+    kind: o.kind,
+    label: o.label,
     description: o.description,
     identifiers: list(o.identifiers, identifier),
     attributes: record(o.attributes),

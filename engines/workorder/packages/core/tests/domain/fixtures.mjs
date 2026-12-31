@@ -6,7 +6,12 @@ export const PROMISED = new Date("2026-03-05T18:00:00.000Z");
 export const hour = (n) => new Date(OPENED.getTime() + n * 3600000);
 export const qty = (text) => Decimal.fromDecimal(text);
 export const customer = { partyId: "party-1", snapshot: { name: "Acme" } };
-export const item = (id = "i1") => ({ id, kind: "board", label: "Placa" });
+export const item = (id = "i1", plannedDestination = "returned_repaired") => ({
+  id,
+  kind: "board",
+  label: "Placa",
+  plannedDestination,
+});
 export const line = (id = "l1", extra = {}) => ({
   id,
   description: "Reparar",

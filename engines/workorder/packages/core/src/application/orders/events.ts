@@ -12,14 +12,18 @@ export const OUTPUT_TO_STOCK_TOPIC = "workorder.output-to-stock";
 
 const PAYLOAD_VERSION = 1;
 
-/** El mensaje se identifica por el hecho: publicarlo dos veces falla en el outbox. */
+/**
+ * El mensaje se identifica por el hecho: publicarlo dos veces falla en el outbox. Las partes van
+ * como arreglo JSON porque los ids son opacos y pueden contener cualquier separador.
+ */
 function message(
   companyId: string,
   topic: string,
   aggregateId: string,
-  messageId: string,
+  identity: readonly (string | number)[],
   payload: OutboxPayload,
 ): OutboxMessage {
+  const messageId = JSON.stringify(identity);
   return {
     producer: WORKORDER_PRODUCER,
     messageId,
@@ -39,7 +43,7 @@ export function executionMessage(companyId: string, execution: Execution): Outbo
     companyId,
     EXECUTION_RECORDED_TOPIC,
     orderId.value,
-    `execution:${id.value}:recorded`,
+    ["execution", id.value, "recorded"],
     {
       executionId: id.value,
       workOrderId: orderId.value,
@@ -56,7 +60,7 @@ export function materialFactMessage(companyId: string, fact: MaterialFact): Outb
     companyId,
     MATERIAL_FACT_RECORDED_TOPIC,
     orderId.value,
-    `material-fact:${id.value}:recorded`,
+    ["material-fact", id.value, "recorded"],
     {
       factId: id.value,
       workOrderId: orderId.value,
@@ -84,7 +88,7 @@ export function orderClosedMessage(companyId: string, order: WorkOrder): OutboxM
     companyId,
     ORDER_CLOSED_TOPIC,
     orderId,
-    `order:${orderId}:closed:${order.closures.length}`,
+    ["order", orderId, "closed", order.closures.length],
     {
       workOrderId: orderId,
       number: order.number.value,
@@ -116,7 +120,7 @@ export function handoverMessage(
     companyId,
     ORDER_HANDED_OVER_TOPIC,
     orderId,
-    `order:${orderId}:handover:${handover.id}`,
+    ["order", orderId, "handover", handover.id],
     {
       workOrderId: orderId,
       handoverId: handover.id,
@@ -140,10 +144,12 @@ export function outputToStockMessage(
     companyId,
     OUTPUT_TO_STOCK_TOPIC,
     orderId,
-    `output:${orderId}:${outputId}:to-stock`,
+    ["output", orderId, outputId, "to-stock"],
     {
       workOrderId: orderId,
       outputId,
+      kind: output.kind,
+      label: output.label,
       description: output.description,
       identifiers: output.identifiers,
       attributes: output.attributes,

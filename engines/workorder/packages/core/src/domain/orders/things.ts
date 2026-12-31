@@ -71,7 +71,7 @@ export function requireDisposedThings({ items, outputs }: Things): void {
   // Un plan cambiado despues del destino real exige registrarlo de nuevo, con su motivo (S20).
   const unexplained = [...items, ...outputs].some(
     ({ plannedDestination: planned, destination: actual }) =>
-      planned !== undefined && actual?.kind !== planned && actual?.reason === undefined,
+      actual?.kind !== planned && actual?.reason === undefined,
   );
   if (unexplained) {
     throw OrderError.pendingDestination("confirm the destination that differs from the new plan");

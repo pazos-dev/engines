@@ -13,6 +13,8 @@ test("R3: outputs keep a stable id, description, identifiers, attributes and pro
   assert.deepEqual(order.outputs, [
     {
       id: "out1",
+      kind: "board",
+      label: "Placa",
       description: "Placa reparada",
       identifiers: [{ type: "serial", value: "S1" }],
       attributes: { color: "verde" },

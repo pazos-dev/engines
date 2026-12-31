@@ -9,6 +9,8 @@ import { OutputId } from "./value-objects/output-id.js";
 
 interface OutputState {
   readonly id: OutputId;
+  readonly kind: string;
+  readonly label: string;
   readonly description: string;
   readonly identifiers: readonly ItemIdentifier[];
   readonly attributes: Readonly<Record<string, string>>;
@@ -21,6 +23,8 @@ interface OutputState {
 /** Salida de la orden: lo que el trabajo devuelve, con las entradas de las que proviene (R3). */
 export class Output {
   readonly id: OutputId;
+  readonly kind: string;
+  readonly label: string;
   readonly description: string;
   readonly identifiers: readonly ItemIdentifier[];
   readonly attributes: Readonly<Record<string, string>>;
@@ -32,6 +36,8 @@ export class Output {
 
   private constructor(state: OutputState) {
     this.id = state.id;
+    this.kind = state.kind;
+    this.label = state.label;
     this.description = state.description;
     this.identifiers = state.identifiers;
     this.attributes = state.attributes;
@@ -51,6 +57,8 @@ export class Output {
     // Array.from convierte los huecos en undefined, que map saltearia.
     return new Output({
       id: new OutputId(dto.id),
+      kind: TextRules.requireText(dto.kind, invalid),
+      label: TextRules.requireText(dto.label, invalid),
       description: TextRules.requireText(dto.description, invalid),
       identifiers: Object.freeze(
         Array.from(identifiers as readonly ItemIdentifier[]).map((identifier) =>

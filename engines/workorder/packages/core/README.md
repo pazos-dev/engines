@@ -29,13 +29,14 @@ framework, I/O, reloj ni base de datos.
   `correctNote` exige `expectedVersion` y crea una versión nueva con el contenido completo (omitir
   `attachmentIds` la deja sin adjuntos); nada se edita ni se borra. El hecho queda en el historial de
   la orden.
-- `OutputCommands`: salidas (`addOutput`, o `outputs` al abrir) con descripción, identificadores,
-  atributos, entradas de origen (ninguna si es algo nuevo) y destino previsto;
-  `changePlannedDestination` (con motivo) y `recordDestination` para el destino real de cada entrada o
-  salida: `returned_repaired`, `returned_unrepaired`, `to_stock`, `turned_into_parts`, `scrap`,
-  `retained_sale`, `retained_abandonment`. El motivo es obligatorio si difiere de lo previsto, vuelve
-  sin reparar o alguna línea que trabaja sobre la cosa no terminó. Las órdenes internas no devuelven ni
-  retienen.
+- `OutputCommands`: salidas (`addOutput`, o `outputs` al abrir) con tipo (`kind`), etiqueta (`label`),
+  descripción, identificadores, atributos, entradas de origen (ninguna si es algo nuevo) y destino
+  previsto. Cada entrada también declara el suyo (`plannedDestination`), al abrir o con `addItem`.
+  `changePlannedDestination` (con motivo) cambia el previsto y `recordDestination` registra el real de
+  cada entrada o salida: `returned_repaired`, `returned_unrepaired`, `to_stock`, `turned_into_parts`,
+  `scrap`, `retained_sale`, `retained_abandonment`. El motivo es obligatorio si difiere de lo previsto,
+  vuelve sin reparar o alguna línea que trabaja sobre la cosa no terminó. Las órdenes internas no
+  devuelven ni retienen.
 - `ClosingCommands`: `closeOrder` exige finalización `done` o `cancelled` (sin líneas, un motivo), todas
   las entradas y salidas con destino y, para lo que queda en el taller (`to_stock`,
   `turned_into_parts`, `retained_*`), una salida que lo tenga como origen. `recordHandover` entrega por

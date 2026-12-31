@@ -159,7 +159,9 @@ test("R5: unpublished facts are published once when the line is done, later ones
   await e.fact(order, "f3", "discarded", "1");
   assert.deepEqual(e.materialIds(), ["f1", "f2", "f3"]);
 
-  const message = e.messages().find((entry) => entry.messageId === "material-fact:f1:recorded");
+  const message = e
+    .messages()
+    .find((entry) => entry.messageId === '["material-fact","f1","recorded"]');
   assert.equal(message.topic, "workorder.material-fact-recorded");
   assert.equal(message.idempotencyKey, message.messageId);
   assert.equal(message.aggregateId, order.id);
@@ -256,7 +258,7 @@ test("R6: state, history and outbox are atomic", async () => {
       .messages()
       .map((message) => message.messageId)
       .toSorted(),
-    ["execution:x1:recorded", "material-fact:f1:recorded"],
+    ['["execution","x1","recorded"]', '["material-fact","f1","recorded"]'],
   );
 });
 

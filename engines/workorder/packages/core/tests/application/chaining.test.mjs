@@ -18,7 +18,7 @@ async function sold(e) {
 const received = (origin) => ({
   type: "internal",
   customer: undefined,
-  items: [{ ...item(), origin }],
+  items: [{ ...item("i1", "scrap"), origin }],
   lines: [line()],
 });
 
@@ -30,7 +30,7 @@ test("S18/S24: an internal order receives what the customer order sold, keeping 
   origin.outputId = "mutado";
   assert.deepEqual(order.items[0].origin, { orderId: source.id, outputId: "out1" });
   const added = await e.run("addItem", order, {
-    item: { ...item("i2"), origin: { orderId: source.id, outputId: "out1" } },
+    item: { ...item("i2", "scrap"), origin: { orderId: source.id, outputId: "out1" } },
   });
   assert.deepEqual(added.items[1].origin, { orderId: source.id, outputId: "out1" });
 });

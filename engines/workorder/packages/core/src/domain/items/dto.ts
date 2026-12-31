@@ -14,5 +14,5 @@ export interface CreateItemDto {
   readonly attributes?: Readonly<Record<string, string>>;
   /** Salida de otra orden de la que viene esta entrada. */
   readonly origin?: OutputRef;
-  readonly plannedDestination?: Destination;
+  readonly plannedDestination: Destination;
 }

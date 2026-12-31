@@ -73,7 +73,7 @@ export interface ItemDto {
   readonly identifiers: readonly ItemIdentifier[];
   readonly attributes: Readonly<Record<string, string>>;
   readonly origin?: OutputRef;
-  readonly plannedDestination?: Destination;
+  readonly plannedDestination: Destination;
   readonly destination?: DestinationDto;
 }
 
@@ -86,6 +86,8 @@ export interface DestinationDto {
 
 export interface OutputDto {
   readonly id: string;
+  readonly kind: string;
+  readonly label: string;
   readonly description: string;
   readonly identifiers: readonly ItemIdentifier[];
   readonly attributes: Readonly<Record<string, string>>;

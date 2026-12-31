@@ -13,7 +13,7 @@ interface ItemState {
   readonly identifiers: readonly ItemIdentifier[];
   readonly attributes: Readonly<Record<string, string>>;
   readonly origin: OutputRef | undefined;
-  readonly plannedDestination: Destination | undefined;
+  readonly plannedDestination: Destination;
   readonly destination: DestinationRecord | undefined;
 }
 
@@ -26,7 +26,7 @@ export class Item {
   readonly attributes: Readonly<Record<string, string>>;
 
   readonly origin: OutputRef | undefined;
-  readonly plannedDestination: Destination | undefined;
+  readonly plannedDestination: Destination;
   /** Disposicion real de la entrada, aunque no quede nada fisico (R3). */
   readonly destination: DestinationRecord | undefined;
 
@@ -60,10 +60,7 @@ export class Item {
         ItemError.invalidAttribute(),
       ),
       origin: dto.origin === undefined ? undefined : requireOutputRef(dto.origin),
-      plannedDestination:
-        dto.plannedDestination === undefined
-          ? undefined
-          : DestinationRules.require(dto.plannedDestination),
+      plannedDestination: DestinationRules.require(dto.plannedDestination),
       destination: undefined,
     });
   }

@@ -28,9 +28,7 @@ export function destinationRecord(
   const kind = requireAllowedDestination(type, DestinationRules.require(dto.destination));
   const planned = findThing(things, target).plannedDestination;
   const needsReason =
-    kind === "returned_unrepaired" ||
-    (planned !== undefined && planned !== kind) ||
-    isUnfinished(lines, target, things);
+    kind === "returned_unrepaired" || planned !== kind || isUnfinished(lines, target, things);
   return Object.freeze({
     kind,
     ...(reason === undefined && !needsReason

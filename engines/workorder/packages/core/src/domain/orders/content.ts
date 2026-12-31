@@ -31,9 +31,7 @@ export function requireExternalItem(
   item: Item,
 ): void {
   if (item.origin?.orderId === order.id.value) throw OrderError.selfOrigin();
-  if (item.plannedDestination !== undefined) {
-    requireAllowedDestination(order.type, item.plannedDestination);
-  }
+  requireAllowedDestination(order.type, item.plannedDestination);
 }
 
 /** En una orden interna cada revision nace autorizada (R2). */

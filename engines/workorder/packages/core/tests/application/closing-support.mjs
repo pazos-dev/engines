@@ -5,6 +5,8 @@ import { engine, hour, line, scope } from "./support.mjs";
 
 export const output = (id = "out1", extra = {}) => ({
   id,
+  kind: "board",
+  label: "Placa",
   description: "Placa reparada",
   itemIds: ["i1"],
   plannedDestination: "returned_repaired",
