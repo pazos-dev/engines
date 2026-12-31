@@ -11,6 +11,7 @@ import type { Receipt } from "../receipt/index.js";
 /** Datos crudos de una imputacion desde un pago o cobro hacia una obligacion opaca. */
 export interface CreateAllocationDto {
   readonly id: string;
+  readonly idempotencyKey: string;
   readonly paymentId?: string | undefined;
   readonly receiptId?: string | undefined;
   readonly date: string;

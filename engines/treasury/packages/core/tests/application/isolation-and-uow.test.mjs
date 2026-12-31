@@ -105,6 +105,33 @@ test("a failing unit of work rolls back entities, idempotency records and outbox
   assert.equal(reclaimed.status, "acquired");
 });
 
+test("memory unit of work exposes runRead with the same transactional semantics", async () => {
+  const environment = createEnvironment();
+  await environment.commands.registerPayment(movementDto({ idempotencyKey: "run-read-payment" }));
+  const count = await environment.unitOfWork.runRead(
+    environment.scope,
+    async (tx) => (await tx.payments.list()).length,
+  );
+  assert.equal(count, 1);
+
+  const account = new Account({
+    id: "read-temp-account",
+    kind: "cash",
+    currency: USD,
+  });
+  await assert.rejects(
+    environment.unitOfWork.runRead(environment.scope, async (tx) => {
+      await tx.accounts.insert(account);
+      throw new Error("read rollback");
+    }),
+    /read rollback/,
+  );
+  const stored = await environment.unitOfWork.runRead(environment.scope, (tx) =>
+    tx.accounts.findById(new AccountId("read-temp-account")),
+  );
+  assert.equal(stored, null);
+});
+
 test("outbox messages become visible only when their unit of work commits", async () => {
   const environment = createEnvironment();
   const account = new Account({

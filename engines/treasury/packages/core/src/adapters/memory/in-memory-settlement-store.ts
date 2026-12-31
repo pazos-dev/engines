@@ -42,28 +42,34 @@ export function createMemorySettlementStore(
   const claimCounter: ClaimCounter = { value: 0 };
   let queue: Promise<void> = Promise.resolve();
 
+  function run<T>(
+    scope: CompanyScope,
+    work: (tx: SettlementTransaction) => Promise<T>,
+  ): Promise<T> {
+    let authorized: CompanyScope;
+    try {
+      authorized = CompanyScope.from(scope);
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    const result = queue.then(async () => {
+      const current = companies.get(authorized.companyId) ?? emptyCompanyState();
+      const draft = cloneCompanyState(current);
+      const tx = createTransaction(draft, authorized, clock, idGenerator, claimCounter);
+      const value = await work(tx);
+      companies.set(authorized.companyId, draft);
+      return value;
+    });
+    queue = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
+
   const unitOfWork: SettlementUnitOfWork = {
-    run<T>(scope: CompanyScope, work: (tx: SettlementTransaction) => Promise<T>): Promise<T> {
-      let authorized: CompanyScope;
-      try {
-        authorized = CompanyScope.from(scope);
-      } catch (error) {
-        return Promise.reject(error);
-      }
-      const result = queue.then(async () => {
-        const current = companies.get(authorized.companyId) ?? emptyCompanyState();
-        const draft = cloneCompanyState(current);
-        const tx = createTransaction(draft, authorized, clock, idGenerator, claimCounter);
-        const value = await work(tx);
-        companies.set(authorized.companyId, draft);
-        return value;
-      });
-      queue = result.then(
-        () => undefined,
-        () => undefined,
-      );
-      return result;
-    },
+    run,
+    runRead: run,
   };
 
   return {
@@ -148,9 +154,14 @@ function createTransaction(
 
   const allocations: AllocationRepository = {
     async insert(allocation) {
-      const existing = state.allocations.get(allocation.id.value);
-      if (existing !== undefined) {
-        return { status: "idTaken", allocation: existing };
+      for (const existing of state.allocations.values()) {
+        if (existing.idempotencyKey === allocation.idempotencyKey) {
+          return { status: "alreadyRecorded", allocation: existing };
+        }
+      }
+      const byId = state.allocations.get(allocation.id.value);
+      if (byId !== undefined) {
+        return { status: "idTaken", allocation: byId };
       }
       state.allocations.set(allocation.id.value, allocation);
       return { status: "inserted" };

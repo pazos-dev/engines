@@ -84,7 +84,8 @@ test("RLS: hides other companies, rejects cross-company relations and keeps stat
           obligation: {
             id: "obligation-a",
             partyId: "party-1",
-            outstandingBalance: moneyDto("100.00", UYU),
+            direction: "payable",
+            obligationAmount: moneyDto("100.00", UYU),
           },
           idempotencyKey: "cross-allocation",
         }),
@@ -109,13 +110,14 @@ test("RLS: hides other companies, rejects cross-company relations and keeps stat
         a.unitOfWork.run(a.scope, () =>
           a.db.session.query(
             `insert into treasury.allocations
-               (company_id, id, source_kind, payment_id, receipt_id, date, amount_minor,
-                amount_currency_code, amount_currency_scale, applied_amount_minor,
-                applied_currency_code, applied_currency_scale, obligation_id,
-                obligation_party_id, obligation_outstanding_minor, obligation_currency_code,
+               (company_id, id, idempotency_key, source_kind, payment_id, receipt_id, date,
+                amount_minor, amount_currency_code, amount_currency_scale, applied_amount_minor,
+                applied_currency_code, applied_currency_scale, obligation_id, obligation_party_id,
+                obligation_direction, obligation_amount_minor, obligation_currency_code,
                 obligation_currency_scale)
-             values ('company-a', 'cross-alloc', 'payment', $1, null, '2026-01-16'::date,
-                     100, 'UYU', 2, 100, 'UYU', 2, 'obligation-a', 'party-1', 100, 'UYU', 2)`,
+             values ('company-a', 'cross-alloc', 'cross-alloc-key', 'payment', $1, null,
+                     '2026-01-16'::date, 100, 'UYU', 2, 100, 'UYU', 2, 'obligation-a', 'party-1',
+                     'payable', 100, 'UYU', 2)`,
             [paymentB.payment.id],
           ),
         ),

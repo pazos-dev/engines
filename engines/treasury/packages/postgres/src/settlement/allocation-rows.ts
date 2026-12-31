@@ -5,7 +5,7 @@ import {
   ObligationSnapshot,
   Payment,
 } from "@pazos-dev/treasury-core";
-import type { Receipt } from "@pazos-dev/treasury-core";
+import type { ObligationDirection, Receipt } from "@pazos-dev/treasury-core";
 
 import { TreasuryPostgresError } from "../errors.js";
 import { decodeDecimal } from "../persistence/index.js";
@@ -20,6 +20,7 @@ import {
 
 export interface AllocationRow {
   readonly id: string;
+  readonly idempotency_key: string;
   readonly source_kind: string;
   readonly payment_id: string | null;
   readonly receipt_id: string | null;
@@ -37,23 +38,24 @@ export interface AllocationRow {
   readonly exchange_to_scale: number | null;
   readonly obligation_id: string;
   readonly obligation_party_id: string;
+  readonly obligation_direction: string;
   readonly obligation_document_id: string | null;
   readonly obligation_installment_id: string | null;
   readonly obligation_due_date: string | null;
   readonly obligation_note_id: string | null;
-  readonly obligation_outstanding_minor: string;
+  readonly obligation_amount_minor: string;
   readonly obligation_currency_code: string;
   readonly obligation_currency_scale: number;
 }
 
-export const ALLOCATION_COLUMNS = `id, source_kind, payment_id, receipt_id, date::text as date,
-  amount_minor::text as amount_minor, amount_currency_code, amount_currency_scale,
-  applied_amount_minor::text as applied_amount_minor, applied_currency_code,
-  applied_currency_scale, exchange_factor::text as exchange_factor, exchange_from_code,
-  exchange_from_scale, exchange_to_code, exchange_to_scale, obligation_id, obligation_party_id,
-  obligation_document_id, obligation_installment_id,
-  obligation_due_date::text as obligation_due_date, obligation_note_id,
-  obligation_outstanding_minor::text as obligation_outstanding_minor,
+export const ALLOCATION_COLUMNS = `id, idempotency_key, source_kind, payment_id, receipt_id,
+  date::text as date, amount_minor::text as amount_minor, amount_currency_code,
+  amount_currency_scale, applied_amount_minor::text as applied_amount_minor,
+  applied_currency_code, applied_currency_scale, exchange_factor::text as exchange_factor,
+  exchange_from_code, exchange_from_scale, exchange_to_code, exchange_to_scale,
+  obligation_id, obligation_party_id, obligation_direction, obligation_document_id,
+  obligation_installment_id, obligation_due_date::text as obligation_due_date,
+  obligation_note_id, obligation_amount_minor::text as obligation_amount_minor,
   obligation_currency_code, obligation_currency_scale`;
 
 /** Rehidrata la imputacion construyendo sus value objects y comparando el monto aplicado congelado. */
@@ -61,15 +63,19 @@ export function allocationFromStoredRow(row: AllocationRow, source: Payment | Re
   const obligation = new ObligationSnapshot({
     id: row.obligation_id,
     partyId: row.obligation_party_id,
+    direction: decodeObligationDirection(
+      row.obligation_direction,
+      "allocations.obligation_direction",
+    ),
     documentId: row.obligation_document_id,
     installmentId: row.obligation_installment_id,
     dueDate: decodeNullableDateText(row.obligation_due_date, "allocations.due_date"),
     noteId: row.obligation_note_id,
-    outstandingBalance: decodeMoney(
-      row.obligation_outstanding_minor,
+    obligationAmount: decodeMoney(
+      row.obligation_amount_minor,
       row.obligation_currency_code,
       row.obligation_currency_scale,
-      "allocations.obligation_outstanding",
+      "allocations.obligation_amount",
     ),
     currency: decodeCurrency(
       row.obligation_currency_code,
@@ -102,6 +108,7 @@ export function allocationFromStoredRow(row: AllocationRow, source: Payment | Re
   const allocation = new Allocation(
     {
       id: row.id,
+      idempotencyKey: row.idempotency_key,
       ...(row.payment_id === null ? {} : { paymentId: row.payment_id }),
       ...(row.receipt_id === null ? {} : { receiptId: row.receipt_id }),
       date: decodeDateText(row.date, "allocations.date"),
@@ -130,7 +137,7 @@ export function translateAllocationInsertError(allocation: Allocation, error: un
   if (errorCode(error) === "23514" && message.includes("exceeds obligation balance")) {
     throw AllocationError.exceedsObligationBalance(
       allocation.obligation.id,
-      allocation.obligation.outstandingBalance.toDecimal(),
+      allocation.obligation.obligationAmount.toDecimal(),
       allocation.appliedAmount.toDecimal(),
     );
   }
@@ -149,4 +156,11 @@ export function translateAllocationInsertError(allocation: Allocation, error: un
     );
   }
   throw error;
+}
+
+function decodeObligationDirection(value: unknown, field: string): ObligationDirection {
+  if (value === "receivable" || value === "payable") {
+    return value;
+  }
+  throw TreasuryPostgresError.invalidStoredValue(field, "expected receivable or payable");
 }

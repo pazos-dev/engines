@@ -1,4 +1,9 @@
-import { Currency, Money } from "@pazos-dev/treasury-core";
+import {
+  AccountError,
+  Currency,
+  Money,
+  SettlementApplicationError,
+} from "@pazos-dev/treasury-core";
 
 import { TreasuryPostgresError } from "../errors.js";
 import { decodeMinorUnits } from "../persistence/index.js";
@@ -58,4 +63,25 @@ export function errorMessage(error: unknown): string {
     if (typeof message === "string") return message;
   }
   return String(error);
+}
+
+/** Traduce el rechazo del trigger de cuenta a los errores de dominio equivalentes. */
+export function translateMovementInsertError(accountId: string | null, error: unknown): never {
+  if (accountId !== null && errorCode(error) === "23514") {
+    const message = errorMessage(error);
+    if (message.includes("movement account is closed")) {
+      throw AccountError.closed(accountId);
+    }
+    if (message.includes("does not match movement currency")) {
+      const match = /currency (\S+) does not match movement currency (\S+)/.exec(message);
+      if (match !== null) {
+        const [, accountCurrency = "", movementCurrency = ""] = match;
+        throw AccountError.currencyMismatch(accountId, accountCurrency, movementCurrency);
+      }
+    }
+    if (message.includes("references a missing account")) {
+      throw SettlementApplicationError.targetNotFound("account", accountId);
+    }
+  }
+  throw error;
 }

@@ -28,7 +28,8 @@ function contextOf(pool: Pool): AsyncLocalStorage<OpenTransaction> {
  * Cada transaccion toma un cliente del pool, fija `app.company_id` con `set_config(..., true)` de
  * forma transaccion-local y lo libera al terminar (commit o rollback), asi la conexion reutilizada
  * no conserva el ambito de la empresa anterior. Una transaccion anidada con la misma empresa se une
- * a la exterior; cambiarla por dentro falla con `CompanyScopeMismatchError`.
+ * a la exterior; cambiarla por dentro falla con `CompanyScopeMismatchError`. `readTransaction` abre
+ * `REPEATABLE READ READ ONLY` para que las consultas compuestas vean una foto estable y no escriban.
  */
 export class PgSession {
   readonly #pool: Pool;
@@ -67,6 +68,14 @@ export class PgSession {
   }
 
   async transaction<T>(scope: CompanyScope, work: () => Promise<T>): Promise<T> {
+    return this.#execute(scope, "begin", work);
+  }
+
+  async readTransaction<T>(scope: CompanyScope, work: () => Promise<T>): Promise<T> {
+    return this.#execute(scope, "begin isolation level repeatable read read only", work);
+  }
+
+  async #execute<T>(scope: CompanyScope, begin: string, work: () => Promise<T>): Promise<T> {
     const resolved = CompanyScope.from(scope);
     const open = this.#context.getStore();
 
@@ -81,7 +90,7 @@ export class PgSession {
     let releaseError: Error | undefined;
 
     try {
-      await client.query("begin");
+      await client.query(begin);
       await client.query("select set_config('app.company_id', $1, true)", [resolved.companyId]);
       const value = await this.#context.run({ client, scope: resolved }, work);
       await client.query("commit");

@@ -43,9 +43,10 @@ export function makeObligation(overrides = {}) {
   return new ObligationSnapshot({
     id: "obligation-1",
     partyId: "party-1",
+    direction: "payable",
     documentId: "invoice-1",
     dueDate: "2026-02-01",
-    outstandingBalance: amount("100.00"),
+    obligationAmount: amount("100.00"),
     ...overrides,
   });
 }

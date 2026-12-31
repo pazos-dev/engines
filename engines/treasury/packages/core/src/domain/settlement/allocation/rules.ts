@@ -1,6 +1,6 @@
 import { ExchangeRate } from "@pazos-dev/money";
 import type { Money } from "@pazos-dev/money";
-import { DateRules, MoneyRules, TextRules } from "../../shared/index.js";
+import { DateRules, IdempotencyRules, MoneyRules, TextRules } from "../../shared/index.js";
 import type { ObligationSnapshot } from "./value-objects/obligation-snapshot.js";
 import { AllocationError } from "./errors.js";
 
@@ -19,6 +19,13 @@ export class AllocationRules {
       throw AllocationError.missingSource();
     }
     return hasPayment ? "payment" : "receipt";
+  }
+
+  static idempotencyKey(value: unknown): string {
+    if (!IdempotencyRules.isKey(value)) {
+      throw AllocationError.invalidIdempotencyKey();
+    }
+    return value;
   }
 
   static paymentId(value: unknown): string {

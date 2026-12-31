@@ -73,7 +73,7 @@ export class PgIdempotencyStore implements IdempotencyStore {
     }
 
     if (row.request_fingerprint !== request.fingerprint) {
-      throw IdempotencyError.keyConflict(request.operation);
+      throw IdempotencyError.keyConflict(request.operation, request.key);
     }
     if (row.status === "completed") {
       return { status: "replayed", resultRef: row.result_ref, result: row.result };

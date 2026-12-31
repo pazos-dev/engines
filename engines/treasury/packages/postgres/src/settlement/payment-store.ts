@@ -8,6 +8,7 @@ import type {
 import { TreasuryPostgresError } from "../errors.js";
 import type { PgSession } from "../pg/index.js";
 import { PAYMENT_COLUMNS, paymentFromRow, type MovementRow } from "./movement-rows.js";
+import { translateMovementInsertError } from "./row-helpers.js";
 
 /** Repositorio de pagos sobre `treasury.payments`; bloquea la fila al buscarla para imputar. */
 export class PgPaymentRepository implements PaymentRepository {
@@ -19,28 +20,31 @@ export class PgPaymentRepository implements PaymentRepository {
 
   async insert(payment: Payment): Promise<PaymentInsertion> {
     const scope = this.#session.requireScope();
-    const inserted = await this.#session.query<{ id: string }>(
-      `insert into treasury.payments
-         (company_id, id, party_id, account_id, method, date, amount_minor, currency_code,
-          currency_scale, external_reference, state, idempotency_key)
-       values ($1, $2, $3, $4, $5, $6::date, $7, $8, $9, $10, $11, $12)
-       on conflict do nothing
-       returning id`,
-      [
-        scope.companyId,
-        payment.id.value,
-        payment.partyId,
-        payment.accountId === null ? null : payment.accountId.value,
-        payment.method,
-        payment.date,
-        payment.amount.minorUnits.toString(),
-        payment.currency.code,
-        payment.currency.scale,
-        payment.externalReference,
-        payment.state,
-        payment.idempotencyKey,
-      ],
-    );
+    const accountId = payment.accountId === null ? null : payment.accountId.value;
+    const inserted = await this.#session
+      .query<{ id: string }>(
+        `insert into treasury.payments
+           (company_id, id, party_id, account_id, method, date, amount_minor, currency_code,
+            currency_scale, external_reference, state, idempotency_key)
+         values ($1, $2, $3, $4, $5, $6::date, $7, $8, $9, $10, $11, $12)
+         on conflict do nothing
+         returning id`,
+        [
+          scope.companyId,
+          payment.id.value,
+          payment.partyId,
+          accountId,
+          payment.method,
+          payment.date,
+          payment.amount.minorUnits.toString(),
+          payment.currency.code,
+          payment.currency.scale,
+          payment.externalReference,
+          payment.state,
+          payment.idempotencyKey,
+        ],
+      )
+      .catch((error: unknown) => translateMovementInsertError(accountId, error));
     if ((inserted.rowCount ?? 0) === 1) {
       return { status: "inserted" };
     }

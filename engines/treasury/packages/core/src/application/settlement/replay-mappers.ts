@@ -91,6 +91,9 @@ export function allocationDtoFrom(value: unknown): AllocationDto {
     AllocationError.invalidId("stored allocation DTO is invalid"),
   );
   const id = new AllocationId(fieldText(record, "id", () => AllocationError.invalidId())).value;
+  const idempotencyKey = fieldText(record, "idempotencyKey", () =>
+    AllocationError.invalidIdempotencyKey(),
+  );
   const sourceKindValue = fieldText(record, "sourceKind", () =>
     AllocationError.invalidId("stored allocation sourceKind is invalid"),
   );
@@ -117,6 +120,7 @@ export function allocationDtoFrom(value: unknown): AllocationDto {
   const obligation = obligationFromDto(record["obligation"]);
   return Object.freeze({
     id,
+    idempotencyKey,
     sourceKind: sourceKindValue,
     paymentId: parsedPaymentId,
     receiptId: parsedReceiptId,

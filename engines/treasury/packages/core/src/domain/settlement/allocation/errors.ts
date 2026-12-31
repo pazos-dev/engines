@@ -10,6 +10,12 @@ export class AllocationError extends DomainError {
     return new AllocationError(message, "InvalidAllocationIdError");
   }
 
+  static invalidIdempotencyKey(
+    message = "allocation idempotencyKey must be a non-empty string",
+  ): AllocationError {
+    return new AllocationError(message, "InvalidAllocationIdempotencyKeyError");
+  }
+
   static missingSource(
     message = "allocation requires either a paymentId or a receiptId",
   ): AllocationError {
@@ -104,6 +110,14 @@ export class AllocationError extends DomainError {
     );
   }
 
+  static directionMismatch(sourceKind: string, direction: string): AllocationError {
+    const expected = sourceKind === "payment" ? "payable" : "receivable";
+    return new AllocationError(
+      `allocation source ${sourceKind} requires a ${expected} obligation but got ${direction}`,
+      "AllocationDirectionMismatchError",
+    );
+  }
+
   static invalidExchangeRate(
     message = "allocation exchangeRate must be an ExchangeRate or null",
   ): AllocationError {
@@ -159,11 +173,11 @@ export class AllocationError extends DomainError {
 
   static exceedsObligationBalance(
     obligationId: string,
-    outstanding: string,
+    available: string,
     requested: string,
   ): AllocationError {
     return new AllocationError(
-      `allocation of ${requested} exceeds outstanding ${outstanding} on obligation ${obligationId}`,
+      `allocation of ${requested} exceeds available ${available} on obligation ${obligationId}`,
       "AllocationExceedsObligationBalanceError",
     );
   }
@@ -208,14 +222,20 @@ export class AllocationError extends DomainError {
     return new AllocationError(message, "InvalidObligationNoteIdError");
   }
 
-  static invalidObligationBalance(
-    message = "obligation outstandingBalance must be a non-negative Money",
+  static invalidObligationAmount(
+    message = "obligation obligationAmount must be a non-negative Money",
   ): AllocationError {
-    return new AllocationError(message, "InvalidObligationOutstandingBalanceError");
+    return new AllocationError(message, "InvalidObligationAmountError");
+  }
+
+  static invalidObligationDirection(
+    message = "obligation direction must be receivable or payable",
+  ): AllocationError {
+    return new AllocationError(message, "InvalidObligationDirectionError");
   }
 
   static invalidObligationCurrency(
-    message = "obligation currency must match its outstandingBalance currency",
+    message = "obligation currency must match its obligationAmount currency",
   ): AllocationError {
     return new AllocationError(message, "InvalidObligationCurrencyError");
   }

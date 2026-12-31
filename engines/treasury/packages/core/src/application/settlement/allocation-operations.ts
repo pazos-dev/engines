@@ -1,10 +1,11 @@
-import { Allocation, AllocationError, CompanyScope } from "../../domain/index.js";
+import { Allocation, AllocationError, CompanyScope, IdempotencyError } from "../../domain/index.js";
 import type { Allocation as AllocationRecord, Payment, Receipt } from "../../domain/index.js";
 import {
   allocationFingerprint,
   parseAllocationInput,
   paymentIdFromText,
   receiptIdFromText,
+  sameAllocationRecord,
 } from "./command-inputs.js";
 import { claimIdempotency, completeIdempotency, replayAllocation } from "./command-support.js";
 import type { RecordAllocationDto, RecordAllocationResult } from "./dto.js";
@@ -37,7 +38,7 @@ export async function recordAllocationOperation(
 
     let payment: Payment | undefined;
     let receipt: Receipt | undefined;
-    let allocations: readonly AllocationRecord[];
+    let sourceAllocations: readonly AllocationRecord[];
     if (input.paymentId !== null) {
       const paymentId = paymentIdFromText(input.paymentId);
       const found = await tx.payments.findById(paymentId);
@@ -45,7 +46,7 @@ export async function recordAllocationOperation(
         throw SettlementApplicationError.targetNotFound("payment", input.paymentId);
       }
       payment = found;
-      allocations = await tx.allocations.listByPayment(paymentId);
+      sourceAllocations = await tx.allocations.listByPayment(paymentId);
     } else {
       if (input.receiptId === null) {
         throw AllocationError.missingSource();
@@ -56,13 +57,21 @@ export async function recordAllocationOperation(
         throw SettlementApplicationError.targetNotFound("receipt", input.receiptId);
       }
       receipt = found;
-      allocations = await tx.allocations.listByReceipt(receiptId);
+      sourceAllocations = await tx.allocations.listByReceipt(receiptId);
     }
+    // El tope de la obligacion es acumulativo entre orígenes: se suman las imputaciones de todos.
+    const knownIds = new Set(sourceAllocations.map((allocation) => allocation.id.value));
+    const obligationAllocations = await tx.allocations.listByObligation(input.obligation.id);
+    const allocations = [
+      ...sourceAllocations,
+      ...obligationAllocations.filter((allocation) => !knownIds.has(allocation.id.value)),
+    ].filter((allocation) => allocation.idempotencyKey !== input.idempotencyKey);
     const cancellations = await tx.cancellations.list();
 
     const allocation = new Allocation(
       {
         id: tx.idGenerator.newId(),
+        idempotencyKey: input.idempotencyKey,
         ...(input.paymentId === null ? {} : { paymentId: input.paymentId }),
         ...(input.receiptId === null ? {} : { receiptId: input.receiptId }),
         date: input.date,
@@ -78,6 +87,21 @@ export async function recordAllocationOperation(
       },
     );
     const insertion = await tx.allocations.insert(allocation);
+    if (insertion.status === "alreadyRecorded") {
+      if (!sameAllocationRecord(insertion.allocation, allocation)) {
+        throw IdempotencyError.keyConflict(operation, input.idempotencyKey);
+      }
+      const existing = allocationToDto(insertion.allocation);
+      await completeIdempotency(
+        tx,
+        operation,
+        input.idempotencyKey,
+        claim.claimId,
+        insertion.allocation.id.value,
+        existing,
+      );
+      return Object.freeze({ status: "alreadyRecorded" as const, allocation: existing });
+    }
     if (insertion.status === "idTaken") {
       throw SettlementApplicationError.idTaken("allocation", allocation.id.value);
     }

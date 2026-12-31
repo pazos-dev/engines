@@ -5,6 +5,7 @@ import type {
   Account,
   Allocation,
   Cancellation,
+  ObligationDirection,
   Payment,
   Receipt,
   Reconciliation,
@@ -105,11 +106,12 @@ export function obligationToDto(obligation: ObligationSnapshot): ObligationSnaps
   return Object.freeze({
     id: obligation.id,
     partyId: obligation.partyId,
+    direction: obligation.direction,
     documentId: obligation.documentId,
     installmentId: obligation.installmentId,
     dueDate: obligation.dueDate,
     noteId: obligation.noteId,
-    outstandingBalance: moneyToDto(obligation.outstandingBalance),
+    obligationAmount: moneyToDto(obligation.obligationAmount),
     currency: freezeCurrencyDto(obligation.currency.toJSON()),
   });
 }
@@ -120,6 +122,7 @@ export function obligationFromDto(value: unknown): ObligationSnapshot {
   return new ObligationSnapshot({
     id: fieldText(record, "id", () => AllocationError.invalidObligationId()),
     partyId: fieldText(record, "partyId", () => AllocationError.invalidObligationPartyId()),
+    direction: obligationDirectionFromDto(record["direction"]),
     documentId: fieldNullableText(record, "documentId", () =>
       AllocationError.invalidObligationDocumentId(),
     ),
@@ -128,16 +131,24 @@ export function obligationFromDto(value: unknown): ObligationSnapshot {
     ),
     dueDate: fieldNullableText(record, "dueDate", () => AllocationError.invalidObligationDueDate()),
     noteId: fieldNullableText(record, "noteId", () => AllocationError.invalidObligationNoteId()),
-    outstandingBalance: Money.fromJSON(record["outstandingBalance"]),
+    obligationAmount: Money.fromJSON(record["obligationAmount"]),
     ...(currencyValue === undefined || currencyValue === null
       ? {}
       : { currency: Currency.fromJSON(currencyValue) }),
   });
 }
 
+function obligationDirectionFromDto(value: unknown): ObligationDirection {
+  if (value === "receivable" || value === "payable") {
+    return value;
+  }
+  throw AllocationError.invalidObligationDirection();
+}
+
 export function allocationToDto(allocation: Allocation): AllocationDto {
   return Object.freeze({
     id: allocation.id.value,
+    idempotencyKey: allocation.idempotencyKey,
     sourceKind: allocation.sourceKind,
     paymentId: allocation.paymentId === null ? null : allocation.paymentId.value,
     receiptId: allocation.receiptId === null ? null : allocation.receiptId.value,
@@ -176,6 +187,7 @@ export function reconciliationToDto(reconciliation: Reconciliation): Reconciliat
 export function movementToDto(
   kind: "payment" | "receipt",
   movement: Payment | Receipt,
+  state: MovementDto["state"] = movement.state,
 ): MovementDto {
   return Object.freeze({
     kind,
@@ -187,6 +199,6 @@ export function movementToDto(
     amount: moneyToDto(movement.amount),
     currency: freezeCurrencyDto(movement.currency.toJSON()),
     externalReference: movement.externalReference,
-    state: movement.state,
+    state,
   });
 }

@@ -20,7 +20,7 @@ test("derived balance view matches core query after allocations and cancellation
     );
     const obligation = obligationDto({
       id: "view-obligation",
-      outstandingBalance: moneyDto("1000.00", UYU),
+      obligationAmount: moneyDto("1000.00", UYU),
     });
     await environment.commands.recordAllocation(
       allocationDto({
@@ -63,7 +63,8 @@ test("derived balance view matches core query after allocations and cancellation
 
     const view = await environment.unitOfWork.run(environment.scope, () =>
       environment.db.session.query(
-        `select obligation_id, obligation_amount_minor::text as obligation_amount_minor,
+        `select obligation_id, direction,
+                obligation_amount_minor::text as obligation_amount_minor,
                 notes_minor::text as notes_minor, allocated_minor::text as allocated_minor,
                 balance_minor::text as balance_minor, currency_code, currency_scale
            from treasury.derived_balances
@@ -74,6 +75,7 @@ test("derived balance view matches core query after allocations and cancellation
     assert.equal(view.rows.length, 1);
     assert.deepEqual(view.rows[0], {
       obligation_id: "view-obligation",
+      direction: "payable",
       obligation_amount_minor: "100000",
       notes_minor: "0",
       allocated_minor: "35000",
@@ -122,5 +124,77 @@ test("derived balance view matches core query after allocations and cancellation
       "select to_regclass('treasury.derived_balances') as view_name, to_regclass('treasury.derived_balances') is not null as exists",
     );
     assert.equal(relation.rows[0].exists, true);
+  });
+});
+
+test("source cancellation frees obligation capacity for a new allocation (DT5, T8.4)", async () => {
+  await withDatabase(async ({ admin, app }) => {
+    for (const kind of ["payment", "receipt"]) {
+      const suffix = kind === "payment" ? "pay" : "rec";
+      const environment = createPostgresEnvironment(app, { companyId: `company-${suffix}` });
+      const amount = moneyDto("100.00", UYU);
+      const obligation = obligationDto({
+        id: `obligation-${suffix}`,
+        direction: kind === "payment" ? "payable" : "receivable",
+        obligationAmount: amount,
+      });
+      const register =
+        kind === "payment"
+          ? environment.commands.registerPayment
+          : environment.commands.registerReceipt;
+      const oldSource = await register(movementDto({ amount, idempotencyKey: `${suffix}-old` }));
+      const newSource = await register(movementDto({ amount, idempotencyKey: `${suffix}-new` }));
+      const oldId = kind === "payment" ? oldSource.payment.id : oldSource.receipt.id;
+      const newId = kind === "payment" ? newSource.payment.id : newSource.receipt.id;
+      const sourceField = kind === "payment" ? "paymentId" : "receiptId";
+      await environment.commands.recordAllocation(
+        allocationDto({
+          [sourceField]: oldId,
+          amount: moneyDto("60.00", UYU),
+          obligation,
+          idempotencyKey: `${suffix}-a1`,
+        }),
+      );
+      await environment.commands.cancelMovement(
+        cancellationDto({
+          targetKind: kind,
+          targetId: oldId,
+          reason: "duplicate source",
+          idempotencyKey: `${suffix}-cancel`,
+        }),
+      );
+
+      const readView = async () =>
+        environment.unitOfWork.run(environment.scope, () =>
+          environment.db.session.query(
+            `select balance_minor::text as balance_minor
+               from treasury.derived_balances
+              where obligation_id = $1`,
+            [obligation.id],
+          ),
+        );
+      const balanceAfterCancel = async () =>
+        (
+          await environment.queries.derivedBalance({
+            obligationId: obligation.id,
+            obligationAmount: amount,
+          })
+        ).balance;
+
+      assert.deepEqual(await balanceAfterCancel(), moneyDto("100.00", UYU));
+      assert.equal((await readView()).rows[0].balance_minor, "10000");
+
+      await environment.commands.recordAllocation(
+        allocationDto({
+          [sourceField]: newId,
+          amount: moneyDto("50.00", UYU),
+          obligation,
+          idempotencyKey: `${suffix}-a2`,
+        }),
+      );
+      assert.deepEqual(await balanceAfterCancel(), moneyDto("50.00", UYU));
+      assert.equal((await readView()).rows[0].balance_minor, "5000");
+      void admin;
+    }
   });
 });

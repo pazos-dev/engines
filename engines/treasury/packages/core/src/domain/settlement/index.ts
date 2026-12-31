@@ -11,12 +11,14 @@ export {
   Allocation,
   AllocationError,
   AllocationId,
+  OBLIGATION_DIRECTIONS,
   ObligationSnapshot,
 } from "./allocation/index.js";
 export type {
   AllocationContext,
   AllocationSourceKind,
   CreateAllocationDto,
+  ObligationDirection,
   ObligationSnapshotProps,
 } from "./allocation/index.js";
 export {

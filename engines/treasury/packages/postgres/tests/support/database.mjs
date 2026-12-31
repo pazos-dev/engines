@@ -31,6 +31,7 @@ export const BUSINESS_TABLES = [
   "treasury.reconciliations",
   "treasury.idempotency_keys",
   "treasury.outbox_message",
+  "treasury.outbox_delivery",
 ];
 
 export function poolFor(url, options = {}) {

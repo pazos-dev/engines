@@ -1,4 +1,12 @@
-import { CompanyScope, IdempotencyError, Payment, Receipt } from "../../domain/index.js";
+import type { Money } from "@pazos-dev/money";
+import {
+  AccountError,
+  AccountId,
+  CompanyScope,
+  IdempotencyError,
+  Payment,
+  Receipt,
+} from "../../domain/index.js";
 import { movementFingerprint, parseMovementInput, sameMovementRecord } from "./command-inputs.js";
 import {
   claimIdempotency,
@@ -15,7 +23,7 @@ import type {
 import { SettlementApplicationError } from "./errors.js";
 import { paymentToDto, receiptToDto } from "./mappers.js";
 import { buildMovementRegisteredMessage } from "./outbox.js";
-import type { SettlementUnitOfWork } from "./ports.js";
+import type { SettlementTransaction, SettlementUnitOfWork } from "./ports.js";
 
 export async function registerPaymentOperation(
   unitOfWork: SettlementUnitOfWork,
@@ -39,6 +47,7 @@ export async function registerPaymentOperation(
       });
     }
 
+    await assertMovementAccount(tx, input.accountId, input.amount);
     const payment = new Payment({
       id: tx.idGenerator.newId(),
       partyId: input.partyId,
@@ -106,6 +115,7 @@ export async function registerReceiptOperation(
       });
     }
 
+    await assertMovementAccount(tx, input.accountId, input.amount);
     const receipt = new Receipt({
       id: tx.idGenerator.newId(),
       partyId: input.partyId,
@@ -149,4 +159,28 @@ export async function registerReceiptOperation(
     );
     return Object.freeze({ status: "created" as const, receipt: result });
   });
+}
+
+async function assertMovementAccount(
+  tx: SettlementTransaction,
+  accountId: string | null,
+  amount: Money,
+): Promise<void> {
+  if (accountId === null) {
+    return;
+  }
+  const account = await tx.accounts.findById(new AccountId(accountId));
+  if (account === null) {
+    throw SettlementApplicationError.targetNotFound("account", accountId);
+  }
+  if (account.state === "closed") {
+    throw AccountError.closed(account.id.value);
+  }
+  if (!account.currency.equals(amount.currency)) {
+    throw AccountError.currencyMismatch(
+      account.id.value,
+      account.currency.code,
+      amount.currency.code,
+    );
+  }
 }

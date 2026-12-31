@@ -9,15 +9,17 @@ import {
   assertDomainError,
   makeObligation,
   makePayment,
+  makeReceipt,
   rate,
 } from "../support/fixtures.mjs";
 
 test("allocation: partial allocations reduce payment availability exactly", () => {
   const payment = makePayment({ amount: amount("100.00", USD), currency: USD });
-  const obligation = makeObligation({ outstandingBalance: amount("80.00", USD) });
+  const obligation = makeObligation({ obligationAmount: amount("80.00", USD) });
   const first = new Allocation(
     {
       id: "allocation-1",
+      idempotencyKey: "allocation-1-key",
       paymentId: payment.id.value,
       date: "2026-01-16",
       amount: amount("40.00", USD),
@@ -28,6 +30,7 @@ test("allocation: partial allocations reduce payment availability exactly", () =
   const second = new Allocation(
     {
       id: "allocation-2",
+      idempotencyKey: "allocation-2-key",
       paymentId: payment.id.value,
       date: "2026-01-17",
       amount: amount("25.00", USD),
@@ -57,10 +60,11 @@ test("allocation: partial allocations reduce payment availability exactly", () =
 
 test("allocation: rejects over-allocation beyond payment availability without changing state", () => {
   const payment = makePayment({ amount: amount("100.00", USD), currency: USD });
-  const obligation = makeObligation({ outstandingBalance: amount("100.00", USD) });
+  const obligation = makeObligation({ obligationAmount: amount("100.00", USD) });
   const first = new Allocation(
     {
       id: "allocation-1",
+      idempotencyKey: "allocation-1-key",
       paymentId: payment.id.value,
       date: "2026-01-16",
       amount: amount("70.00", USD),
@@ -75,6 +79,7 @@ test("allocation: rejects over-allocation beyond payment availability without ch
       new Allocation(
         {
           id: "allocation-2",
+          idempotencyKey: "allocation-2-key",
           paymentId: payment.id.value,
           date: "2026-01-17",
           amount: amount("40.00", USD),
@@ -89,15 +94,16 @@ test("allocation: rejects over-allocation beyond payment availability without ch
   assert.equal(payment.availableAmount(existing).toDecimal(), "30.00");
 });
 
-test("allocation: rejects over-allocation beyond obligation outstanding balance", () => {
+test("allocation: rejects over-allocation beyond the obligation amount", () => {
   const payment = makePayment({ amount: amount("100.00", USD), currency: USD });
-  const obligation = makeObligation({ outstandingBalance: amount("25.00", USD) });
+  const obligation = makeObligation({ obligationAmount: amount("25.00", USD) });
 
   assertDomainError(
     () =>
       new Allocation(
         {
           id: "allocation-1",
+          idempotencyKey: "allocation-1-key",
           paymentId: payment.id.value,
           date: "2026-01-16",
           amount: amount("30.00", USD),
@@ -112,6 +118,7 @@ test("allocation: rejects over-allocation beyond obligation outstanding balance"
   const exact = new Allocation(
     {
       id: "allocation-exact",
+      idempotencyKey: "allocation-exact-key",
       paymentId: payment.id.value,
       date: "2026-01-16",
       amount: amount("25.00", USD),
@@ -130,12 +137,13 @@ test("allocation: rejects another counterparty and mismatched payment currency",
       new Allocation(
         {
           id: "allocation-1",
+          idempotencyKey: "allocation-1-key",
           paymentId: payment.id.value,
           date: "2026-01-16",
           amount: amount("10.00", USD),
           obligation: makeObligation({
             partyId: "party-2",
-            outstandingBalance: amount("50.00", USD),
+            obligationAmount: amount("50.00", USD),
           }),
         },
         { payment },
@@ -148,10 +156,11 @@ test("allocation: rejects another counterparty and mismatched payment currency",
       new Allocation(
         {
           id: "allocation-1",
+          idempotencyKey: "allocation-1-key",
           paymentId: payment.id.value,
           date: "2026-01-16",
           amount: amount("10.00", UYU),
-          obligation: makeObligation({ outstandingBalance: amount("50.00", USD) }),
+          obligation: makeObligation({ obligationAmount: amount("50.00", USD) }),
         },
         { payment },
       ),
@@ -163,10 +172,11 @@ test("allocation: rejects another counterparty and mismatched payment currency",
       new Allocation(
         {
           id: "allocation-1",
+          idempotencyKey: "allocation-1-key",
           paymentId: "other-payment",
           date: "2026-01-16",
           amount: amount("10.00", USD),
-          obligation: makeObligation({ outstandingBalance: amount("50.00", USD) }),
+          obligation: makeObligation({ obligationAmount: amount("50.00", USD) }),
         },
         { payment },
       ),
@@ -178,12 +188,13 @@ test("allocation: rejects another counterparty and mismatched payment currency",
 test("allocation: foreign currency converts once and freezes the rate on the record", () => {
   const payment = makePayment({ amount: amount("10.00", USD), currency: USD });
   const obligation = makeObligation({
-    outstandingBalance: amount("500.00", UYU),
+    obligationAmount: amount("500.00", UYU),
   });
   const frozenRate = rate(USD, UYU, "40.5");
   const allocation = new Allocation(
     {
       id: "allocation-fx-1",
+      idempotencyKey: "allocation-fx-1-key",
       paymentId: payment.id.value,
       date: "2026-01-16",
       amount: amount("10.00", USD),
@@ -208,13 +219,14 @@ test("allocation: foreign currency converts once and freezes the rate on the rec
 
 test("allocation: cross-currency requires a matching rate and checks converted obligation balance", () => {
   const payment = makePayment({ amount: amount("10.00", USD), currency: USD });
-  const obligation = makeObligation({ outstandingBalance: amount("500.00", UYU) });
+  const obligation = makeObligation({ obligationAmount: amount("500.00", UYU) });
 
   assertDomainError(
     () =>
       new Allocation(
         {
           id: "allocation-fx-missing",
+          idempotencyKey: "allocation-fx-missing-key",
           paymentId: payment.id.value,
           date: "2026-01-16",
           amount: amount("10.00", USD),
@@ -230,6 +242,7 @@ test("allocation: cross-currency requires a matching rate and checks converted o
       new Allocation(
         {
           id: "allocation-fx-direction",
+          idempotencyKey: "allocation-fx-direction-key",
           paymentId: payment.id.value,
           date: "2026-01-16",
           amount: amount("10.00", USD),
@@ -246,10 +259,11 @@ test("allocation: cross-currency requires a matching rate and checks converted o
       new Allocation(
         {
           id: "allocation-fx-over",
+          idempotencyKey: "allocation-fx-over-key",
           paymentId: payment.id.value,
           date: "2026-01-16",
           amount: amount("10.00", USD),
-          obligation: makeObligation({ outstandingBalance: amount("400.00", UYU) }),
+          obligation: makeObligation({ obligationAmount: amount("400.00", UYU) }),
           exchangeRate: rate(USD, UYU, "40.5"),
         },
         { payment },
@@ -262,10 +276,11 @@ test("allocation: cross-currency requires a matching rate and checks converted o
       new Allocation(
         {
           id: "allocation-same-with-rate",
+          idempotencyKey: "allocation-same-with-rate-key",
           paymentId: payment.id.value,
           date: "2026-01-16",
           amount: amount("10.00", USD),
-          obligation: makeObligation({ outstandingBalance: amount("500.00", USD) }),
+          obligation: makeObligation({ obligationAmount: amount("500.00", USD) }),
           exchangeRate: rate(USD, UYU, "40.5"),
         },
         { payment },
@@ -274,4 +289,116 @@ test("allocation: cross-currency requires a matching rate and checks converted o
     AllocationError,
   );
   assert.ok(new AllocationError("x", "X") instanceof DomainError);
+});
+
+test("allocation: rejects allocations that cumulatively exceed the obligation balance", () => {
+  const payment = makePayment({ amount: amount("100.00", USD), currency: USD });
+  const other = makePayment({
+    id: "payment-2",
+    idempotencyKey: "payment-key-2",
+    amount: amount("100.00", USD),
+    currency: USD,
+  });
+  const obligation = makeObligation({ obligationAmount: amount("80.00", USD) });
+  const first = new Allocation(
+    {
+      id: "allocation-1",
+      idempotencyKey: "allocation-1-key",
+      paymentId: payment.id.value,
+      date: "2026-01-16",
+      amount: amount("50.00", USD),
+      obligation,
+    },
+    { payment },
+  );
+  assertDomainError(
+    () =>
+      new Allocation(
+        {
+          id: "allocation-2",
+          idempotencyKey: "allocation-2-key",
+          paymentId: other.id.value,
+          date: "2026-01-17",
+          amount: amount("40.00", USD),
+          obligation,
+        },
+        { payment: other, allocations: [first] },
+      ),
+    "AllocationExceedsObligationBalanceError",
+    AllocationError,
+  );
+});
+
+test("allocation: rejects source and obligation direction mismatches", () => {
+  const payment = makePayment({ amount: amount("100.00", USD), currency: USD });
+  assertDomainError(
+    () =>
+      new Allocation(
+        {
+          id: "allocation-payment-receivable",
+          idempotencyKey: "allocation-payment-receivable-key",
+          paymentId: payment.id.value,
+          date: "2026-01-16",
+          amount: amount("10.00", USD),
+          obligation: makeObligation({
+            direction: "receivable",
+            obligationAmount: amount("100.00", USD),
+          }),
+        },
+        { payment },
+      ),
+    "AllocationDirectionMismatchError",
+    AllocationError,
+  );
+
+  const receipt = makeReceipt({ amount: amount("100.00", USD), currency: USD });
+  assertDomainError(
+    () =>
+      new Allocation(
+        {
+          id: "allocation-receipt-payable",
+          idempotencyKey: "allocation-receipt-payable-key",
+          receiptId: receipt.id.value,
+          date: "2026-01-16",
+          amount: amount("10.00", USD),
+          obligation: makeObligation({
+            direction: "payable",
+            obligationAmount: amount("100.00", USD),
+          }),
+        },
+        { receipt },
+      ),
+    "AllocationDirectionMismatchError",
+    AllocationError,
+  );
+});
+
+test("allocation: validates obligation direction, obligation amount and idempotency key", () => {
+  assertDomainError(
+    () => makeObligation({ direction: "sideways" }),
+    "InvalidObligationDirectionError",
+    AllocationError,
+  );
+  assertDomainError(
+    () => makeObligation({ obligationAmount: amount("-1.00") }),
+    "InvalidObligationAmountError",
+    AllocationError,
+  );
+  const payment = makePayment({ amount: amount("100.00", USD), currency: USD });
+  assertDomainError(
+    () =>
+      new Allocation(
+        {
+          id: "allocation-invalid-key",
+          idempotencyKey: " ",
+          paymentId: payment.id.value,
+          date: "2026-01-16",
+          amount: amount("10.00", USD),
+          obligation: makeObligation({ obligationAmount: amount("100.00", USD) }),
+        },
+        { payment },
+      ),
+    "InvalidAllocationIdempotencyKeyError",
+    AllocationError,
+  );
 });

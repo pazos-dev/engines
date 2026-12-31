@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
+import { Allocation, Money, PaymentId } from "../../dist/index.js";
 import {
   allocationDto,
   assertDomainError,
@@ -27,7 +28,7 @@ test("recordAllocation allocates a foreign-currency advance and freezes the rate
     amount: moneyDto("10.00", USD),
     obligation: obligationDto({
       id: "obligation-fx",
-      outstandingBalance: moneyDto("500.00", UYU),
+      obligationAmount: moneyDto("500.00", UYU),
     }),
     exchangeRate: rateDto("40.5", USD, UYU),
     idempotencyKey: "allocation-fx",
@@ -35,6 +36,7 @@ test("recordAllocation allocates a foreign-currency advance and freezes the rate
 
   const created = await environment.commands.recordAllocation(dto);
   assert.equal(created.status, "created");
+  assert.equal(created.allocation.idempotencyKey, "allocation-fx");
   assert.equal(created.allocation.sourceKind, "payment");
   assert.equal(created.allocation.paymentId, payment.payment.id);
   assert.equal(created.allocation.receiptId, null);
@@ -83,7 +85,8 @@ test("recordAllocation allocates from a receipt and tracks receipt availability"
       amount: moneyDto("30.00", UYU),
       obligation: obligationDto({
         id: "obligation-receipt",
-        outstandingBalance: moneyDto("50.00", UYU),
+        direction: "receivable",
+        obligationAmount: moneyDto("50.00", UYU),
       }),
       idempotencyKey: "allocation-receipt",
     }),
@@ -109,7 +112,7 @@ test("recordAllocation rejects over-allocation through the command and keeps sta
   );
   const obligation = obligationDto({
     id: "obligation-over",
-    outstandingBalance: moneyDto("100.00", USD),
+    obligationAmount: moneyDto("100.00", USD),
   });
   await environment.commands.recordAllocation(
     allocationDto({
@@ -138,7 +141,7 @@ test("recordAllocation rejects over-allocation through the command and keeps sta
         amount: moneyDto("25.00", USD),
         obligation: obligationDto({
           id: "obligation-small",
-          outstandingBalance: moneyDto("20.00", USD),
+          obligationAmount: moneyDto("20.00", USD),
         }),
         idempotencyKey: "allocation-over-obligation",
       }),
@@ -170,7 +173,7 @@ test("recordAllocation rejects missing source and unknown movement", async () =>
     environment.commands.recordAllocation(
       allocationDto({
         amount: moneyDto("10.00", UYU),
-        obligation: obligationDto({ outstandingBalance: moneyDto("100.00", UYU) }),
+        obligation: obligationDto({ obligationAmount: moneyDto("100.00", UYU) }),
         idempotencyKey: "allocation-missing-source",
       }),
     ),
@@ -181,7 +184,7 @@ test("recordAllocation rejects missing source and unknown movement", async () =>
       allocationDto({
         paymentId: "missing-payment",
         amount: moneyDto("10.00", UYU),
-        obligation: obligationDto({ outstandingBalance: moneyDto("100.00", UYU) }),
+        obligation: obligationDto({ obligationAmount: moneyDto("100.00", UYU) }),
         idempotencyKey: "allocation-missing-payment",
       }),
     ),
@@ -203,7 +206,7 @@ test("cancelMovement reverses an allocation with a reason and restores availabil
       amount: moneyDto("60.00", UYU),
       obligation: obligationDto({
         id: "obligation-cancel",
-        outstandingBalance: moneyDto("100.00", UYU),
+        obligationAmount: moneyDto("100.00", UYU),
       }),
       idempotencyKey: "allocation-cancel",
     }),
@@ -281,4 +284,227 @@ test("cancelMovement cancels a payment and returns zero availability", async () 
   assert.deepEqual(availability[0].availableAmount, moneyDto("0.00", UYU));
   assert.equal(availability[0].isAdvance, false);
   assert.equal(availability[0].state, "cancelled");
+});
+
+test("recordAllocation enforces the obligation balance across sources", async () => {
+  const environment = createEnvironment();
+  const amount = moneyDto("100.00", UYU);
+  const obligation = obligationDto({ id: "shared-obligation", obligationAmount: amount });
+  const a = await environment.commands.registerPayment(
+    movementDto({ amount, idempotencyKey: "cross-p1" }),
+  );
+  const b = await environment.commands.registerPayment(
+    movementDto({ amount, idempotencyKey: "cross-p2" }),
+  );
+  await environment.commands.recordAllocation(
+    allocationDto({
+      paymentId: a.payment.id,
+      amount: moneyDto("60.00", UYU),
+      obligation,
+      idempotencyKey: "cross-a1",
+    }),
+  );
+  const over = allocationDto({
+    paymentId: b.payment.id,
+    amount: moneyDto("60.00", UYU),
+    obligation,
+    idempotencyKey: "cross-a2",
+  });
+  await assert.rejects(environment.commands.recordAllocation(over), (error) =>
+    assertDomainError(error, "AllocationExceedsObligationBalanceError"),
+  );
+  assert.deepEqual(
+    (
+      await environment.queries.derivedBalance({
+        obligationId: obligation.id,
+        obligationAmount: amount,
+      })
+    ).balance,
+    moneyDto("40.00", UYU),
+  );
+  assert.equal(environment.store.listOutboxMessages(environment.scope).length, 3);
+  const retry = await environment.commands.recordAllocation({
+    ...over,
+    amount: moneyDto("40.00", UYU),
+  });
+  assert.equal(retry.status, "created");
+});
+
+test("recordAllocation replays by durable idempotency key and rejects a changed payload", async () => {
+  const environment = createEnvironment();
+  const payment = await environment.commands.registerPayment(
+    movementDto({
+      amount: moneyDto("100.00", UYU),
+      idempotencyKey: "durable-payment",
+    }),
+  );
+  const obligation = {
+    id: "obligation-durable",
+    partyId: "party-1",
+    direction: "payable",
+    obligationAmount: Money.fromJSON(moneyDto("100.00", UYU)),
+  };
+  await environment.unitOfWork.run(environment.scope, async (tx) => {
+    const source = await tx.payments.findById(new PaymentId(payment.payment.id));
+    assert.ok(source);
+    const inserted = await tx.allocations.insert(
+      new Allocation(
+        {
+          id: "pre-inserted-allocation",
+          idempotencyKey: "durable-allocation-key",
+          paymentId: payment.payment.id,
+          date: "2026-01-16",
+          amount: Money.fromJSON(moneyDto("10.00", UYU)),
+          obligation,
+        },
+        { payment: source },
+      ),
+    );
+    assert.equal(inserted.status, "inserted");
+  });
+
+  const dto = allocationDto({
+    paymentId: payment.payment.id,
+    date: "2026-01-16",
+    amount: moneyDto("10.00", UYU),
+    obligation: obligationDto({
+      id: "obligation-durable",
+      obligationAmount: moneyDto("100.00", UYU),
+    }),
+    idempotencyKey: "durable-allocation-key",
+  });
+  const replay = await environment.commands.recordAllocation(dto);
+  assert.equal(replay.status, "alreadyRecorded");
+  assert.equal(replay.allocation.id, "pre-inserted-allocation");
+  assert.equal(environment.store.listOutboxMessages(environment.scope).length, 1);
+  const allocationsAfterReplay = await environment.unitOfWork.runRead(environment.scope, (tx) =>
+    tx.allocations.list(),
+  );
+  assert.equal(allocationsAfterReplay.length, 1);
+
+  await environment.unitOfWork.run(environment.scope, async (tx) => {
+    const source = await tx.payments.findById(new PaymentId(payment.payment.id));
+    assert.ok(source);
+    const inserted = await tx.allocations.insert(
+      new Allocation(
+        {
+          id: "pre-inserted-conflict",
+          idempotencyKey: "durable-conflict-key",
+          paymentId: payment.payment.id,
+          date: "2026-01-16",
+          amount: Money.fromJSON(moneyDto("10.00", UYU)),
+          obligation,
+        },
+        { payment: source },
+      ),
+    );
+    assert.equal(inserted.status, "inserted");
+  });
+  await assert.rejects(
+    environment.commands.recordAllocation(
+      allocationDto({
+        paymentId: payment.payment.id,
+        date: "2026-01-16",
+        amount: moneyDto("20.00", UYU),
+        obligation: obligationDto({
+          id: "obligation-durable",
+          obligationAmount: moneyDto("100.00", UYU),
+        }),
+        idempotencyKey: "durable-conflict-key",
+      }),
+    ),
+    (error) => assertDomainError(error, "IdempotencyKeyConflictError"),
+  );
+  const allocationsAfterConflict = await environment.unitOfWork.runRead(environment.scope, (tx) =>
+    tx.allocations.list(),
+  );
+  assert.equal(allocationsAfterConflict.length, 2);
+  assert.equal(environment.store.listOutboxMessages(environment.scope).length, 1);
+});
+
+test("recordAllocation rejects changed obligation metadata on durable key replay", async () => {
+  const environment = createEnvironment();
+  const payment = await environment.commands.registerPayment(
+    movementDto({ amount: moneyDto("100.00", UYU), idempotencyKey: "meta-payment" }),
+  );
+  const baseObligation = {
+    id: "obligation-meta",
+    partyId: "party-1",
+    direction: "payable",
+    obligationAmount: Money.fromJSON(moneyDto("100.00", UYU)),
+    noteId: "note-1",
+  };
+  await environment.unitOfWork.run(environment.scope, async (tx) => {
+    const source = await tx.payments.findById(new PaymentId(payment.payment.id));
+    assert.ok(source);
+    const inserted = await tx.allocations.insert(
+      new Allocation(
+        {
+          id: "meta-allocation",
+          idempotencyKey: "meta-allocation-key",
+          paymentId: payment.payment.id,
+          date: "2026-01-16",
+          amount: Money.fromJSON(moneyDto("10.00", UYU)),
+          obligation: baseObligation,
+        },
+        { payment: source },
+      ),
+    );
+    assert.equal(inserted.status, "inserted");
+  });
+
+  await assert.rejects(
+    environment.commands.recordAllocation(
+      allocationDto({
+        paymentId: payment.payment.id,
+        date: "2026-01-16",
+        amount: moneyDto("10.00", UYU),
+        obligation: obligationDto({
+          id: "obligation-meta",
+          obligationAmount: moneyDto("100.00", UYU),
+          noteId: "note-2",
+        }),
+        idempotencyKey: "meta-allocation-key",
+      }),
+    ),
+    (error) => assertDomainError(error, "IdempotencyKeyConflictError"),
+  );
+  const allocations = await environment.unitOfWork.runRead(environment.scope, (tx) =>
+    tx.allocations.list(),
+  );
+  assert.equal(allocations.length, 1);
+});
+
+test("recordAllocation rejects both direction inversions without persisting allocations", async () => {
+  const env = createEnvironment();
+  const amount = moneyDto("100.00", UYU);
+  const payment = await env.commands.registerPayment(
+    movementDto({ amount, idempotencyKey: "direction-payment" }),
+  );
+  const receipt = await env.commands.registerReceipt(
+    movementDto({ amount, idempotencyKey: "direction-receipt" }),
+  );
+
+  for (const dto of [
+    allocationDto({
+      paymentId: payment.payment.id,
+      amount: moneyDto("1.00", UYU),
+      obligation: obligationDto({ direction: "receivable", obligationAmount: amount }),
+      idempotencyKey: "direction-payment-allocation",
+    }),
+    allocationDto({
+      receiptId: receipt.receipt.id,
+      amount: moneyDto("1.00", UYU),
+      obligation: obligationDto({ direction: "payable", obligationAmount: amount }),
+      idempotencyKey: "direction-receipt-allocation",
+    }),
+  ]) {
+    await assert.rejects(env.commands.recordAllocation(dto), (error) =>
+      assertDomainError(error, "AllocationDirectionMismatchError"),
+    );
+  }
+
+  const allocations = await env.unitOfWork.runRead(env.scope, (tx) => tx.allocations.list());
+  assert.equal(allocations.length, 0);
+  assert.equal(env.store.listOutboxMessages(env.scope).length, 2);
 });

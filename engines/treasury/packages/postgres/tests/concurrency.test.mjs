@@ -33,7 +33,7 @@ test("concurrency: two allocations against the same payment let only one win", a
     );
     const obligation = obligationDto({
       id: "concurrent-obligation",
-      outstandingBalance: moneyDto("100.00", UYU),
+      obligationAmount: moneyDto("100.00", UYU),
     });
 
     const results = await settled([
@@ -85,7 +85,7 @@ test("concurrency: two allocations against the same obligation let only one win"
     );
     const obligation = obligationDto({
       id: "shared-obligation",
-      outstandingBalance: moneyDto("100.00", UYU),
+      obligationAmount: moneyDto("100.00", UYU),
     });
 
     const results = await settled([
@@ -133,13 +133,14 @@ test("concurrency: database trigger blocks direct concurrent over-allocation", a
       return db.session.transaction(scope, async () => {
         await db.session.query(
           `insert into treasury.allocations
-             (company_id, id, source_kind, payment_id, receipt_id, date, amount_minor,
-              amount_currency_code, amount_currency_scale, applied_amount_minor,
-              applied_currency_code, applied_currency_scale, obligation_id,
-              obligation_party_id, obligation_outstanding_minor, obligation_currency_code,
+             (company_id, id, idempotency_key, source_kind, payment_id, receipt_id, date,
+              amount_minor, amount_currency_code, amount_currency_scale, applied_amount_minor,
+              applied_currency_code, applied_currency_scale, obligation_id, obligation_party_id,
+              obligation_direction, obligation_amount_minor, obligation_currency_code,
               obligation_currency_scale)
-           values ('company-a', $1, 'payment', $2, null, '2026-01-16'::date,
-                   7000, 'UYU', 2, 7000, 'UYU', 2, 'trigger-obligation', 'party-1', 10000, 'UYU', 2)`,
+           values ('company-a', $1, $1, 'payment', $2, null, '2026-01-16'::date,
+                   7000, 'UYU', 2, 7000, 'UYU', 2, 'trigger-obligation', 'party-1', 'payable',
+                   10000, 'UYU', 2)`,
           [id, payment.payment.id],
         );
       });
@@ -208,5 +209,95 @@ test("concurrency: concurrent reconciliation of one target rejects the duplicate
 
     const count = await admin.query("select count(*)::int as count from treasury.reconciliations");
     assert.equal(count.rows[0].count, 1);
+  });
+});
+
+test("database rejects allocations whose source does not match the obligation direction", async () => {
+  await withDatabase(async ({ admin, app }) => {
+    const environment = createPostgresEnvironment(app, { companyId: "company-a" });
+    const payment = await environment.commands.registerPayment(
+      movementDto({ amount: moneyDto("100.00", UYU), idempotencyKey: "direction-payment" }),
+    );
+    const receipt = await environment.commands.registerReceipt(
+      movementDto({ amount: moneyDto("100.00", UYU), idempotencyKey: "direction-receipt" }),
+    );
+    const insertDirect = (id, sourceKind, sourceId, direction) =>
+      environment.unitOfWork.run(environment.scope, () =>
+        environment.db.session.query(
+          `insert into treasury.allocations
+             (company_id, id, idempotency_key, source_kind, payment_id, receipt_id, date,
+              amount_minor, amount_currency_code, amount_currency_scale, applied_amount_minor,
+              applied_currency_code, applied_currency_scale, obligation_id, obligation_party_id,
+              obligation_direction, obligation_amount_minor, obligation_currency_code,
+              obligation_currency_scale)
+           values ('company-a', $1, $1, $2, $3, $4, '2026-01-16'::date,
+                   1000, 'UYU', 2, 1000, 'UYU', 2, 'direction-obligation', 'party-1', $5,
+                   10000, 'UYU', 2)`,
+          [
+            id,
+            sourceKind,
+            sourceKind === "payment" ? sourceId : null,
+            sourceKind === "receipt" ? sourceId : null,
+            direction,
+          ],
+        ),
+      );
+
+    await assert.rejects(
+      insertDirect("bad-payment-direction", "payment", payment.payment.id, "receivable"),
+      (error) => error.code === "23514",
+    );
+    await assert.rejects(
+      insertDirect("bad-receipt-direction", "receipt", receipt.receipt.id, "payable"),
+      (error) => error.code === "23514",
+    );
+    const rows = await admin.query(
+      "select count(*)::int as count from treasury.allocations where id in ('bad-payment-direction','bad-receipt-direction')",
+    );
+    assert.equal(rows.rows[0].count, 0);
+  });
+});
+
+test("database trigger enforces the obligation cap across distinct payment sources", async () => {
+  await withDatabase(async ({ admin, app }) => {
+    const env = createPostgresEnvironment(app, { companyId: "company-a" });
+    const amount = moneyDto("100.00", UYU);
+    const first = await env.commands.registerPayment(
+      movementDto({ amount, idempotencyKey: "direct-cap-payment-a" }),
+    );
+    const second = await env.commands.registerPayment(
+      movementDto({ amount, idempotencyKey: "direct-cap-payment-b" }),
+    );
+    const insert = (id, paymentId, minor) =>
+      admin.query(
+        `insert into treasury.allocations
+           (company_id, id, idempotency_key, source_kind, payment_id, receipt_id, date,
+            amount_minor, amount_currency_code, amount_currency_scale, applied_amount_minor,
+            applied_currency_code, applied_currency_scale, obligation_id, obligation_party_id,
+            obligation_direction, obligation_amount_minor, obligation_currency_code,
+            obligation_currency_scale)
+         values ('company-a', $1, $2, 'payment', $3, null, '2026-01-16'::date,
+                 $4, 'UYU', 2, $4, 'UYU', 2, 'direct-cap-obligation', 'party-1',
+                 'payable', 10000, 'UYU', 2)`,
+        [id, `key-${id}`, paymentId, minor],
+      );
+    const rows = () =>
+      admin.query(
+        `select id, payment_id, applied_amount_minor::text as applied
+           from treasury.allocations
+          where obligation_id = 'direct-cap-obligation' order by id`,
+      );
+
+    await insert("direct-cap-60", first.payment.id, 6000);
+    const before = await rows();
+    await assert.rejects(insert("direct-cap-41", second.payment.id, 4100), (error) => {
+      assert.equal(error.code, "23514");
+      assert.equal(error.message, "treasury allocation exceeds obligation balance");
+      return true;
+    });
+    assert.deepEqual((await rows()).rows, before.rows);
+
+    await insert("direct-cap-40", second.payment.id, 4000);
+    assert.deepEqual((await rows()).rows.map((row) => row.applied).toSorted(), ["4000", "6000"]);
   });
 });

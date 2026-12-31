@@ -28,10 +28,11 @@ test("cancellation: reversing an allocation with a reason restores payment avail
   const allocation = new Allocation(
     {
       id: "allocation-1",
+      idempotencyKey: "allocation-1-key",
       paymentId: payment.id.value,
       date: "2026-01-16",
       amount: amount("60.00", USD),
-      obligation: makeObligation({ outstandingBalance: amount("80.00", USD) }),
+      obligation: makeObligation({ obligationAmount: amount("80.00", USD) }),
     },
     { payment },
   );
@@ -85,10 +86,11 @@ test("cancellation: cancelling the same target twice and cancelling a payment bl
       new Allocation(
         {
           id: "allocation-1",
+          idempotencyKey: "allocation-1-key",
           paymentId: payment.id.value,
           date: "2026-01-19",
           amount: amount("10.00", USD),
-          obligation: makeObligation({ outstandingBalance: amount("80.00", USD) }),
+          obligation: makeObligation({ obligationAmount: amount("80.00", USD) }),
         },
         { payment, cancellations: [first] },
       ),

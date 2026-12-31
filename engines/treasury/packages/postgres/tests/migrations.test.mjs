@@ -73,6 +73,60 @@ test("migrations: schema builds from zero with tables, constraints, view and for
     assert.equal(coordinatorPolicy.rows.length, 1);
     assert.match(coordinatorPolicy.rows[0].roles, /erp_outbox_coordinator/);
 
+    const delivery = await admin.query("select to_regclass('treasury.outbox_delivery') as name");
+    assert.equal(delivery.rows[0].name, "treasury.outbox_delivery");
+    const deliveryPolicies = await admin.query(
+      `select policyname from pg_policies
+        where schemaname = 'treasury' and tablename = 'outbox_delivery'
+        order by policyname`,
+    );
+    assert.deepEqual(
+      deliveryPolicies.rows.map((row) => row.policyname),
+      ["outbox_coordinator", "tenant_isolation"],
+    );
+    const deliveryCoordinator = await admin.query(
+      `select roles::text as roles from pg_policies
+        where schemaname = 'treasury' and tablename = 'outbox_delivery'
+          and policyname = 'outbox_coordinator'`,
+    );
+    assert.match(deliveryCoordinator.rows[0].roles, /erp_outbox_coordinator/);
+    const deliveryConstraints = await admin.query(
+      `select contype, pg_get_constraintdef(oid) as definition
+         from pg_constraint where conrelid = 'treasury.outbox_delivery'::regclass`,
+    );
+    assert.ok(
+      deliveryConstraints.rows.some(
+        (row) =>
+          row.contype === "f" &&
+          row.definition.includes(
+            "FOREIGN KEY (company_id, producer, message_id) REFERENCES treasury.outbox_message(company_id, producer, id)",
+          ),
+      ),
+    );
+    assert.ok(
+      deliveryConstraints.rows.some(
+        (row) => row.contype === "c" && row.definition.includes("attempts >= 0"),
+      ),
+    );
+    const deliveryClaimIndex = await admin.query(
+      `select indexname from pg_indexes
+        where schemaname = 'treasury' and tablename = 'outbox_delivery'
+          and indexname = 'outbox_delivery_claim_idx'`,
+    );
+    assert.equal(deliveryClaimIndex.rows.length, 1);
+    const deliveryGrants = await admin.query(
+      `select has_table_privilege('erp_outbox_coordinator', 'treasury.outbox_delivery', 'SELECT') as can_select,
+              has_table_privilege('erp_outbox_coordinator', 'treasury.outbox_delivery', 'INSERT') as can_insert,
+              has_table_privilege('erp_outbox_coordinator', 'treasury.outbox_delivery', 'UPDATE') as can_update,
+              has_table_privilege('erp_outbox_coordinator', 'treasury.outbox_delivery', 'DELETE') as can_delete`,
+    );
+    assert.deepEqual(deliveryGrants.rows[0], {
+      can_select: true,
+      can_insert: true,
+      can_update: true,
+      can_delete: false,
+    });
+
     const idempotencyPk = await admin.query(
       `select a.attname from pg_index i
          join pg_attribute a on a.attrelid = i.indrelid and a.attnum = any(i.indkey)
@@ -83,6 +137,16 @@ test("migrations: schema builds from zero with tables, constraints, view and for
       idempotencyPk.rows.map((row) => row.attname),
       ["company_id", "scope", "operation", "key"],
     );
+
+    const allocationColumns = await admin.query(
+      `select column_name from information_schema.columns
+        where table_schema = 'treasury' and table_name = 'allocations'`,
+    );
+    const allocationColumnNames = allocationColumns.rows.map((row) => row.column_name);
+    for (const column of ["obligation_amount_minor", "obligation_direction", "idempotency_key"]) {
+      assert.ok(allocationColumnNames.includes(column), `allocations.${column} exists`);
+    }
+    assert.equal(allocationColumnNames.includes("obligation_outstanding_minor"), false);
 
     const allocationConstraints = await admin.query(
       `select contype, pg_get_constraintdef(oid) as definition
@@ -111,6 +175,48 @@ test("migrations: schema builds from zero with tables, constraints, view and for
         (row) => row.contype === "c" && row.definition.includes("amount_minor > 0"),
       ),
     );
+    assert.ok(
+      allocationConstraints.rows.some(
+        (row) =>
+          row.contype === "c" &&
+          row.definition.includes("obligation_amount_minor") &&
+          row.definition.includes("applied_amount_minor <="),
+      ),
+    );
+    assert.ok(
+      allocationConstraints.rows.some(
+        (row) =>
+          row.contype === "c" &&
+          row.definition.includes("obligation_direction") &&
+          row.definition.includes("receivable") &&
+          row.definition.includes("payable"),
+      ),
+    );
+    assert.ok(
+      allocationConstraints.rows.some(
+        (row) => row.contype === "u" && row.definition.includes("(company_id, idempotency_key)"),
+      ),
+    );
+
+    const movementTriggers = await admin.query(
+      `select c.relname as table_name, t.tgname as trigger_name
+         from pg_trigger t
+         join pg_class c on c.oid = t.tgrelid
+         join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'treasury' and not t.tgisinternal
+          and t.tgname in ('payments_enforce_account', 'receipts_enforce_account')
+        order by c.relname`,
+    );
+    assert.deepEqual(movementTriggers.rows, [
+      { table_name: "payments", trigger_name: "payments_enforce_account" },
+      { table_name: "receipts", trigger_name: "receipts_enforce_account" },
+    ]);
+    const movementAccountFunction = await admin.query(
+      `select count(*)::int as count from pg_proc p
+         join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'treasury' and p.proname = 'enforce_movement_account'`,
+    );
+    assert.equal(movementAccountFunction.rows[0].count, 1);
 
     const outboxConstraints = await admin.query(
       `select contype, pg_get_constraintdef(oid) as definition
@@ -167,6 +273,12 @@ test("migrations: down reverts cleanly and up recreates schema and view", async 
       const relation = await admin.query("select to_regclass($1) as name", [qualified]);
       assert.equal(relation.rows[0].name, null, `${qualified} was dropped`);
     }
+    const movementAccountFunction = await admin.query(
+      `select count(*)::int as count from pg_proc p
+         join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'treasury' and p.proname = 'enforce_movement_account'`,
+    );
+    assert.equal(movementAccountFunction.rows[0].count, 0);
     const ledger = await admin.query(
       "select count(*)::int as count from treasury.schema_migrations",
     );

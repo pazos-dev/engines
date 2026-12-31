@@ -19,10 +19,14 @@ import {
 
 test("receipt allocation: partial allocations reduce receipt availability exactly", () => {
   const receipt = makeReceipt({ amount: amount("100.00", USD), currency: USD });
-  const obligation = makeObligation({ outstandingBalance: amount("80.00", USD) });
+  const obligation = makeObligation({
+    direction: "receivable",
+    obligationAmount: amount("80.00", USD),
+  });
   const first = new Allocation(
     {
       id: "receipt-allocation-1",
+      idempotencyKey: "receipt-allocation-1-key",
       receiptId: receipt.id.value,
       date: "2026-01-16",
       amount: amount("40.00", USD),
@@ -33,6 +37,7 @@ test("receipt allocation: partial allocations reduce receipt availability exactl
   const second = new Allocation(
     {
       id: "receipt-allocation-2",
+      idempotencyKey: "receipt-allocation-2-key",
       receiptId: receipt.id.value,
       date: "2026-01-17",
       amount: amount("25.00", USD),
@@ -57,10 +62,14 @@ test("receipt allocation: partial allocations reduce receipt availability exactl
 
 test("receipt allocation: a full allocation consumes all receipt availability", () => {
   const receipt = makeReceipt({ amount: amount("100.00", USD), currency: USD });
-  const obligation = makeObligation({ outstandingBalance: amount("100.00", USD) });
+  const obligation = makeObligation({
+    direction: "receivable",
+    obligationAmount: amount("100.00", USD),
+  });
   const allocation = new Allocation(
     {
       id: "receipt-allocation-full",
+      idempotencyKey: "receipt-allocation-full-key",
       receiptId: receipt.id.value,
       date: "2026-01-16",
       amount: amount("100.00", USD),
@@ -76,10 +85,14 @@ test("receipt allocation: a full allocation consumes all receipt availability", 
 
 test("receipt allocation: rejects over-allocation beyond receipt availability without changing state", () => {
   const receipt = makeReceipt({ amount: amount("100.00", USD), currency: USD });
-  const obligation = makeObligation({ outstandingBalance: amount("100.00", USD) });
+  const obligation = makeObligation({
+    direction: "receivable",
+    obligationAmount: amount("100.00", USD),
+  });
   const first = new Allocation(
     {
       id: "receipt-allocation-1",
+      idempotencyKey: "receipt-allocation-1-key",
       receiptId: receipt.id.value,
       date: "2026-01-16",
       amount: amount("70.00", USD),
@@ -94,6 +107,7 @@ test("receipt allocation: rejects over-allocation beyond receipt availability wi
       new Allocation(
         {
           id: "receipt-allocation-2",
+          idempotencyKey: "receipt-allocation-2-key",
           receiptId: receipt.id.value,
           date: "2026-01-17",
           amount: amount("40.00", USD),
@@ -108,15 +122,19 @@ test("receipt allocation: rejects over-allocation beyond receipt availability wi
   assert.equal(receipt.availableAmount(existing).toDecimal(), "30.00");
 });
 
-test("receipt allocation: rejects over-allocation beyond obligation outstanding balance", () => {
+test("receipt allocation: rejects over-allocation beyond the obligation amount", () => {
   const receipt = makeReceipt({ amount: amount("100.00", USD), currency: USD });
-  const obligation = makeObligation({ outstandingBalance: amount("25.00", USD) });
+  const obligation = makeObligation({
+    direction: "receivable",
+    obligationAmount: amount("25.00", USD),
+  });
 
   assertDomainError(
     () =>
       new Allocation(
         {
           id: "receipt-allocation-1",
+          idempotencyKey: "receipt-allocation-1-key",
           receiptId: receipt.id.value,
           date: "2026-01-16",
           amount: amount("30.00", USD),
@@ -131,6 +149,7 @@ test("receipt allocation: rejects over-allocation beyond obligation outstanding 
   const exact = new Allocation(
     {
       id: "receipt-allocation-exact",
+      idempotencyKey: "receipt-allocation-exact-key",
       receiptId: receipt.id.value,
       date: "2026-01-16",
       amount: amount("25.00", USD),
@@ -143,10 +162,14 @@ test("receipt allocation: rejects over-allocation beyond obligation outstanding 
 
 test("receipt allocation: cancelled receipt blocks allocation and allocation cancellation restores availability", () => {
   const receipt = makeReceipt({ amount: amount("100.00", USD), currency: USD });
-  const obligation = makeObligation({ outstandingBalance: amount("80.00", USD) });
+  const obligation = makeObligation({
+    direction: "receivable",
+    obligationAmount: amount("80.00", USD),
+  });
   const allocation = new Allocation(
     {
       id: "receipt-allocation-1",
+      idempotencyKey: "receipt-allocation-1-key",
       receiptId: receipt.id.value,
       date: "2026-01-16",
       amount: amount("60.00", USD),
@@ -184,6 +207,7 @@ test("receipt allocation: cancelled receipt blocks allocation and allocation can
       new Allocation(
         {
           id: "receipt-allocation-cancelled",
+          idempotencyKey: "receipt-allocation-cancelled-key",
           receiptId: receipt.id.value,
           date: "2026-01-19",
           amount: amount("10.00", USD),
@@ -198,11 +222,15 @@ test("receipt allocation: cancelled receipt blocks allocation and allocation can
 
 test("receipt allocation: foreign currency converts once and freezes the rate", () => {
   const receipt = makeReceipt({ amount: amount("10.00", USD), currency: USD });
-  const obligation = makeObligation({ outstandingBalance: amount("500.00", UYU) });
+  const obligation = makeObligation({
+    direction: "receivable",
+    obligationAmount: amount("500.00", UYU),
+  });
   const frozenRate = rate(USD, UYU, "40.5");
   const allocation = new Allocation(
     {
       id: "receipt-allocation-fx",
+      idempotencyKey: "receipt-allocation-fx-key",
       receiptId: receipt.id.value,
       date: "2026-01-16",
       amount: amount("10.00", USD),
@@ -227,6 +255,7 @@ test("receipt allocation: foreign currency converts once and freezes the rate", 
       new Allocation(
         {
           id: "receipt-allocation-fx-missing",
+          idempotencyKey: "receipt-allocation-fx-missing-key",
           receiptId: receipt.id.value,
           date: "2026-01-16",
           amount: amount("10.00", USD),
@@ -247,12 +276,14 @@ test("receipt allocation: rejects another counterparty and mismatched receipt cu
       new Allocation(
         {
           id: "receipt-allocation-1",
+          idempotencyKey: "receipt-allocation-1-key",
           receiptId: receipt.id.value,
           date: "2026-01-16",
           amount: amount("10.00", USD),
           obligation: makeObligation({
+            direction: "receivable",
             partyId: "party-2",
-            outstandingBalance: amount("50.00", USD),
+            obligationAmount: amount("50.00", USD),
           }),
         },
         { receipt },
@@ -265,10 +296,14 @@ test("receipt allocation: rejects another counterparty and mismatched receipt cu
       new Allocation(
         {
           id: "receipt-allocation-1",
+          idempotencyKey: "receipt-allocation-1-key",
           receiptId: receipt.id.value,
           date: "2026-01-16",
           amount: amount("10.00", UYU),
-          obligation: makeObligation({ outstandingBalance: amount("50.00", USD) }),
+          obligation: makeObligation({
+            direction: "receivable",
+            obligationAmount: amount("50.00", USD),
+          }),
         },
         { receipt },
       ),
@@ -280,10 +315,14 @@ test("receipt allocation: rejects another counterparty and mismatched receipt cu
       new Allocation(
         {
           id: "receipt-allocation-1",
+          idempotencyKey: "receipt-allocation-1-key",
           receiptId: "other-receipt",
           date: "2026-01-16",
           amount: amount("10.00", USD),
-          obligation: makeObligation({ outstandingBalance: amount("50.00", USD) }),
+          obligation: makeObligation({
+            direction: "receivable",
+            obligationAmount: amount("50.00", USD),
+          }),
         },
         { receipt },
       ),

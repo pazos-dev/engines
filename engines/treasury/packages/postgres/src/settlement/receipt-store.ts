@@ -8,6 +8,7 @@ import type {
 import { TreasuryPostgresError } from "../errors.js";
 import type { PgSession } from "../pg/index.js";
 import { RECEIPT_COLUMNS, receiptFromRow, type MovementRow } from "./movement-rows.js";
+import { translateMovementInsertError } from "./row-helpers.js";
 
 /** Repositorio de cobros sobre `treasury.receipts`; bloquea la fila al buscarla para imputar. */
 export class PgReceiptRepository implements ReceiptRepository {
@@ -19,28 +20,31 @@ export class PgReceiptRepository implements ReceiptRepository {
 
   async insert(receipt: Receipt): Promise<ReceiptInsertion> {
     const scope = this.#session.requireScope();
-    const inserted = await this.#session.query<{ id: string }>(
-      `insert into treasury.receipts
-         (company_id, id, party_id, account_id, method, date, amount_minor, currency_code,
-          currency_scale, external_reference, state, idempotency_key)
-       values ($1, $2, $3, $4, $5, $6::date, $7, $8, $9, $10, $11, $12)
-       on conflict do nothing
-       returning id`,
-      [
-        scope.companyId,
-        receipt.id.value,
-        receipt.partyId,
-        receipt.accountId === null ? null : receipt.accountId.value,
-        receipt.method,
-        receipt.date,
-        receipt.amount.minorUnits.toString(),
-        receipt.currency.code,
-        receipt.currency.scale,
-        receipt.externalReference,
-        receipt.state,
-        receipt.idempotencyKey,
-      ],
-    );
+    const accountId = receipt.accountId === null ? null : receipt.accountId.value;
+    const inserted = await this.#session
+      .query<{ id: string }>(
+        `insert into treasury.receipts
+           (company_id, id, party_id, account_id, method, date, amount_minor, currency_code,
+            currency_scale, external_reference, state, idempotency_key)
+         values ($1, $2, $3, $4, $5, $6::date, $7, $8, $9, $10, $11, $12)
+         on conflict do nothing
+         returning id`,
+        [
+          scope.companyId,
+          receipt.id.value,
+          receipt.partyId,
+          accountId,
+          receipt.method,
+          receipt.date,
+          receipt.amount.minorUnits.toString(),
+          receipt.currency.code,
+          receipt.currency.scale,
+          receipt.externalReference,
+          receipt.state,
+          receipt.idempotencyKey,
+        ],
+      )
+      .catch((error: unknown) => translateMovementInsertError(accountId, error));
     if ((inserted.rowCount ?? 0) === 1) {
       return { status: "inserted" };
     }
