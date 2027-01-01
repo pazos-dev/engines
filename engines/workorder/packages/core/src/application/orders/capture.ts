@@ -8,6 +8,7 @@ import type {
   CustomerDto,
   ItemIdentifier,
   LineScopeDto,
+  MaterialQuantity,
   ServiceRef,
   StepDto,
 } from "../../domain/index.js";
@@ -28,6 +29,8 @@ import type {
 } from "./dto.js";
 import type { AuthorizeLinesInput, RejectLinesInput } from "../authorizations/dto.js";
 import type { AddNoteInput, CorrectNoteInput } from "../notes/dto.js";
+import type { RecordExecutionInput } from "../executions/dto.js";
+import type { RecordMaterialFactInput } from "../materials/dto.js";
 
 /** Obliga a nombrar todos los campos del DTO. */
 type Fields<T> = { readonly [K in keyof Required<T>]: T[K & keyof T] | undefined };
@@ -86,6 +89,9 @@ const service = <T extends ServiceRef | null | undefined>(value: T) =>
 
 const step = (value: StepDto) => object(value, (s) => ({ id: s.id, label: s.label, done: s.done }));
 
+const material = (value: MaterialQuantity) =>
+  object(value, (m) => ({ materialRef: m.materialRef, quantity: m.quantity, unit: m.unit }));
+
 const line = (value: CreateLineDto) =>
   object(value, (l) => ({
     id: l.id,
@@ -94,6 +100,7 @@ const line = (value: CreateLineDto) =>
     service: service(l.service),
     itemIds: list(l.itemIds),
     steps: list(l.steps, step),
+    materials: list(l.materials, material),
     assignees: list(l.assignees),
   }));
 
@@ -102,6 +109,7 @@ const lineScope = (value: LineScopeDto) =>
     description: s.description,
     quantity: s.quantity,
     service: service(s.service),
+    materials: list(s.materials, material),
   }));
 
 const change = (input: OrderChangeInput) => ({
@@ -123,6 +131,22 @@ const decision = (input: AuthorizeLinesInput) => ({
 });
 
 export const capture = {
+  recordExecution: (input: RecordExecutionInput) =>
+    object(input, (i) => ({
+      ...lineChange(i),
+      executionId: i.executionId,
+      quantity: i.quantity,
+      effectiveAt: date(i.effectiveAt),
+    })),
+  recordMaterialFact: (input: RecordMaterialFactInput) =>
+    object(input, (i) => ({
+      ...lineChange(i),
+      factId: i.factId,
+      kind: i.kind,
+      materialRef: i.materialRef,
+      quantity: i.quantity,
+      unit: i.unit,
+    })),
   authorizeLines: (input: AuthorizeLinesInput) => object(input, decision),
   rejectLines: (input: RejectLinesInput) =>
     object(input, (i) => ({ ...decision(i), reason: i.reason })),

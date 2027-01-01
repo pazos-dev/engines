@@ -69,10 +69,19 @@ export interface ItemDto {
   readonly attributes: Readonly<Record<string, string>>;
 }
 
+export interface PlannedMaterialDto {
+  readonly materialRef: string;
+  readonly quantity: string;
+  readonly unit: string;
+}
+
 export interface LineDto {
   readonly id: string;
   readonly description: string;
   readonly quantity: string;
+  /** Suma de las ejecuciones registradas. */
+  readonly executedQuantity: string;
+  readonly materials: readonly PlannedMaterialDto[];
   readonly service?: ServiceRef;
   readonly itemIds: readonly string[];
   readonly steps: readonly LineStep[];

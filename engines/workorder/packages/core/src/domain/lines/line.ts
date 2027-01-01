@@ -1,6 +1,9 @@
-import type { Decimal } from "@pazos-dev/money";
+import { Decimal } from "@pazos-dev/money";
 import { InstantRules } from "../shared/rules/instant.js";
 import { ItemId } from "../items/index.js";
+import type { MaterialQuantity } from "../materials/dto.js";
+import type { MaterialFact } from "../materials/material-fact.js";
+import { MaterialRules } from "../materials/rules.js";
 import type {
   CreateLineDto,
   HoldPeriod,
@@ -27,6 +30,10 @@ interface LineState {
   readonly reason: string | undefined;
   readonly heldFrom: LineStatus | undefined;
   readonly holds: readonly HoldPeriod[];
+  readonly materials: readonly MaterialQuantity[];
+  readonly executedQuantity: Decimal;
+  readonly consumption: readonly MaterialQuantity[];
+  readonly unpublishedFacts: readonly MaterialFact[];
 }
 
 /** Linea de trabajo inmutable: cada operacion devuelve otra o falla segun la tabla de R1. */
@@ -45,6 +52,13 @@ export class Line {
   /** Estado al que vuelve una linea en espera. */
   readonly heldFrom: LineStatus | undefined;
   readonly holds: readonly HoldPeriod[];
+  /** Materiales previstos, parte del alcance (R2). */
+  readonly materials: readonly MaterialQuantity[];
+  readonly executedQuantity: Decimal;
+  /** Consumo neto registrado por material y unidad. */
+  readonly consumption: readonly MaterialQuantity[];
+  /** Hechos materiales que esperan a que la linea quede done o cancelled (R5). */
+  readonly unpublishedFacts: readonly MaterialFact[];
 
   private constructor(state: LineState) {
     this.id = state.id;
@@ -59,6 +73,10 @@ export class Line {
     this.reason = state.reason;
     this.heldFrom = state.heldFrom;
     this.holds = state.holds;
+    this.materials = state.materials;
+    this.executedQuantity = state.executedQuantity;
+    this.consumption = state.consumption;
+    this.unpublishedFacts = state.unpublishedFacts;
     Object.freeze(this);
   }
 
@@ -76,6 +94,10 @@ export class Line {
       reason: undefined,
       heldFrom: undefined,
       holds: Object.freeze([]),
+      materials: MaterialRules.requirePlanned(dto.materials === undefined ? [] : dto.materials),
+      executedQuantity: Decimal.fromDecimal("0"),
+      consumption: Object.freeze([]),
+      unpublishedFacts: Object.freeze([]),
     });
   }
 
@@ -104,7 +126,32 @@ export class Line {
 
   complete(): Line {
     this.requireStatus("complete", "in_progress");
+    if (this.executedQuantity.compare(this.quantity) < 0) throw LineError.targetNotReached();
     return this.moveTo("done");
+  }
+
+  /** Suma un avance y deja la linea done al alcanzar el objetivo (R4). */
+  execute(quantity: Decimal): Line {
+    this.requireStatus("execute", "in_progress");
+    const executedQuantity = this.executedQuantity.add(LineRules.requireQuantity(quantity));
+    const reached = executedQuantity.compare(this.quantity);
+    if (reached > 0) throw LineError.exceedsTarget();
+    const next = new Line({ ...this.state(), executedQuantity });
+    return reached === 0 ? next.complete() : next;
+  }
+
+  /** Registra un hecho material; no cambia estado ni revision, en cualquier estado (R2, R5). */
+  recordMaterial(fact: MaterialFact): Line {
+    return new Line({
+      ...this.state(),
+      consumption: MaterialRules.consume(this.consumption, fact),
+      unpublishedFacts: Object.freeze([...this.unpublishedFacts, fact]),
+    });
+  }
+
+  /** La linea sin hechos pendientes; la orden la usa al publicarlos. */
+  published(): Line {
+    return new Line({ ...this.state(), unpublishedFacts: Object.freeze([]) });
   }
 
   hold(reason: string, at: Date): Line {
@@ -144,15 +191,20 @@ export class Line {
       throw LineError.requiresReopening();
     }
     this.requireStatus("change the scope of", "pending", "authorized", "in_progress", "on_hold");
-    const { description, quantity, service } = scope;
-    if (description === undefined && quantity === undefined && service === undefined) {
+    const { description, quantity, service, materials } = scope;
+    if ([description, quantity, service, materials].every((entry) => entry === undefined)) {
       throw LineError.invalidScope();
     }
+    // La descripcion se valida antes que la cantidad.
+    const nextDescription =
+      description === undefined ? this.description : LineRules.requireDescription(description);
+    const target = quantity === undefined ? this.quantity : LineRules.requireQuantity(quantity);
+    if (target.compare(this.executedQuantity) < 0) throw LineError.targetBelowExecuted();
     return new Line({
       ...this.state(),
-      description:
-        description === undefined ? this.description : LineRules.requireDescription(description),
-      quantity: quantity === undefined ? this.quantity : LineRules.requireQuantity(quantity),
+      description: nextDescription,
+      quantity: target,
+      materials: materials === undefined ? this.materials : MaterialRules.requirePlanned(materials),
       service:
         service === undefined
           ? this.service
