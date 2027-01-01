@@ -43,6 +43,9 @@ const execution = (orderId, id = "e1") =>
     effectiveAt: hour(1),
     actorId: "tec",
     recordedAt: hour(2),
+    lineRevision: 1,
+    // La clave foranea exige una autorizacion guardada: la de las pruebas que la insertan.
+    authorizationId: id === "e1" ? "a1" : id,
   });
 const materialFact = (orderId, id = "f1") =>
   MaterialFact.create({

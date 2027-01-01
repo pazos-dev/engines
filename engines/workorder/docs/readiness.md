@@ -35,6 +35,12 @@ Con S35 (reingreso, migración `0009`): `build`, `typecheck` y `test` de los dos
 290/290, PostgreSQL 85/85), `pnpm lint` y `pnpm format:check` con exit 0. Evidencia:
 `c/reentry.test.mjs`, `p/reentry.test.mjs`, `p/migrations.test.mjs`.
 
+Con S36 (trazabilidad, migración `0010`): `build`, `typecheck` y `test` de los dos paquetes (core
+301/301, PostgreSQL 90/90), `pnpm lint` y `pnpm format:check` con exit 0. Evidencia:
+`c/traceability.test.mjs`, `p/concurrency.test.mjs`, `p/lifecycle.test.mjs`,
+`p/migrations.test.mjs`. La devolución en Inventory y Valuation es un mapeo del host sin prueba de
+punta a punta, con los [límites documentados](host-adapter.md#stock-inventory-y-costo-valuation).
+
 ## Cobertura S17–S33
 
 Rutas relativas a `packages/`; el número es la línea de la prueba. `c/` = `core/tests/application/`,

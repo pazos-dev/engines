@@ -4,6 +4,7 @@ import { InstantRules } from "../shared/rules/instant.js";
 import { ItemId } from "../items/index.js";
 import type { MaterialQuantity } from "../materials/dto.js";
 import type { MaterialFact } from "../materials/material-fact.js";
+import { MaterialError } from "../materials/errors.js";
 import { MaterialRules } from "../materials/rules.js";
 import type {
   CopiedLineDto,
@@ -185,6 +186,14 @@ export class Line {
 
   /** Registra un hecho material; no cambia estado ni revision, en cualquier estado (R2, R5). */
   recordMaterial(fact: MaterialFact): Line {
+    // Inventory no puede rechazar un consumo que no recibio: los dos saldrian juntos y el host lo
+    // descontaria (S36). Una devolucion si: paso de verdad y sale despues del consumo.
+    if (
+      fact.kind === "rejected" &&
+      this.unpublishedFacts.some((pending) => pending.id.value === fact.reversesFactId)
+    ) {
+      throw MaterialError.invalidReversal("only a published consumption can be rejected");
+    }
     return new Line({
       ...this.state(),
       consumption: MaterialRules.consume(this.consumption, fact),

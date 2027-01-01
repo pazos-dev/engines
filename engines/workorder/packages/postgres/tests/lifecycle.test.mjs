@@ -99,13 +99,22 @@ test("parity: the full lifecycle from opening to rework and an internal order", 
     at(hour(2));
     const completed = await d.execution(order, "l1", "e2", "2");
     order = completed.order;
-    const returned = await d.material(order, "l1", "f2", "returned", "0.5");
+    const returned = await d.material(order, "l1", "f2", "returned", "0.5", {
+      reversesFactId: "f1",
+    });
     order = returned.order;
     results.push(completed, returned);
     // Identidad permanente: mismos datos repiten, datos distintos son conflicto.
     results.push(await d.execution(order, "l1", "e2", "2"));
     results.push(await failure(d.execution(order, "l1", "e2", "1")));
-    results.push(await d.material(order, "l1", "f2", "returned", "0.50"));
+    results.push(await d.material(order, "l1", "f2", "returned", "0.50", { reversesFactId: "f1" }));
+    const reversal = (id, quantity) =>
+      d.material(order, "l1", id, "rejected", quantity, { reversesFactId: "f1" });
+    results.push(await failure(reversal("f3", "1.01")));
+    results.push(await failure(d.material(order, "l1", "f3", "returned", "1")));
+    const rejected = await reversal("f3", "1");
+    order = rejected.order;
+    results.push(rejected);
     results.push(await failure(d.material(order, "l1", "f2", "used", "0.5")));
 
     order = await d.apply(OutputCommands, "addOutput", order, {

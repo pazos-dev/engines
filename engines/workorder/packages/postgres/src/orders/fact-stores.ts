@@ -119,6 +119,8 @@ interface ExecutionRow {
   readonly effective_ms: string;
   readonly actor_id: string;
   readonly recorded_ms: string;
+  readonly line_revision: number;
+  readonly authorization_id: string;
 }
 
 const toExecution = (row: ExecutionRow): Execution =>
@@ -130,6 +132,8 @@ const toExecution = (row: ExecutionRow): Execution =>
     effectiveAt: instant(row.effective_ms),
     actorId: row.actor_id,
     recordedAt: instant(row.recorded_ms),
+    lineRevision: row.line_revision,
+    authorizationId: row.authorization_id,
   });
 
 export class PgExecutionRepository implements ExecutionRepository {
@@ -143,8 +147,9 @@ export class PgExecutionRepository implements ExecutionRepository {
     const { companyId } = this.#session.requireScope();
     const inserted = await this.#session.query(
       `insert into workorder.executions
-         (company_id, id, order_id, line_id, quantity, effective_at, actor_id, recorded_at)
-       values ($1, $2, $3, $4, $5, $6, $7, $8) on conflict (company_id, id) do nothing`,
+         (company_id, id, order_id, line_id, quantity, effective_at, actor_id, recorded_at,
+          line_revision, authorization_id)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) on conflict (company_id, id) do nothing`,
       [
         companyId,
         execution.id.value,
@@ -154,6 +159,8 @@ export class PgExecutionRepository implements ExecutionRepository {
         encodeInstant(execution.effectiveAt),
         execution.actorId,
         encodeInstant(execution.recordedAt),
+        execution.lineRevision,
+        execution.authorizationId,
       ],
     );
     return inserted.rowCount === 1;
@@ -174,7 +181,7 @@ export class PgExecutionRepository implements ExecutionRepository {
     const { rows } = await this.#session.query<ExecutionRow>(
       `select id, order_id, line_id, quantity::text as quantity,
               ${epochMs("effective_at")} as effective_ms, actor_id,
-              ${epochMs("recorded_at")} as recorded_ms
+              ${epochMs("recorded_at")} as recorded_ms, line_revision, authorization_id
          from workorder.executions
         where company_id = $1 and ${column} = $2
         order by seq`,
@@ -193,6 +200,7 @@ interface MaterialFactRow {
   readonly quantity: string;
   readonly unit: string;
   readonly actor_id: string;
+  readonly reverses_fact_id: string | null;
   readonly origin_order_id: string | null;
   readonly origin_output_id: string;
   readonly recorded_ms: string;
@@ -209,6 +217,7 @@ const toMaterialFact = (row: MaterialFactRow): MaterialFact =>
     unit: row.unit,
     actorId: row.actor_id,
     recordedAt: instant(row.recorded_ms),
+    ...(row.reverses_fact_id === null ? {} : { reversesFactId: row.reverses_fact_id }),
     ...(row.origin_order_id === null
       ? {}
       : { origin: { orderId: row.origin_order_id, outputId: row.origin_output_id } }),
@@ -226,8 +235,8 @@ export class PgMaterialFactRepository implements MaterialFactRepository {
     const inserted = await this.#session.query(
       `insert into workorder.material_facts
          (company_id, id, order_id, line_id, kind, material_ref, quantity, unit, actor_id,
-          origin_order_id, origin_output_id, recorded_at)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+          origin_order_id, origin_output_id, recorded_at, reverses_fact_id)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
        on conflict (company_id, id) do nothing`,
       [
         companyId,
@@ -242,6 +251,7 @@ export class PgMaterialFactRepository implements MaterialFactRepository {
         fact.origin?.orderId ?? null,
         fact.origin?.outputId ?? null,
         encodeInstant(fact.recordedAt),
+        fact.reversesFactId ?? null,
       ],
     );
     return inserted.rowCount === 1;
@@ -261,7 +271,8 @@ export class PgMaterialFactRepository implements MaterialFactRepository {
     const { companyId } = this.#session.requireScope();
     const { rows } = await this.#session.query<MaterialFactRow>(
       `select id, order_id, line_id, kind, material_ref, quantity::text as quantity, unit, actor_id,
-              origin_order_id, origin_output_id, ${epochMs("recorded_at")} as recorded_ms
+              origin_order_id, origin_output_id, ${epochMs("recorded_at")} as recorded_ms,
+              reverses_fact_id
          from workorder.material_facts
         where company_id = $1 and ${column} = $2
         order by seq`,

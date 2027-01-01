@@ -16,6 +16,8 @@ export interface CreateMaterialFactDto extends MaterialQuantity {
   readonly kind: MaterialFactKind;
   readonly actorId: string;
   readonly recordedAt: Date;
+  /** Consumo que revierte un `returned` o un `rejected` (S36). */
+  readonly reversesFactId?: string;
   /** Salida de otra orden de la que viene el material. */
   readonly origin?: OutputRef;
 }

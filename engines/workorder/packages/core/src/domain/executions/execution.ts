@@ -14,6 +14,8 @@ export class Execution {
   readonly lineId: LineId;
   readonly quantity: Decimal;
   readonly actorId: string;
+  readonly lineRevision: number;
+  readonly authorizationId: string;
   readonly #effectiveAt: Date;
   readonly #recordedAt: Date;
 
@@ -25,6 +27,9 @@ export class Execution {
     this.lineId = new LineId(dto.lineId);
     this.quantity = dto.quantity;
     this.actorId = TextRules.requireText(dto.actorId, invalid);
+    if (!Number.isSafeInteger(dto.lineRevision) || dto.lineRevision < 1) throw invalid();
+    this.lineRevision = dto.lineRevision;
+    this.authorizationId = TextRules.requireText(dto.authorizationId, invalid);
     this.#effectiveAt = InstantRules.requireInstant(dto.effectiveAt, invalid);
     this.#recordedAt = InstantRules.requireInstant(dto.recordedAt, invalid);
     Object.freeze(this);
@@ -49,7 +54,7 @@ export class Execution {
     return new Date(this.#recordedAt.getTime());
   }
 
-  /** Mismos datos de negocio: autor y hora de registro no cuentan. */
+  /** Mismos datos de negocio: autor, hora de registro y cobertura (que se deriva) no cuentan. */
   sameFact(other: Execution): boolean {
     return (
       this.orderId.equals(other.orderId) &&

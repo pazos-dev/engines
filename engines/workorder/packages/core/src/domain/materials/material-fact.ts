@@ -22,6 +22,8 @@ export class MaterialFact {
   readonly unit: string;
   readonly actorId: string;
   readonly origin: OutputRef | undefined;
+  /** Falta solo en consumos y en devoluciones guardadas antes de que se exigiera (S36). */
+  readonly reversesFactId: string | undefined;
   readonly #recordedAt: Date;
 
   private constructor(dto: CreateMaterialFactDto) {
@@ -36,11 +38,30 @@ export class MaterialFact {
     this.unit = TextRules.requireText(dto.unit, invalid);
     this.actorId = TextRules.requireText(dto.actorId, invalid);
     this.origin = dto.origin === undefined ? undefined : requireOutputRef(dto.origin);
+    this.reversesFactId =
+      dto.reversesFactId === undefined
+        ? undefined
+        : TextRules.requireText(dto.reversesFactId, () => MaterialError.invalidReversal());
+    if (this.reversesFactId !== undefined && !MaterialRules.isReversal(this.kind)) {
+      throw MaterialError.invalidReversal();
+    }
     this.#recordedAt = InstantRules.requireInstant(dto.recordedAt, invalid);
     Object.freeze(this);
   }
 
   static create(dto: CreateMaterialFactDto): MaterialFact {
+    const fact = new MaterialFact(dto);
+    if (MaterialRules.isReversal(fact.kind) && fact.reversesFactId === undefined) {
+      throw MaterialError.invalidReversal();
+    }
+    return fact;
+  }
+
+  /**
+   * Los datos con que se repite un hecho guardado sin referencia: se comparan sin exigirla, para que
+   * su id permanente siga repitiendo el resultado. No sirve para registrar un hecho nuevo.
+   */
+  static repeat(dto: CreateMaterialFactDto): MaterialFact {
     return new MaterialFact(dto);
   }
 
@@ -55,6 +76,29 @@ export class MaterialFact {
     return new Date(this.#recordedAt.getTime());
   }
 
+  /**
+   * Con los hechos ya guardados de la orden: el referido es un consumo de la misma linea, material y
+   * unidad, y lo que se revierte de el nunca lo supera (S36).
+   */
+  requireReversible(orderFacts: readonly MaterialFact[]): void {
+    if (this.reversesFactId === undefined) return;
+    const target = orderFacts.find((fact) => fact.id.value === this.reversesFactId);
+    if (
+      target === undefined ||
+      MaterialRules.isReversal(target.kind) ||
+      !target.orderId.equals(this.orderId) ||
+      !target.lineId.equals(this.lineId) ||
+      target.materialRef !== this.materialRef ||
+      target.unit !== this.unit
+    ) {
+      throw MaterialError.invalidReversal();
+    }
+    const reversed = orderFacts
+      .filter((fact) => fact.reversesFactId === this.reversesFactId)
+      .reduce((total, fact) => total.add(fact.quantity), this.quantity);
+    if (reversed.compare(target.quantity) > 0) throw MaterialError.returnExceedsConsumption();
+  }
+
   /** Mismos datos de negocio: autor y hora de registro no cuentan. */
   sameFact(other: MaterialFact): boolean {
     return (
@@ -64,6 +108,7 @@ export class MaterialFact {
       this.materialRef === other.materialRef &&
       this.unit === other.unit &&
       this.quantity.equals(other.quantity) &&
+      this.reversesFactId === other.reversesFactId &&
       this.origin?.orderId === other.origin?.orderId &&
       this.origin?.outputId === other.origin?.outputId
     );

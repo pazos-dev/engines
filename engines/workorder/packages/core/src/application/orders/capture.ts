@@ -217,6 +217,7 @@ export const capture = {
       materialRef: i.materialRef,
       quantity: i.quantity,
       unit: i.unit,
+      reversesFactId: i.reversesFactId,
       origin: origin(i.origin),
     })),
   authorizeLines: (input: AuthorizeLinesInput) => object(input, decision),

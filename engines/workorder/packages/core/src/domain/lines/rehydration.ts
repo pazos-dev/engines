@@ -27,9 +27,8 @@ export function restoredLineState(born: Line, stored: StoredLineDto): LineState 
   if (executedQuantity.coefficient < 0n || reached > 0 || (status === "done" && reached < 0)) {
     throw invalid("executed quantity against the target");
   }
-  const unpublishedFacts = stored.unpublishedFacts.map((fact) =>
-    MaterialFact.create({ ...fact, quantity: Decimal.fromDecimal(fact.quantity) }),
-  );
+  // rehydrate admite las devoluciones guardadas sin referencia.
+  const unpublishedFacts = stored.unpublishedFacts.map((fact) => MaterialFact.rehydrate(fact));
   if (unpublishedFacts.some((fact) => !fact.lineId.equals(born.id))) {
     throw invalid("a material fact of another line");
   }

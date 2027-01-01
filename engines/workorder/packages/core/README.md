@@ -13,15 +13,17 @@ framework, I/O, reloj ni base de datos.
 - `ExecutionCommands` / `ExecutionQueries`: avances inmutables con `executionId` del host; exigen la
   línea `in_progress`, no superan la cantidad y la dejan `done` al alcanzarla. Se consultan por
   `executionId`.
-- `MaterialCommands` / `MaterialQueries`: hechos `used`, `discarded` y `returned` con `factId` del host,
-  en cualquier estado de la línea; `returned` no supera el consumo neto (`used + discarded - returned`)
-  de ese material y unidad. No mueven stock.
+- `MaterialCommands` / `MaterialQueries`: hechos `used`, `discarded`, `returned` y `rejected` con `factId` del host,
+  en cualquier estado de la línea. `returned` (el material volvió) y `rejected` (Inventory rechazó el
+  consumo) exigen `reversesFactId`, un `used` o `discarded` de la misma línea, material y unidad, y
+  entre los dos no lo superan. `rejected` exige además que ese consumo ya esté publicado. No mueven stock. Cada ejecución guarda `lineRevision` y
+  `authorizationId`.
 - Mismo `executionId` o `factId` con los mismos datos repite el resultado (con la orden vigente, aunque
   cambie la clave); con otros datos es conflicto.
 - Outbox (producer `workorder`, `payloadVersion: 1`), en la misma unidad de trabajo:
   `workorder.execution-recorded` en cada ejecución (`executionId`, `workOrderId`, `lineId`, `quantity`,
-  `effectiveAt`) y `workorder.material-fact-recorded` (`factId`, `workOrderId`, `lineId`, `kind`,
-  `materialRef`, `unit`, `quantity`, `recordedAt` y `origin` si lo tiene) una sola vez por hecho: al quedar la línea `done` o
+  `effectiveAt`, `lineRevision`, `authorizationId`) y `workorder.material-fact-recorded` (`factId`, `workOrderId`, `lineId`, `kind`,
+  `materialRef`, `unit`, `quantity`, `recordedAt`, y `reversesFactId` y `origin` si los tiene) una sola vez por hecho: al quedar la línea `done` o
   `cancelled` los pendientes, y enseguida los posteriores. Además `workorder.order-closed` (uno por
   cierre, con el destino de cada cosa), `workorder.order-handed-over` (uno por entrega) y
   `workorder.output-to-stock` (una sola vez por salida enviada a stock; después no cambia de destino).

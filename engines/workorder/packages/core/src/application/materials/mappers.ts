@@ -12,6 +12,7 @@ export function materialFactToDto(fact: MaterialFact): MaterialFactDto {
     unit: fact.unit,
     actorId: fact.actorId,
     recordedAt: fact.recordedAt.toISOString(),
+    ...(fact.reversesFactId === undefined ? {} : { reversesFactId: fact.reversesFactId }),
     ...(fact.origin === undefined ? {} : { origin: fact.origin }),
   };
 }

@@ -64,6 +64,7 @@ transacción ya terminada falla con `CompanyScopeRequiredError`.
 | Concurrencia de órdenes                  | `expectedRevision`; ante `StaleOrderRevisionError`, releer y decidir                                                                                  |
 | Versiones propias                        | Notas, plantillas, planes, cargas de tiempo y turnos usan `expectedVersion` y no suben la revisión de la orden                                        |
 | Ids de negocio                           | `executionId` y `factId` los pone el host y son permanentes: mismo id y datos repiten; datos distintos son conflicto, aun con otra clave              |
+| Reversiones de material                  | `returned` y `rejected` llevan `reversesFactId` ([trazabilidad](../README.md#trazabilidad-s36)) |
 | Cantidades                               | `Decimal.fromDecimal("1.5")` de `@pazos-dev/money`; salen como texto                                                                                  |
 | Instantes                                | Entran como `Date`, salen como ISO. PostgreSQL guarda los años 1 a 9999                                                                               |
 | Ids de entradas, líneas, pasos y salidas | Los pone el host; únicos dentro de la orden                                                                                                           |

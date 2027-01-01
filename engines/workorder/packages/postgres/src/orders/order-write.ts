@@ -65,6 +65,7 @@ const storedFact = (fact: MaterialFact) => ({
   unit: fact.unit,
   actorId: fact.actorId,
   origin: fact.origin,
+  reversesFactId: fact.reversesFactId,
   // Milisegundos, como los demas instantes guardados dentro de JSON.
   recordedAt: fact.recordedAt.getTime(),
 });

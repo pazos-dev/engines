@@ -7,16 +7,22 @@ import { WorkOrderApplicationError } from "./errors.js";
 import { orderToDto } from "./mappers.js";
 import type { WorkOrderTransaction, WorkOrderUnitOfWork } from "./ports.js";
 
+/** La orden puede faltar solo si el hecho ya estaba guardado (id repetido en otra orden). */
+export type FactContext<F> = { readonly tx: WorkOrderTransaction } & (
+  | { readonly existing: F; readonly current: WorkOrder | null }
+  | { readonly existing: null; readonly current: WorkOrder }
+);
+
 export interface LineFactCommand<F extends { sameFact(other: F): boolean }, D> {
   readonly operation: string;
   readonly input: LineInput;
   readonly payload: Readonly<Record<string, unknown>>;
-  create(actorId: string, at: Date): F;
+  create(actorId: string, at: Date, context: FactContext<F>): F | Promise<F>;
   find(tx: WorkOrderTransaction): Promise<F | null>;
   conflict(): Error;
   insert(tx: WorkOrderTransaction, fact: F): Promise<boolean>;
   /** Comprobaciones contra otros datos, solo para un hecho nuevo. */
-  validate?(tx: WorkOrderTransaction): Promise<void>;
+  validate?(tx: WorkOrderTransaction, fact: F): Promise<void>;
   apply(order: WorkOrder, fact: F): WorkOrder;
   messages?(fact: F, companyId: string): readonly OutboxMessage[];
   toDto(fact: F): D;
@@ -44,10 +50,14 @@ export async function recordLineFact<F extends { sameFact(other: F): boolean }, 
     idempotencyKey,
     { orderId, expectedRevision, ...command.payload },
     async (tx, actorId, at) => {
-      const fact = command.create(actorId, at);
       const existing = await command.find(tx);
-      if (existing !== null && !existing.sameFact(fact)) throw command.conflict();
       const current = await tx.orders.findById(new OrderId(orderId));
+      let context: FactContext<F>;
+      if (existing !== null) context = { tx, existing, current };
+      else if (current !== null) context = { tx, existing, current };
+      else throw WorkOrderApplicationError.orderNotFound();
+      const fact = await command.create(actorId, at, context);
+      if (existing !== null && !existing.sameFact(fact)) throw command.conflict();
       if (current === null) throw WorkOrderApplicationError.orderNotFound();
       const subject = { kind: "order", id: orderId } as const;
       if (existing !== null) {
@@ -59,7 +69,7 @@ export async function recordLineFact<F extends { sameFact(other: F): boolean }, 
         };
       }
       current.requireRevision(expectedRevision);
-      await command.validate?.(tx);
+      await command.validate?.(tx, fact);
       const next = command.apply(current, fact);
       if (!(await command.insert(tx, fact))) throw WorkOrderApplicationError.idTaken();
       const { order: saved, stops } = await saveOrder(tx, companyId, next, current, actorId, at);

@@ -15,6 +15,8 @@ export interface ExecutionDto {
   readonly effectiveAt: string;
   readonly actorId: string;
   readonly recordedAt: string;
+  readonly lineRevision: number;
+  readonly authorizationId: string;
 }
 
 /** En un replay por `executionId`, `order` es la orden vigente. */
