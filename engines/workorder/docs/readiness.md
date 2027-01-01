@@ -27,6 +27,10 @@ Con los cambios posteriores de borrado de clave y corte de cronómetros: `build`
 `test` de los dos paquetes (core 268/268, PostgreSQL 71/71), `pnpm lint` y `pnpm format:check` con
 exit 0. Los permisos mínimos no se volvieron a probar.
 
+Con S34 (una salida entra como cosa una sola vez, migración `0008`): `build`, `typecheck` y `test`
+de los dos paquetes (core 278/278, PostgreSQL 82/82). Evidencia: `c/chaining.test.mjs:40,56,68,78,90`,
+`p/concurrency.test.mjs:26`, `p/parity.test.mjs:241`, `p/migrations.test.mjs:406`.
+
 ## Cobertura S17–S33
 
 Rutas relativas a `packages/`; el número es la línea de la prueba. `c/` = `core/tests/application/`,
@@ -41,18 +45,18 @@ Rutas relativas a `packages/`; el número es la línea de la prueba. `c/` = `cor
 | S21  | Líneas y estados                                                   | `d/line.test.mjs:65,85,121,130,148,166,183`; `c/input-capture.test.mjs:106`                                                                                                 |
 | S22  | Autorización sin importes                                          | `c/authorizations.test.mjs:43,205,306,318`; `d/authorization.test.mjs:21,44,53`                                                                                             |
 | S23  | Historial y versiones                                              | `c/notes.test.mjs:110,265`; `c/commands.test.mjs:279`; `p/rls.test.mjs:120`                                                                                                 |
-| S24  | Materiales y encadenado                                            | `c/materials.test.mjs:46,87,148,181`; `c/chaining.test.mjs:38,56`; `c/closing.test.mjs:42,277`                                                                              |
+| S24  | Materiales y encadenado                                            | `c/materials.test.mjs:46,87,148,181`; `c/chaining.test.mjs:106,124`; `c/closing.test.mjs:42,277`                                                                              |
 | S25  | Plantillas                                                         | `c/templates.test.mjs:86,139,169,205,332`; `p/templates.test.mjs:66,148,226`                                                                                                |
 | S26  | Tiempo                                                             | `c/time.test.mjs:72,119,131,156,209`; `c/time-finished-lines.test.mjs:116,125,142,167`; `p/time.test.mjs:54,222,253`; `p/time-finished-lines.test.mjs:24,49`                                                |
 | S27  | Agenda                                                             | `c/appointments.test.mjs:83,135,186,278`; `p/appointments.test.mjs:157,181`                                                                                                 |
 | S28  | Preventivo                                                         | `c/preventive.test.mjs:116,249,260,356,371`; `p/preventive.test.mjs:63,154,203`                                                                                             |
-| S29  | Numeración desde 1000                                              | `d/order.test.mjs:6`; `c/commands.test.mjs:38,53`; `c/number-immutability.test.mjs:7`; `p/concurrency.test.mjs:24`                                                          |
+| S29  | Numeración desde 1000                                              | `d/order.test.mjs:6`; `c/commands.test.mjs:38,53`; `c/number-immutability.test.mjs:7`; `p/concurrency.test.mjs:70`                                                          |
 | S30  | Fronteras y reloj                                                  | `c/closing.test.mjs:174,220`; `c/time.test.mjs:72`; `c/preventive.test.mjs:116`. Que no haya imports entre motores se ve en los `package.json`; no hay prueba que lo vigile |
 | S31  | Orden cerrada, retrabajo, reapertura                               | `c/rework.test.mjs:12,46`; `c/closing.test.mjs:121,228,253`; `d/reopening.test.mjs:5`                                                                                       |
 | S32  | Clave del equipo                                                   | `c/secrets.test.mjs:105,138,163,254,264,281`; `p/device-access.test.mjs:111,162,196`                                                                                        |
 | S33  | Plazo de entrega                                                   | `d/order.test.mjs:131,145,178`; `c/closed-deadline.test.mjs:23,41,50`; `c/queries.test.mjs:88`                                                                              |
 
-Transversales: idempotencia y concurrencia (`c/mutations.test.mjs:31`, `p/concurrency.test.mjs:40,59,82`),
+Transversales: idempotencia y concurrencia (`c/mutations.test.mjs:31`, `p/concurrency.test.mjs:86,105,128`),
 RLS (`p/rls.test.mjs:28,56`), migraciones (`p/migrations.test.mjs:34,71`), paridad memoria/PostgreSQL
 (`p/parity.test.mjs:26,119`), outbox (`p/outbox-delivery.test.mjs:81,100,135,223`).
 

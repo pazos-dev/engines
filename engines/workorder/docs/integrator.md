@@ -68,6 +68,7 @@ transacción ya terminada falla con `CompanyScopeRequiredError`.
 | Instantes                                | Entran como `Date`, salen como ISO. PostgreSQL guarda los años 1 a 9999                                                                               |
 | Ids de entradas, líneas, pasos y salidas | Los pone el host; únicos dentro de la orden                                                                                                           |
 | Historial                                | Orden, ingreso, plantilla y plan: `history`, `intakeHistory`, `templateHistory`, `planHistory`                                                        |
+| Origen de una entrada                    | Una salida entra como cosa una sola vez (`OriginAlreadyUsedError`), aun si la orden que la recibió se cancela; como origen de material se repite ([encadenado](../README.md#encadenado)) |
 | `WorkOrder.rehydrate`                    | Solo para adaptadores: rechaza estado que el dominio no podría producir                                                                               |
 
 ## Clave del equipo

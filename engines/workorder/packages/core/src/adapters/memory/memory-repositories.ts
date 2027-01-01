@@ -27,6 +27,22 @@ function matches(order: WorkOrder, criteria: OrderListCriteria): boolean {
   );
 }
 
+/** Una salida entra como cosa una sola vez en toda la empresa (S34). */
+function requireUnusedOrigins(state: MemoryCompanyState, order: WorkOrder): void {
+  const key = ({ origin }: WorkOrder["items"][number]) =>
+    origin === undefined ? undefined : JSON.stringify([origin.orderId, origin.outputId]);
+  const used = new Set(
+    [...state.orders.values()]
+      .filter((other) => other.id.value !== order.id.value)
+      .flatMap((other) => other.items.map(key)),
+  );
+  for (const origin of order.items.map(key)) {
+    if (origin === undefined) continue;
+    if (used.has(origin)) throw WorkOrderApplicationError.originAlreadyUsed();
+    used.add(origin);
+  }
+}
+
 export function createMemoryOrderRepository(state: MemoryCompanyState): OrderRepository {
   const select = (criteria: OrderListCriteria) =>
     [...state.orders.values()]
@@ -38,6 +54,7 @@ export function createMemoryOrderRepository(state: MemoryCompanyState): OrderRep
     async insert(order) {
       if (state.orders.has(order.id.value)) return false;
       if (byNumber(order.number) !== null) throw WorkOrderApplicationError.numberTaken();
+      requireUnusedOrigins(state, order);
       state.orders.set(order.id.value, order);
       return true;
     },
@@ -45,6 +62,7 @@ export function createMemoryOrderRepository(state: MemoryCompanyState): OrderRep
       const current = state.orders.get(order.id.value);
       if (current?.revision !== expectedRevision) return false;
       if (!current.number.equals(order.number)) throw WorkOrderApplicationError.numberImmutable();
+      requireUnusedOrigins(state, order);
       state.orders.set(order.id.value, order);
       return true;
     },

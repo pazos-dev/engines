@@ -238,6 +238,38 @@ const storedLine = (id, status) => ({
   unpublishedFacts: [],
 });
 
+test("parity: an output enters as a thing only once", async () => {
+  await parity(async (env) => {
+    const { unitOfWork, run } = env;
+    const output = {
+      id: "out1",
+      kind: "board",
+      label: "Placa",
+      description: "Reparada",
+      itemIds: ["i1"],
+      plannedDestination: "to_stock",
+    };
+    const source = await env.open({ outputs: [output, { ...output, id: "out2" }] });
+    const claim = (id, outputId = "out1") => ({
+      ...item(id),
+      origin: { orderId: source.id, outputId },
+    });
+    const results = [];
+    results.push(await failure(env.open({ items: [claim("i1"), claim("i2")] })));
+    const first = await env.open({ items: [claim("i1")] });
+    results.push(first);
+    results.push(await failure(env.open({ items: [claim("i1")] })));
+    results.push(await failure(run("addItem", first, { item: claim("i2") })));
+    const second = await env.open();
+    results.push(await failure(run("addItem", second, { item: claim("i2") })));
+    results.push(await run("addItem", second, { item: claim("i2", "out2") }));
+    results.push(await WorkOrderQueries.getOrder(unitOfWork, scope, first.id));
+    results.push(await WorkOrderQueries.history(unitOfWork, scope, second.id));
+    results.push(await env.messages());
+    return results;
+  });
+});
+
 test("runRead is a read-only transaction", async () => {
   await withDatabase(async ({ app }) => {
     const { unitOfWork } = postgresEnvironment(app);

@@ -113,6 +113,17 @@ test("a plan is versioned, audited and listed; an invalid one stores nothing", a
   assert.equal(page.total, 1);
 });
 
+test("S34: a preventive subject never carries an origin, so generating claims no output", async () => {
+  const env = setup();
+  const plan = await env.create({
+    subject: subject(undefined, { origin: { orderId: "o", outputId: "p" } }),
+  });
+  assert.equal("origin" in plan.subject, false);
+  env.at(utc("2027-05-01T08:00:00"));
+  const [order] = (await env.generate(plan)).orders;
+  assert.equal("origin" in order.items[0], false);
+});
+
 test("nothing is generated before the due date; the due one is a normal order", async () => {
   const env = setup();
   const plan = await env.create({
