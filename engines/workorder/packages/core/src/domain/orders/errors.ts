@@ -159,6 +159,20 @@ export class OrderError extends DomainError {
     return new OrderError(message, "AlreadyHandedOverError");
   }
 
+  static thingOut(message = "the thing was handed over: record its re-entry first"): OrderError {
+    return new OrderError(message, "ThingNotReenteredError");
+  }
+
+  static thingNotOut(message = "only a handed over thing re-enters"): OrderError {
+    return new OrderError(message, "ThingNotOutError");
+  }
+
+  static invalidReentry(
+    message = "a re-entry needs distinct things, who brought them and an id",
+  ): OrderError {
+    return new OrderError(message, "InvalidReentryError");
+  }
+
   static originalNotClosed(message = "a rework links to a closed order"): OrderError {
     return new OrderError(message, "OriginalOrderNotClosedError");
   }

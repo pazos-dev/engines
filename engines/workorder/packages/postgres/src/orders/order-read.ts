@@ -39,6 +39,9 @@ const CLOSURES = `'at', ${epochMs("c.at")}, 'actorId', c.actor_id, 'reason', c.r
 const HANDOVERS = `'id', c.id, 'things', c.things, 'receivedBy', c.received_by,
   'handedOverBy', c.handed_over_by, 'at', ${epochMs("c.at")}, 'closure', c.closure`;
 
+const REENTRIES = `'id', c.id, 'things', c.things, 'broughtBy', c.brought_by,
+  'receivedBy', c.received_by, 'at', ${epochMs("c.at")}, 'afterHandovers', c.after_handovers`;
+
 const DEADLINES = `'previousPromisedAt', ${epochMs("c.previous_promised_at")},
   'promisedAt', ${epochMs("c.promised_at")}, 'at', ${epochMs("c.at")}, 'reason', c.reason,
   'actorId', c.actor_id, 'waitedMs', c.waited_ms`;
@@ -55,6 +58,7 @@ const SELECT_ORDER = `select jsonb_strip_nulls(jsonb_build_object(
     'outputs', ${children("order_outputs", OUTPUTS)},
     'closures', ${children("order_closures", CLOSURES)},
     'handovers', ${children("order_handovers", HANDOVERS)},
+    'reentries', ${children("order_reentries", REENTRIES)},
     'deadlineChanges', ${children("order_deadline_changes", DEADLINES)}) as stored
   from workorder.orders o`;
 

@@ -123,6 +123,15 @@ export interface HandoverRecordDto {
   readonly closure: number;
 }
 
+export interface ReentryRecordDto {
+  readonly id: string;
+  readonly things: readonly ThingRef[];
+  readonly broughtBy: string;
+  readonly receivedBy: string;
+  readonly at: string;
+  readonly afterHandovers: number;
+}
+
 export interface PlannedMaterialDto {
   readonly materialRef: string;
   readonly quantity: string;
@@ -173,6 +182,7 @@ export interface OrderDto {
   readonly closed: boolean;
   readonly closures: readonly ClosureDto[];
   readonly handovers: readonly HandoverRecordDto[];
+  readonly reentries: readonly ReentryRecordDto[];
   readonly openedAt: string;
   readonly openedBy: string;
   readonly promisedAt: string;

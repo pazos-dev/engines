@@ -1,6 +1,6 @@
 /**
  * Guarda las partes de la orden. El dominio nunca quita ninguna, asi que alcanza con insertar o
- * actualizar; entregas y reprogramaciones, que no cambian, solo se agregan.
+ * actualizar; entregas, reingresos y reprogramaciones, que no cambian, solo se agregan.
  */
 import { WorkOrderApplicationError } from "@pazos-dev/workorder-core";
 import type { MaterialFact, WorkOrder } from "@pazos-dev/workorder-core";
@@ -171,6 +171,23 @@ export async function writeParts(
       handed_over_by: handover.handedOverBy,
       at: encodeInstant(handover.at),
       closure: handover.closure,
+    })),
+    { appendOnly: true },
+  );
+  // Despues de las entregas: referencian la ultima que habia.
+  await upsert(
+    session,
+    "order_reentries",
+    ["position"],
+    order.reentries.map((reentry, index) => ({
+      ...owner,
+      position: index + 1,
+      id: reentry.id,
+      things: reentry.things,
+      brought_by: reentry.broughtBy,
+      received_by: reentry.receivedBy,
+      at: encodeInstant(reentry.at),
+      after_handovers: reentry.afterHandovers,
     })),
     { appendOnly: true },
   );

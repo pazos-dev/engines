@@ -4,7 +4,7 @@ import type { Line } from "../lines/line.js";
 import type { Output } from "../outputs/output.js";
 import type { Customer } from "../shared/value-objects/customer.js";
 import type { OrderType } from "./rules.js";
-import type { Closure, Handover } from "./value-objects/closure.js";
+import type { Closure, Handover, Reentry } from "./value-objects/closure.js";
 import type { DeadlineChange } from "./value-objects/deadline-change.js";
 import type { OrderId } from "./value-objects/order-id.js";
 import type { OrderNumber } from "./value-objects/order-number.js";
@@ -24,6 +24,7 @@ export interface OrderState {
   readonly outputs: readonly Output[];
   readonly closures: readonly Closure[];
   readonly handovers: readonly Handover[];
+  readonly reentries: readonly Reentry[];
   readonly openedAt: Date;
   readonly openedBy: string;
   readonly promisedAt: Date;

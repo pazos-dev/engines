@@ -30,6 +30,7 @@ export const APPEND_ONLY_TABLES = [
   "workorder.preventive_plan_versions",
   "workorder.preventive_readings",
   "workorder.preventive_occurrences",
+  "workorder.order_reentries",
 ];
 export const MUTABLE_TABLES = [
   "workorder.intakes",

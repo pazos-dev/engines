@@ -254,6 +254,7 @@ test("R1: a reopened order takes new lines and a done line goes back to pending,
   const e = closing();
   let order = await e.handOver(await e.close(await e.closable()), [thing()]);
   order = await e.reopen(order);
+  order = await e.reenter(order, [thing()]);
   order = await e.run("changeLineScope", order, { lineId: "l1", scope: { quantity: qty("2") } });
   assert.equal(order.lines[0].status, "pending");
   assert.equal(order.lines[0].revision, 2);

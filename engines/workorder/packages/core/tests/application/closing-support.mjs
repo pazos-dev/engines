@@ -46,6 +46,8 @@ export function closing() {
     send("ClosingCommands", "recordHandover", order, { things, receivedBy });
   const reopen = (order, reason = "falla de nuevo") =>
     send("ClosingCommands", "reopenOrder", order, { reason });
+  const reenter = (order, things, broughtBy = "Juan") =>
+    send("ClosingCommands", "recordReentry", order, { things, broughtBy });
   const finish = async (order, lineId = "l1") => {
     let next = await e.authorizeIfCustomer(order, lineId);
     next = await e.run("startLine", next, { lineId });
@@ -90,6 +92,7 @@ export function closing() {
     close,
     handOver,
     reopen,
+    reenter,
     finish,
     closable,
     rejects,

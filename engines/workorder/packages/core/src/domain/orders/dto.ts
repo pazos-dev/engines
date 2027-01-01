@@ -68,6 +68,14 @@ export interface HandoverDto {
   readonly actorId: string;
 }
 
+export interface ReentryDto {
+  readonly id: string;
+  readonly things: readonly ThingRef[];
+  readonly broughtBy: string;
+  readonly at: Date;
+  readonly actorId: string;
+}
+
 export interface ReopenDto {
   readonly reason: string;
   readonly at: Date;

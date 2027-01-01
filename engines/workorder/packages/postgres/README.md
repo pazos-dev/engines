@@ -39,7 +39,7 @@ de la base. WorkOrder solo produce: no tiene inbox.
 ## Esquema `workorder`
 
 - `orders` y sus partes: `order_items`, `order_lines`, `order_outputs`, `order_closures`,
-  `order_handovers`, `order_deadline_changes`. Pasos, responsables, esperas, materiales, consumo y
+  `order_handovers`, `order_reentries` (migración 0009, S35), `order_deadline_changes`. Pasos, responsables, esperas, materiales, consumo y
   hechos pendientes de publicar van como `jsonb` dentro de la línea.
 - `intakes`, `notes`, `note_versions`, `history`, `order_counters`, `idempotency_keys`.
 - `authorizations`, `executions`, `material_facts` (solo agregan) y `outbox_message`,

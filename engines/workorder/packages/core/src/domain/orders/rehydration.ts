@@ -17,7 +17,7 @@ import type { OrderState } from "./state.js";
 import type { StoredLineDto, StoredOrderDto } from "./rehydration-dto.js";
 import { ORDER_TYPES } from "./rules.js";
 import { findThing, requireAllowedDestination } from "./things.js";
-import type { Closure, Handover } from "./value-objects/closure.js";
+import type { Closure, Handover, Reentry } from "./value-objects/closure.js";
 import { DeadlineChange } from "./value-objects/deadline-change.js";
 import { OrderId } from "./value-objects/order-id.js";
 import { OrderNumber } from "./value-objects/order-number.js";
@@ -74,6 +74,7 @@ export function restoredOrderState(stored: StoredOrderDto): OrderState {
     outputs,
     closures,
     handovers: restoredHandovers(stored.handovers, { items, outputs }, closures.length),
+    reentries: restoredReentries(stored, { items, outputs }),
     openedAt,
     openedBy: text(stored.openedBy),
     promisedAt,
@@ -145,6 +146,33 @@ function restoredHandovers(
       handedOverBy: text(handover.handedOverBy),
       at: time(handover.at),
       closure,
+    });
+  });
+}
+
+function restoredReentries(
+  { reentries = [], handovers }: StoredOrderDto,
+  things: Parameters<typeof findThing>[0],
+): readonly Reentry[] {
+  return reentries.map((reentry) => {
+    const { afterHandovers } = reentry;
+    const known = afterHandovers >= 1 && afterHandovers <= handovers.length;
+    if (!Number.isSafeInteger(afterHandovers) || !known) {
+      throw invalid("a re-entry before any handover");
+    }
+    if (reentry.things.length === 0) throw invalid("an empty re-entry");
+    return Object.freeze({
+      id: text(reentry.id),
+      things: Object.freeze(
+        reentry.things.map((thing) => {
+          findThing(things, thing);
+          return Object.freeze({ kind: thing.kind, id: thing.id });
+        }),
+      ),
+      broughtBy: text(reentry.broughtBy),
+      receivedBy: text(reentry.receivedBy),
+      at: time(reentry.at),
+      afterHandovers,
     });
   });
 }

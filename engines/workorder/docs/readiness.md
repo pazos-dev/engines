@@ -31,6 +31,10 @@ Con S34 (una salida entra como cosa una sola vez, migración `0008`): `build`, `
 de los dos paquetes (core 278/278, PostgreSQL 82/82). Evidencia: `c/chaining.test.mjs:40,56,68,78,90`,
 `p/concurrency.test.mjs:26`, `p/parity.test.mjs:241`, `p/migrations.test.mjs:406`.
 
+Con S35 (reingreso, migración `0009`): `build`, `typecheck` y `test` de los dos paquetes (core
+286/286, PostgreSQL 84/84), `pnpm lint` y `pnpm format:check` con exit 0. Evidencia:
+`c/reentry.test.mjs`, `p/reentry.test.mjs`, `p/migrations.test.mjs`.
+
 ## Cobertura S17–S33
 
 Rutas relativas a `packages/`; el número es la línea de la prueba. `c/` = `core/tests/application/`,
@@ -64,6 +68,7 @@ RLS (`p/rls.test.mjs:28,56`), migraciones (`p/migrations.test.mjs:34,71`), parid
 
 | Límite                                  | Detalle                                                                                                                                          | Estado                                 |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| Salida nueva de una entrada afuera      | Tras reabrir, una salida agregada con origen en una entrada entregada se puede entregar sin reingresar la entrada: la regla mira la cosa que se entrega | Por diseño                             |
 | Clave de una entrada no entregada       | Una entrada devuelta al cliente conserva su clave mientras no se entregue ella o una salida que la tenga de origen                               | Por diseño                             |
 | Orden de la lista de turnos             | `listAppointments` ordena por creación, no por fecha del turno; un calendario ordena en el host                                                  | Decidido por el dueño                  |
 | Filtros por plazo y páginas             | `overdue` y `maxRemainingMs` usan la hora de cada pedido: entre páginas puede entrar o salir una orden                                           | Conocido (Log L9)                      |
@@ -94,6 +99,7 @@ RLS (`p/rls.test.mjs:28,56`), migraciones (`p/migrations.test.mjs:34,71`), parid
 ## El host debe
 
 1. Autorizar cada comando y armar el `CompanyScope`; controlar garantía y permiso antes de reabrir.
+   Registrar el reingreso de lo entregado que vuelve (`recordReentry`).
 2. Inyectar el reloj único y un `SecretCipher` real.
 3. Migrar con el rol dueño y correr la aplicación con los permisos mínimos, sin `BYPASSRLS`.
 4. Consumir el outbox con inbox durable: stock, Warranty, facturación y avisos.

@@ -17,6 +17,7 @@ import type {
   CreateWorkOrderDto,
   HandoverDto,
   PlanDestinationDto,
+  ReentryDto,
   RecordDestinationDto,
   ReopenDto,
   RescheduleDto,
@@ -31,6 +32,7 @@ import {
   hasDueFacts,
   originalIdOf,
 } from "./content.js";
+import { outThingKeys, reentryOf, requireInShop, startsWork, thingKey } from "./custody.js";
 import { OrderError } from "./errors.js";
 import type { StoredOrderDto } from "./rehydration-dto.js";
 import { restoredOrderState } from "./rehydration.js";
@@ -45,7 +47,7 @@ import {
   requireAllowedDestination,
   requireDisposedThings,
 } from "./things.js";
-import type { Closure, Handover, ThingRef } from "./value-objects/closure.js";
+import type { Closure, Handover, Reentry, ThingRef } from "./value-objects/closure.js";
 import { DeadlineChange } from "./value-objects/deadline-change.js";
 import { OrderId } from "./value-objects/order-id.js";
 import { OrderNumber } from "./value-objects/order-number.js";
@@ -68,6 +70,7 @@ export class WorkOrder {
   readonly outputs: readonly Output[];
   readonly closures: readonly Closure[];
   readonly handovers: readonly Handover[];
+  readonly reentries: readonly Reentry[];
   readonly openedBy: string;
   readonly deadlineChanges: readonly DeadlineChange[];
   readonly revision: number;
@@ -92,6 +95,7 @@ export class WorkOrder {
     this.outputs = Object.freeze([...state.outputs]);
     this.closures = Object.freeze([...state.closures]);
     this.handovers = Object.freeze([...state.handovers]);
+    this.reentries = Object.freeze([...state.reentries]);
     this.openedBy = state.openedBy;
     this.deadlineChanges = Object.freeze([...state.deadlineChanges]);
     this.revision = state.revision;
@@ -137,6 +141,7 @@ export class WorkOrder {
       outputs: bornOutputs(dto.type, dto.outputs),
       closures: [],
       handovers: [],
+      reentries: [],
       deadlineChanges: [],
       revision: 1,
     });
@@ -201,6 +206,8 @@ export class WorkOrder {
   /** La clave de una entrada no vive en el agregado (R7); guardarla si cambia una orden abierta. */
   secretStored(itemId: string): WorkOrder {
     this.requireItem(itemId);
+    this.requireOpen();
+    if (outThingKeys(this).has(thingKey({ kind: "item", id: itemId }))) throw OrderError.thingOut();
     return this.next({});
   }
 
@@ -216,6 +223,11 @@ export class WorkOrder {
    */
   departedItemIds(): readonly string[] {
     return this.closed ? departedItemIds(this, this.handovers, this.closures.length) : [];
+  }
+
+  /** Falla si la linea trabaja sobre algo entregado que no reingreso (S35). */
+  requireInShop(lineId: string): void {
+    requireInShop(this, this.line(lineId));
   }
 
   addItem(dto: CreateItemDto): WorkOrder {
@@ -270,8 +282,15 @@ export class WorkOrder {
   handOver(dto: HandoverDto): WorkOrder {
     if (this.type !== "customer") throw OrderError.handoverNotAllowed();
     if (!this.closed) throw OrderError.notClosed();
-    const handover = handoverOf(dto, this, this.handovers, this.closures.length);
+    const out = outThingKeys(this);
+    const handover = handoverOf(dto, this, this.handovers, this.closures.length, out);
     return this.record({ handovers: [...this.handovers, handover] });
+  }
+
+  /** Lo entregado volvio al taller, con la orden abierta o cerrada (S35). */
+  recordReentry(dto: ReentryDto): WorkOrder {
+    const at = InstantRules.requireInstant(dto.at, () => OrderError.invalidInstant()).getTime();
+    return this.record({ reentries: [...this.reentries, reentryOf({ ...dto, at }, this)] });
   }
 
   /** La garantia y el permiso los controla el host; aca solo motivo y autor (S31). */
@@ -285,6 +304,8 @@ export class WorkOrder {
   /** Un consumo o su correccion puede llegar con la orden ya cerrada (R5). */
   recordMaterial(lineId: string, fact: MaterialFact): WorkOrder {
     const current = this.line(lineId);
+    // Cerrada solo llega lo que ya paso; una devolucion compensa un consumo (R5, S35).
+    if (!this.closed && fact.kind !== "returned") requireInShop(this, current);
     const updated = current.recordMaterial(fact);
     return this.record({ lines: this.lines.map((line) => (line === current ? updated : line)) });
   }
@@ -300,6 +321,7 @@ export class WorkOrder {
     if (current.status === "done" && updated.status === "pending" && !this.reopened) {
       throw LineError.requiresReopening();
     }
+    if (startsWork(current, updated)) requireInShop(this, updated);
     const next = updated.revision === current.revision ? updated : bornLine(this.type, updated);
     return this.next({ lines: this.lines.map((line) => (line === current ? next : line)) });
   }

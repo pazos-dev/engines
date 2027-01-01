@@ -44,6 +44,9 @@ framework, I/O, reloj ni base de datos.
   destino queda trabajo sin terminar sobre la cosa (una línea agregada y cancelada), hay que registrarlo
   de nuevo con motivo, salvo en una salida ya enviada a stock. `recordHandover` entrega por
   cosa lo devuelto de una orden de cliente cerrada (`receivedBy`; entrega el actor), una vez por cierre.
+  Lo entregado queda afuera hasta `recordReentry` (`things`, `broughtBy`; recibe el actor): sin eso no
+  se trabaja sobre ello, no se guarda su clave ni se entrega de nuevo (S35,
+  [reglas](../../README.md#reingreso-s35)).
   `reopenOrder` exige motivo y conserva todo; la garantía y el permiso los controla el host. Cerrada, la
   orden solo admite hechos de material (correcciones), notas y lo que indican tiempo y agenda. Reabierta, una línea `done` puede cambiar
   de alcance.

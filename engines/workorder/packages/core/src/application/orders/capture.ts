@@ -48,7 +48,12 @@ import type {
   ChangePlannedDestinationInput,
   RecordDestinationInput,
 } from "../outputs/dto.js";
-import type { CloseOrderInput, RecordHandoverInput, ReopenOrderInput } from "../closing/dto.js";
+import type {
+  CloseOrderInput,
+  RecordHandoverInput,
+  RecordReentryInput,
+  ReopenOrderInput,
+} from "../closing/dto.js";
 import type { ReadSecretInput, RemoveSecretInput, SetSecretInput } from "../device-access/dto.js";
 
 /** Obliga a nombrar todos los campos del DTO. */
@@ -258,6 +263,12 @@ export const capture = {
       ...change(i),
       things: list(i.things, thingRef),
       receivedBy: i.receivedBy,
+    })),
+  recordReentry: (input: RecordReentryInput) =>
+    object(input, (i) => ({
+      ...change(i),
+      things: list(i.things, thingRef),
+      broughtBy: i.broughtBy,
     })),
   reopenOrder: (input: ReopenOrderInput) =>
     object(input, (i) => ({ ...change(i), reason: i.reason })),

@@ -9,7 +9,7 @@ import type { CreateMaterialFactDto } from "../materials/dto.js";
 import type { CreateOutputDto, DestinationRecord } from "../outputs/dto.js";
 import type { CustomerDto } from "../shared/index.js";
 import type { OrderType } from "./rules.js";
-import type { Closure, Handover } from "./value-objects/closure.js";
+import type { Closure, Handover, Reentry } from "./value-objects/closure.js";
 
 export interface StoredMaterialDto {
   readonly materialRef: string;
@@ -72,6 +72,8 @@ export interface StoredOrderDto {
   readonly outputs: readonly StoredOutputDto[];
   readonly closures: readonly Closure[];
   readonly handovers: readonly Handover[];
+  /** Ausente equivale a ninguno: estados anteriores a S35. */
+  readonly reentries?: readonly Reentry[];
   readonly openedAt: Date;
   readonly openedBy: string;
   readonly promisedAt: Date;

@@ -69,6 +69,7 @@ transacción ya terminada falla con `CompanyScopeRequiredError`.
 | Ids de entradas, líneas, pasos y salidas | Los pone el host; únicos dentro de la orden                                                                                                           |
 | Historial                                | Orden, ingreso, plantilla y plan: `history`, `intakeHistory`, `templateHistory`, `planHistory`                                                        |
 | Origen de una entrada                    | Una salida entra como cosa una sola vez (`OriginAlreadyUsedError`), aun si la orden que la recibió se cancela; como origen de material se repite ([encadenado](../README.md#encadenado)) |
+| Reingreso | Tras reabrir, `ThingNotReenteredError` pide `ClosingCommands.recordReentry({ idempotencyKey, orderId, expectedRevision, things, broughtBy })` ([reglas](../README.md#reingreso-s35)). Las entregas anteriores a la migración `0009` también cuentan |
 | `WorkOrder.rehydrate`                    | Solo para adaptadores: rechaza estado que el dominio no podría producir                                                                               |
 
 ## Clave del equipo

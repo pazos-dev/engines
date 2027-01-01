@@ -9,4 +9,10 @@ export type RecordHandoverInput = OrderChangeInput & {
   readonly receivedBy: string;
 };
 
+export type RecordReentryInput = OrderChangeInput & {
+  readonly things: readonly ThingRef[];
+  /** Quien lo trae; quien recibe es el actor del ambito. */
+  readonly broughtBy: string;
+};
+
 export type ReopenOrderInput = OrderChangeInput & { readonly reason: string };
