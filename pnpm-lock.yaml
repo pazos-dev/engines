@@ -520,6 +520,21 @@ importers:
         specifier: 5.9.3
         version: 5.9.3
 
+  engines/workorder/bench:
+    dependencies:
+      '@pazos-dev/money':
+        specifier: workspace:*
+        version: link:../../../packages/money
+      '@pazos-dev/workorder-core':
+        specifier: workspace:*
+        version: link:../packages/core
+      '@pazos-dev/workorder-postgres':
+        specifier: workspace:*
+        version: link:../packages/postgres
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
+
   engines/workorder/packages/core:
     dependencies:
       '@pazos-dev/money':
