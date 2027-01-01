@@ -37,7 +37,7 @@ test("migrations build the schema from scratch, once, even when run concurrently
       runWorkOrderMigrations(admin),
       runWorkOrderMigrations(admin),
     ]);
-    assert.deepEqual(results.map((result) => result.applied.length).toSorted(), [0, 6]);
+    assert.deepEqual(results.map((result) => result.applied.length).toSorted(), [0, 7]);
     assert.deepEqual((await runWorkOrderMigrations(admin)).applied, []);
     assert.deepEqual(await tables(admin), expected);
     const policies = await admin.query(
@@ -62,6 +62,7 @@ test("migrations build the schema from scratch, once, even when run concurrently
         "0004_work_templates",
         "0005_time_tracking",
         "0006_appointments",
+        "0007_preventive_plans",
       ],
     );
   });
@@ -70,6 +71,7 @@ test("migrations build the schema from scratch, once, even when run concurrently
 test("down reverts and up applies again", async () => {
   await withAdmin(async (admin) => {
     await runWorkOrderMigrations(admin);
+    assert.equal(await rollbackLastWorkOrderMigration(admin), "0007");
     assert.equal(await rollbackLastWorkOrderMigration(admin), "0006");
     assert.equal(await rollbackLastWorkOrderMigration(admin), "0005");
     assert.equal(await rollbackLastWorkOrderMigration(admin), "0004");
@@ -85,6 +87,7 @@ test("down reverts and up applies again", async () => {
       "0004",
       "0005",
       "0006",
+      "0007",
     ]);
     assert.deepEqual(await tables(admin), expected);
   });
@@ -93,6 +96,7 @@ test("down reverts and up applies again", async () => {
 test("0002 upgrades a schema that already holds orders", async () => {
   await withAdmin(async (admin) => {
     await runWorkOrderMigrations(admin);
+    await rollbackLastWorkOrderMigration(admin);
     await rollbackLastWorkOrderMigration(admin);
     await rollbackLastWorkOrderMigration(admin);
     await rollbackLastWorkOrderMigration(admin);
@@ -109,6 +113,7 @@ test("0002 upgrades a schema that already holds orders", async () => {
       "0004",
       "0005",
       "0006",
+      "0007",
     ]);
     const { rows } = await admin.query("select id from workorder.orders");
     assert.deepEqual(rows, [{ id: "o1" }]);
@@ -119,6 +124,7 @@ test("0002 upgrades a schema that already holds orders", async () => {
 test("0004 upgrades stored lines and history, and its down keeps what was audited", async () => {
   await withAdmin(async (admin) => {
     await runWorkOrderMigrations(admin);
+    assert.equal(await rollbackLastWorkOrderMigration(admin), "0007");
     assert.equal(await rollbackLastWorkOrderMigration(admin), "0006");
     assert.equal(await rollbackLastWorkOrderMigration(admin), "0005");
     assert.equal(await rollbackLastWorkOrderMigration(admin), "0004");
@@ -143,7 +149,12 @@ test("0004 upgrades stored lines and history, and its down keeps what was audite
       );
     await audit("order");
     await assert.rejects(audit("template"), /history_subject_kind_check/);
-    assert.deepEqual((await runWorkOrderMigrations(admin)).applied, ["0004", "0005", "0006"]);
+    assert.deepEqual((await runWorkOrderMigrations(admin)).applied, [
+      "0004",
+      "0005",
+      "0006",
+      "0007",
+    ]);
     const { rows } = await admin.query(
       "select template_id, template_version, estimated_minutes from workorder.order_lines",
     );
@@ -151,19 +162,26 @@ test("0004 upgrades stored lines and history, and its down keeps what was audite
       { template_id: null, template_version: null, estimated_minutes: null },
     ]);
     await audit("template");
+    assert.equal(await rollbackLastWorkOrderMigration(admin), "0007");
     assert.equal(await rollbackLastWorkOrderMigration(admin), "0006");
     assert.equal(await rollbackLastWorkOrderMigration(admin), "0005");
     assert.equal(await rollbackLastWorkOrderMigration(admin), "0004");
     const kept = await admin.query("select count(*)::int as total from workorder.history");
     assert.equal(kept.rows[0].total, 2);
     await assert.rejects(audit("template"), /history_subject_kind_check/);
-    assert.deepEqual((await runWorkOrderMigrations(admin)).applied, ["0004", "0005", "0006"]);
+    assert.deepEqual((await runWorkOrderMigrations(admin)).applied, [
+      "0004",
+      "0005",
+      "0006",
+      "0007",
+    ]);
   });
 });
 
 test("0004 refuses to revert while there are templates, even for an owner under forced RLS", async () => {
   await withAdmin(async (admin) => {
     await runWorkOrderMigrations(admin);
+    assert.equal(await rollbackLastWorkOrderMigration(admin), "0007");
     assert.equal(await rollbackLastWorkOrderMigration(admin), "0006");
     assert.equal(await rollbackLastWorkOrderMigration(admin), "0005");
     await admin.query(
@@ -229,6 +247,7 @@ test("0004 refuses to revert while there are templates, even for an owner under 
 test("0005 refuses to revert while there is time, even for an owner under forced RLS", async () => {
   await withAdmin(async (admin) => {
     await runWorkOrderMigrations(admin);
+    assert.equal(await rollbackLastWorkOrderMigration(admin), "0007");
     assert.equal(await rollbackLastWorkOrderMigration(admin), "0006");
     await admin.query(
       `insert into workorder.orders (company_id, id, number, type, description, place, opened_at,
@@ -285,6 +304,7 @@ test("0005 refuses to revert while there is time, even for an owner under forced
 test("0006 refuses to revert while there are appointments, even for an owner under forced RLS", async () => {
   await withAdmin(async (admin) => {
     await runWorkOrderMigrations(admin);
+    assert.equal(await rollbackLastWorkOrderMigration(admin), "0007");
     await admin.query(
       `insert into workorder.orders (company_id, id, number, type, description, place, opened_at,
          opened_by, promised_at, revision)
@@ -330,6 +350,46 @@ test("0006 refuses to revert while there are appointments, even for an owner und
   });
 });
 
+test("0007 refuses to revert while there are plans, even for an owner under forced RLS", async () => {
+  await withAdmin(async (admin) => {
+    await runWorkOrderMigrations(admin);
+    await admin.query(
+      `insert into workorder.preventive_plans (company_id, id, position) values ('c1', 'p1', 1)`,
+    );
+    const stored = async () => {
+      const { rows } = await admin.query(
+        `select (select count(*)::int from workorder.preventive_plans) as plans,
+                (select max(version) from workorder.schema_migrations) as applied,
+                (select relforcerowsecurity from pg_class
+                  where oid = 'workorder.preventive_plans'::regclass) as forced`,
+      );
+      return rows[0];
+    };
+    const before = await stored();
+    assert.deepEqual(before, { plans: 1, applied: "0007", forced: true });
+    const owner = appRole.replace("_app_", "_owner7_");
+    await admin.query(`create role ${owner} nosuperuser nobypassrls`);
+    const owned = poolFor(adminUrl, { options: `-c role=${owner}` });
+    try {
+      await admin.query(`grant usage, create on schema workorder to ${owner}`);
+      for (const table of await tables(admin)) {
+        await admin.query(`alter table ${table} owner to ${owner}`);
+      }
+      for (const pool of [admin, owned]) {
+        await assert.rejects(
+          rollbackLastWorkOrderMigration(pool),
+          /0007_preventive_plans no se puede revertir/,
+        );
+        assert.deepEqual(await stored(), before);
+      }
+    } finally {
+      await owned.end();
+      await admin.query("drop schema workorder cascade");
+      await admin.query(`drop role ${owner}`);
+    }
+  });
+});
+
 test("a changed or missing applied migration stops the runner", async () => {
   await withAdmin(async (admin) => {
     await runWorkOrderMigrations(admin);
@@ -347,7 +407,7 @@ test("an invalid migration file is rejected", () => {
     cpSync(fileURLToPath(new URL("../migrations/", import.meta.url)), directory, {
       recursive: true,
     });
-    assert.equal(loadWorkOrderMigrations(directory).length, 6);
+    assert.equal(loadWorkOrderMigrations(directory).length, 7);
     writeFileSync(join(directory, "bad.sql"), "select 1");
     assert.throws(() => loadWorkOrderMigrations(directory), { code: "MIGRATION_INVALID_FILE" });
   } finally {

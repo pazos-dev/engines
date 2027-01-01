@@ -6,6 +6,9 @@ import type {
   Intake,
   MaterialFact,
   Note,
+  PreventiveOccurrence,
+  PreventivePlan,
+  UsageReading,
   TimeEntry,
   WorkOrder,
   WorkTemplate,
@@ -29,6 +32,11 @@ export interface MemoryCompanyState {
   readonly timeEntries: Map<string, TimeEntry>;
   /** Como en templates, la posicion del cursor es el orden de insercion. */
   readonly appointments: Map<string, Appointment>;
+  /** Como en templates, la posicion del cursor es el orden de insercion. */
+  readonly preventivePlans: Map<string, PreventivePlan>;
+  /** Por plan, la ultima lectura: las anteriores quedan en el historial. */
+  readonly preventiveReadings: Map<string, UsageReading>;
+  readonly preventiveOccurrences: PreventiveOccurrence[];
   /** Entradas serializadas: nada de lo devuelto puede alterar lo guardado. */
   readonly history: string[];
   readonly idempotency: Map<string, MemoryIdempotencyRecord>;
@@ -48,6 +56,9 @@ export function emptyCompanyState(): MemoryCompanyState {
     templates: new Map(),
     timeEntries: new Map(),
     appointments: new Map(),
+    preventivePlans: new Map(),
+    preventiveReadings: new Map(),
+    preventiveOccurrences: [],
     history: [],
     idempotency: new Map(),
     lastNumber: 999,
@@ -67,6 +78,9 @@ export function cloneCompanyState(state: MemoryCompanyState): MemoryCompanyState
     templates: new Map(state.templates),
     timeEntries: new Map(state.timeEntries),
     appointments: new Map(state.appointments),
+    preventivePlans: new Map(state.preventivePlans),
+    preventiveReadings: new Map(state.preventiveReadings),
+    preventiveOccurrences: [...state.preventiveOccurrences],
     history: [...state.history],
     idempotency: new Map(state.idempotency),
     lastNumber: state.lastNumber,

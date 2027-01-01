@@ -8,6 +8,7 @@ export * from "./materials/index.js";
 export * from "./notes/index.js";
 export * from "./orders/index.js";
 export * from "./outputs/index.js";
+export * from "./preventive/index.js";
 export * from "./shared/index.js";
 export * from "./templates/index.js";
 export * from "./time/index.js";

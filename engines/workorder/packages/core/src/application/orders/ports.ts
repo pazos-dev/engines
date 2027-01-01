@@ -14,6 +14,7 @@ import type { ExecutionRepository } from "../executions/ports.js";
 import type { MaterialFactRepository } from "../materials/ports.js";
 import type { SecretRepository } from "../device-access/ports.js";
 import type { NoteRepository } from "../notes/ports.js";
+import type { PreventivePlanRepository } from "../preventive/ports.js";
 import type { TemplateRepository } from "../templates/ports.js";
 import type { TimeEntryRepository } from "../time/ports.js";
 import type { Clock, IdempotencyStore, IdGenerator, OutboxStore } from "../shared/index.js";
@@ -62,7 +63,7 @@ export interface OrderNumberSequence {
 }
 
 export interface HistorySubject {
-  readonly kind: "order" | "intake" | "template";
+  readonly kind: "order" | "intake" | "template" | "preventive_plan";
   readonly id: string;
 }
 
@@ -70,7 +71,7 @@ export interface HistorySubject {
 export interface HistoryEntry {
   readonly subject: HistorySubject;
   readonly operation: string;
-  /** Revision de la orden que dejo el cambio, o version de la plantilla; 1 para un ingreso. */
+  /** Revision de la orden que dejo el cambio, o version de la plantilla o del plan; 1 en ingresos. */
   readonly revision: number;
   readonly actorId: string;
   readonly at: string;
@@ -96,6 +97,7 @@ export interface WorkOrderTransaction {
   readonly templates: TemplateRepository;
   readonly timeEntries: TimeEntryRepository;
   readonly appointments: AppointmentRepository;
+  readonly preventivePlans: PreventivePlanRepository;
   readonly numbers: OrderNumberSequence;
   readonly history: HistoryRepository;
   readonly idempotency: IdempotencyStore;

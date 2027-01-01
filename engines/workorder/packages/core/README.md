@@ -98,6 +98,31 @@ framework, I/O, reloj ni base de datos.
   - Programar no rechaza fechas pasadas y no calcula horarios laborales, feriados ni huecos libres.
   - `getAppointment` y `listAppointments` (cursor, en orden de creación; filtros `orderId`, `lineId`,
     `technicianId`, `status` y el rango `from`/`to`, que incluye los turnos que lo pisan).
+- `PreventiveCommands` / `PreventiveQueries` (S28): planes de mantenimiento preventivo por empresa.
+  - `createPlan` / `revisePlan` (contenido completo, exige `expectedVersion`) / `deactivatePlan`.
+    Un plan es de cliente o interno, sobre una cosa (`subject`, datos de la entrada con su
+    `plannedDestination`) o sobre `description` + `place`, opcionalmente con una plantilla
+    (`template: { templateId, version? }`, sin `version` copia la vigente al generar), y con
+    `promiseAfterMinutes`: la entrega prometida de cada orden generada se cuenta desde que se genera.
+    Se valida con las mismas reglas que la orden que va a abrir.
+  - `calendar: { startDate, every, unit: "day" | "month", timeZone }`: vence en `startDate` y cada
+    `every` días o meses, desde las 00:00 locales de la zona. Los meses conservan el día ancla y caen
+    en el último día si el mes es más corto.
+  - `usage: { every, unit, startAt? }` (`Decimal`): vence en `startAt + k * every`.
+    `recordReading` informa lecturas; una menor que la última se rechaza
+    (`UsageReadingBelowLastError`) y una igual se admite. La unidad de un plan no cambia.
+  - `generateDue({ idempotencyKey, planId })`: el motor no tiene reloj propio, el host pide generar
+    con el reloj inyectado. Abre como mucho una orden, que agrupa todos los vencimientos atrasados de
+    calendario y de uso; cada disparador deja su propia ocurrencia apuntando a esa orden (`covered`
+    cuenta los suyos). Si los umbrales cruzados superan `Number.MAX_SAFE_INTEGER`, falla
+    (`UsageCountOutOfRangeError`) y no consume nada. Sin nada vencido, o con el plan desactivado,
+    devuelve listas vacías y no deja historial. Cada vencimiento o umbral cubierto es permanente: no
+    se vuelve a generar al repetir el comando, con cualquier clave, ni al revisar el plan. Si la
+    plantilla se retiró, falla y no consume nada.
+  - `getPlan` y `listPlans` (cursor; filtro `active`) informan `lastReading`, `lastDueDate` y
+    `lastThreshold`; `listOccurrences` (cursor) relaciona cada vencimiento con su orden;
+    `planHistory` es el historial del plan. La orden generada anota el plan en su historial
+    (`generate-preventive`).
 - `WorkOrderQueries`: orden por id o número, listado con filtros y cursor, historial de orden e ingreso
   y tiempo esperado.
 - Cada comando exige `idempotencyKey` y el `actorId` del `CompanyScope` que arma el host; toda mutación
