@@ -50,7 +50,10 @@ await db.close();
 
 `WorkOrderDb.fromSession(new PgSession(pool), { clock })` comparte un pool del host. Cada transacción
 fija `app.company_id` de forma local; `runRead` abre `REPEATABLE READ READ ONLY`. Una transacción
-anidada de la misma empresa se une a la exterior; de otra empresa, `CompanyScopeMismatchError`.
+anidada de la misma empresa se une a la exterior; de otra empresa, `CompanyScopeMismatchError`. Una
+consulta dentro de una escritura usa esa transacción y ve lo que todavía no se confirmó; un comando
+dentro de `runRead` falla con `TransactionModeMismatchError`. Lo que quede pendiente de una
+transacción ya terminada falla con `CompanyScopeRequiredError`.
 
 ## Reglas de uso
 

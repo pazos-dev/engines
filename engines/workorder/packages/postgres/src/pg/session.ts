@@ -39,11 +39,12 @@ function contextOf(pool: Pool): AsyncLocalStorage<OpenTransaction> {
  *
  * Cada transaccion toma un cliente del pool, fija `app.company_id` con `set_config(..., true)` de
  * forma transaccion-local y lo libera al terminar (commit o rollback), asi la conexion reutilizada
- * no conserva el ambito de la empresa anterior. Una transaccion anidada con la misma empresa y el
- * mismo modo se une a la exterior; cambiar de empresa falla con `CompanyScopeMismatchError` y cruzar
- * lectura y escritura con `TransactionModeMismatchError`. `readTransaction` abre `REPEATABLE READ
- * READ ONLY` para que las consultas compuestas vean una foto estable y no escriban. Terminada la
- * transaccion, lo que quedo pendiente en su contexto falla con `CompanyScopeRequiredError`.
+ * no conserva el ambito de la empresa anterior. Una transaccion anidada con la misma empresa se une
+ * a la exterior; cambiar de empresa falla con `CompanyScopeMismatchError` y escribir dentro de una
+ * lectura con `TransactionModeMismatchError`. `readTransaction` abre `REPEATABLE READ READ ONLY`
+ * para que las consultas compuestas vean una foto estable y no escriban; dentro de una escritura usa
+ * la transaccion abierta y ve lo que todavia no se confirmo. Terminada la transaccion, lo que quedo
+ * pendiente en su contexto falla con `CompanyScopeRequiredError`.
  */
 export class PgSession {
   readonly #pool: Pool;
@@ -108,7 +109,8 @@ export class PgSession {
       if (open.scope.companyId !== resolved.companyId) {
         throw WorkOrderPostgresError.scopeMismatch();
       }
-      if (open.mode !== mode) {
+      // Una lectura se une a la escritura; escribir dentro de una lectura no.
+      if (mode === "write" && open.mode !== mode) {
         throw WorkOrderPostgresError.modeMismatch();
       }
       return work();

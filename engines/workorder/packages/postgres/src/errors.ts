@@ -39,7 +39,7 @@ export class WorkOrderPostgresError extends Error {
 
   static modeMismatch(): WorkOrderPostgresError {
     return new WorkOrderPostgresError(
-      "a nested transaction cannot change between read and write",
+      "a read-only transaction cannot nest a write",
       "TransactionModeMismatchError",
     );
   }
