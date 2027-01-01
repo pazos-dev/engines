@@ -128,8 +128,10 @@ Los listados paginados (`listOrders`, `listTemplates`, `listTimeEntries`, `listA
 
 ## Errores
 
-Todos extienden `DomainError` (los de aplicación, vía `ApplicationError`). Se distinguen por `name`.
-`IdempotencyError`, `OutboxError` y `PaginationError` traen además `code`.
+Los del **core** extienden `DomainError` (los de aplicación, vía `ApplicationError`) y se distinguen
+por `name`; `IdempotencyError`, `OutboxError` y `PaginationError` traen además `code`. Los del
+**adaptador PostgreSQL**, `WorkOrderPostgresError` y `WorkOrderMigrationError`, extienden `Error`
+directamente (el de migraciones trae `code`): un `instanceof DomainError` no los atrapa.
 
 | Concepto | `name` |
 | --- | --- |

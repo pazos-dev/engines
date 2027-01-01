@@ -52,19 +52,27 @@ mapeo **del host**.
 | `executionId` | `executionId` del evento `workorder.execution-recorded` (estable y opaco) |
 | `claimId` | Mapeo del host orden ↔ reclamo |
 | `lineId` | Línea de la **resolución de Warranty**, mapeada desde `(workOrderId, lineId)`; no es el `lineId` de WorkOrder |
-| `quantity` | `quantity` del evento (texto decimal) |
+| `quantity` | `quantity` del evento (texto decimal), solo si ambas miden lo mismo (ver abajo) |
 | `occurredAt` | `effectiveAt` del evento |
 | `reference` | `{ source: "workorder", resourceType: "work-order", resourceId: workOrderId }` |
 | `actorId` | No viaja en el evento: `ExecutionQueries.getExecution(…, executionId).actorId`, o el proceso del host |
-| `expectedVersion` | Versión vigente del reclamo (`getClaim`) |
+| `expectedVersion` | Versión vigente del reclamo (`getClaim`) al armar el primer envío |
 | `idempotencyKey` | Estable por ejecución, por ejemplo `workorder:<executionId>` |
 
 - Antes de **crear** trabajo desde `warranty.claim-approved` o `warranty.resolution-revised`, el host
   reconcilia revisión y `pendingQuantity`; `0` no genera trabajo.
 - Nunca usar `workOrderId + línea + cantidad` como identidad: dos parciales iguales son dos
   ejecuciones.
-- Reintentar con el mismo `executionId` y datos no duplica; con datos distintos Warranty falla con
-  `ExecutionFactConflictError`.
+- **Cantidades:** WorkOrder admite avances decimales; Warranty exige exactamente `1` en un sujeto
+  por unidad y no deja superar la cantidad aprobada. Si una reparación unitaria se registró en
+  avances (`0.5` + `0.5`), el host los acumula y confirma **una** unidad, con un `executionId` propio
+  y durable, guardando la correlación con las ejecuciones de origen.
+- **Respuesta incierta:** el host guarda el DTO completo que envió y lo reenvía idéntico. La huella de
+  Warranty incluye `expectedVersion`, así que cambiarlo con la misma `idempotencyKey` da conflicto de
+  idempotencia. Si hace falta otra versión, se reconcilia y se usa otra clave, sin cambiar
+  `executionId` ni los datos del hecho.
+- Reintentar el mismo `executionId` con los mismos datos no duplica; con datos distintos Warranty
+  falla con `ExecutionFactConflictError`.
 
 ## Catalog, Party y Valuation
 
