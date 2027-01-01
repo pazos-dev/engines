@@ -61,7 +61,7 @@ export function object<T>(value: T, read: (source: T) => Fields<T>): T {
   return Object.fromEntries(present) as T;
 }
 
-function list<E>(
+export function list<E>(
   value: readonly E[] | undefined,
   each: (entry: E) => E = (entry) => entry,
 ): readonly E[] | undefined {
@@ -69,7 +69,7 @@ function list<E>(
 }
 
 /** Los mapas de atributos libres se copian enteros: sus claves no se conocen de antemano. */
-function record<T>(value: T): T {
+export function record<T>(value: T): T {
   return typeof value === "object" && value !== null ? { ...value } : value;
 }
 
@@ -77,13 +77,13 @@ export function date(value: Date): Date {
   return value instanceof Date ? new Date(value.getTime()) : value;
 }
 
-const customer = (value: CustomerDto) =>
+export const customer = (value: CustomerDto) =>
   object(value, (c) => ({
     partyId: c.partyId,
     snapshot: object(c.snapshot, (s) => ({ name: s.name, attributes: record(s.attributes) })),
   }));
 
-const identifier = (value: ItemIdentifier) =>
+export const identifier = (value: ItemIdentifier) =>
   object(value, (i) => ({ type: i.type, value: i.value }));
 
 const origin = (value: OutputRef | undefined) =>

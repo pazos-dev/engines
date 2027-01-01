@@ -23,6 +23,8 @@ export interface Effect<T> {
   readonly details?: Details;
   /** El hecho ya estaba registrado: no se audita de nuevo. */
   readonly replayed?: boolean;
+  /** false: el comando no cambio nada y no deja historial. */
+  readonly audited?: boolean;
 }
 
 /** Entrada de negocio en forma JSON estable: instantes ISO y cantidades sin ceros sobrantes. */
@@ -83,7 +85,7 @@ export async function runCommand<T>(
     // Copia: el reloj puede reutilizar su Date mientras el efecto espera.
     const at = new Date(tx.clock.now().getTime());
     const effect = await apply(tx, actorId, at);
-    if (effect.replayed !== true) {
+    if (effect.replayed !== true && effect.audited !== false) {
       await tx.history.append({
         subject: effect.subject,
         operation,

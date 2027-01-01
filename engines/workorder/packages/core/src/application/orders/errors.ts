@@ -40,6 +40,13 @@ export class WorkOrderApplicationError extends ApplicationError {
     );
   }
 
+  static preventivePlanNotFound(): WorkOrderApplicationError {
+    return new WorkOrderApplicationError(
+      "the preventive plan does not exist",
+      "PreventivePlanNotFoundError",
+    );
+  }
+
   static executionConflict(): WorkOrderApplicationError {
     return new WorkOrderApplicationError(
       "the execution id was already used with different data",

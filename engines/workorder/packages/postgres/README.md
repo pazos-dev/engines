@@ -2,7 +2,8 @@
 
 Adaptador PostgreSQL del motor de órdenes de trabajo WorkOrder. Implementa la unidad de trabajo de
 `@pazos-dev/workorder-core` para órdenes, ingresos, notas, historial, numeración, idempotencia,
-autorizaciones, ejecuciones, hechos materiales, plantillas, tiempo trabajado, turnos y outbox.
+autorizaciones, ejecuciones, hechos materiales, plantillas, tiempo trabajado, turnos, planes
+preventivos y outbox.
 
 ```js
 import { Pool } from "pg";
@@ -53,6 +54,10 @@ de la base. WorkOrder solo produce: no tiene inbox.
   un técnico se ponen en fila con un bloqueo consultivo para no terminar en deadlock. Un turno
   realizado o cancelado no cambia y ninguno se borra. El `down` de 0006 se niega si hay turnos y no
   borra la extensión.
+- `preventive_plans`, `preventive_counters` y, solo de agregado, `preventive_plan_versions`,
+  `preventive_readings` y `preventive_occurrences` (migración 0007). Cada vencimiento o umbral es
+  único por empresa y plan: repetir una generación no duplica la orden aunque las claves idempotentes
+  hayan vencido. El `down` de 0007 se niega si hay planes.
 - El estado técnico no se guarda: el filtro lo deriva de las líneas (R1).
 - Los instantes se guardan entre los años 1 y 9999; fuera de ese rango falla la escritura.
 
@@ -61,8 +66,9 @@ de la base. WorkOrder solo produce: no tiene inbox.
 Todas las tablas tienen `ENABLE` + `FORCE ROW LEVEL SECURITY` sobre `app.company_id`, que el
 adaptador fija en cada transacción. Las migraciones corren con el rol dueño; el host crea el rol de
 la aplicación (ni dueño ni `BYPASSRLS`) y le otorga `usage` sobre el schema, `select, insert, update,
-delete` sobre las tablas (`work_templates`, `time_entries` y `appointments` no necesitan `delete`: un trigger lo rechaza), y solo `select, insert` sobre `notes`, `note_versions`, `history`,
-`authorizations`, `executions`, `material_facts`, `work_template_versions`, `time_corrections` y `outbox_message` (no necesita `outbox_delivery`).
+delete` sobre las tablas (`work_templates`, `time_entries`, `appointments` y `preventive_plans` no necesitan `delete`: un trigger lo rechaza), y solo `select, insert` sobre `notes`, `note_versions`, `history`,
+`authorizations`, `executions`, `material_facts`, `work_template_versions`, `time_corrections`, `preventive_plan_versions`, `preventive_readings`,
+`preventive_occurrences` y `outbox_message` (no necesita `outbox_delivery`).
 
 `runRead` abre `REPEATABLE READ READ ONLY`. Las claves idempotentes vencen a los 30 días
 (`expires_at`); su limpieza periódica queda a cargo del host.

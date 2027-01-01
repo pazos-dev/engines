@@ -20,6 +20,7 @@ import {
   createMemoryOrderRepository,
 } from "./memory-repositories.js";
 import { createMemoryNoteRepository } from "./memory-note-repository.js";
+import { createMemoryPreventiveRepository } from "./memory-preventive-repository.js";
 import { createMemorySecretRepository } from "./memory-device-access-repository.js";
 import { createMemoryTemplateRepository } from "./memory-template-repository.js";
 import { createMemoryTimeEntryRepository } from "./memory-time-repository.js";
@@ -65,6 +66,7 @@ export function createMemoryWorkOrderStore(
         templates: createMemoryTemplateRepository(draft),
         timeEntries: createMemoryTimeEntryRepository(draft),
         appointments: createMemoryAppointmentRepository(draft),
+        preventivePlans: createMemoryPreventiveRepository(draft),
         numbers: createMemoryNumberSequence(draft),
         history: createMemoryHistoryRepository(draft),
         idempotency: createMemoryIdempotencyStore(

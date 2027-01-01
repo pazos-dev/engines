@@ -86,6 +86,13 @@ test("API: the package root exposes the order domain, application and memory sto
       "AppointmentError",
       "AppointmentId",
       "AppointmentQueries",
+      "CALENDAR_UNITS",
+      "PreventiveCommands",
+      "PreventivePlan",
+      "PreventivePlanError",
+      "PreventivePlanId",
+      "PreventiveQueries",
+      "PreventiveRules",
     ].toSorted(),
   );
 });
