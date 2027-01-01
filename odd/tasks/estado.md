@@ -31,7 +31,7 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` hecho · `[!]` bloqueado.
 
 ## Próximo paso
 
-- **T9** · WorkOrder — `engines/workorder/odd/tasks/workorder.md` · Issue [#65](https://github.com/pazos-dev/engines/issues/65): en curso en `feat/workorder-engine`, T9.1–T9.11 hechas, sigue T9.12; PRs apiladas desde #125.
+- **T9** · WorkOrder — `engines/workorder/odd/tasks/workorder.md` · Issue [#65](https://github.com/pazos-dev/engines/issues/65): en curso en `feat/workorder-engine`, T9.1–T9.12 hechas, sigue T9.13; PRs apiladas desde #125.
 - **T7** · Valuation — `engines/valuation/odd/tasks/valuation.md` · Issue [#63](https://github.com/pazos-dev/engines/issues/63) (Fase 4).
   **T7 completa y mergeada en `main`** (2026-12-31): T7.1–T7.6 hechas y documentadas; PRs #113 → #114 → #115 → #116 → #117 → #123 mergeadas en orden (merge commits `33c32f07`, `d625640e`, `82d66688`, `257c59e5`, `c36c7e13`, `441d7447`); revisión del dueño aplicada en `3f6fa00b` (dominio), `a737f536` (aplicación), `f21db177` (PostgreSQL) y `23911501` (docs). Evidencia en las líneas T7 y en `engines/valuation/odd/tasks/valuation.md` (Log L1–L11); gates de la cabeza mergeada: `pnpm check` raíz exit 0, valuation-core 97/97, valuation-postgres 54/54, lint 0 errores, format verde, CI verde (PR #116 relanzado tras flake de identity-node). Issue #63 cerrado con `estado:hecho`. Después siguen **T8 Treasury** (issue #64), **T9 WorkOrder** (issue #65) y, fuera de este monorepo, **T11/T12** (host, issues #67/#68).
 - **T8** · Treasury — `engines/treasury/odd/tasks/treasury.md` · Issue [#64](https://github.com/pazos-dev/engines/issues/64) (Fase 4).
@@ -176,7 +176,7 @@ T6 · Abiertos: ninguno. Plan acordado y aprobado; reglas R1–R8 en el plan.
 - [x] **T9.9** · `feat(workorder): add encrypted device access secrets` (memoria y PostgreSQL) — hecho 2026-12-31 · commit 93489896 + arreglo · revisión Codex (sin revisión nativa) · gates: workorder 206 y 40, lint y format exit 0
 - [x] **T9.10** · `feat(workorder): add work templates` (memoria y PostgreSQL) — hecho 2026-12-31 · commit e67133f2 + arreglo · revisión Codex (sin revisión nativa) · gates: serie con un solo fallo intermitente de pricing-postgres que pasa aislado; lint y format exit 0
 - [x] **T9.11** · `feat(workorder): add time tracking` (memoria y PostgreSQL) — hecho 2026-12-31 · commit 433bc74e · revisión Codex sin hallazgos (sin revisión nativa) · gates: workorder 232 y 56, lint y format exit 0; suite raíz con 1 fallo ajeno (identity-postgres, vencimiento fijo 2027-01-01)
-- [ ] **T9.12** · `feat(workorder): add appointments without technician overlap` (ídem)
+- [x] **T9.12** · `feat(workorder): add appointments without technician overlap` (ídem) — hecho 2026-12-31 · commit f483e419 + arreglo · revisión Codex (sin revisión nativa) · gates: workorder 244 y 63, lint y format exit 0; suite raíz solo con el fallo de identity que arregla la PR #138
 - [ ] **T9.13** · `feat(workorder): add preventive maintenance plans` (ídem)
 - [ ] **T9.14** · `docs(workorder): document model, contracts and readiness`
 
