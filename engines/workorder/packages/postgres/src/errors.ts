@@ -37,6 +37,13 @@ export class WorkOrderPostgresError extends Error {
     );
   }
 
+  static modeMismatch(): WorkOrderPostgresError {
+    return new WorkOrderPostgresError(
+      "a read-only transaction cannot nest a write",
+      "TransactionModeMismatchError",
+    );
+  }
+
   static invalidStoredValue(field: string, detail: string): WorkOrderPostgresError {
     return new WorkOrderPostgresError(
       `invalid ${field} value: ${detail}`,

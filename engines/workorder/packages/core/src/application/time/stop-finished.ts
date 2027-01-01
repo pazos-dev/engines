@@ -1,38 +1,39 @@
 import { TimeEntryError } from "../../domain/index.js";
 import type { Line, WorkOrder } from "../../domain/index.js";
-import type { WorkOrderTransaction } from "../orders/ports.js";
+import type { HistoryEntry, WorkOrderTransaction } from "../orders/ports.js";
 
 const finished = ({ status }: Line) => status === "done" || status === "cancelled";
 
 /**
  * Corta los cronometros abiertos de las lineas que este cambio dejo done o cancelled (S26, R8), con
- * su autor. Se llama con la orden ya guardada, o sea bloqueada: ningun comando de tiempo puede
- * cambiarlos a la vez y la hora que se lee no es anterior a lo que dejo quien la tenia.
+ * su autor y a la hora del comando. Se llama con la orden bloqueada desde antes de leer esa hora:
+ * ningun comando de tiempo puede cambiarlos a la vez y `at` no es anterior a lo que dejo quien la
+ * tenia. Devuelve las entradas de historial, que van despues de la del comando.
  */
 export async function stopFinishedTimers(
   tx: WorkOrderTransaction,
   saved: WorkOrder,
   previous: WorkOrder,
   actorId: string,
-): Promise<void> {
+  at: Date,
+): Promise<readonly HistoryEntry[]> {
   const before = new Set(previous.lines.filter(finished).map((line) => line.id.value));
   const done = new Set(
     saved.lines
       .filter((line) => finished(line) && !before.has(line.id.value))
       .map((line) => line.id.value),
   );
-  if (done.size === 0) return;
+  if (done.size === 0) return [];
   const open = (await tx.timeEntries.listByOrder(saved.id)).filter(
     (entry) => entry.status !== "stopped" && done.has(entry.lineId.value),
   );
-  if (open.length === 0) return;
-  const at = new Date(tx.clock.now().getTime());
+  const stops: HistoryEntry[] = [];
   for (const entry of open) {
     const stopped = entry.stop(at);
     if (!(await tx.timeEntries.update(stopped, entry.version))) {
       throw TimeEntryError.lostChange(entry.version);
     }
-    await tx.history.append({
+    stops.push({
       subject: { kind: "order", id: saved.id.value },
       operation: "stop-timer",
       revision: saved.revision,
@@ -47,4 +48,5 @@ export async function stopFinishedTimers(
       },
     });
   }
+  return stops;
 }

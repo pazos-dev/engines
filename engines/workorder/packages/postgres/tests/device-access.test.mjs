@@ -136,16 +136,87 @@ test("a handover that rolls back keeps the secret", async () => {
   await withDatabase(async ({ app, admin }) => {
     const access = deviceAccess(postgresEnvironment(app));
     const closed = await access.closed();
-    await admin.query(
-      `create function workorder.fail_outbox() returns trigger language plpgsql as
-       $$ begin raise exception 'outbox down'; end $$`,
-    );
-    await admin.query(
-      `create trigger fail_outbox before insert on workorder.outbox_message
-       for each row execute function workorder.fail_outbox()`,
-    );
+    await failOutbox(admin);
     await assert.rejects(access.handOver(closed, "i1"), /outbox down/);
     assert.equal((await access.read(closed)).secret, PIN);
+  });
+});
+
+/** Orden cerrada cuya salida deriva de i1: las dos entradas vuelven al cliente y guardan clave. */
+async function closedWithOutput(env) {
+  const access = deviceAccess(env);
+  let order = await access.open({
+    outputs: [
+      {
+        id: "out1",
+        kind: "board",
+        label: "Placa",
+        description: "Reparada",
+        itemIds: ["i1"],
+        plannedDestination: "returned_repaired",
+      },
+    ],
+  });
+  order = (await access.set(order, PIN)).order;
+  order = (await access.set(order, NEXT_PIN, "i2")).order;
+  order = await access.dispose(order, "i1", "returned_unrepaired");
+  order = await access.dispose(order, "i2", "returned_unrepaired");
+  order = (
+    await OutputCommands.recordDestination(env.unitOfWork, scope, {
+      idempotencyKey: env.key(),
+      orderId: order.id,
+      expectedRevision: order.revision,
+      target: { kind: "output", id: "out1" },
+      destination: "returned_repaired",
+    })
+  ).order;
+  const closed = await access.close(order);
+  const handOverOutput = () =>
+    ClosingCommands.recordHandover(env.unitOfWork, scope, {
+      idempotencyKey: env.key(),
+      orderId: closed.id,
+      expectedRevision: closed.revision,
+      things: [{ kind: "output", id: "out1" }],
+      receivedBy: "Juan",
+    });
+  return { access, closed, handOverOutput };
+}
+
+const failOutbox = async (admin) => {
+  await admin.query(
+    `create function workorder.fail_outbox() returns trigger language plpgsql as
+     $$ begin raise exception 'outbox down'; end $$`,
+  );
+  await admin.query(
+    `create trigger fail_outbox before insert on workorder.outbox_message
+     for each row execute function workorder.fail_outbox()`,
+  );
+};
+
+test("handing over an output erases the secrets of the items it derives from", async () => {
+  await withDatabase(async ({ app, admin }) => {
+    const { access, closed, handOverOutput } = await closedWithOutput(postgresEnvironment(app));
+    assert.deepEqual(
+      (await stored(admin)).map((row) => row.item_id),
+      ["i1", "i2"],
+    );
+    await handOverOutput();
+    assert.deepEqual(
+      (await stored(admin)).map((row) => row.item_id),
+      ["i2"],
+    );
+    await assert.rejects(access.read(closed, "i1"), { name: "SecretNotFoundError" });
+  });
+});
+
+test("a handover of a derived output that rolls back keeps the secrets", async () => {
+  await withDatabase(async ({ app, admin }) => {
+    const { access, closed, handOverOutput } = await closedWithOutput(postgresEnvironment(app));
+    const before = await stored(admin);
+    await failOutbox(admin);
+    await assert.rejects(handOverOutput(), /outbox down/);
+    assert.deepEqual(await stored(admin), before);
+    assert.equal((await access.read(closed, "i1")).secret, PIN);
   });
 });
 

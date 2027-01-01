@@ -21,13 +21,16 @@ export async function requireOrigin(
   }
 }
 
-/** La orden original de un retrabajo, que debe existir en la empresa (S31). */
+/**
+ * La orden original de un retrabajo, que debe existir en la empresa (S31). Se bloquea antes que la
+ * plantilla, en el mismo orden que aplicarle una: al reves las dos transacciones se esperarian.
+ */
 export async function requireOriginal(
   tx: WorkOrderTransaction,
   orderId: string | undefined,
 ): Promise<WorkOrder | undefined> {
   if (orderId === undefined) return undefined;
-  const original = await tx.orders.findById(new OrderId(orderId));
+  const original = await tx.orders.findForUpdate(new OrderId(orderId));
   if (original === null) throw WorkOrderApplicationError.originalNotFound();
   return original;
 }

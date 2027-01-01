@@ -84,6 +84,15 @@ cosa + descripción     líneas, pasos, materiales,           cosa + destino pre
   el historial y se conserva cuánto se esperó.
   > "si se da un tiempo a una orden tiene ese cronometro simepre no es por tecnico es el tiempo de entrega que hayq ue darle al cliente eso es para todas las ordenes"
 
+- **S34** — Una salida entra como **cosa** en una sola orden: usarla de nuevo como origen de una entrada
+  se rechaza, también bajo concurrencia. Como origen de material puede repetirse: las cantidades las
+  controla Inventory.
+- **S35** — Reingreso. Reabrir sirve para correcciones. Con una cosa ya entregada, trabajar sobre ella,
+  guardar su clave o volver a entregarla exige antes registrar que volvió (quién, cuándo).
+- **S36** — Trazabilidad. Cada `returned` indica el hecho de consumo que revierte y no lo supera. La
+  compensación porque Inventory rechazó un consumo es un hecho distinto de la devolución física. Cada
+  ejecución guarda la revisión de alcance y la autorización que la cubría.
+
 ## Decisiones heredadas
 
 - **D1** ids opacos y snapshots, sin imports entre motores · **D2** multiempresa con RLS forzado,
@@ -210,6 +219,15 @@ con PostgreSQL trae su migración `up`/`down`, RLS, paridad y las verificaciones
 - **T9.13** · S28 · R8 · `feat(workorder): add preventive maintenance plans` (ídem)
 - **T9.14** · S17–S33 · `docs(workorder): document model, contracts and readiness`
 
+Agregadas tras la revisión externa (`L17`), cada una con su PR encima de la pila:
+
+- **T9.15** · R6 · `fix(workorder): close transaction contexts and order timer audit entries` (incluye prueba
+  PostgreSQL del borrado de claves por salida derivada)
+- **T9.16** · S34 · `feat(workorder): consume an output as an item only once` (migración `0008`)
+- **T9.17** · S35 · `feat(workorder): require re-entry before working on delivered things`
+- **T9.18** · S36 · `feat(workorder): link returns to consumption and executions to scope`
+- **T9.19** · `test(workorder): measure order writes with large orders`
+
 ## Log
 
 - **L1** — Sesión habilitada por el dueño: crear la carpeta de cada motor con los `.md` de cada plan
@@ -237,3 +255,4 @@ con PostgreSQL trae su migración `up`/`down`, RLS, paridad y las verificaciones
 - **L14** — T9.6: revisión nativa aprobada (`review-2291bc28f68eac82`); el verificador halló 3 incumplimientos, corregidos en `331be8f1`. El dueño pidió seguir sin parar: PostgreSQL y el resto, una PR por tarea.
 - **L15** — Pedido del dueño: cada PR la revisa además un agente de OpenAI. Codex revisó #126–#133 sin bloqueantes; correcciones en `ea9e2b9b` (#133) y `c8a0499d` (PR de correcciones). T9.7 y T9.8 sin revisión nativa (`managed_assets_outdated`). El rol `erp_outbox_coordinator` se crea con la misma carrera en Treasury, Warranty y Billing: pendiente fuera de T9.
 - **L16** — Decisiones del dueño tras T9: entregar una salida derivada borra la clave del equipo; terminar o cancelar una línea corta sus cronómetros; los turnos siguen listados por creación; publicar los hallazgos de Codex en las PRs.
+- **L17** — El dueño trajo una revisión externa de #125–#142; sus 8 puntos se verificaron contra el código y son ciertos (la fuga de contexto de conexión, reproducida; Treasury tiene el mismo código). Aprobó: arreglar conexión (WorkOrder y Treasury, este en PR aparte), auditoría y pruebas, benchmarks; salida como entrada una sola vez; registrar reingreso; referencia de devolución y revisión en ejecuciones.

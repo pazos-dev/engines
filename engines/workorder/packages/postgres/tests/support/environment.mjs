@@ -24,10 +24,20 @@ export const other = { companyId: "c2", actorId: "bob" };
 /** Motor con reloj movido a mano e ids deterministas, iguales en memoria y en PostgreSQL. */
 function environment(build) {
   let now = OPENED;
+  let step = 0;
+  /** Cada lectura del reloj avanza un milisegundo: distingue instantes leidos aparte. */
+  const tick = () => {
+    step = 1;
+  };
+  const read = () => {
+    const value = new Date(now.getTime());
+    now = new Date(now.getTime() + step);
+    return value;
+  };
   let ids = 0;
   let keys = 0;
   const { unitOfWork, listOutboxMessages } = build({
-    clock: { now: () => new Date(now.getTime()) },
+    clock: { now: read },
     idGenerator: { newId: () => `id-${(ids += 1)}` },
   });
   const key = () => `key-${(keys += 1)}`;
@@ -55,7 +65,7 @@ function environment(build) {
       })
     ).order;
   const messages = async (who = scope) => listOutboxMessages(who);
-  return { unitOfWork, key, at, openInput, open: openOrder, run, messages };
+  return { unitOfWork, key, at, openInput, open: openOrder, run, messages, tick };
 }
 
 export const memoryEnvironment = () =>

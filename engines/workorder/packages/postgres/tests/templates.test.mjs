@@ -236,3 +236,44 @@ test("versions are append-only and a template is never deleted", async () => {
     }
   });
 });
+
+test("opening a rework and applying its template to the original never deadlock", async () => {
+  await withDatabase(async ({ app, admin }) => {
+    const env = postgresEnvironment(app);
+    const kit = templates(env);
+    const template = await kit.create("uno");
+    let original = await env.open({ items: [], lines: [], description: "d", place: "p" });
+    original = (
+      await core.ClosingCommands.closeOrder(env.unitOfWork, scope, {
+        idempotencyKey: env.key(),
+        orderId: original.id,
+        expectedRevision: original.revision,
+        reason: "sin lineas",
+      })
+    ).order;
+    const pause = () => new Promise((resolve) => setTimeout(resolve, 200));
+    const blocker = await admin.connect();
+    let settled;
+    try {
+      // El retrabajo se detiene al numerar, con sus bloqueos tomados, y recien ahi se aplica.
+      await blocker.query("begin");
+      await blocker.query("select 1 from workorder.order_counters for update");
+      const opening = env.open({
+        originalOrderId: original.id,
+        template: { templateId: template.id },
+      });
+      settled = Promise.allSettled([opening]);
+      await pause();
+      const applying = kit.apply(original, template);
+      settled = Promise.allSettled([opening, applying]);
+      await pause();
+      await blocker.query("commit");
+    } finally {
+      blocker.release();
+    }
+    const [opened, applied] = await settled;
+    assert.equal(opened.reason, undefined);
+    assert.equal(opened.value.originalOrderId, original.id);
+    assert.equal(applied.reason?.name, "OrderClosedError", applied.reason?.message);
+  });
+});
