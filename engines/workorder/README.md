@@ -84,10 +84,18 @@ línea que trabaja sobre la cosa no terminó. Una salida enviada a stock ya no c
   no hay nada que reponer.
 - `returned` y `rejected` exigen `reversesFactId`: un `used` o `discarded` de la misma orden, línea,
   material y unidad. `used` y `discarded` no lo llevan (`InvalidMaterialReversalError`).
+- Solo se puede rechazar un consumo **ya publicado** (la línea quedó `done` o `cancelled` después de
+  registrarlo): Inventory no puede rechazar lo que no recibió. Antes, `rejected` falla con
+  `InvalidMaterialReversalError` y no cambia nada; un consumo mal cargado que todavía no salió se
+  compensa con `returned` solo si el material volvió, o se rechaza una vez publicado.
+- `returned` sí vale sobre un consumo sin publicar: las dos cosas pasaron. Al publicar la línea salen
+  ambos, primero el consumo, y el neto en stock es el correcto; omitirlos borraría hechos reales.
 - Lo devuelto más lo rechazado contra un consumo nunca lo supera (`ReturnExceedsConsumptionError`),
   tampoco bajo concurrencia: la orden se bloquea y exige `expectedRevision`.
 - Las devoluciones guardadas antes de la migración `0010` no tienen referencia. No cuentan contra un
   consumo en particular; las limita el consumo neto de la línea, que sigue sin poder ser negativo.
+  Repetir su `factId` con los mismos datos, sin referencia, sigue devolviendo `replayed`; un hecho
+  nuevo la exige.
 - Cada ejecución guarda la revisión de alcance de la línea y la autorización que la cubría (en una
   orden interna, la que nació con la revisión). Un replay devuelve la cobertura guardada.
 

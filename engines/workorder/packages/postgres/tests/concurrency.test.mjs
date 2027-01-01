@@ -234,3 +234,36 @@ test("concurrent reversals of one consumption never exceed it", async () => {
     assert.equal(facts.length, 2);
   });
 });
+
+test("a consumption still unpublished cannot be rejected and nothing is written", async () => {
+  await withDatabase(async ({ app }) => {
+    const env = postgresEnvironment(app);
+    let order = await env.open();
+    const input = (factId, kind, extra = {}) => ({
+      idempotencyKey: env.key(),
+      orderId: order.id,
+      expectedRevision: order.revision,
+      lineId: "l1",
+      factId,
+      kind,
+      materialRef: "flux",
+      unit: "ml",
+      quantity: qty("1"),
+      ...extra,
+    });
+    const record = (...args) =>
+      MaterialCommands.recordMaterialFact(env.unitOfWork, scope, input(...args));
+    order = (await record("f1", "used")).order;
+    const stored = async () => ({
+      order: await WorkOrderQueries.getOrder(env.unitOfWork, scope, order.id),
+      history: await WorkOrderQueries.history(env.unitOfWork, scope, order.id),
+      facts: await MaterialQueries.listMaterialFacts(env.unitOfWork, scope, order.id),
+      messages: await env.messages(),
+    });
+    const before = await stored();
+    await assert.rejects(record("f2", "rejected", { reversesFactId: "f1" }), {
+      name: "InvalidMaterialReversalError",
+    });
+    assert.deepEqual(await stored(), before);
+  });
+});

@@ -6,6 +6,8 @@ import { setup } from "./execution-support.mjs";
 import { hour, line, scope } from "./support.mjs";
 
 const reversing = (factId) => ({ reversesFactId: factId });
+/** Deja la linea cancelada, con lo que sus consumos salen al outbox. */
+const publish = (e, order) => e.run("cancelLine", order, { lineId: "l1", reason: "no" });
 
 test("S36: a return or a rejection references the consumption it reverses", async () => {
   const e = setup();
@@ -15,7 +17,7 @@ test("S36: a return or a rejection references the consumption it reverses", asyn
   const returned = await e.fact(order, "f3", "returned", "1", reversing("f1"));
   assert.equal(returned.fact.kind, "returned");
   assert.equal(returned.fact.reversesFactId, "f1");
-  order = returned.order;
+  order = await publish(e, returned.order);
   const rejected = await e.fact(order, "f4", "rejected", "1", reversing("f2"));
   assert.equal(rejected.fact.kind, "rejected");
   assert.equal(rejected.fact.reversesFactId, "f2");
@@ -38,6 +40,7 @@ test("S36: the reference must be a consumption of the same line, material and un
   order = await e.run("addLine", order, { line: line("l2") });
   order = (await e.fact(order, "f1", "used", "2")).order;
   order = (await e.fact(order, "f2", "returned", "1", reversing("f1"))).order;
+  order = await publish(e, order);
   order = (await e.fact(order, "f3", "rejected", "0.5", reversing("f1"))).order;
   const elsewhere = await e.working();
   await e.fact(elsewhere, "g1", "used", "5");
@@ -77,6 +80,7 @@ test("S36: returns and rejections together never exceed the referenced consumpti
   // Otro consumo del mismo material no amplia lo que se puede revertir de f1.
   order = (await e.fact(order, "f2", "used", "5")).order;
   order = (await e.fact(order, "f3", "returned", "1.5", reversing("f1"))).order;
+  order = await publish(e, order);
   for (const kind of ["returned", "rejected"]) {
     await e.rejects(
       order,
@@ -197,4 +201,69 @@ test("S36: an internal order's executions carry its born authorization", async (
   await e.execute(order, "x1", "1");
   const [born] = await authorizations(e, order.id);
   assert.deepEqual(await execution(e, "x1"), { lineRevision: 1, authorizationId: born.id });
+});
+
+test("S36: a consumption Inventory has not received cannot be rejected", async () => {
+  const e = setup();
+  let order = await e.working();
+  order = (await e.fact(order, "f1", "used", "2")).order;
+  await e.rejects(
+    order,
+    () => e.fact(order, "f2", "rejected", "2", reversing("f1")),
+    "InvalidMaterialReversalError",
+  );
+  assert.deepEqual(e.materialIds(), []);
+  order = await publish(e, order);
+  await e.fact(order, "f2", "rejected", "2", reversing("f1"));
+  assert.deepEqual(e.materialIds(), ["f1", "f2"]);
+});
+
+test("S36: returning an unpublished consumption publishes both, in order", async () => {
+  const e = setup();
+  let order = await e.working();
+  order = (await e.fact(order, "f1", "used", "2")).order;
+  order = (await e.fact(order, "f2", "returned", "2", reversing("f1"))).order;
+  assert.deepEqual(e.materialIds(), []);
+  await publish(e, order);
+  assert.deepEqual(e.materialIds(), ["f1", "f2"]);
+});
+
+test("S36: a return stored without reference still replays by its permanent identity", async () => {
+  const e = setup();
+  let order = await e.working();
+  order = (await e.fact(order, "f1", "used", "2")).order;
+  const legacy = core.MaterialFact.rehydrate({
+    id: "old",
+    orderId: order.id,
+    lineId: "l1",
+    kind: "returned",
+    materialRef: "m1",
+    unit: "un",
+    quantity: "1",
+    actorId: "ana",
+    recordedAt: hour(1),
+  });
+  await e.unitOfWork.run(scope, (tx) => tx.materialFacts.insert(legacy));
+  const history = await e.history(order.id);
+  const again = await e.fact(order, "old", "returned", "1.0");
+  assert.equal(again.status, "replayed");
+  assert.equal(again.fact.factId, "old");
+  assert.equal("reversesFactId" in again.fact, false);
+  assert.deepEqual(await e.history(order.id), history);
+  assert.deepEqual(e.materialIds(), []);
+  for (const [quantity, extra] of [
+    ["2", {}],
+    ["1", reversing("f1")],
+  ]) {
+    await e.rejects(
+      order,
+      () => e.fact(order, "old", "returned", quantity, extra),
+      "MaterialFactConflictError",
+    );
+  }
+  await e.rejects(
+    order,
+    () => e.fact(order, "new", "returned", "1"),
+    "InvalidMaterialReversalError",
+  );
 });

@@ -16,7 +16,7 @@ framework, I/O, reloj ni base de datos.
 - `MaterialCommands` / `MaterialQueries`: hechos `used`, `discarded`, `returned` y `rejected` con `factId` del host,
   en cualquier estado de la línea. `returned` (el material volvió) y `rejected` (Inventory rechazó el
   consumo) exigen `reversesFactId`, un `used` o `discarded` de la misma línea, material y unidad, y
-  entre los dos no lo superan. No mueven stock. Cada ejecución guarda `lineRevision` y
+  entre los dos no lo superan. `rejected` exige además que ese consumo ya esté publicado. No mueven stock. Cada ejecución guarda `lineRevision` y
   `authorizationId`.
 - Mismo `executionId` o `factId` con los mismos datos repite el resultado (con la orden vigente, aunque
   cambie la clave); con otros datos es conflicto.

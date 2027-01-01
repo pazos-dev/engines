@@ -57,6 +57,14 @@ export class MaterialFact {
     return fact;
   }
 
+  /**
+   * Los datos con que se repite un hecho guardado sin referencia: se comparan sin exigirla, para que
+   * su id permanente siga repitiendo el resultado. No sirve para registrar un hecho nuevo.
+   */
+  static repeat(dto: CreateMaterialFactDto): MaterialFact {
+    return new MaterialFact(dto);
+  }
+
   /** Reconstruccion desde la cantidad guardada como texto exacto; solo la usan los adaptadores. */
   static rehydrate(
     stored: Omit<CreateMaterialFactDto, "quantity"> & { readonly quantity: string },

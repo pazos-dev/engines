@@ -49,6 +49,9 @@ Lo que esos motores **todavía no pueden hacer**, y queda a cargo del host:
   servicio original no se netea en los reportes. Nombre y reporte la tratan como devolución de cliente.
 - Valuation tampoco puede anular un costo ya registrado: registrar el consumo recién cuando Inventory
   lo aceptó, para que `rejected` no deje nada que deshacer.
+- El outbox no garantiza orden de entrega: un `returned` puede llegar antes que su consumo, aun
+  publicados juntos. Ingresarlo recién cuando Inventory aceptó el movimiento `reversesFactId`
+  (mientras tanto, reintentar) y descartarlo si ese consumo se rechazó.
 - Si un consumo rechazado ya tenía un `returned`, esa devolución no se debe ingresar a stock (no salió
   nada). El límite del motor deja compensar con `rejected` solo el resto; el host lo detecta por
   `reversesFactId`.

@@ -5,12 +5,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { MaterialCommands } from "@pazos-dev/workorder-core";
+
 import {
   loadWorkOrderMigrations,
   rollbackLastWorkOrderMigration,
   runWorkOrderMigrations,
 } from "../dist/index.js";
-import { BUSINESS_TABLES, adminUrl, appRole, poolFor } from "./support/database.mjs";
+import { BUSINESS_TABLES, adminUrl, appRole, poolFor, withDatabase } from "./support/database.mjs";
+import { postgresEnvironment, qty, scope } from "./support/environment.mjs";
 
 async function withAdmin(work) {
   const admin = poolFor(adminUrl);
@@ -761,5 +764,41 @@ test("0010 refuses executions whose authorization cannot be derived", async () =
       "select max(version) as applied from workorder.schema_migrations",
     );
     assert.equal(rows[0].applied, "0009");
+  });
+});
+
+test("0010 keeps replaying a return recorded before it, by its permanent identity", async () => {
+  await withDatabase(async ({ app, admin }) => {
+    const env = postgresEnvironment(app);
+    let order = await env.open();
+    const record = (factId, kind, extra = {}) =>
+      MaterialCommands.recordMaterialFact(env.unitOfWork, scope, {
+        idempotencyKey: env.key(),
+        orderId: order.id,
+        expectedRevision: order.revision,
+        lineId: "l1",
+        factId,
+        kind,
+        materialRef: "flux",
+        unit: "ml",
+        quantity: qty("1"),
+        ...extra,
+      });
+    order = (await record("f1", "used")).order;
+    assert.equal(await rollbackLastWorkOrderMigration(admin), "0010");
+    await admin.query(
+      `insert into workorder.material_facts (company_id, id, order_id, line_id, kind,
+         material_ref, quantity, unit, actor_id, recorded_at)
+       values ('c1', 'old', $1, 'l1', 'returned', 'flux', 1, 'ml', 'ana', now())`,
+      [order.id],
+    );
+    assert.deepEqual((await runWorkOrderMigrations(admin)).applied, ["0010"]);
+    const again = await record("old", "returned");
+    assert.equal(again.status, "replayed");
+    assert.equal("reversesFactId" in again.fact, false);
+    await assert.rejects(record("old", "returned", { reversesFactId: "f1" }), {
+      name: "MaterialFactConflictError",
+    });
+    await assert.rejects(record("new", "returned"), { name: "InvalidMaterialReversalError" });
   });
 });
