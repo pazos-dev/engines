@@ -1,14 +1,20 @@
 # @pazos-dev/workorder-core
 
 Núcleo embebible del motor de órdenes de trabajo WorkOrder: dominio puro y aplicación CQRS, sin
-framework, I/O, reloj ni base de datos. En T9.1 es sólo un scaffold: el barril público todavía no
-exporta símbolos de runtime ni contrato de dominio.
+framework, I/O, reloj ni base de datos.
 
-- Dependencia autorizada: `@pazos-dev/money` para las cantidades exactas (`Decimal`) de líneas,
-  ejecuciones y materiales. El motor no guarda dinero.
-- La superficie pública (dominio, DTO, puertos, comandos, consultas, eventos y errores) se agrega
-  por task según [`odd/tasks/workorder.md`](../../odd/tasks/workorder.md); no se adelanta dominio,
-  errores ni puertos en T9.1.
+- `WorkOrderCommands`: abrir ingreso y orden (número correlativo por empresa desde `OT-1000`), agregar
+  cosas y líneas, reprogramar el plazo y operar líneas por nombre (iniciar, poner en espera, retomar,
+  cancelar, cambiar alcance, cosas, responsables y pasos). Autorizar y completar todavía no existen.
+- `WorkOrderQueries`: orden por id o número, listado con filtros y cursor, historial de orden e ingreso
+  y tiempo esperado.
+- Cada comando exige `idempotencyKey` y el `actorId` del `CompanyScope` que arma el host; toda mutación
+  de una orden exige `expectedRevision`. Estado, historial y clave quedan en una sola unidad de trabajo.
+- El host inyecta el reloj único del backend. `createMemoryWorkOrderStore({ clock })` es el adaptador
+  en memoria; PostgreSQL llega en su propio paquete.
+- Dependencia autorizada: `@pazos-dev/money` para las cantidades exactas (`Decimal`). El motor no guarda
+  dinero.
+- La superficie se amplía por task según [`odd/tasks/workorder.md`](../../odd/tasks/workorder.md).
 
 ## Tests
 

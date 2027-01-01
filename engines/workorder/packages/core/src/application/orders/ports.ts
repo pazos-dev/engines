@@ -1,0 +1,88 @@
+import type {
+  CompanyScope,
+  Intake,
+  IntakeId,
+  OrderId,
+  OrderNumber,
+  OrderType,
+  TechnicalStatus,
+  WorkOrder,
+} from "../../domain/index.js";
+import type { Clock, IdempotencyStore, IdGenerator } from "../shared/index.js";
+
+/** Criterios del listado, siempre ordenado por numero ascendente. */
+export interface OrderListCriteria {
+  readonly type?: OrderType;
+  readonly partyId?: string;
+  readonly intakeId?: string;
+  readonly technicalStatus?: TechnicalStatus;
+  readonly promisedBefore?: Date;
+  readonly promisedAtOrAfter?: Date;
+  readonly promisedAtOrBefore?: Date;
+}
+
+export interface OrderRepository {
+  /** false si el id ya existe; falla si otra orden de la empresa ya tiene el numero (S29). */
+  insert(order: WorkOrder): Promise<boolean>;
+  /** Reemplaza solo si la revision guardada es `expectedRevision` (R6); el numero no cambia. */
+  update(order: WorkOrder, expectedRevision: number): Promise<boolean>;
+  findById(id: OrderId): Promise<WorkOrder | null>;
+  findByNumber(number: OrderNumber): Promise<WorkOrder | null>;
+  /** Hasta `limit` ordenes con numero mayor que `afterNumber`. */
+  list(
+    criteria: OrderListCriteria,
+    limit: number,
+    afterNumber?: number,
+  ): Promise<readonly WorkOrder[]>;
+  count(criteria: OrderListCriteria): Promise<number>;
+}
+
+export interface IntakeRepository {
+  /** false si el id ya existe. */
+  insert(intake: Intake): Promise<boolean>;
+  findById(id: IntakeId): Promise<Intake | null>;
+}
+
+/** Contador de la empresa, bloqueado en la misma transaccion; puede dejar huecos (R6). */
+export interface OrderNumberSequence {
+  next(): Promise<OrderNumber>;
+}
+
+export interface HistorySubject {
+  readonly kind: "order" | "intake";
+  readonly id: string;
+}
+
+/** Hecho auditado (S23): quien, cuando, que operacion y con que datos. */
+export interface HistoryEntry {
+  readonly subject: HistorySubject;
+  readonly operation: string;
+  /** Revision de la orden que dejo el cambio; 1 para un ingreso. */
+  readonly revision: number;
+  readonly actorId: string;
+  readonly at: string;
+  readonly details: Readonly<Record<string, unknown>>;
+}
+
+/** Solo agrega: no existe actualizar ni borrar. */
+export interface HistoryRepository {
+  append(entry: HistoryEntry): Promise<void>;
+  list(subject: HistorySubject): Promise<readonly HistoryEntry[]>;
+}
+
+/** Lo que una unidad de trabajo expone ya acotado por empresa y transaccion. */
+export interface WorkOrderTransaction {
+  readonly orders: OrderRepository;
+  readonly intakes: IntakeRepository;
+  readonly numbers: OrderNumberSequence;
+  readonly history: HistoryRepository;
+  readonly idempotency: IdempotencyStore;
+  readonly clock: Clock;
+  readonly idGenerator: IdGenerator;
+}
+
+/** Estado, historial y clave idempotente quedan en una sola transaccion o no queda ninguno. */
+export interface WorkOrderUnitOfWork {
+  run<T>(scope: CompanyScope, work: (tx: WorkOrderTransaction) => Promise<T>): Promise<T>;
+  runRead<T>(scope: CompanyScope, work: (tx: WorkOrderTransaction) => Promise<T>): Promise<T>;
+}

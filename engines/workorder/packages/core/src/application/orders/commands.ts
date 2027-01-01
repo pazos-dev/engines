@@ -1,0 +1,259 @@
+import { Intake, IntakeId, WorkOrder } from "../../domain/index.js";
+import type { CompanyScope } from "../../domain/index.js";
+import { capture } from "./capture.js";
+import { changeOrder, runCommand } from "./command-support.js";
+import type {
+  AddItemInput,
+  AddLineInput,
+  AssignLineInput,
+  ChangeLineScopeInput,
+  CheckLineStepInput,
+  IntakeDto,
+  LineInput,
+  LineReasonInput,
+  OpenIntakeInput,
+  OpenIntakeResult,
+  OpenOrderInput,
+  OrderChangeResult,
+  OrderDto,
+  RescheduleInput,
+  SetLineItemsInput,
+  SetLineStepsInput,
+} from "./dto.js";
+import { WorkOrderApplicationError } from "./errors.js";
+import { lineCommand } from "./line-command.js";
+import { intakeToDto, orderToDto } from "./mappers.js";
+import type { WorkOrderUnitOfWork } from "./ports.js";
+
+/**
+ * Comandos de ingresos y ordenes. Cada uno nombra su operacion: el host nunca entrega una funcion
+ * que reemplace una linea. Autorizar (T9.4) y completar (T9.5) llegan con sus reglas.
+ */
+export class WorkOrderCommands {
+  private constructor() {}
+
+  static async openIntake(
+    unitOfWork: WorkOrderUnitOfWork,
+    scope: CompanyScope,
+    input: OpenIntakeInput,
+  ): Promise<OpenIntakeResult> {
+    input = capture.openIntake(input);
+    const { customer } = input;
+    const { status, value } = await runCommand<IntakeDto>(
+      unitOfWork,
+      scope,
+      "open-intake",
+      input.idempotencyKey,
+      { customer },
+      async (tx, actorId, at) => {
+        const id = tx.idGenerator.newId();
+        const intake = Intake.create({ id, customer, receivedAt: at, receivedBy: actorId });
+        if (!(await tx.intakes.insert(intake))) throw WorkOrderApplicationError.idTaken();
+        return { subject: { kind: "intake", id }, revision: 1, result: intakeToDto(intake) };
+      },
+    );
+    return { status, intake: value };
+  }
+
+  static async openOrder(
+    unitOfWork: WorkOrderUnitOfWork,
+    scope: CompanyScope,
+    input: OpenOrderInput,
+  ): Promise<OrderChangeResult> {
+    input = capture.openOrder(input);
+    const { type, customer, intakeId, description, place, items, lines, promisedAt } = input;
+    const business = { type, customer, intakeId, description, place, items, lines, promisedAt };
+    const { status, value } = await runCommand<OrderDto>(
+      unitOfWork,
+      scope,
+      "open-order",
+      input.idempotencyKey,
+      business,
+      async (tx, actorId, at) => {
+        let intake: Intake | null = null;
+        if (intakeId !== undefined) {
+          intake = await tx.intakes.findById(new IntakeId(intakeId));
+          if (intake === null) throw WorkOrderApplicationError.intakeNotFound();
+        }
+        const order = WorkOrder.create({
+          id: tx.idGenerator.newId(),
+          number: await tx.numbers.next(),
+          type,
+          ...(customer === undefined ? {} : { customer }),
+          ...(intake === null ? {} : { intake }),
+          ...(description === undefined ? {} : { description }),
+          ...(place === undefined ? {} : { place }),
+          ...(items === undefined ? {} : { items }),
+          ...(lines === undefined ? {} : { lines }),
+          openedAt: at,
+          openedBy: actorId,
+          promisedAt,
+        });
+        if (!(await tx.orders.insert(order))) throw WorkOrderApplicationError.idTaken();
+        return {
+          subject: { kind: "order", id: order.id.value },
+          revision: order.revision,
+          result: orderToDto(order),
+          details: { number: order.number.value },
+        };
+      },
+    );
+    return { status, order: value };
+  }
+
+  static addItem(
+    unitOfWork: WorkOrderUnitOfWork,
+    scope: CompanyScope,
+    input: AddItemInput,
+  ): Promise<OrderChangeResult> {
+    input = capture.addItem(input);
+    const { item } = input;
+    return changeOrder(unitOfWork, scope, "add-item", input, { item }, (order) =>
+      order.addItem(item),
+    );
+  }
+
+  static addLine(
+    unitOfWork: WorkOrderUnitOfWork,
+    scope: CompanyScope,
+    input: AddLineInput,
+  ): Promise<OrderChangeResult> {
+    input = capture.addLine(input);
+    const { line } = input;
+    return changeOrder(unitOfWork, scope, "add-line", input, { line }, (order) =>
+      order.addLine(line),
+    );
+  }
+
+  /** Reprogramar exige motivo y guarda cuanto se habia esperado (S33). */
+  static reschedule(
+    unitOfWork: WorkOrderUnitOfWork,
+    scope: CompanyScope,
+    input: RescheduleInput,
+  ): Promise<OrderChangeResult> {
+    input = capture.reschedule(input);
+    const { promisedAt, reason } = input;
+    return changeOrder(
+      unitOfWork,
+      scope,
+      "reschedule",
+      input,
+      { promisedAt, reason },
+      (order, actorId, at) => order.reschedule({ promisedAt, reason, at, actorId }),
+      (next) => {
+        const change = next.deadlineChanges.at(-1);
+        return {
+          previousPromisedAt: change?.previousPromisedAt.toISOString(),
+          waitedMs: change?.waitedMs,
+        };
+      },
+    );
+  }
+
+  static startLine(
+    unitOfWork: WorkOrderUnitOfWork,
+    scope: CompanyScope,
+    input: LineInput,
+  ): Promise<OrderChangeResult> {
+    input = capture.line(input);
+    return lineCommand(unitOfWork, scope, "start-line", input, {}, (line) => line.start());
+  }
+
+  static holdLine(
+    unitOfWork: WorkOrderUnitOfWork,
+    scope: CompanyScope,
+    input: LineReasonInput,
+  ): Promise<OrderChangeResult> {
+    input = capture.lineReason(input);
+    const { reason } = input;
+    return lineCommand(unitOfWork, scope, "hold-line", input, { reason }, (line, at) =>
+      line.hold(reason, at),
+    );
+  }
+
+  static resumeLine(
+    unitOfWork: WorkOrderUnitOfWork,
+    scope: CompanyScope,
+    input: LineInput,
+  ): Promise<OrderChangeResult> {
+    input = capture.line(input);
+    return lineCommand(unitOfWork, scope, "resume-line", input, {}, (line, at) => line.resume(at));
+  }
+
+  static cancelLine(
+    unitOfWork: WorkOrderUnitOfWork,
+    scope: CompanyScope,
+    input: LineReasonInput,
+  ): Promise<OrderChangeResult> {
+    input = capture.lineReason(input);
+    const { reason } = input;
+    return lineCommand(unitOfWork, scope, "cancel-line", input, { reason }, (line, at) =>
+      line.cancel(reason, at),
+    );
+  }
+
+  static changeLineScope(
+    unitOfWork: WorkOrderUnitOfWork,
+    scope: CompanyScope,
+    input: ChangeLineScopeInput,
+  ): Promise<OrderChangeResult> {
+    input = capture.changeLineScope(input);
+    const changes = input.scope;
+    return lineCommand(
+      unitOfWork,
+      scope,
+      "change-line-scope",
+      input,
+      { scope: changes },
+      (line, at) => line.changeScope(changes, at),
+    );
+  }
+
+  static setLineItems(
+    unitOfWork: WorkOrderUnitOfWork,
+    scope: CompanyScope,
+    input: SetLineItemsInput,
+  ): Promise<OrderChangeResult> {
+    input = capture.setLineItems(input);
+    const { itemIds } = input;
+    return lineCommand(unitOfWork, scope, "set-line-items", input, { itemIds }, (line) =>
+      line.workOn(itemIds),
+    );
+  }
+
+  static assignLine(
+    unitOfWork: WorkOrderUnitOfWork,
+    scope: CompanyScope,
+    input: AssignLineInput,
+  ): Promise<OrderChangeResult> {
+    input = capture.assignLine(input);
+    const { assignees } = input;
+    return lineCommand(unitOfWork, scope, "assign-line", input, { assignees }, (line) =>
+      line.assign(assignees),
+    );
+  }
+
+  static setLineSteps(
+    unitOfWork: WorkOrderUnitOfWork,
+    scope: CompanyScope,
+    input: SetLineStepsInput,
+  ): Promise<OrderChangeResult> {
+    input = capture.setLineSteps(input);
+    const { steps } = input;
+    return lineCommand(unitOfWork, scope, "set-line-steps", input, { steps }, (line) =>
+      line.withSteps(steps),
+    );
+  }
+
+  static checkLineStep(
+    unitOfWork: WorkOrderUnitOfWork,
+    scope: CompanyScope,
+    input: CheckLineStepInput,
+  ): Promise<OrderChangeResult> {
+    input = capture.checkLineStep(input);
+    const { stepId, done } = input;
+    return lineCommand(unitOfWork, scope, "check-line-step", input, { stepId, done }, (line) =>
+      line.checkStep(stepId, done),
+    );
+  }
+}

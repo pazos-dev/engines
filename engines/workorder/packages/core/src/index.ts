@@ -1,3 +1,5 @@
-// Superficie publica de @pazos-dev/workorder-core en T9.1: sin dominio, puertos ni errores todavia.
-// El dominio y la aplicacion se agregan por task segun engines/workorder/odd/tasks/workorder.md.
-export type WorkOrderCoreSurface = never;
+// Superficie publica de @pazos-dev/workorder-core: dominio, aplicacion y adaptador en memoria.
+// Se amplia por task segun engines/workorder/odd/tasks/workorder.md.
+export * from "./adapters/memory/index.js";
+export * from "./application/index.js";
+export * from "./domain/index.js";
