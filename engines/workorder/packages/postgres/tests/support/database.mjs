@@ -39,6 +39,7 @@ export const MUTABLE_TABLES = [
   "workorder.idempotency_keys",
   "workorder.outbox_message",
   "workorder.outbox_delivery",
+  "workorder.device_access",
 ];
 export const BUSINESS_TABLES = [...MUTABLE_TABLES, ...APPEND_ONLY_TABLES];
 

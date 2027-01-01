@@ -112,6 +112,26 @@ export function requireDisposedThings(lines: readonly Line[], things: Things): v
   }
 }
 
+export function departedItemIds(
+  items: readonly Item[],
+  handovers: readonly Handover[],
+  closure: number,
+): readonly string[] {
+  const delivered = new Set(
+    handovers
+      .filter((entry) => entry.closure === closure)
+      .flatMap((entry) => entry.things)
+      .filter((thing) => thing.kind === "item")
+      .map((thing) => thing.id),
+  );
+  return items
+    .filter(({ id, destination }) => {
+      if (destination === undefined) return false;
+      return !DestinationRules.isReturned(destination.kind) || delivered.has(id.value);
+    })
+    .map((item) => item.id.value);
+}
+
 /** Cosas de una entrega: cada una devuelta al cliente y no entregada en este mismo cierre. */
 export function requireHandoverThings(
   things: readonly ThingRef[],

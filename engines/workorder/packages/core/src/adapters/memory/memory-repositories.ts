@@ -51,6 +51,10 @@ export function createMemoryOrderRepository(state: MemoryCompanyState): OrderRep
     async findById(id) {
       return state.orders.get(id.value) ?? null;
     },
+    // Las transacciones en memoria ya estan serializadas.
+    async findForUpdate(id) {
+      return state.orders.get(id.value) ?? null;
+    },
     async findByNumber(number) {
       return byNumber(number);
     },

@@ -18,6 +18,8 @@ export interface MemoryCompanyState {
   readonly executions: Map<string, Execution>;
   readonly materialFacts: Map<string, MaterialFact>;
   readonly outbox: Map<string, StoredOutboxMessage>;
+  /** Solo el cifrado, por orden y entrada. */
+  readonly secrets: Map<string, string>;
   /** Entradas serializadas: nada de lo devuelto puede alterar lo guardado. */
   readonly history: string[];
   readonly idempotency: Map<string, MemoryIdempotencyRecord>;
@@ -33,6 +35,7 @@ export function emptyCompanyState(): MemoryCompanyState {
     executions: new Map(),
     materialFacts: new Map(),
     outbox: new Map(),
+    secrets: new Map(),
     history: [],
     idempotency: new Map(),
     lastNumber: 999,
@@ -48,6 +51,7 @@ export function cloneCompanyState(state: MemoryCompanyState): MemoryCompanyState
     executions: new Map(state.executions),
     materialFacts: new Map(state.materialFacts),
     outbox: new Map(state.outbox),
+    secrets: new Map(state.secrets),
     history: [...state.history],
     idempotency: new Map(state.idempotency),
     lastNumber: state.lastNumber,

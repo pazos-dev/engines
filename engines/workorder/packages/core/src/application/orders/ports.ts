@@ -11,6 +11,7 @@ import type {
 import type { AuthorizationRepository } from "../authorizations/ports.js";
 import type { ExecutionRepository } from "../executions/ports.js";
 import type { MaterialFactRepository } from "../materials/ports.js";
+import type { SecretRepository } from "../device-access/ports.js";
 import type { NoteRepository } from "../notes/ports.js";
 import type { Clock, IdempotencyStore, IdGenerator, OutboxStore } from "../shared/index.js";
 
@@ -34,6 +35,8 @@ export interface OrderRepository {
   /** Reemplaza solo si la revision guardada es `expectedRevision` (R6); el numero no cambia. */
   update(order: WorkOrder, expectedRevision: number): Promise<boolean>;
   findById(id: OrderId): Promise<WorkOrder | null>;
+  /** Como findById, pero la orden no cambia hasta que termine la transaccion. */
+  findForUpdate(id: OrderId): Promise<WorkOrder | null>;
   findByNumber(number: OrderNumber): Promise<WorkOrder | null>;
   /** Hasta `limit` ordenes con numero mayor que `afterNumber`. */
   list(
@@ -86,6 +89,7 @@ export interface WorkOrderTransaction {
   readonly executions: ExecutionRepository;
   readonly materialFacts: MaterialFactRepository;
   readonly outbox: OutboxStore;
+  readonly secrets: SecretRepository;
   readonly numbers: OrderNumberSequence;
   readonly history: HistoryRepository;
   readonly idempotency: IdempotencyStore;

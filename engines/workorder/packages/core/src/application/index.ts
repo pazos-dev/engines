@@ -1,5 +1,6 @@
 export * from "./authorizations/index.js";
 export * from "./closing/index.js";
+export * from "./device-access/index.js";
 export * from "./executions/index.js";
 export * from "./materials/index.js";
 export * from "./notes/index.js";
