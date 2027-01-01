@@ -63,7 +63,7 @@ export function intakeToDto(intake: Intake): IntakeDto {
 }
 
 function lineToDto(line: Line): LineDto {
-  const { service, reason, heldSince } = line;
+  const { service, reason, heldSince, template, estimatedMinutes } = line;
   return {
     id: line.id.value,
     description: line.description,
@@ -81,6 +81,8 @@ function lineToDto(line: Line): LineDto {
     revision: line.revision,
     ...(reason === undefined ? {} : { reason }),
     ...(heldSince === undefined ? {} : { heldSince: heldSince.toISOString() }),
+    ...(template === undefined ? {} : { template }),
+    ...(estimatedMinutes === undefined ? {} : { estimatedMinutes }),
   };
 }
 

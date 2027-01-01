@@ -3,7 +3,8 @@ import type { Authorization } from "../authorizations/authorization.js";
 import { AuthorizationError } from "../authorizations/errors.js";
 import type { Item } from "../items/item.js";
 import type { Customer } from "../shared/value-objects/customer.js";
-import type { Line } from "../lines/line.js";
+import type { CopiedLineDto, CreateLineDto } from "../lines/dto.js";
+import { Line } from "../lines/line.js";
 import type { CreateOutputDto } from "../outputs/dto.js";
 import { OutputError } from "../outputs/errors.js";
 import { Output } from "../outputs/output.js";
@@ -32,6 +33,19 @@ export function requireExternalItem(
 ): void {
   if (item.origin?.orderId === order.id.value) throw OrderError.selfOrigin();
   requireAllowedDestination(order.type, item.plannedDestination);
+}
+
+/** Lineas nuevas: las cargadas a mano y despues las copiadas de una plantilla (S25). */
+export function bornLines(
+  type: OrderType,
+  created: readonly CreateLineDto[] = [],
+  copied: readonly CopiedLineDto[] = [],
+): readonly Line[] {
+  // El spread convierte los huecos en undefined, que map saltearia.
+  return [
+    ...[...created].map((dto) => Line.create(dto)),
+    ...copied.map((dto) => Line.copy(dto)),
+  ].map((line) => bornLine(type, line));
 }
 
 /** En una orden interna cada revision nace autorizada (R2). */

@@ -41,6 +41,18 @@ export interface CreateLineDto {
   readonly materials?: readonly MaterialQuantity[];
 }
 
+/** Plantilla y version de las que se copio una linea (S25). */
+export interface TemplateRef {
+  readonly templateId: string;
+  readonly version: number;
+}
+
+/** Linea copiada de una plantilla; solo la produce la plantilla, nunca la entrada del host. */
+export type CopiedLineDto = CreateLineDto & {
+  readonly template: TemplateRef;
+  readonly estimatedMinutes?: number;
+};
+
 /** Cambio de alcance (R2). `service: null` quita la referencia. */
 export interface LineScopeDto {
   readonly description?: string;

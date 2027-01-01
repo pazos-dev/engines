@@ -70,6 +70,11 @@ test("API: the package root exposes the order domain, application and memory sto
       "OutputError",
       "OutputId",
       "SecretCommands",
+      "TemplateCommands",
+      "TemplateError",
+      "TemplateId",
+      "TemplateQueries",
+      "WorkTemplate",
     ].toSorted(),
   );
 });

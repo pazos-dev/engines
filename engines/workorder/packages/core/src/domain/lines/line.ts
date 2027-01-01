@@ -6,12 +6,14 @@ import type { MaterialQuantity } from "../materials/dto.js";
 import type { MaterialFact } from "../materials/material-fact.js";
 import { MaterialRules } from "../materials/rules.js";
 import type {
+  CopiedLineDto,
   CreateLineDto,
   HoldPeriod,
   LineScopeDto,
   LineStep,
   ServiceRef,
   StepDto,
+  TemplateRef,
 } from "./dto.js";
 import { LineError } from "./errors.js";
 import { restoredLineState } from "./rehydration.js";
@@ -36,6 +38,8 @@ export interface LineState {
   readonly executedQuantity: Decimal;
   readonly consumption: readonly MaterialQuantity[];
   readonly unpublishedFacts: readonly MaterialFact[];
+  readonly template: TemplateRef | undefined;
+  readonly estimatedMinutes: number | undefined;
 }
 
 /** Linea de trabajo inmutable: cada operacion devuelve otra o falla segun la tabla de R1. */
@@ -61,6 +65,9 @@ export class Line {
   readonly consumption: readonly MaterialQuantity[];
   /** Hechos materiales que esperan a que la linea quede done o cancelled (R5). */
   readonly unpublishedFacts: readonly MaterialFact[];
+  /** Origen de una linea copiada de una plantilla; no cambia con el alcance (S25). */
+  readonly template: TemplateRef | undefined;
+  readonly estimatedMinutes: number | undefined;
 
   private constructor(state: LineState) {
     this.id = state.id;
@@ -79,6 +86,8 @@ export class Line {
     this.executedQuantity = state.executedQuantity;
     this.consumption = state.consumption;
     this.unpublishedFacts = state.unpublishedFacts;
+    this.template = state.template;
+    this.estimatedMinutes = state.estimatedMinutes;
     Object.freeze(this);
   }
 
@@ -100,12 +109,39 @@ export class Line {
       executedQuantity: Decimal.fromDecimal("0"),
       consumption: Object.freeze([]),
       unpublishedFacts: Object.freeze([]),
+      template: undefined,
+      estimatedMinutes: undefined,
+    });
+  }
+
+  /** La linea copiada de una plantilla, con su trazabilidad. */
+  static copy(dto: CopiedLineDto): Line {
+    const { template, estimatedMinutes } = dto;
+    if (estimatedMinutes !== undefined && !LineRules.isEstimate(estimatedMinutes)) {
+      throw LineError.invalidTemplate();
+    }
+    return new Line({
+      ...Line.create(dto),
+      template: LineRules.requireTemplate(template),
+      estimatedMinutes,
     });
   }
 
   /** `born` es el alcance guardado; los invariantes del ciclo de vida se validan aparte. */
   static rehydrate(stored: StoredLineDto, born: CreateLineDto): Line {
-    return new Line(restoredLineState(Line.create(born), stored));
+    const { template, estimatedMinutes } = stored;
+    if (template === undefined && estimatedMinutes !== undefined) {
+      throw LineError.invalidTemplate();
+    }
+    const line =
+      template === undefined
+        ? Line.create(born)
+        : Line.copy({
+            ...born,
+            template,
+            ...(estimatedMinutes === undefined ? {} : { estimatedMinutes }),
+          });
+    return new Line(restoredLineState(line, stored));
   }
 
   /** Tiempo ya esperado; la espera en curso se cuenta recien al salir de on_hold. */

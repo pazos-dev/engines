@@ -4,7 +4,7 @@ import { Item } from "../items/item.js";
 import type { CreateItemDto } from "../items/index.js";
 import { Line } from "../lines/line.js";
 import { LineError } from "../lines/errors.js";
-import type { CreateLineDto } from "../lines/index.js";
+import type { CopiedLineDto, CreateLineDto } from "../lines/index.js";
 import type { MaterialFact } from "../materials/material-fact.js";
 import type { CreateOutputDto } from "../outputs/dto.js";
 import { Output } from "../outputs/output.js";
@@ -23,6 +23,7 @@ import type {
 } from "./dto.js";
 import {
   bornLine,
+  bornLines,
   bornOutputs,
   requireConsistentContent,
   requireExternalItem,
@@ -129,7 +130,7 @@ export class WorkOrder {
       place: dto.place === undefined ? undefined : TextRules.requireText(dto.place, invalidText),
       // El spread convierte los huecos en undefined, que map saltearia.
       items: [...(dto.items ?? [])].map((item) => Item.create(item)),
-      lines: [...(dto.lines ?? [])].map((line) => bornLine(dto.type, Line.create(line))),
+      lines: bornLines(dto.type, dto.lines, dto.copiedLines),
       openedAt: InstantRules.requireInstant(dto.openedAt, invalidInstant),
       openedBy: TextRules.requireText(dto.openedBy, () => OrderError.invalidActor()),
       promisedAt: InstantRules.requireInstant(dto.promisedAt, invalidInstant),
@@ -225,6 +226,11 @@ export class WorkOrder {
 
   addLine(dto: CreateLineDto): WorkOrder {
     return this.next({ lines: [...this.lines, bornLine(this.type, Line.create(dto))] });
+  }
+
+  /** Todas las lineas de una plantilla entran en un solo cambio (S25). */
+  addCopiedLines(dtos: readonly CopiedLineDto[]): WorkOrder {
+    return this.next({ lines: [...this.lines, ...bornLines(this.type, [], dtos)] });
   }
 
   addOutput(dto: CreateOutputDto): WorkOrder {

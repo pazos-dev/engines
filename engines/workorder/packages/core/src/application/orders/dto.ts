@@ -14,6 +14,7 @@ import type {
   ServiceRef,
   StepDto,
   TechnicalStatus,
+  TemplateRef,
 } from "../../domain/index.js";
 
 export interface OpenIntakeInput {
@@ -25,11 +26,20 @@ export type OpenOrderInput = Pick<
   CreateWorkOrderDto,
   "type" | "customer" | "description" | "place" | "items" | "lines" | "outputs" | "promisedAt"
 > & {
+  /** Plantilla cuyas lineas copia la orden al abrirse. */
+  readonly template?: TemplateApplication;
   readonly idempotencyKey: string;
   readonly intakeId?: string;
   /** Orden cerrada de la que esta es retrabajo. */
   readonly originalOrderId?: string;
 };
+
+/** Que plantilla copiar; sin `version` usa la vigente y sin `lineIds` los genera el motor. */
+export interface TemplateApplication {
+  readonly templateId: string;
+  readonly version?: number;
+  readonly lineIds?: readonly string[];
+}
 
 export interface OrderChangeInput {
   readonly idempotencyKey: string;
@@ -39,6 +49,7 @@ export interface OrderChangeInput {
 
 export type AddItemInput = OrderChangeInput & { readonly item: CreateItemDto };
 export type AddLineInput = OrderChangeInput & { readonly line: CreateLineDto };
+export type ApplyTemplateInput = OrderChangeInput & TemplateApplication;
 export type RescheduleInput = OrderChangeInput & {
   readonly promisedAt: Date;
   readonly reason: string;
@@ -133,6 +144,8 @@ export interface LineDto {
   readonly revision: number;
   readonly reason?: string;
   readonly heldSince?: string;
+  readonly template?: TemplateRef;
+  readonly estimatedMinutes?: number;
 }
 
 export interface DeadlineChangeDto {

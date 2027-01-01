@@ -27,6 +27,12 @@ export class LineError extends DomainError {
     return new LineError(message, "InvalidLineServiceError");
   }
 
+  static invalidTemplate(
+    message = "a copied line needs a template id, a version and positive estimated minutes",
+  ): LineError {
+    return new LineError(message, "InvalidLineTemplateError");
+  }
+
   static invalidScope(
     message = "a scope change needs description, quantity, service or materials",
   ): LineError {

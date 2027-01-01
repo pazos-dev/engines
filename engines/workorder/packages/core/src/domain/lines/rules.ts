@@ -1,6 +1,6 @@
 import { Decimal } from "@pazos-dev/money";
 import { TextRules } from "../shared/rules/text.js";
-import type { ServiceRef, StepDto, LineStep } from "./dto.js";
+import type { ServiceRef, StepDto, LineStep, TemplateRef } from "./dto.js";
 import { LineError } from "./errors.js";
 
 export const LINE_STATUSES = Object.freeze([
@@ -30,6 +30,16 @@ export class LineRules {
       throw LineError.invalidQuantity();
     }
     return value;
+  }
+
+  static isEstimate(value: unknown): value is number {
+    return Number.isSafeInteger(value) && (value as number) > 0;
+  }
+
+  static requireTemplate({ templateId, version }: TemplateRef): TemplateRef {
+    const invalid = () => LineError.invalidTemplate();
+    if (!Number.isSafeInteger(version) || version < 1) throw invalid();
+    return Object.freeze({ templateId: TextRules.requireText(templateId, invalid), version });
   }
 
   static requireService(value: ServiceRef): ServiceRef {

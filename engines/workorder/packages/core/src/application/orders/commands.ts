@@ -1,5 +1,6 @@
 import { Intake, IntakeId, WorkOrder } from "../../domain/index.js";
 import type { CompanyScope } from "../../domain/index.js";
+import { copyFromTemplate } from "../templates/copy.js";
 import { capture } from "./capture.js";
 import {
   appendAuthorization,
@@ -70,9 +71,9 @@ export class WorkOrderCommands {
     input = capture.openOrder(input);
     const { type, customer, intakeId, description, place, items, lines, outputs, promisedAt } =
       input;
-    const { originalOrderId } = input;
+    const { originalOrderId, template } = input;
     const content = { type, customer, intakeId, description, place, items, lines, outputs };
-    const business = { ...content, originalOrderId, promisedAt };
+    const business = { ...content, originalOrderId, promisedAt, template };
     const { status, value } = await runCommand<OrderDto>(
       unitOfWork,
       scope,
@@ -87,6 +88,7 @@ export class WorkOrderCommands {
         }
         const original = await requireOriginal(tx, originalOrderId);
         for (const item of items ?? []) await requireOrigin(tx, item?.origin);
+        const copy = template === undefined ? undefined : await copyFromTemplate(tx, template);
         const order = WorkOrder.create({
           id: tx.idGenerator.newId(),
           number: await tx.numbers.next(),
@@ -98,6 +100,7 @@ export class WorkOrderCommands {
           ...(place === undefined ? {} : { place }),
           ...(items === undefined ? {} : { items }),
           ...(lines === undefined ? {} : { lines }),
+          ...(copy === undefined ? {} : { copiedLines: copy.lines }),
           ...(outputs === undefined ? {} : { outputs }),
           openedAt: at,
           openedBy: actorId,
@@ -113,7 +116,7 @@ export class WorkOrderCommands {
           subject: { kind: "order", id: order.id.value },
           revision: order.revision,
           result: orderToDto(order),
-          details: { number: order.number.value, ...recorded },
+          details: { number: order.number.value, ...copy?.details, ...recorded },
         };
       },
     );

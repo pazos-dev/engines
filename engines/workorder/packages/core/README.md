@@ -54,6 +54,18 @@ framework, I/O, reloj ni base de datos.
   `maxRemainingMs` la dejan afuera; al reabrirla el plazo vuelve a contar.
 - Encadenado: `origin: { orderId, outputId }` en una entrada o en un hecho material, apuntando a una
   salida existente de otra orden de la empresa.
+- `TemplateCommands` / `TemplateQueries` (S25): plantillas de trabajo por empresa con nombre y líneas
+  (descripción, cantidad, servicio opcional, pasos, materiales previstos y `estimatedMinutes` por
+  línea), sin importes. `createTemplate`; `reviseTemplate` (contenido completo, exige
+  `expectedVersion`) crea una versión nueva y las anteriores quedan; `retireTemplate` la retira sin
+  borrarla: sigue legible y ya no se revisa ni se aplica. Se listan por orden de creación con cursor y
+  filtro `retired`, y tienen historial propio (`templateHistory`).
+- Aplicar una plantilla: `template: { templateId, version?, lineIds? }` en `openOrder`, o
+  `TemplateCommands.applyTemplate` sobre una orden abierta (exige `expectedRevision`). Sin `version`
+  copia la vigente; sin `lineIds` los genera el motor (si se dan, uno por línea y en orden). La orden
+  copia el contenido, con los pasos sin hacer, y no cambia si la plantilla cambia; cada línea copiada
+  informa `template: { templateId, version }` y su `estimatedMinutes`. En órdenes de cliente nacen
+  `pending`; en internas, autorizadas. `addLine` no admite declarar ese origen.
 - `WorkOrderQueries`: orden por id o número, listado con filtros y cursor, historial de orden e ingreso
   y tiempo esperado.
 - Cada comando exige `idempotencyKey` y el `actorId` del `CompanyScope` que arma el host; toda mutación
