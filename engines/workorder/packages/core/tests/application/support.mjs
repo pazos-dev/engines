@@ -9,7 +9,17 @@ export const other = { companyId: "c2", actorId: "bob" };
 /** Arma el motor en memoria con un reloj que el test mueve a mano. */
 export function engine() {
   let now = OPENED;
-  const clock = { now: () => new Date(now.getTime()) };
+  let step = 0;
+  /** Cada lectura del reloj avanza un milisegundo: distingue instantes leidos aparte. */
+  const tick = () => {
+    step = 1;
+  };
+  const read = () => {
+    const value = new Date(now.getTime());
+    now = new Date(now.getTime() + step);
+    return value;
+  };
+  const clock = { now: read };
   const store = createMemoryWorkOrderStore({ clock });
   const { unitOfWork } = store;
   const messages = (who = scope) => store.listOutboxMessages(who);
@@ -54,5 +64,18 @@ export function engine() {
       })
     ).order;
   };
-  return { clock, unitOfWork, messages, key, at, openInput, open, get, history, run, authorize };
+  return {
+    clock,
+    unitOfWork,
+    messages,
+    key,
+    at,
+    openInput,
+    open,
+    get,
+    history,
+    run,
+    authorize,
+    tick,
+  };
 }

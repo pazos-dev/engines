@@ -46,6 +46,34 @@ test("parity: a line that finishes stops its running and paused timers", async (
   });
 });
 
+test("parity: the command is audited before its automatic stops, at one instant", async () => {
+  await parity(async (env) => {
+    const kit = timing(env);
+    const order = await env.open();
+    await kit.start(order);
+    await kit.start(order, "eva");
+    env.at(hour(2));
+    env.tick();
+    await env.run("cancelLine", order, { lineId: "l1", reason: "no" });
+    const history = await WorkOrderQueries.history(env.unitOfWork, scope, order.id);
+    const [command, ...stopped] = history.slice(-3);
+    assert.equal(command.operation, "cancel-line");
+    assert.deepEqual(
+      stopped.map((record) => [record.operation, record.at]),
+      [
+        ["stop-timer", command.at],
+        ["stop-timer", command.at],
+      ],
+    );
+    const { items } = await kit.list();
+    assert.deepEqual(
+      items.map((entry) => entry.periods.at(-1).to),
+      [command.at, command.at],
+    );
+    return history;
+  });
+});
+
 test("a line cancellation that waits for a start stops that timer, at a later instant", async () => {
   await withDatabase(async ({ app, admin }) => {
     const env = postgresEnvironment(app);
@@ -85,6 +113,14 @@ test("a line cancellation that waits for a start stops that timer, at a later in
     assert.deepEqual(
       [stopped.status, stopped.periods],
       ["stopped", [{ from: hour(2).toISOString(), to: hour(3).toISOString() }]],
+    );
+    const history = await WorkOrderQueries.history(env.unitOfWork, scope, order.id);
+    assert.deepEqual(
+      history.slice(-2).map((record) => [record.operation, record.at]),
+      [
+        ["cancel-line", hour(3).toISOString()],
+        ["stop-timer", hour(3).toISOString()],
+      ],
     );
   });
 });

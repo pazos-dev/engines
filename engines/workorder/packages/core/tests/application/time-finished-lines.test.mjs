@@ -122,6 +122,24 @@ for (const [name, finish] of Object.entries(finishers)) {
   });
 }
 
+for (const [name, finish] of Object.entries(finishers)) {
+  test(`S23: ${name} audits the command first and its stops after, at one instant`, async () => {
+    const t = await setup();
+    t.tick();
+    await finish(t, t.order);
+    const [command, ...stopped] = (await t.history(t.order.id)).slice(-3);
+    assert.notEqual(command.operation, "stop-timer");
+    assert.deepEqual(
+      stopped.map((record) => [record.operation, record.at, record.revision]),
+      [
+        ["stop-timer", command.at, command.revision],
+        ["stop-timer", command.at, command.revision],
+      ],
+    );
+    assert.equal((await t.entry(t.running.id)).periods[0].to, command.at);
+  });
+}
+
 test("S26: a timer stopped because its line finished is still corrected, not resumed", async () => {
   const t = await setup();
   await t.run("cancelLine", t.order, { lineId: "l1", reason: "no" });

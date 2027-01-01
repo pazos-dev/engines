@@ -9,7 +9,12 @@ import type { OrderChangeInput, OrderChangeResult, OrderDto } from "./dto.js";
 import { WorkOrderApplicationError } from "./errors.js";
 import { materialFactMessage } from "./events.js";
 import { orderToDto } from "./mappers.js";
-import type { HistorySubject, WorkOrderTransaction, WorkOrderUnitOfWork } from "./ports.js";
+import type {
+  HistoryEntry,
+  HistorySubject,
+  WorkOrderTransaction,
+  WorkOrderUnitOfWork,
+} from "./ports.js";
 
 const IDEMPOTENCY_SCOPE = "workorder";
 
@@ -20,6 +25,8 @@ export interface Effect<T> {
   readonly subject: HistorySubject;
   readonly revision: number;
   readonly result: T;
+  /** Lo que este cambio provoco por si solo: se anota despues de su propia entrada. */
+  readonly consequences?: readonly HistoryEntry[];
   /** Datos que la operacion agrega al historial ademas de su entrada. */
   readonly details?: Details;
   /** El hecho ya estaba registrado: no se audita de nuevo. */
@@ -66,6 +73,8 @@ export async function runCommand<T>(
   key: string,
   business: Details,
   apply: (tx: WorkOrderTransaction, actorId: string, at: Date) => Promise<Effect<T>>,
+  /** Bloqueos que se toman antes de leer la hora del comando. */
+  lock?: (tx: WorkOrderTransaction) => Promise<unknown>,
 ): Promise<{ readonly status: "applied" | "replayed"; readonly value: T }> {
   const authorized = CompanyScope.from(scope);
   const actorId = requireActor(authorized);
@@ -83,6 +92,7 @@ export async function runCommand<T>(
       if (claim.result === null) throw IdempotencyError.recordIncomplete(operation);
       return { status: "replayed", value: claim.result as T };
     }
+    await lock?.(tx);
     // Copia: el reloj puede reutilizar su Date mientras el efecto espera.
     const at = new Date(tx.clock.now().getTime());
     const effect = await apply(tx, actorId, at);
@@ -95,6 +105,7 @@ export async function runCommand<T>(
         at: at.toISOString(),
         details: { ...details, ...effect.details },
       });
+      for (const entry of effect.consequences ?? []) await tx.history.append(entry);
     }
     const completed = await tx.idempotency.complete({
       ...identity,
@@ -149,7 +160,8 @@ export interface OrderChange {
 /**
  * Unico guardado de una orden existente: compara la revision, borra las claves de las entradas que
  * ya salieron del taller (R7), corta los cronometros de las lineas que terminaron (R8) y publica los
- * hechos materiales de las lineas done o cancelled (R5).
+ * hechos materiales de las lineas done o cancelled (R5). `at` es la hora del comando, leida con la
+ * orden ya bloqueada; `stops` son las entradas de historial de los cortes, que anota quien llama.
  */
 export async function saveOrder(
   tx: WorkOrderTransaction,
@@ -157,16 +169,17 @@ export async function saveOrder(
   changed: WorkOrder,
   current: WorkOrder,
   actorId: string,
-): Promise<WorkOrder> {
+  at: Date,
+): Promise<{ readonly order: WorkOrder; readonly stops: readonly HistoryEntry[] }> {
   const { order, facts } = changed.releaseMaterialFacts();
   if (!(await tx.orders.update(order, current.revision))) {
     throw OrderError.staleRevision(current.revision, current.revision);
   }
   // En la misma transaccion que la entrega o el cierre.
   for (const itemId of order.departedItemIds()) await tx.secrets.delete(order.id, itemId);
-  await stopFinishedTimers(tx, order, current, actorId);
+  const stops = await stopFinishedTimers(tx, order, current, actorId, at);
   for (const fact of facts) await tx.outbox.enqueue(materialFactMessage(companyId, fact));
-  return order;
+  return { order, stops };
 }
 
 /** Toda mutacion de una orden existente exige expectedRevision (R6). */
@@ -198,7 +211,14 @@ export async function changeOrder(
       current.requireRevision(expectedRevision);
       const newId = () => tx.idGenerator.newId();
       const changed = await change(current, actorId, at, newId, tx);
-      const next = await saveOrder(tx, companyId, changed.order, current, actorId);
+      const { order: next, stops } = await saveOrder(
+        tx,
+        companyId,
+        changed.order,
+        current,
+        actorId,
+        at,
+      );
       for (const message of changed.messages?.(next) ?? []) await tx.outbox.enqueue(message);
       const recorded = await appendAuthorization(
         tx,
@@ -209,8 +229,10 @@ export async function changeOrder(
         revision: next.revision,
         result: orderToDto(next),
         details: { ...changed.details, ...recorded },
+        consequences: stops,
       };
     },
+    (tx) => tx.orders.findForUpdate(new OrderId(orderId)),
   );
   return { status, order: value };
 }

@@ -27,9 +27,7 @@ export class ClosingCommands {
       input,
       content,
       async (order, actorId, at, _newId, tx) => {
-        // Bloquea la orden: un cronometro que arranca confirma antes o ya la ve cerrada (R8).
-        const locked = await tx.orders.findForUpdate(order.id);
-        locked?.requireRevision(order.revision);
+        // La orden ya esta bloqueada: un cronometro que arranca confirma antes o la ve cerrada (R8).
         const openTimers = await tx.timeEntries.count({ orderId: order.id.value, open: true });
         const closed = order.close({ ...content, openTimers, at, actorId });
         const cancelled = await cancelUpcomingAppointments(tx, order.id, actorId);
