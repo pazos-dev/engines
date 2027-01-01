@@ -36,7 +36,12 @@ El perfil `full` completo puede tardar cerca de media hora; se puede partir por 
   escribe con el adaptador y el resto se clona por SQL.
 - `getOrder`, `listOrders` (página de 20), `assignLine` (cambia una línea), `reschedule` (cambia la
   cabecera), `addNote`, `startTimer` y `closeOrder` (orden con todas las líneas `done`), en serie por
-  la API pública. Las mutaciones rotan sobre 50 órdenes; cada cierre usa una orden nueva.
+  la API pública.
+- Cada caso, incluidos los de contención, corre sobre una base nueva, sembrada y con
+  `vacuum analyze`: no hereda escrituras ni historial de otro. Dentro de un caso sí se acumulan: las
+  llamadas (`warmup` + `samples`) de cada mutación rotan sobre 50 órdenes (en `full`, unas dos por
+  orden, cada `reschedule` con su fila de reprogramación), cada cierre usa una orden sin cerrar y en
+  contención sobre la misma orden todas las escrituras caen en ella.
 - Filas escritas por `pg_stat_user_tables`, WAL por LSN y `pg_walinspect`, y el tiempo de cada
   sentencia envolviendo el pool, sin tocar el adaptador.
 - Contención: `assignLine` de 4 y 16 escritores sobre la misma orden o una por escritor, releyendo y
@@ -45,38 +50,43 @@ El perfil `full` completo puede tardar cerca de media hora; se puede partir por 
 ## Límites
 
 Un solo equipo, cliente y servidor locales, `autovacuum` apagado (no se mide el costo de limpiar las
-tuplas muertas ni el inflado a largo plazo). Las órdenes no tienen cierres, entregas, reingresos ni
-reprogramaciones previas. No hay umbrales ni SLO.
+tuplas muertas ni el inflado a largo plazo). Las órdenes se siembran sin cierres, entregas,
+reingresos, reprogramaciones, notas ni historial. El WAL describe una secuencia corta sobre datos
+recién sembrados: no dice cuánto cuesta una operación después de muchas escrituras previas. No hay umbrales ni SLO.
 
 ## Resultados y recomendación
 
-Corridas en `results/`: `2027-01-01-c32bad9-5-100.md` (3 repeticiones) y
-`2027-01-01-c32bad9-500.md` (2 repeticiones), en un equipo de escritorio **no ocioso** (carga media
-entre 5 y 9 durante las corridas), así que las latencias tienen ruido. Filas y WAL casi no varían
-entre repeticiones.
+Corridas en `results/`: `2027-01-01-6e3225a-5-100.md` (3 repeticiones) y
+`2027-01-01-6e3225a-500.md` (2 repeticiones), en un equipo de escritorio **no ocioso** (carga media
+observada entre 2 y 8). En 5 y 100 líneas las latencias varían mucho entre repeticiones (ver los
+rangos); filas y WAL casi no varían.
 
-`assignLine`, que cambia una sola línea (medianas):
+`assignLine`, que cambia una sola línea:
 
-| líneas | p50 ms | filas escritas | WAL total / en tablas hijas | tiempo en upsert de hijas | tiempo en leer la orden |
-| --- | --- | --- | --- | --- | --- |
-| 5 | 25,9 | 11 | 6,3 kB / 3,5 kB (55 %) | 15 % | 38 % |
-| 100 | 53,6 | 106 | 47 kB / 42 kB (89 %) | 18 % | 45 % |
-| 500 | 133 | 506 | 216 kB / 203 kB (94 %) | 18 % | 52 % |
+| líneas | p50 ms | operación, media ms | upsert de hijas, media ms | filas escritas | WAL total / en tablas hijas | leer la orden, % acumulado |
+| --- | --- | --- | --- | --- | --- | --- |
+| 5 | 15,9 | 16,1 | 2,22 | 11 | 6,3 kB / 3,5 kB (55 %) | 35 % |
+| 100 | 37,4 | 38,7 | 6,30 | 106 | 47 kB / 42 kB (89 %) | 46 % |
+| 500 | 121 | 122 | 21,9 | 506 | 216 kB / 203 kB (94 %) | 52 % |
+
+El upsert es la media del tiempo de sus sentencias visto desde el cliente. No incluye serializar las
+filas en Node, que no se midió aparte.
 
 **Recomendación: vale la pena optimizarlo si se esperan órdenes grandes con cambios frecuentes, con
 prioridad media; con órdenes chicas no.**
 
-- A favor: con 500 líneas, cambiar una reescribe unas 500 filas y casi todo el WAL sale de las tablas
-  hijas. Eso además deja tuplas muertas que `autovacuum` tiene que limpiar (no medido) y es el origen
-  probable del WAL de hint bits que paga después `addNote`.
-- En contra: no es el cuello de botella de latencia. El upsert es a lo sumo el 18 % del tiempo visto
-  como SQL (unos 24 ms de 133 con 500 líneas; la serialización en Node no se separó), y leer la orden
-  completa es la mitad. `addNote` y `startTimer` no guardan la orden: su costo con órdenes grandes es
-  la lectura. `listOrders` de 20 órdenes de 500 líneas tarda unos 685 ms sin escribir nada.
-- La contención sobre una misma orden viene de `expectedRevision` más reintento: con 16 escritores hay
-  unos 13 conflictos por operación y colas muy largas (p99 de hasta 170 s con 500 líneas, un lazo
-  cerrado artificial). Ahorrar el upsert acortaría cada intento, pero no quita los conflictos. Sobre
-  órdenes distintas no hay conflictos.
+- A favor: con 500 líneas, cambiar una reescribe unas 500 filas y casi todo el WAL de esa operación
+  sale de las tablas hijas. Las actualizaciones dejan además tuplas muertas, cuyo costo no se midió.
+- En contra: leer la orden completa pesa más que el SQL del upsert (52 % contra 18 % del tiempo
+  acumulado con 500 líneas). `addNote` y `startTimer` no guardan la orden y no escriben filas hijas.
+  `listOrders` de 20 órdenes de 500 líneas tarda unos 625 ms sin escribir filas.
+- Contención: cada comando bloquea la orden (`FOR NO KEY UPDATE`) antes de comparar
+  `expectedRevision`, así que sobre una misma orden los escritores esperan el bloqueo y, si al
+  obtenerlo la revisión quedó vencida, releen y reintentan. Con 16 escritores hay unos 14 conflictos
+  por operación y colas muy largas (p99 de unos 129 s con 500 líneas, en un lazo cerrado artificial).
+  El bench no separa cuánto de esa cola es espera del bloqueo y cuánto reintentos, ni cuánto
+  cambiaría con un upsert más barato. Sobre órdenes distintas no hay conflictos de revisión.
 - Cuánto se ganaría **no está medido**. Una opción es escribir solo las partes que cambiaron respecto
   de la orden leída; un `on conflict ... do update ... where ... is distinct from` es más chico, pero
-  sigue enviando y bloqueando todas las filas. Conviene repetir este bench con el cambio.
+  sigue enviando todas las filas y bloqueando las que coinciden. Conviene repetir este bench con el
+  cambio.

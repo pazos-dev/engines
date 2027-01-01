@@ -66,7 +66,13 @@ export async function createDatabase(cluster) {
   await admin.query("create extension if not exists pg_walinspect");
   const appUrl = new URL(adminUrl);
   appUrl.username = role;
-  return { admin, appUrl: appUrl.toString() };
+  const drop = async () => {
+    const owner = new Pool({ connectionString: new URL("/postgres", cluster.url).toString() });
+    await owner.query(`drop database ${name} with (force)`);
+    await owner.query(`drop role ${role}`);
+    await owner.end();
+  };
+  return { admin, appUrl: appUrl.toString(), drop };
 }
 
 function filesystemOf(directory) {

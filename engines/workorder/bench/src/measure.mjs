@@ -101,7 +101,10 @@ export async function measureCase({ admin, app, probe }, { samples, warmup, oper
     walBytes: bytes / samples,
     walChildBytes: walOf(CHILD_TABLES),
     walIdempotencyBytes: walOf(["idempotency_keys"]),
-    // Porcentaje del tiempo total de las operaciones medidas.
+    // Medias: el tiempo de SQL se acumula sobre todas las llamadas, no es el de la operacion mediana.
+    meanMs: total / samples,
+    childUpsertMs: probe.totals.childUpsert / samples,
+    // Porcentaje acumulado: tiempo de SQL sobre el tiempo total de las operaciones medidas.
     childUpsertShare: (100 * probe.totals.childUpsert) / total,
     orderReadShare: (100 * probe.totals.orderRead) / total,
     idempotencyShare: (100 * probe.totals.idempotency) / total,

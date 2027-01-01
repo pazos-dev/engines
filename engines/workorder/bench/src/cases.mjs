@@ -12,6 +12,16 @@ import { scope } from "./orders.mjs";
 
 const DAY = 86_400_000;
 
+export const CASE_NAMES = Object.freeze([
+  "getOrder",
+  "listOrders (20)",
+  "assignLine (one line)",
+  "reschedule (header)",
+  "addNote",
+  "startTimer",
+  "closeOrder",
+]);
+
 /** Cada caso recorre las ordenes abiertas en ronda; `revisions` recuerda la revision de cada una. */
 export function orderCases(unitOfWork, { lineCount, open, runId, closableRevision }) {
   const revisions = new Map();

@@ -1,11 +1,16 @@
 // Mediana [minimo-maximo] entre repeticiones. Sin umbrales.
-import { percentile } from "./measure.mjs";
+/** Mediana convencional: con una cantidad par promedia los dos centrales. */
+function medianOf(values) {
+  const sorted = values.toSorted((left, right) => left - right);
+  const half = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[half] : (sorted[half - 1] + sorted[half]) / 2;
+}
 
 const number = (value) =>
   value >= 100 ? value.toFixed(0) : value >= 10 ? value.toFixed(1) : value.toFixed(2);
 
 function summary(values) {
-  const median = number(percentile(values, 0.5));
+  const median = number(medianOf(values));
   if (values.length === 1) return median;
   return `${median} [${number(Math.min(...values))}–${number(Math.max(...values))}]`;
 }
@@ -53,7 +58,7 @@ export function renderReport({ environment, options, results, contended }) {
 - Perfil: \`${options.profile}\`; tamaños: ${options.sizes.join("/")} líneas; muestras: ${options.samples}; warmup: ${options.warmup}; repeticiones: ${options.runs}; semilla: ${options.seed}
 - Escritores concurrentes: ${options.writers.join("/")}; operaciones por caso de contención: ${options.samples}
 
-Mediana y rango \`[mín–máx]\` entre repeticiones. No hay umbrales ni SLO: son observaciones de esta máquina.
+Mediana (con repeticiones pares, promedio de las dos centrales) y rango \`[mín–máx]\` entre repeticiones; los percentiles de cada repetición son de rango más cercano. Cada caso usa una base recién sembrada. No hay umbrales ni SLO: son observaciones de esta máquina.
 
 ## Latencia y throughput (un cliente, en serie)
 
@@ -61,7 +66,7 @@ ${grouped(results, CASE, LATENCY)}
 
 ## Filas y WAL por operación
 
-Filas = \`n_tup_ins + n_tup_upd + n_tup_del\` de \`pg_stat_user_tables\`. WAL total = diferencia de \`pg_current_wal_insert_lsn()\` tras un \`CHECKPOINT\`; el reparto por tabla sale de \`pg_walinspect\` e incluye índices y TOAST. Con checksums de página (defecto de PostgreSQL 18), leer tuplas recién reescritas también genera WAL (hint bits y poda): por eso una operación sin filas hijas puede tener WAL en esas tablas.
+Filas = \`n_tup_ins + n_tup_upd + n_tup_del\` de \`pg_stat_user_tables\`. WAL total = diferencia de \`pg_current_wal_insert_lsn()\` tras un \`CHECKPOINT\`; el reparto por tabla sale de \`pg_walinspect\` e incluye índices y TOAST. Una operación sin filas hijas escritas puede tener WAL en esas tablas (bloqueos de fila, hint bits o poda): el reparto no distingue la causa.
 
 ${grouped(results, CASE, [
   ["filas", "rows"],
@@ -71,9 +76,20 @@ ${grouped(results, CASE, [
   ["WAL idempotency_keys", "walIdempotencyBytes"],
 ])}
 
-## Reparto del tiempo (% del total medido)
+## Tiempo de SQL
 
-Tiempo de cada sentencia visto desde el cliente. \`otro SQL\` incluye \`begin\` y \`set_config\`. El resto hasta 100 es trabajo en Node (rehidratar, validar, armar DTO y serializar filas, también las del upsert).
+Medias por operación. El upsert es el tiempo de sus sentencias visto desde el cliente: no incluye la serialización de las filas en Node.
+
+${grouped(results, CASE, [
+  ["operación, media ms", "meanMs"],
+  ["upsert de hijas, media ms", "childUpsertMs"],
+])}
+
+## Reparto del tiempo (% acumulado)
+
+Suma del tiempo de cada clase de sentencia sobre la suma del tiempo de las operaciones medidas; no describe la operación mediana.
+
+\`otro SQL\` incluye \`begin\` y \`set_config\`. El resto hasta 100 es trabajo en Node (rehidratar, validar, armar DTO y serializar filas, también las del upsert).
 
 ${grouped(results, CASE, [
   ["upsert de hijas %", "childUpsertShare"],
@@ -85,7 +101,7 @@ ${grouped(results, CASE, [
 
 ## Contención (assignLine)
 
-Latencia hasta confirmar, incluidas las relecturas y reintentos por \`StaleOrderRevisionError\`.
+Cada comando bloquea la orden (\`FOR NO KEY UPDATE\`) y recién después compara \`expectedRevision\`. La latencia es hasta confirmar: incluye la espera del bloqueo, las relecturas y los reintentos por \`StaleOrderRevisionError\`, sin separar cuánto aporta cada uno.
 
 ${grouped(
   contended,

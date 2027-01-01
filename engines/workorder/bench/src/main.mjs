@@ -7,7 +7,7 @@ import { Pool } from "pg";
 
 import { PgSession, WorkOrderDb } from "@pazos-dev/workorder-postgres";
 
-import { contention, orderCases } from "./cases.mjs";
+import { CASE_NAMES, contention, orderCases } from "./cases.mjs";
 import { createDatabase, openCluster } from "./database.mjs";
 import { instrument } from "./instrument.mjs";
 import { measureCase } from "./measure.mjs";
@@ -59,12 +59,14 @@ function readOptions() {
   };
 }
 
-async function runSize(cluster, options, lineCount, run) {
+const clock = { now: () => new Date() };
+
+/** Cada caso corre sobre una base recien sembrada: no hereda escrituras ni historial de otro. */
+async function withSeededDatabase(cluster, options, lineCount, work) {
   const database = await createDatabase(cluster);
-  const app = new Pool({ connectionString: database.appUrl, max: 1, idleTimeoutMillis: 0 });
   const writers = Math.max(...options.writers);
+  const app = new Pool({ connectionString: database.appUrl, max: 1, idleTimeoutMillis: 0 });
   const parallel = new Pool({ connectionString: database.appUrl, max: writers });
-  const clock = { now: () => new Date() };
   try {
     const probe = instrument(app);
     const { unitOfWork } = WorkOrderDb.fromSession(new PgSession(probe.pool), { clock });
@@ -74,49 +76,75 @@ async function runSize(cluster, options, lineCount, run) {
       { unitOfWork, admin: database.admin },
       { lineCount, open, closable },
     );
-
-    const results = [];
-    const runId = `${lineCount}-${run}`;
-    for (const [name, operation] of orderCases(unitOfWork, { lineCount, open, runId, ...seeded })) {
-      const measured = await measureCase(
-        { admin: database.admin, app, probe },
-        { samples: options.samples, warmup: options.warmup, operation },
-      );
-      results.push({ lines: lineCount, name, ...measured });
-      console.log(
-        `run ${run} lines ${lineCount} ${name}: p50 ${measured.p50.toFixed(2)} ms, ` +
-          `rows ${measured.rows.toFixed(1)}, wal ${measured.walBytes.toFixed(0)} B`,
-      );
-    }
-
     const shared = WorkOrderDb.fromSession(new PgSession(parallel), { clock });
-    const contended = [];
-    for (const count of options.writers) {
-      for (const sameOrder of [true, false]) {
-        const target = sameOrder ? "la misma" : "una por escritor";
-        const measured = await contention(shared.unitOfWork, {
+    return await work({
+      admin: database.admin,
+      app,
+      probe,
+      unitOfWork,
+      shared: shared.unitOfWork,
+      open,
+      ...seeded,
+    });
+  } finally {
+    await Promise.all([app.end(), parallel.end(), database.admin.end()]);
+    await database.drop();
+  }
+}
+
+async function runSize(cluster, options, lineCount, run) {
+  const runId = `${lineCount}-${run}`;
+  const seededCase = (work) => withSeededDatabase(cluster, options, lineCount, work);
+  const results = [];
+  for (const name of CASE_NAMES) {
+    const measured = await seededCase((context) => {
+      const cases = orderCases(context.unitOfWork, { lineCount, runId, ...context });
+      const operation = new Map(cases).get(name);
+      return measureCase(context, {
+        samples: options.samples,
+        warmup: options.warmup,
+        operation,
+      });
+    });
+    results.push({ lines: lineCount, name, ...measured });
+    console.log(
+      `run ${run} lines ${lineCount} ${name}: p50 ${measured.p50.toFixed(2)} ms, ` +
+        `rows ${measured.rows.toFixed(1)}, wal ${measured.walBytes.toFixed(0)} B`,
+    );
+  }
+
+  const contended = [];
+  for (const count of options.writers) {
+    for (const sameOrder of [true, false]) {
+      const target = sameOrder ? "la misma" : "una por escritor";
+      const measured = await seededCase(({ shared }) =>
+        contention(shared, {
           writers: count,
           sameOrder,
           operations: options.samples,
           lineCount,
           runId: `${runId}-${count}-${sameOrder}`,
-        });
-        contended.push({ lines: lineCount, writers: count, target, ...measured });
-        console.log(
-          `run ${run} lines ${lineCount} writers ${count} ${target}: ` +
-            `${measured.opsPerSecond.toFixed(1)} ops/s, conflicts/op ${measured.conflictsPerOp.toFixed(2)}`,
-        );
-      }
+        }),
+      );
+      contended.push({ lines: lineCount, writers: count, target, ...measured });
+      console.log(
+        `run ${run} lines ${lineCount} writers ${count} ${target}: ` +
+          `${measured.opsPerSecond.toFixed(1)} ops/s, conflicts/op ${measured.conflictsPerOp.toFixed(2)}`,
+      );
     }
-    const { rows } = await database.admin.query(
-      `select version() as version, current_setting('fsync') as fsync,
-              current_setting('synchronous_commit') as sync,
-              current_setting('full_page_writes') as fpw`,
-    );
-    return { results, contended, server: rows[0] };
-  } finally {
-    await Promise.all([app.end(), parallel.end(), database.admin.end()]);
   }
+  return { results, contended };
+}
+
+async function serverSettings(cluster) {
+  const server = new Pool({ connectionString: new URL("/postgres", cluster.url).toString() });
+  const { rows } = await server.query(
+    `select version() as version, current_setting('fsync') as fsync,
+            current_setting('synchronous_commit') as sync,
+            current_setting('full_page_writes') as fpw`,
+  );
+  await server.end();
+  return rows[0];
 }
 
 function environmentOf(cluster, server) {
@@ -143,13 +171,12 @@ const cluster = await openCluster(options.durability);
 try {
   const results = [];
   const contended = [];
-  let server;
+  const server = await serverSettings(cluster);
   for (let run = 1; run <= options.runs; run += 1) {
     for (const lineCount of options.sizes) {
       const outcome = await runSize(cluster, options, lineCount, run);
       results.push(...outcome.results);
       contended.push(...outcome.contended);
-      server = outcome.server;
     }
   }
   const environment = environmentOf(cluster, server);
