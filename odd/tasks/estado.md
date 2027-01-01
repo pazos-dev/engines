@@ -180,6 +180,11 @@ T6 · Abiertos: ninguno. Plan acordado y aprobado; reglas R1–R8 en el plan.
 - [x] **T9.13** · `feat(workorder): add preventive maintenance plans` (ídem) — hecho 2026-12-31 · commit 5cce0260 + arreglo · revisión Codex (sin revisión nativa) · gates: build/typecheck raíz, workorder 261 y 69, lint y format exit 0
 - [x] **T9.14** · `docs(workorder): document model, contracts and readiness` — hecho 2026-12-31 · commit 511a3104 + arreglo · revisión Codex · gates: workorder 261 y 69, lint y format exit 0
 - T9 completa en PRs apiladas #125–#137, #139, #140 y la de T9.14 (sin mergear); evidencia en `engines/workorder/docs/readiness.md`.
+- [x] **T9.15** · `fix(workorder): close transaction contexts and order timer audit entries` — hecho 2027-01-01 · PR #144 · revisión Codex · tras la revisión externa
+- [x] **T9.16** · `feat(workorder): consume an output as an item only once` — hecho 2027-01-01 · PR #145 · revisión Codex · tras la revisión externa
+- [x] **T9.17** · `feat(workorder): require re-entry before working on delivered things` — hecho 2027-01-01 · PR #146 · revisión Codex · tras la revisión externa
+- [x] **T9.18** · `feat(workorder): link returns to consumption and executions to scope` — hecho 2027-01-01 · PR #147 · revisión Codex · tras la revisión externa
+- [x] **T9.19** · `test(workorder): measure order writes with large orders` — hecho 2027-01-01 · PR PR de T9.19 · revisión Codex · tras la revisión externa
 
 ## T10 · Warranty — `engines/warranty`
 
