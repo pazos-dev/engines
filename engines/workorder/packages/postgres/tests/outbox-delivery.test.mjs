@@ -241,3 +241,18 @@ test("the coordinator sees every company without bypassing RLS and reaches only 
     assert.deepEqual(await store.claim(other, claimOf("accounting")), []);
   });
 });
+
+test("the serialized payload that gets stored is the one validated", async () => {
+  await withCoordinator(async ({ enqueue, states }) => {
+    for (const stored of [null, undefined, ["a"], {}, { payloadVersion: 2 }]) {
+      const payload = { payloadVersion: 1, toJSON: () => stored };
+      await assert.rejects(enqueue(message("m1", { payload })), {
+        name: "InvalidOutboxPayloadError",
+      });
+    }
+    await assert.rejects(enqueue(message("m1", { payload: { payloadVersion: 1, big: 1n } })), {
+      name: "InvalidOutboxPayloadError",
+    });
+    assert.deepEqual(await states(), []);
+  });
+});

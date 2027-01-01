@@ -64,7 +64,22 @@ export function isUnfinished(lines: readonly Line[], target: ThingRef, things: T
   return working.some((line) => line.status !== "done");
 }
 
-export function requireDisposedThings({ items, outputs }: Things): void {
+/** Cuando el destino real tiene que explicar por que (S20). */
+export function needsReason(
+  lines: readonly Line[],
+  target: ThingRef,
+  things: Things,
+  kind: Destination,
+): boolean {
+  return (
+    kind === "returned_unrepaired" ||
+    findThing(things, target).plannedDestination !== kind ||
+    isUnfinished(lines, target, things)
+  );
+}
+
+export function requireDisposedThings(lines: readonly Line[], things: Things): void {
+  const { items, outputs } = things;
   if ([...items, ...outputs].some((thing) => thing.destination === undefined)) {
     throw OrderError.pendingDestination();
   }
@@ -83,6 +98,18 @@ export function requireDisposedThings({ items, outputs }: Things): void {
       !outputs.some((output) => output.itemIds.some((id) => id.equals(item.id))),
   );
   if (withoutOutput) throw OrderError.missingOutput();
+  // Pudo quedar trabajo sin terminar despues de registrar el destino. Lo que ya salio a stock no se
+  // puede registrar de nuevo, asi que no se vuelve a exigir.
+  const unfinished = [...items, ...outputs].some((thing) => {
+    if (thing.destination === undefined || thing.destination.reason !== undefined) return false;
+    if (thing instanceof Output && thing.stocked) return false;
+    const kind = thing instanceof Output ? "output" : "item";
+    const target = { kind, id: thing.id.value } as const;
+    return needsReason(lines, target, things, thing.destination.kind);
+  });
+  if (unfinished) {
+    throw OrderError.pendingDestination("record again, with a reason, what has unfinished work");
+  }
 }
 
 /** Cosas de una entrega: cada una devuelta al cliente y no entregada en este mismo cierre. */

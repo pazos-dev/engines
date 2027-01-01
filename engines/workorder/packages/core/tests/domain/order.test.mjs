@@ -226,3 +226,25 @@ test("R6: each mutation returns the next revision and a stale expectation fails"
   assert.throws(() => next.addLine(line()), named("DuplicateOrderLineError"));
   assert.throws(() => next.addItem(item()), named("DuplicateOrderItemError"));
 });
+
+test("R3: a thing copies and freezes its destination record", () => {
+  const order = open({
+    outputs: [
+      {
+        id: "out1",
+        kind: "board",
+        label: "Placa",
+        description: "Placa",
+        plannedDestination: "scrap",
+      },
+    ],
+  });
+  for (const thing of [order.items[0], order.outputs[0]]) {
+    const record = { kind: "scrap", reason: "roto", at: 1, actorId: "ana" };
+    const next = thing.withDestination(record);
+    record.reason = "otro";
+
+    assert.ok(Object.isFrozen(next.destination));
+    assert.deepEqual(next.destination, { kind: "scrap", reason: "roto", at: 1, actorId: "ana" });
+  }
+});

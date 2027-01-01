@@ -10,4 +10,4 @@ export { LineError } from "./errors.js";
 export type { Line } from "./line.js";
 export { LINE_STATUSES } from "./rules.js";
 export type { LineStatus } from "./rules.js";
-export { LineId } from "./value-objects/line-id.js";
+export { LineId } from "./value-objects/index.js";

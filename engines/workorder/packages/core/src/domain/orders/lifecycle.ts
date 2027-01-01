@@ -7,7 +7,7 @@ import { TextRules } from "../shared/rules/text.js";
 import type { CloseOrderDto, HandoverDto, RecordDestinationDto, ReopenDto } from "./dto.js";
 import { OrderError } from "./errors.js";
 import type { OrderType, TechnicalStatus } from "./rules.js";
-import { findThing, isUnfinished, requireAllowedDestination } from "./things.js";
+import { needsReason, requireAllowedDestination } from "./things.js";
 import { requireHandoverThings } from "./things.js";
 import type { Things } from "./things.js";
 import type { Closure, Handover } from "./value-objects/closure.js";
@@ -26,12 +26,10 @@ export function destinationRecord(
 ): DestinationRecord {
   const { target, reason } = dto;
   const kind = requireAllowedDestination(type, DestinationRules.require(dto.destination));
-  const planned = findThing(things, target).plannedDestination;
-  const needsReason =
-    kind === "returned_unrepaired" || planned !== kind || isUnfinished(lines, target, things);
+  const required = needsReason(lines, target, things, kind);
   return Object.freeze({
     kind,
-    ...(reason === undefined && !needsReason
+    ...(reason === undefined && !required
       ? {}
       : { reason: reasonText(reason, "this destination needs a reason") }),
     at: time(dto.at),

@@ -57,9 +57,10 @@ export class LineRules {
 
   static requireSteps(steps: readonly StepDto[]): readonly LineStep[] {
     const invalid = () => LineError.invalidStep();
-    const parsed = steps.map((step) =>
+    // El spread convierte los huecos en undefined, que map saltearia.
+    const parsed = [...steps].map((step) =>
       Object.freeze({
-        id: TextRules.requireText(step.id, invalid),
+        id: TextRules.requireText(step?.id, invalid),
         label: TextRules.requireText(step.label, invalid),
         done: step.done === true,
       }),
@@ -72,7 +73,11 @@ export class LineRules {
 
   static requireAssignees(actorIds: readonly string[]): readonly string[] {
     const invalid = () => LineError.invalidAssignee();
-    const parsed = actorIds.map((actorId) => TextRules.requireText(actorId, invalid));
+    // Sin esto el spread partiria un texto en caracteres.
+    if (!Array.isArray(actorIds)) throw invalid();
+    const parsed = [...(actorIds as readonly string[])].map((actorId) =>
+      TextRules.requireText(actorId, invalid),
+    );
     if (new Set(parsed).size !== parsed.length) {
       throw invalid();
     }

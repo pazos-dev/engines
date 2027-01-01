@@ -126,8 +126,9 @@ export class WorkOrder {
           ? undefined
           : TextRules.requireText(dto.description, invalidText),
       place: dto.place === undefined ? undefined : TextRules.requireText(dto.place, invalidText),
-      items: (dto.items ?? []).map((item) => Item.create(item)),
-      lines: (dto.lines ?? []).map((line) => bornLine(dto.type, Line.create(line))),
+      // El spread convierte los huecos en undefined, que map saltearia.
+      items: [...(dto.items ?? [])].map((item) => Item.create(item)),
+      lines: [...(dto.lines ?? [])].map((line) => bornLine(dto.type, Line.create(line))),
       openedAt: InstantRules.requireInstant(dto.openedAt, invalidInstant),
       openedBy: TextRules.requireText(dto.openedBy, () => OrderError.invalidActor()),
       promisedAt: InstantRules.requireInstant(dto.promisedAt, invalidInstant),
@@ -227,7 +228,7 @@ export class WorkOrder {
   close(dto: CloseOrderDto): WorkOrder {
     this.requireOpen();
     const closure = closureOf(dto, this.lines.length, this.technicalStatus);
-    requireDisposedThings(this);
+    requireDisposedThings(this.lines, this);
     const outputs = this.outputs.map((output) =>
       output.destination?.kind === "to_stock" ? output.markStocked() : output,
     );

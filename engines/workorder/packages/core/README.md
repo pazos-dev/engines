@@ -8,7 +8,8 @@ framework, I/O, reloj ni base de datos.
   cancelar, completar, cambiar alcance, cosas, responsables y pasos). El alcance de una línea incluye los
   materiales previstos; `completeLine` solo cierra una línea cuyas ejecuciones ya alcanzan la cantidad.
 - `AuthorizationCommands` / `AuthorizationQueries`: autorización o rechazo del cliente por línea y
-  revisión, sin importes.
+  revisión, sin importes. La aprobación exige la línea `pending`; el rechazo vale también en
+  `authorized`, `in_progress` y `on_hold`, y la deja `cancelled` con su motivo.
 - `ExecutionCommands` / `ExecutionQueries`: avances inmutables con `executionId` del host; exigen la
   línea `in_progress`, no superan la cantidad y la dejan `done` al alcanzarla. Se consultan por
   `executionId`.
@@ -39,7 +40,9 @@ framework, I/O, reloj ni base de datos.
   devuelven ni retienen.
 - `ClosingCommands`: `closeOrder` exige finalización `done` o `cancelled` (sin líneas, un motivo), todas
   las entradas y salidas con destino y, para lo que queda en el taller (`to_stock`,
-  `turned_into_parts`, `retained_*`), una salida que lo tenga como origen. `recordHandover` entrega por
+  `turned_into_parts`, `retained_*`), una salida que lo tenga como origen. Si después de registrar un
+  destino queda trabajo sin terminar sobre la cosa (una línea agregada y cancelada), hay que registrarlo
+  de nuevo con motivo, salvo en una salida ya enviada a stock. `recordHandover` entrega por
   cosa lo devuelto de una orden de cliente cerrada (`receivedBy`; entrega el actor), una vez por cierre.
   `reopenOrder` exige motivo y conserva todo; la garantía y el permiso los controla el host. Cerrada, la
   orden solo admite hechos de material (correcciones) y notas. Reabierta, una línea `done` puede cambiar
