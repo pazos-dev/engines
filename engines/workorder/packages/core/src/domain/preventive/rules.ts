@@ -187,11 +187,15 @@ export class PreventiveRules {
     const latest = intervals(reading, usage);
     const first = (covered === undefined ? 0n : intervals(covered, usage)) + 1n;
     if (first > latest) return undefined;
+    const count = latest - first + 1n;
+    if (count > BigInt(Number.MAX_SAFE_INTEGER)) {
+      throw PreventivePlanError.usageCountOutOfRange();
+    }
     return {
       kind: "usage",
       firstThreshold: threshold(usage, first),
       threshold: threshold(usage, latest),
-      covered: Number(latest - first + 1n),
+      covered: Number(count),
     };
   }
 }

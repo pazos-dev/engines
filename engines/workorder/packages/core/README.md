@@ -112,8 +112,10 @@ framework, I/O, reloj ni base de datos.
     `recordReading` informa lecturas; una menor que la última se rechaza
     (`UsageReadingBelowLastError`) y una igual se admite. La unidad de un plan no cambia.
   - `generateDue({ idempotencyKey, planId })`: el motor no tiene reloj propio, el host pide generar
-    con el reloj inyectado. Abre como mucho una orden por disparador, que agrupa todos los
-    vencimientos atrasados (`covered` los cuenta). Sin nada vencido, o con el plan desactivado,
+    con el reloj inyectado. Abre como mucho una orden, que agrupa todos los vencimientos atrasados de
+    calendario y de uso; cada disparador deja su propia ocurrencia apuntando a esa orden (`covered`
+    cuenta los suyos). Si los umbrales cruzados superan `Number.MAX_SAFE_INTEGER`, falla
+    (`UsageCountOutOfRangeError`) y no consume nada. Sin nada vencido, o con el plan desactivado,
     devuelve listas vacías y no deja historial. Cada vencimiento o umbral cubierto es permanente: no
     se vuelve a generar al repetir el comando, con cualquier clave, ni al revisar el plan. Si la
     plantilla se retiró, falla y no consume nada.

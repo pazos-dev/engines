@@ -52,6 +52,12 @@ export class PreventivePlanError extends DomainError {
     return new PreventivePlanError(message, "UsageReadingBelowLastError");
   }
 
+  static usageCountOutOfRange(
+    message = "the reading crosses more thresholds than can be counted",
+  ): PreventivePlanError {
+    return new PreventivePlanError(message, "UsageCountOutOfRangeError");
+  }
+
   static usageNotTracked(message = "the plan has no usage trigger"): PreventivePlanError {
     return new PreventivePlanError(message, "UsageNotTrackedError");
   }

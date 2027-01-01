@@ -147,10 +147,8 @@ test("nothing is generated before the due date; the due one is a normal order", 
   assert.equal((await env.get(plan)).lastDueDate, "2027-05-01");
   const [entry] = await env.history(order.id);
   assert.equal(entry.operation, "generate-preventive");
-  assert.deepEqual(
-    [entry.details.preventivePlanId, entry.details.planVersion, entry.details.dueDate],
-    [plan.id, 1, "2027-05-01"],
-  );
+  assert.deepEqual([entry.details.preventivePlanId, entry.details.planVersion], [plan.id, 1]);
+  assert.equal(entry.details.occurrences[0].dueDate, "2027-05-01");
   assert.equal((await env.planHistory(plan)).at(-1).operation, "generate-preventive");
 });
 
@@ -265,15 +263,67 @@ test("generating again never duplicates, with the same key, another one or at on
   env.at(utc("2027-05-01T00:00:00"));
   await env.read(plan, "10000");
   const first = await env.generate(plan, "k");
-  assert.equal(first.orders.length, 2);
+  assert.deepEqual([first.orders.length, first.occurrences.length], [1, 2]);
   assert.deepEqual(await env.generate(plan, "k"), { ...first, status: "replayed" });
   assert.deepEqual((await env.generate(plan)).orders, []);
-  assert.equal(await env.orders(), 2);
+  assert.equal(await env.orders(), 1);
 
   env.at(utc("2027-05-11T00:00:00"));
   const at = await Promise.all([env.generate(plan), env.generate(plan), env.generate(plan)]);
   assert.deepEqual(at.map((result) => result.orders.length).toSorted(), [0, 0, 1]);
-  assert.equal(await env.orders(), 3);
+  assert.equal(await env.orders(), 2);
+});
+
+test("calendar and usage due together open one order that both occurrences point to", async () => {
+  const env = setup();
+  const plan = await env.create({ usage: byKm() });
+  env.at(utc("2027-05-11T00:00:00"));
+  await env.read(plan, "25000");
+  const { orders, occurrences } = await env.generate(plan);
+  assert.equal(orders.length, 1);
+  assert.equal(await env.orders(), 1);
+  const [order] = orders;
+  assert.deepEqual(
+    occurrences.map((o) => [o.kind, o.dueDate ?? o.threshold, o.covered, o.orderId]),
+    [
+      ["calendar", "2027-05-11", 2, order.id],
+      ["usage", "20000", 2, order.id],
+    ],
+  );
+  const listed = await PreventiveQueries.listOccurrences(env.unitOfWork, scope, plan.id);
+  assert.deepEqual(listed.items, occurrences);
+  const stored = await env.get(plan);
+  assert.deepEqual([stored.lastDueDate, stored.lastThreshold], ["2027-05-11", "20000"]);
+  const history = await env.history(order.id);
+  assert.deepEqual(
+    history.map((entry) => entry.operation),
+    ["generate-preventive"],
+  );
+  assert.deepEqual(
+    history[0].details.occurrences.map((o) => [o.kind, o.dueDate ?? o.threshold]),
+    [
+      ["calendar", "2027-05-11"],
+      ["usage", "20000"],
+    ],
+  );
+});
+
+test("a threshold count beyond the safe integers is rejected and generates nothing", async () => {
+  const env = setup();
+  const usage = byKm({ every: qty("1") });
+  const plan = await env.create({ usage });
+  env.at(utc("2027-05-01T00:00:00"));
+  await env.read(plan, "9007199254740992");
+  const history = await env.planHistory(plan);
+  await assert.rejects(env.generate(plan), named("UsageCountOutOfRangeError"));
+  assert.equal(await env.orders(), 0);
+  const stored = await env.get(plan);
+  assert.deepEqual([stored.lastDueDate, stored.lastThreshold], [undefined, undefined]);
+  assert.deepEqual(await env.planHistory(plan), history);
+  const edge = await env.create({ calendar: undefined, usage });
+  await env.read(edge, "9007199254740991");
+  const { orders, occurrences } = await env.generate(edge);
+  assert.deepEqual([orders[0].number, occurrences[0].covered], [1000, Number.MAX_SAFE_INTEGER]);
 });
 
 test("an idempotency key reused for another plan is a conflict", async () => {

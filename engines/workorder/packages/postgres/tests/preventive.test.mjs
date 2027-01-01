@@ -118,6 +118,36 @@ test("parity: plans, readings, generation, revision, deactivation, queries and h
   });
 });
 
+test("parity: a threshold count beyond the safe integers opens no order", async () => {
+  const results = await parity(async (env) => {
+    const { unitOfWork } = env;
+    const kit = preventive(env);
+    const usage = { every: qty("1"), unit: "h" };
+    const plan = await kit.create({ usage });
+    await kit.read(plan, "9007199254740992");
+    const rejected = await failure(kit.generate(plan));
+    const huge = await kit.create({ calendar: undefined, usage });
+    await kit.read(huge, "100000000000000000000");
+    const beyondBigint = await failure(kit.generate(huge));
+    const orders = await WorkOrderQueries.listOrders(unitOfWork, scope, {}, { total: true });
+    const stored = await PreventiveQueries.getPlan(unitOfWork, scope, plan.id);
+    const edge = await kit.create({ calendar: undefined, usage });
+    await kit.read(edge, "9007199254740991");
+    const accepted = await kit.generate(edge);
+    return [rejected, beyondBigint, orders.total, stored, accepted];
+  });
+  const [rejected, beyondBigint, total, stored, accepted] = results;
+  assert.deepEqual(
+    [rejected, beyondBigint, total],
+    ["UsageCountOutOfRangeError", "UsageCountOutOfRangeError", 0],
+  );
+  assert.deepEqual([stored.lastDueDate, stored.lastThreshold], [undefined, undefined]);
+  assert.deepEqual(
+    [accepted.orders[0].number, accepted.occurrences[0].covered],
+    [1000, Number.MAX_SAFE_INTEGER],
+  );
+});
+
 const orderCount = async (env) =>
   (await WorkOrderQueries.listOrders(env.unitOfWork, scope, {}, { total: true })).total;
 
@@ -128,8 +158,9 @@ test("concurrent generations of one plan open each occurrence once", async () =>
     const plan = await kit.create();
     await kit.read(plan, "101");
     const results = await Promise.all([1, 2, 3, 4].map(() => kit.generate(plan)));
-    assert.deepEqual(results.map((result) => result.orders.length).toSorted(), [0, 0, 0, 2]);
-    assert.equal(await orderCount(env), 2);
+    assert.deepEqual(results.map((result) => result.orders.length).toSorted(), [0, 0, 0, 1]);
+    assert.deepEqual(results.map((result) => result.occurrences.length).toSorted(), [0, 0, 0, 2]);
+    assert.equal(await orderCount(env), 1);
 
     // Vencidas las claves idempotentes, la misma clave tampoco repite la orden.
     env.at(day(31));
@@ -137,7 +168,7 @@ test("concurrent generations of one plan open each occurrence once", async () =>
     await admin.query("delete from workorder.idempotency_keys");
     const again = await kit.generate(plan, "monthly");
     assert.deepEqual([again.status, again.orders], ["applied", []]);
-    assert.equal(await orderCount(env), 3);
+    assert.equal(await orderCount(env), 2);
   });
 });
 
@@ -220,7 +251,7 @@ test("versions, readings and occurrences are append-only and scoped by company",
              first_threshold, covered, plan_version, order_id, actor_id, at
              from workorder.preventive_occurrences where ${column} is not null`,
         ),
-        /duplicate key/,
+        new RegExp(`duplicate key.*_${column}_key`),
       );
     }
     for (const table of ["preventive_plans", "preventive_readings", "preventive_occurrences"]) {

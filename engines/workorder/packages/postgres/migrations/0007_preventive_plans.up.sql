@@ -66,7 +66,8 @@ create table workorder.preventive_occurrences (
   -- Los nulos no chocan: cada unica vale para su tipo.
   unique (company_id, plan_id, due_date),
   unique (company_id, plan_id, threshold),
-  unique (company_id, order_id),
+  -- Una orden agrupa a lo sumo una ocurrencia de cada tipo (R8).
+  unique (company_id, order_id, kind),
   foreign key (company_id, plan_id, plan_version)
     references workorder.preventive_plan_versions (company_id, plan_id, version),
   foreign key (company_id, order_id) references workorder.orders (company_id, id),

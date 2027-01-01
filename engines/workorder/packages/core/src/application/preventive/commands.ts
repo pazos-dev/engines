@@ -132,8 +132,8 @@ export class PreventiveCommands {
   }
 
   /**
-   * Abre las ordenes de lo vencido del plan, como mucho una por disparador. El plan queda bloqueado
-   * y lo cubierto es permanente: repetir, aun con otra clave, no duplica.
+   * Abre como mucho una orden con todo lo vencido del plan, con una ocurrencia por disparador. El
+   * plan queda bloqueado y lo cubierto es permanente: repetir, aun con otra clave, no duplica.
    */
   static async generateDue(
     unitOfWork: WorkOrderUnitOfWork,
@@ -150,18 +150,17 @@ export class PreventiveCommands {
       async (tx, actorId, at) => {
         const plan = await lockPlan(tx, planId);
         const progress = await tx.preventivePlans.progress(plan.id);
-        const opened = [];
-        for (const due of plan.due(at, progress)) {
-          opened.push(await openDueOrder(tx, plan, due, actorId, at));
-        }
-        const orders = opened.map(({ order }) => order);
-        const occurrences = opened.map(({ occurrence }) => occurrenceToDto(occurrence));
+        const dues = plan.due(at, progress);
+        const opened =
+          dues.length === 0 ? undefined : await openDueOrder(tx, plan, dues, actorId, at);
+        const orders = opened === undefined ? [] : [opened.order];
+        const occurrences = (opened?.occurrences ?? []).map(occurrenceToDto);
         return {
           ...effect(plan),
           result: { orders, occurrences },
           details: { occurrences },
           // Consultar sin nada vencido no es un hecho.
-          audited: opened.length > 0,
+          audited: opened !== undefined,
         };
       },
     );

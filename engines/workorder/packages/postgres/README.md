@@ -56,7 +56,7 @@ de la base. WorkOrder solo produce: no tiene inbox.
   borra la extensión.
 - `preventive_plans`, `preventive_counters` y, solo de agregado, `preventive_plan_versions`,
   `preventive_readings` y `preventive_occurrences` (migración 0007). Cada vencimiento o umbral es
-  único por empresa y plan: repetir una generación no duplica la orden aunque las claves idempotentes
+  único por empresa y plan, y los de una misma generación comparten la orden: repetir una generación no duplica la orden aunque las claves idempotentes
   hayan vencido. El `down` de 0007 se niega si hay planes.
 - El estado técnico no se guarda: el filtro lo deriva de las líneas (R1).
 - Los instantes se guardan entre los años 1 y 9999; fuera de ese rango falla la escritura.

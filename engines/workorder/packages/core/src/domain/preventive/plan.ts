@@ -98,7 +98,7 @@ export class PreventivePlan {
     });
   }
 
-  /** Como mucho una orden por disparador; desactivado no vence nada. */
+  /** Como mucho un vencimiento agrupado por disparador; desactivado no vence nada. */
   due(at: Date, progress: PreventiveProgress): readonly PreventiveDue[] {
     if (this.deactivated !== undefined) return [];
     const now = new Date(requireTime(at));
