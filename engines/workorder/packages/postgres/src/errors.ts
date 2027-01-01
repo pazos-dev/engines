@@ -37,14 +37,6 @@ export class WorkOrderPostgresError extends Error {
     );
   }
 
-  /** Puertos que llegan en una task posterior: fallan en vez de perder datos en silencio. */
-  static notPersisted(port: string): WorkOrderPostgresError {
-    return new WorkOrderPostgresError(
-      `the PostgreSQL adapter does not persist ${port} yet (T9.8)`,
-      "PersistenceNotAvailableError",
-    );
-  }
-
   static invalidStoredValue(field: string, detail: string): WorkOrderPostgresError {
     return new WorkOrderPostgresError(
       `invalid ${field} value: ${detail}`,

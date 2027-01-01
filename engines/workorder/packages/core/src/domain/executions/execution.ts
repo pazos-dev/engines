@@ -34,6 +34,13 @@ export class Execution {
     return new Execution(dto);
   }
 
+  /** Reconstruccion desde la cantidad guardada como texto exacto; solo la usan los adaptadores. */
+  static rehydrate(
+    stored: Omit<CreateExecutionDto, "quantity"> & { readonly quantity: string },
+  ): Execution {
+    return new Execution({ ...stored, quantity: Decimal.fromDecimal(stored.quantity) });
+  }
+
   get effectiveAt(): Date {
     return new Date(this.#effectiveAt.getTime());
   }

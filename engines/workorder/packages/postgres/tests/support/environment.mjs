@@ -26,7 +26,7 @@ function environment(build) {
   let now = OPENED;
   let ids = 0;
   let keys = 0;
-  const unitOfWork = build({
+  const { unitOfWork, listOutboxMessages } = build({
     clock: { now: () => new Date(now.getTime()) },
     idGenerator: { newId: () => `id-${(ids += 1)}` },
   });
@@ -54,14 +54,18 @@ function environment(build) {
         ...extra,
       })
     ).order;
-  return { unitOfWork, key, at, openInput, open: openOrder, run };
+  const messages = async (who = scope) => listOutboxMessages(who);
+  return { unitOfWork, key, at, openInput, open: openOrder, run, messages };
 }
 
 export const memoryEnvironment = () =>
-  environment((options) => createMemoryWorkOrderStore(options).unitOfWork);
+  environment((options) => createMemoryWorkOrderStore(options));
 
 export const postgresEnvironment = (pool) =>
-  environment((options) => WorkOrderDb.fromSession(new PgSession(pool), options).unitOfWork);
+  environment((options) => {
+    const db = WorkOrderDb.fromSession(new PgSession(pool), options);
+    return { unitOfWork: db.unitOfWork, listOutboxMessages: (who) => db.listOutboxMessages(who) };
+  });
 
 const INSTANT_GETTERS = [
   "openedAt",

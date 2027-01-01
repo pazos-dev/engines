@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
 
+import { CompanyScope } from "@pazos-dev/workorder-core";
+import type { StoredOutboxMessage } from "@pazos-dev/workorder-core";
 import { Pool } from "pg";
 import type { PoolConfig } from "pg";
 
 import type { TransactionOptions } from "./orders/index.js";
+import { selectOutboxMessages } from "./outbox/index.js";
 import { PgSession, PgUnitOfWork } from "./pg/index.js";
 
 export type WorkOrderDbOptions = Pick<TransactionOptions, "clock"> &
@@ -36,6 +39,12 @@ export class WorkOrderDb {
 
   static fromSession(session: PgSession, options: WorkOrderDbOptions): WorkOrderDb {
     return new WorkOrderDb(session, null, options);
+  }
+
+  /** Los mensajes confirmados de la empresa, como en el adaptador en memoria. */
+  listOutboxMessages(scope: CompanyScope): Promise<readonly StoredOutboxMessage[]> {
+    const resolved = CompanyScope.from(scope);
+    return this.session.readTransaction(resolved, () => selectOutboxMessages(this.session));
   }
 
   async close(): Promise<void> {

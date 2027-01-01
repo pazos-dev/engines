@@ -37,7 +37,7 @@ test("migrations build the schema from scratch, once, even when run concurrently
       runWorkOrderMigrations(admin),
       runWorkOrderMigrations(admin),
     ]);
-    assert.deepEqual(results.map((result) => result.applied.length).toSorted(), [0, 1]);
+    assert.deepEqual(results.map((result) => result.applied.length).toSorted(), [0, 2]);
     assert.deepEqual((await runWorkOrderMigrations(admin)).applied, []);
     assert.deepEqual(await tables(admin), expected);
     const policies = await admin.query(
@@ -49,18 +49,41 @@ test("migrations build the schema from scratch, once, even when run concurrently
     const ledger = await admin.query(
       "select version, name, checksum from workorder.schema_migrations",
     );
-    const [first] = loadWorkOrderMigrations();
-    assert.deepEqual(ledger.rows, [{ version: "0001", name: "init", checksum: first.checksum }]);
+    assert.deepEqual(
+      ledger.rows.toSorted((a, b) => a.version.localeCompare(b.version)),
+      loadWorkOrderMigrations().map(({ version, name, checksum }) => ({ version, name, checksum })),
+    );
+    assert.deepEqual(
+      loadWorkOrderMigrations().map(({ version, name }) => `${version}_${name}`),
+      ["0001_init", "0002_records_and_outbox"],
+    );
   });
 });
 
 test("down reverts and up applies again", async () => {
   await withAdmin(async (admin) => {
     await runWorkOrderMigrations(admin);
+    assert.equal(await rollbackLastWorkOrderMigration(admin), "0002");
     assert.equal(await rollbackLastWorkOrderMigration(admin), "0001");
     assert.deepEqual(await tables(admin), ["workorder.schema_migrations"]);
     assert.equal(await rollbackLastWorkOrderMigration(admin), null);
-    assert.deepEqual((await runWorkOrderMigrations(admin)).applied, ["0001"]);
+    assert.deepEqual((await runWorkOrderMigrations(admin)).applied, ["0001", "0002"]);
+    assert.deepEqual(await tables(admin), expected);
+  });
+});
+
+test("0002 upgrades a schema that already holds orders", async () => {
+  await withAdmin(async (admin) => {
+    await runWorkOrderMigrations(admin);
+    await rollbackLastWorkOrderMigration(admin);
+    await admin.query(
+      `insert into workorder.orders (company_id, id, number, type, description, place, opened_at,
+         opened_by, promised_at, revision)
+       values ('c1', 'o1', 1000, 'internal', 'd', 'p', now(), 'ana', now(), 1)`,
+    );
+    assert.deepEqual((await runWorkOrderMigrations(admin)).applied, ["0002"]);
+    const { rows } = await admin.query("select id from workorder.orders");
+    assert.deepEqual(rows, [{ id: "o1" }]);
     assert.deepEqual(await tables(admin), expected);
   });
 });
@@ -71,7 +94,7 @@ test("a changed or missing applied migration stops the runner", async () => {
     await admin.query("update workorder.schema_migrations set checksum = 'other'");
     await assert.rejects(runWorkOrderMigrations(admin), { code: "MIGRATION_CHECKSUM_MISMATCH" });
     await admin.query("insert into workorder.schema_migrations values ('9999','x','y',now(),'t')");
-    await admin.query("delete from workorder.schema_migrations where version = '0001'");
+    await admin.query("delete from workorder.schema_migrations where version <> '9999'");
     await assert.rejects(runWorkOrderMigrations(admin), { code: "MIGRATION_MISSING" });
   });
 });
@@ -82,7 +105,7 @@ test("an invalid migration file is rejected", () => {
     cpSync(fileURLToPath(new URL("../migrations/", import.meta.url)), directory, {
       recursive: true,
     });
-    assert.equal(loadWorkOrderMigrations(directory).length, 1);
+    assert.equal(loadWorkOrderMigrations(directory).length, 2);
     writeFileSync(join(directory, "bad.sql"), "select 1");
     assert.throws(() => loadWorkOrderMigrations(directory), { code: "MIGRATION_INVALID_FILE" });
   } finally {
