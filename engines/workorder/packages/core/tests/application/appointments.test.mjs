@@ -312,3 +312,20 @@ test("S27: appointments are queried by technician, date range and order with a c
   }
   assert.deepEqual((await t.list({}, {}, other)).items, []);
 });
+
+test("R8: the repository cannot bring a finished appointment back", async () => {
+  for (const finish of ["complete", "cancel"]) {
+    const t = agenda();
+    const order = await t.open();
+    const scheduled = await t.schedule(order, 2, 3);
+    const stale = await t.unitOfWork.run(scope, (tx) =>
+      tx.appointments.findById(new core.AppointmentId(scheduled.id)),
+    );
+    const finished = await t[finish](scheduled);
+    const accepted = await t.unitOfWork.run(scope, (tx) =>
+      tx.appointments.update(stale, finished.version),
+    );
+    assert.equal(accepted, false);
+    assert.deepEqual(await t.appointment(finished.id), finished);
+  }
+});

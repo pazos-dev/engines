@@ -37,7 +37,17 @@ export function createMemoryAppointmentRepository(
       return true;
     },
     async update(appointment, expectedVersion) {
-      if (state.appointments.get(appointment.id.value)?.version !== expectedVersion) return false;
+      const current = state.appointments.get(appointment.id.value);
+      // Solo un turno programado avanza, y de a una version: realizado y cancelado son finales.
+      if (
+        current?.version !== expectedVersion ||
+        current.status !== "scheduled" ||
+        appointment.version !== expectedVersion + 1 ||
+        !current.orderId.equals(appointment.orderId) ||
+        current.technicianId !== appointment.technicianId
+      ) {
+        return false;
+      }
       store(appointment);
       return true;
     },
