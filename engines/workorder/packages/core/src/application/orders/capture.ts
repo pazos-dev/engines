@@ -26,6 +26,7 @@ import type {
   SetLineItemsInput,
   SetLineStepsInput,
 } from "./dto.js";
+import type { AddNoteInput, CorrectNoteInput } from "../notes/dto.js";
 
 /** Obliga a nombrar todos los campos del DTO. */
 type Fields<T> = { readonly [K in keyof Required<T>]: T[K & keyof T] | undefined };
@@ -111,6 +112,25 @@ const change = (input: OrderChangeInput) => ({
 const lineChange = (input: LineInput) => ({ ...change(input), lineId: input.lineId });
 
 export const capture = {
+  addNote: (input: AddNoteInput) =>
+    object(input, (i) => ({
+      idempotencyKey: i.idempotencyKey,
+      orderId: i.orderId,
+      kind: i.kind,
+      text: i.text,
+      attachmentIds: list(i.attachmentIds),
+      lineId: i.lineId,
+      itemId: i.itemId,
+    })),
+  correctNote: (input: CorrectNoteInput) =>
+    object(input, (i) => ({
+      idempotencyKey: i.idempotencyKey,
+      orderId: i.orderId,
+      noteId: i.noteId,
+      expectedVersion: i.expectedVersion,
+      text: i.text,
+      attachmentIds: list(i.attachmentIds),
+    })),
   openIntake: (input: OpenIntakeInput) =>
     object(input, (i) => ({
       idempotencyKey: i.idempotencyKey,
