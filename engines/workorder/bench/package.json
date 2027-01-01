@@ -1,0 +1,17 @@
+{
+  "name": "@pazos-dev/workorder-bench",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Benchmark reproducible de escrituras y lecturas de ordenes del motor WorkOrder sobre PostgreSQL real",
+  "license": "MIT",
+  "scripts": {
+    "bench": "node src/main.mjs"
+  },
+  "dependencies": {
+    "@pazos-dev/money": "workspace:*",
+    "@pazos-dev/workorder-core": "workspace:*",
+    "@pazos-dev/workorder-postgres": "workspace:*",
+    "pg": "8.23.1"
+  }
+}
