@@ -4,19 +4,19 @@ Motor multiempresa del ERP modular. Una orden es una **transformación**: recibe
 aplica un trabajo (líneas, pasos, materiales, diagnóstico, tiempo y turnos) y devuelve resultados
 (salidas). No maneja precios ni cobros, stock, garantías, archivos ni permisos: el host coordina.
 
-| Documento | Contenido |
-| --- | --- |
-| Este README | Modelo, estados, superficie pública, errores, eventos, PostgreSQL y roles |
-| [`docs/integrator.md`](docs/integrator.md) | Cómo instanciarlo y usarlo |
-| [`docs/host-adapter.md`](docs/host-adapter.md) | Responsabilidades del host y contratos con otros motores |
-| [`docs/readiness.md`](docs/readiness.md) | Evidencia S17–S33, límites y pendientes |
-| [`odd/tasks/workorder.md`](odd/tasks/workorder.md) | Specs S17–S33, diseño R1–R8, tasks y Log |
+| Documento                                          | Contenido                                                                 |
+| -------------------------------------------------- | ------------------------------------------------------------------------- |
+| Este README                                        | Modelo, estados, superficie pública, errores, eventos, PostgreSQL y roles |
+| [`docs/integrator.md`](docs/integrator.md)         | Cómo instanciarlo y usarlo                                                |
+| [`docs/host-adapter.md`](docs/host-adapter.md)     | Responsabilidades del host y contratos con otros motores                  |
+| [`docs/readiness.md`](docs/readiness.md)           | Evidencia S17–S33, límites y pendientes                                   |
+| [`odd/tasks/workorder.md`](odd/tasks/workorder.md) | Specs S17–S33, diseño R1–R8, tasks y Log                                  |
 
 ## Paquetes
 
-| Paquete | Ruta | Rol |
-| --- | --- | --- |
-| [`@pazos-dev/workorder-core`](packages/core/README.md) | `packages/core` | Dominio, aplicación CQRS, puertos y adaptador en memoria |
+| Paquete                                                        | Ruta                | Rol                                                                       |
+| -------------------------------------------------------------- | ------------------- | ------------------------------------------------------------------------- |
+| [`@pazos-dev/workorder-core`](packages/core/README.md)         | `packages/core`     | Dominio, aplicación CQRS, puertos y adaptador en memoria                  |
 | [`@pazos-dev/workorder-postgres`](packages/postgres/README.md) | `packages/postgres` | Adaptador PostgreSQL: migraciones, RLS, repositorios y entrega del outbox |
 
 Los dos están en `0.1.0`. El core depende solo de `@pazos-dev/money` (cantidades `Decimal`); el
@@ -24,49 +24,49 @@ adaptador, del core y de `pg`.
 
 ## Modelo
 
-| Concepto | Qué es |
-| --- | --- |
-| Orden | De `customer` (`partyId` opaco + snapshot) o `internal`; el tipo no cambia. Número `OT-n` desde 1000, correlativo por empresa, inmutable (puede haber huecos). `revision` para concurrencia |
-| Ingreso | Agrupa órdenes de cliente recibidas juntas |
-| Entrada (item) | Cosa recibida: `kind`, `label`, identificadores, atributos libres, destino previsto, origen opcional (salida de otra orden). Sin entradas la orden exige descripción y lugar |
-| Línea | Trabajo: descripción, cantidad `Decimal`, servicio opcional con snapshot, pasos, responsables, materiales previstos, entradas sobre las que trabaja |
-| Autorización | Decisión sobre pares (línea, revisión), sin importes. En internas nace sola |
-| Ejecución | Avance inmutable de una línea (`executionId`, cantidad, fecha efectiva, autor) |
-| Hecho material | `used`, `discarded` o `returned`, inmutable (`factId`); `returned` no supera el consumo neto |
-| Salida (output) | Resultado: `kind`, `label`, descripción, identificadores, atributos, entradas de origen, destino |
-| Destino | `returned_repaired`, `returned_unrepaired`, `to_stock`, `turned_into_parts`, `scrap`, `retained_sale`, `retained_abandonment`. Las internas no devuelven ni retienen |
-| Nota / diagnóstico | Versionados; corregir crea una versión; adjuntos por id opaco |
-| Clave del equipo | Cifrada por puerto del host, una por entrada, fuera del agregado |
-| Plantilla | Líneas con pasos, materiales y duración estimada; versionada; la orden copia |
-| Tiempo | Cronómetro o carga manual por técnico y línea; las correcciones se agregan |
-| Turno | Técnico, `[from, to)`, lugar, orden o línea; sin superposición por técnico |
-| Plan preventivo | Genera órdenes por calendario y/o uso cuando el host lo pide |
-| Plazo | `promisedAt` obligatorio; `remainingMs` se calcula contra el reloj; reprogramar exige motivo |
+| Concepto           | Qué es                                                                                                                                                                                      |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Orden              | De `customer` (`partyId` opaco + snapshot) o `internal`; el tipo no cambia. Número `OT-n` desde 1000, correlativo por empresa, inmutable (puede haber huecos). `revision` para concurrencia |
+| Ingreso            | Agrupa órdenes de cliente recibidas juntas                                                                                                                                                  |
+| Entrada (item)     | Cosa recibida: `kind`, `label`, identificadores, atributos libres, destino previsto, origen opcional (salida de otra orden). Sin entradas la orden exige descripción y lugar                |
+| Línea              | Trabajo: descripción, cantidad `Decimal`, servicio opcional con snapshot, pasos, responsables, materiales previstos, entradas sobre las que trabaja                                         |
+| Autorización       | Decisión sobre pares (línea, revisión), sin importes. En internas nace sola                                                                                                                 |
+| Ejecución          | Avance inmutable de una línea (`executionId`, cantidad, fecha efectiva, autor)                                                                                                              |
+| Hecho material     | `used`, `discarded` o `returned`, inmutable (`factId`); `returned` no supera el consumo neto                                                                                                |
+| Salida (output)    | Resultado: `kind`, `label`, descripción, identificadores, atributos, entradas de origen, destino                                                                                            |
+| Destino            | `returned_repaired`, `returned_unrepaired`, `to_stock`, `turned_into_parts`, `scrap`, `retained_sale`, `retained_abandonment`. Las internas no devuelven ni retienen                        |
+| Nota / diagnóstico | Versionados; corregir crea una versión; adjuntos por id opaco                                                                                                                               |
+| Clave del equipo   | Cifrada por puerto del host, una por entrada, fuera del agregado                                                                                                                            |
+| Plantilla          | Líneas con pasos, materiales y duración estimada; versionada; la orden copia                                                                                                                |
+| Tiempo             | Cronómetro o carga manual por técnico y línea; las correcciones se agregan                                                                                                                  |
+| Turno              | Técnico, `[from, to)`, lugar, orden o línea; sin superposición por técnico                                                                                                                  |
+| Plan preventivo    | Genera órdenes por calendario y/o uso cuando el host lo pide                                                                                                                                |
+| Plazo              | `promisedAt` obligatorio; `remainingMs` se calcula contra el reloj; reprogramar exige motivo                                                                                                |
 
 ## Ciclo de vida de la orden
 
 El estado técnico (`technicalStatus`) **se deriva de las líneas y no se guarda**. Con esta
 precedencia:
 
-| Líneas | Estado |
-| --- | --- |
-| ninguna | `open` |
-| todas `cancelled` | `cancelled` |
-| todas las no canceladas `done` | `done` |
-| alguna `in_progress` | `in_progress` |
-| alguna `on_hold` | `on_hold` |
-| alguna `done` | `in_progress` |
-| resto | `open` |
+| Líneas                         | Estado        |
+| ------------------------------ | ------------- |
+| ninguna                        | `open`        |
+| todas `cancelled`              | `cancelled`   |
+| todas las no canceladas `done` | `done`        |
+| alguna `in_progress`           | `in_progress` |
+| alguna `on_hold`               | `on_hold`     |
+| alguna `done`                  | `in_progress` |
+| resto                          | `open`        |
 
 Cierre, entrega y reapertura son hechos aparte:
 
-| Paso | Comando | Exige |
-| --- | --- | --- |
-| Apertura | `openOrder` | `promisedAt` no anterior a la apertura |
-| Cierre | `closeOrder` | Estado `done` o `cancelled` (sin líneas, un motivo); cronómetros cortados; toda entrada y salida con destino; lo que queda en el taller (`to_stock`, `turned_into_parts`, `retained_*`) con una salida que lo tenga de origen. Cancela los turnos programados que no empezaron |
-| Entrega | `recordHandover` | Orden de cliente cerrada; solo cosas devueltas; parcial; una vez por cosa y cierre |
-| Reapertura | `reopenOrder` | Motivo; conserva ejecuciones, entregas, autorizaciones y número |
-| Retrabajo | `openOrder` con `originalOrderId` | Original cerrada de la empresa y del mismo cliente |
+| Paso       | Comando                           | Exige                                                                                                                                                                                                                                                                          |
+| ---------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Apertura   | `openOrder`                       | `promisedAt` no anterior a la apertura                                                                                                                                                                                                                                         |
+| Cierre     | `closeOrder`                      | Estado `done` o `cancelled` (sin líneas, un motivo); cronómetros cortados; toda entrada y salida con destino; lo que queda en el taller (`to_stock`, `turned_into_parts`, `retained_*`) con una salida que lo tenga de origen. Cancela los turnos programados que no empezaron |
+| Entrega    | `recordHandover`                  | Orden de cliente cerrada; solo cosas devueltas; parcial; una vez por cosa y cierre                                                                                                                                                                                             |
+| Reapertura | `reopenOrder`                     | Motivo; conserva ejecuciones, entregas, autorizaciones y número                                                                                                                                                                                                                |
+| Retrabajo  | `openOrder` con `originalOrderId` | Original cerrada de la empresa y del mismo cliente                                                                                                                                                                                                                             |
 
 Cerrada, la orden rechaza cambios de trabajo. Sigue admitiendo hechos materiales, notas, entregas,
 `removeSecret`, `readSecret`, `correctTime`, `completeAppointment`, `cancelAppointment` y la
@@ -77,19 +77,23 @@ línea que trabaja sobre la cosa no terminó. Una salida enviada a stock ya no c
 
 ## Estados de una línea
 
-| Estado | Pasa a (comando) |
-| --- | --- |
-| `pending` | `authorized` (`authorizeLines`), `cancelled` (`cancelLine`, `rejectLines`) |
-| `authorized` | `in_progress` (`startLine`), `on_hold` (`holdLine`), `pending` (`changeLineScope`), `cancelled` |
+| Estado        | Pasa a (comando)                                                                                  |
+| ------------- | ------------------------------------------------------------------------------------------------- |
+| `pending`     | `authorized` (`authorizeLines`), `cancelled` (`cancelLine`, `rejectLines`)                        |
+| `authorized`  | `in_progress` (`startLine`), `on_hold` (`holdLine`), `pending` (`changeLineScope`), `cancelled`   |
 | `in_progress` | `done` (`recordExecution`, `completeLine`), `on_hold`, `pending` (cambio de alcance), `cancelled` |
-| `on_hold` | el estado del que salió (`resumeLine`), `pending`, `cancelled` |
-| `done` | `pending` (`changeLineScope`), solo en una orden reabierta |
-| `cancelled` | ninguno |
+| `on_hold`     | el estado del que salió (`resumeLine`), `pending`, `cancelled`                                    |
+| `done`        | `pending` (`changeLineScope`), solo en una orden reabierta                                        |
+| `cancelled`   | ninguno                                                                                           |
 
 - El alcance es servicio, descripción, cantidad y materiales previstos; cambiarlo sube la revisión de
   la línea. Responsables, pasos y consumos no la cambian.
 - En órdenes internas cada revisión nace `authorized`.
 - `done` exige que las ejecuciones alcancen la cantidad; nunca la superan.
+- Al quedar `done` o `cancelled` (`recordExecution`, `completeLine`, `cancelLine`, `rejectLines`), sus
+  cronómetros corriendo o en pausa se cortan en la misma transacción, con la hora del backend y el
+  actor; el historial registra `stop-timer` con `cause: "line-finished"` y el tiempo se puede
+  corregir.
 
 ## Comandos y consultas
 
@@ -97,34 +101,34 @@ Todas son funciones estáticas `(unitOfWork, scope, input…)`. Los comandos exi
 `CompanyScope` e `idempotencyKey` (salvo `readSecret`); los que mutan una orden, además
 `expectedRevision`.
 
-| Concepto | Comandos | Consultas |
-| --- | --- | --- |
-| Órdenes e ingresos | `WorkOrderCommands`: `openIntake`, `openOrder`, `addItem`, `addLine`, `reschedule` | `WorkOrderQueries`: `getOrder`, `getOrderByNumber`, `listOrders`, `history`, `intakeHistory`, `waitedTime` |
-| Líneas | `WorkOrderCommands`: `startLine`, `completeLine`, `holdLine`, `resumeLine`, `cancelLine`, `changeLineScope`, `setLineItems`, `assignLine`, `setLineSteps`, `checkLineStep` | (en la orden) |
-| Autorizaciones | `AuthorizationCommands`: `authorizeLines`, `rejectLines` | `AuthorizationQueries.listAuthorizations` |
-| Ejecuciones | `ExecutionCommands.recordExecution` | `ExecutionQueries`: `getExecution`, `listExecutions` |
-| Materiales | `MaterialCommands.recordMaterialFact` | `MaterialQueries.listMaterialFacts` |
-| Notas | `NoteCommands`: `addNote`, `correctNote` | `NoteQueries`: `getNote`, `listNotes` |
-| Salidas y destinos | `OutputCommands`: `addOutput`, `changePlannedDestination`, `recordDestination` | (en la orden) |
-| Cierre | `ClosingCommands`: `closeOrder`, `recordHandover`, `reopenOrder` | (en la orden) |
-| Clave del equipo | `SecretCommands`: `setSecret`, `removeSecret`, `readSecret` | — |
-| Plantillas | `TemplateCommands`: `createTemplate`, `reviseTemplate`, `retireTemplate`, `applyTemplate` | `TemplateQueries`: `getTemplate`, `listTemplates`, `templateHistory` |
-| Tiempo | `TimeCommands`: `startTimer`, `pauseTimer`, `resumeTimer`, `stopTimer`, `addManualTime`, `correctTime` | `TimeQueries`: `getTimeEntry`, `listTimeEntries`, `orderTime`, `technicianTime` |
-| Turnos | `AppointmentCommands`: `scheduleAppointment`, `rescheduleAppointment`, `completeAppointment`, `cancelAppointment` | `AppointmentQueries`: `getAppointment`, `listAppointments` |
-| Preventivo | `PreventiveCommands`: `createPlan`, `revisePlan`, `deactivatePlan`, `recordReading`, `generateDue` | `PreventiveQueries`: `getPlan`, `listPlans`, `listOccurrences`, `planHistory` |
+| Concepto           | Comandos                                                                                                                                                                   | Consultas                                                                                                  |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Órdenes e ingresos | `WorkOrderCommands`: `openIntake`, `openOrder`, `addItem`, `addLine`, `reschedule`                                                                                         | `WorkOrderQueries`: `getOrder`, `getOrderByNumber`, `listOrders`, `history`, `intakeHistory`, `waitedTime` |
+| Líneas             | `WorkOrderCommands`: `startLine`, `completeLine`, `holdLine`, `resumeLine`, `cancelLine`, `changeLineScope`, `setLineItems`, `assignLine`, `setLineSteps`, `checkLineStep` | (en la orden)                                                                                              |
+| Autorizaciones     | `AuthorizationCommands`: `authorizeLines`, `rejectLines`                                                                                                                   | `AuthorizationQueries.listAuthorizations`                                                                  |
+| Ejecuciones        | `ExecutionCommands.recordExecution`                                                                                                                                        | `ExecutionQueries`: `getExecution`, `listExecutions`                                                       |
+| Materiales         | `MaterialCommands.recordMaterialFact`                                                                                                                                      | `MaterialQueries.listMaterialFacts`                                                                        |
+| Notas              | `NoteCommands`: `addNote`, `correctNote`                                                                                                                                   | `NoteQueries`: `getNote`, `listNotes`                                                                      |
+| Salidas y destinos | `OutputCommands`: `addOutput`, `changePlannedDestination`, `recordDestination`                                                                                             | (en la orden)                                                                                              |
+| Cierre             | `ClosingCommands`: `closeOrder`, `recordHandover`, `reopenOrder`                                                                                                           | (en la orden)                                                                                              |
+| Clave del equipo   | `SecretCommands`: `setSecret`, `removeSecret`, `readSecret`                                                                                                                | —                                                                                                          |
+| Plantillas         | `TemplateCommands`: `createTemplate`, `reviseTemplate`, `retireTemplate`, `applyTemplate`                                                                                  | `TemplateQueries`: `getTemplate`, `listTemplates`, `templateHistory`                                       |
+| Tiempo             | `TimeCommands`: `startTimer`, `pauseTimer`, `resumeTimer`, `stopTimer`, `addManualTime`, `correctTime`                                                                     | `TimeQueries`: `getTimeEntry`, `listTimeEntries`, `orderTime`, `technicianTime`                            |
+| Turnos             | `AppointmentCommands`: `scheduleAppointment`, `rescheduleAppointment`, `completeAppointment`, `cancelAppointment`                                                          | `AppointmentQueries`: `getAppointment`, `listAppointments`                                                 |
+| Preventivo         | `PreventiveCommands`: `createPlan`, `revisePlan`, `deactivatePlan`, `recordReading`, `generateDue`                                                                         | `PreventiveQueries`: `getPlan`, `listPlans`, `listOccurrences`, `planHistory`                              |
 
 Los listados paginados (`listOrders`, `listTemplates`, `listTimeEntries`, `listAppointments`,
 `listPlans`, `listOccurrences`) usan cursor opaco: 50 por defecto, 100 como máximo, `total` opcional.
 
 ## Puertos
 
-| Puerto | Quién lo implementa | Nota |
-| --- | --- | --- |
-| `WorkOrderUnitOfWork` (`run`, `runRead`) | Adaptador (memoria o PostgreSQL) | Entrega `WorkOrderTransaction` acotada a la empresa |
-| `WorkOrderTransaction` | Adaptador | Repositorios, `numbers`, `history`, `outbox`, `idempotency`, `secrets`, `clock`, `idGenerator` |
-| `Clock` (`now()`) | Host | Reloj único del backend; obligatorio |
-| `IdGenerator` (`newId()`) | Host | Opcional en los dos adaptadores |
-| `SecretCipher` (`encrypt`, `decrypt`) | Host | Recibe `{ companyId, orderId, itemId }`; se pasa a `setSecret` y `readSecret` |
+| Puerto                                   | Quién lo implementa              | Nota                                                                                           |
+| ---------------------------------------- | -------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `WorkOrderUnitOfWork` (`run`, `runRead`) | Adaptador (memoria o PostgreSQL) | Entrega `WorkOrderTransaction` acotada a la empresa                                            |
+| `WorkOrderTransaction`                   | Adaptador                        | Repositorios, `numbers`, `history`, `outbox`, `idempotency`, `secrets`, `clock`, `idGenerator` |
+| `Clock` (`now()`)                        | Host                             | Reloj único del backend; obligatorio                                                           |
+| `IdGenerator` (`newId()`)                | Host                             | Opcional en los dos adaptadores                                                                |
+| `SecretCipher` (`encrypt`, `decrypt`)    | Host                             | Recibe `{ companyId, orderId, itemId }`; se pasa a `setSecret` y `readSecret`                  |
 
 ## Errores
 
@@ -133,23 +137,23 @@ por `name`; `IdempotencyError`, `OutboxError` y `PaginationError` traen además 
 **adaptador PostgreSQL**, `WorkOrderPostgresError` y `WorkOrderMigrationError`, extienden `Error`
 directamente (el de migraciones trae `code`): un `instanceof DomainError` no los atrapa.
 
-| Concepto | `name` |
-| --- | --- |
-| Ámbito y cliente | `InvalidCompanyIdError`, `InvalidActorIdError`, `InvalidCustomerError`, `ActorRequiredError` |
-| Orden | `InvalidOrderIdError`, `InvalidOrderNumberError`, `InvalidStoredOrderError`, `InvalidOrderTypeError`, `InvalidOrderCustomerError`, `OrderIntakeMismatchError`, `OrderWithoutItemsError`, `InvalidOrderTextError`, `InvalidOrderActorError`, `InvalidOrderInstantError`, `OrderPromisedBeforeOpeningError`, `OrderReasonError`, `DuplicateOrderItemError`, `UnknownOrderItemError`, `DuplicateOrderLineError`, `UnknownOrderLineError`, `InvalidOrderLineError`, `StaleOrderRevisionError`, `DuplicateOrderOutputError`, `UnknownOrderOutputError`, `InvalidOrderTargetError`, `OrderNotFoundError`, `IntakeNotFoundError`, `OrderNumberImmutableError`, `OrderNumberTakenError`, `IdTakenError`, `InvalidOrderQueryError` |
-| Ingreso y entrada | `InvalidIntakeError`, `InvalidIntakeReceiptError`, `InvalidItemIdError`, `InvalidItemKindError`, `InvalidItemLabelError`, `InvalidItemIdentifierError`, `InvalidItemAttributeError` |
-| Salidas, cierre y entrega | `InvalidOutputIdError`, `InvalidOutputError`, `InvalidDestinationError`, `InvalidOutputOriginError`, `DestinationNotAllowedError`, `OutputAlreadyStockedError`, `OrderClosedError`, `OrderNotClosedError`, `OrderNotFinishedError`, `OpenTimersError`, `PendingDestinationError`, `MissingOutputError`, `HandoverNotAllowedError`, `InvalidHandoverError`, `NotReturnableError`, `AlreadyHandedOverError`, `OriginalOrderNotFoundError`, `OriginalOrderNotClosedError`, `OriginalOrderMismatchError`, `OriginNotFoundError` |
-| Líneas | `InvalidLineIdError`, `InvalidLineDescriptionError`, `InvalidLineQuantityError`, `InvalidLineInstantError`, `InvalidLineServiceError`, `InvalidLineTemplateError`, `InvalidLineScopeError`, `InvalidLineStepError`, `UnknownLineStepError`, `InvalidLineAssigneeError`, `LineReasonError`, `InvalidLineTransitionError`, `LineRequiresReopeningError`, `ExecutionExceedsTargetError`, `TargetNotReachedError`, `TargetBelowExecutedError` |
-| Autorización | `InvalidAuthorizationIdError`, `InvalidAuthorizationError`, `InvalidAuthorizationLinesError`, `InvalidAuthorizationInstantError`, `AuthorizationReasonError`, `StaleLineRevisionError`, `InternalOrderDecisionError`, `AuthorizationOrderMismatchError` |
-| Ejecuciones y materiales | `InvalidExecutionIdError`, `InvalidExecutionError`, `ExecutionFactConflictError`, `InvalidMaterialFactIdError`, `InvalidPlannedMaterialError`, `InvalidMaterialFactError`, `ReturnExceedsConsumptionError`, `MaterialFactConflictError` |
-| Notas | `InvalidNoteIdError`, `InvalidNoteKindError`, `InvalidNoteTargetError`, `InvalidNoteTextError`, `InvalidNoteAttachmentError`, `InvalidNoteActorError`, `InvalidNoteInstantError`, `StaleNoteVersionError`, `NoteNotFoundError` |
-| Clave del equipo | `InvalidSecretError`, `SecretNotFoundError`, `SecretCipherError` |
-| Plantillas | `InvalidTemplateIdError`, `InvalidTemplateNameError`, `InvalidTemplateLinesError`, `InvalidTemplateDurationError`, `InvalidTemplateActorError`, `InvalidTemplateInstantError`, `UnknownTemplateVersionError`, `InvalidTemplateLineIdsError`, `TemplateRetiredError`, `StaleTemplateVersionError`, `TemplateNotFoundError` |
-| Tiempo | `InvalidTimeEntryIdError`, `InvalidTimeEntryError`, `InvalidTimePeriodError`, `InvalidTimeTransitionError`, `TimeEntryNotStoppedError`, `TimeCorrectionReasonError`, `InvalidStoredTimeEntryError`, `LineNotTimeableError`, `StaleTimeEntryVersionError`, `TimeEntryNotFoundError` |
-| Turnos | `InvalidAppointmentIdError`, `InvalidAppointmentError`, `InvalidAppointmentPeriodError`, `AppointmentNotScheduledError`, `AppointmentReasonError`, `OverlappingAppointmentError`, `InvalidStoredAppointmentError`, `StaleAppointmentVersionError`, `AppointmentNotFoundError` |
-| Preventivo | `InvalidPreventivePlanIdError`, `InvalidPreventivePlanNameError`, `InvalidPreventiveTriggerError`, `InvalidCalendarTriggerError`, `InvalidTimeZoneError`, `InvalidUsageTriggerError`, `InvalidPromiseDelayError`, `InvalidUsageReadingError`, `UsageReadingBelowLastError`, `UsageCountOutOfRangeError`, `UsageNotTrackedError`, `UsageUnitChangedError`, `InvalidPreventiveActorError`, `InvalidPreventiveInstantError`, `InactivePreventivePlanError`, `StalePreventivePlanVersionError`, `PreventiveOccurrenceTakenError`, `PreventivePlanNotFoundError` |
-| Idempotencia, outbox y páginas | `InvalidIdempotencyKeyError`, `IdempotencyKeyConflictError`, `IdempotencyInProgressError`, `IdempotencyRecordIncompleteError`, `InvalidOutboxPayloadError`, `InvalidOutboxRequestError`, `OutboxDuplicateMessageError`, `InvalidPageLimitError`, `InvalidPageCursorError` |
-| Adaptador PostgreSQL (`WorkOrderPostgresError`) | `CompanyScopeRequiredError`, `CompanyScopeMismatchError`, `InvalidStoredValueError` |
+| Concepto                                        | `name`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ámbito y cliente                                | `InvalidCompanyIdError`, `InvalidActorIdError`, `InvalidCustomerError`, `ActorRequiredError`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Orden                                           | `InvalidOrderIdError`, `InvalidOrderNumberError`, `InvalidStoredOrderError`, `InvalidOrderTypeError`, `InvalidOrderCustomerError`, `OrderIntakeMismatchError`, `OrderWithoutItemsError`, `InvalidOrderTextError`, `InvalidOrderActorError`, `InvalidOrderInstantError`, `OrderPromisedBeforeOpeningError`, `OrderReasonError`, `DuplicateOrderItemError`, `UnknownOrderItemError`, `DuplicateOrderLineError`, `UnknownOrderLineError`, `InvalidOrderLineError`, `StaleOrderRevisionError`, `DuplicateOrderOutputError`, `UnknownOrderOutputError`, `InvalidOrderTargetError`, `OrderNotFoundError`, `IntakeNotFoundError`, `OrderNumberImmutableError`, `OrderNumberTakenError`, `IdTakenError`, `InvalidOrderQueryError` |
+| Ingreso y entrada                               | `InvalidIntakeError`, `InvalidIntakeReceiptError`, `InvalidItemIdError`, `InvalidItemKindError`, `InvalidItemLabelError`, `InvalidItemIdentifierError`, `InvalidItemAttributeError`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Salidas, cierre y entrega                       | `InvalidOutputIdError`, `InvalidOutputError`, `InvalidDestinationError`, `InvalidOutputOriginError`, `DestinationNotAllowedError`, `OutputAlreadyStockedError`, `OrderClosedError`, `OrderNotClosedError`, `OrderNotFinishedError`, `OpenTimersError`, `PendingDestinationError`, `MissingOutputError`, `HandoverNotAllowedError`, `InvalidHandoverError`, `NotReturnableError`, `AlreadyHandedOverError`, `OriginalOrderNotFoundError`, `OriginalOrderNotClosedError`, `OriginalOrderMismatchError`, `OriginNotFoundError`                                                                                                                                                                                               |
+| Líneas                                          | `InvalidLineIdError`, `InvalidLineDescriptionError`, `InvalidLineQuantityError`, `InvalidLineInstantError`, `InvalidLineServiceError`, `InvalidLineTemplateError`, `InvalidLineScopeError`, `InvalidLineStepError`, `UnknownLineStepError`, `InvalidLineAssigneeError`, `LineReasonError`, `InvalidLineTransitionError`, `LineRequiresReopeningError`, `ExecutionExceedsTargetError`, `TargetNotReachedError`, `TargetBelowExecutedError`                                                                                                                                                                                                                                                                                 |
+| Autorización                                    | `InvalidAuthorizationIdError`, `InvalidAuthorizationError`, `InvalidAuthorizationLinesError`, `InvalidAuthorizationInstantError`, `AuthorizationReasonError`, `StaleLineRevisionError`, `InternalOrderDecisionError`, `AuthorizationOrderMismatchError`                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Ejecuciones y materiales                        | `InvalidExecutionIdError`, `InvalidExecutionError`, `ExecutionFactConflictError`, `InvalidMaterialFactIdError`, `InvalidPlannedMaterialError`, `InvalidMaterialFactError`, `ReturnExceedsConsumptionError`, `MaterialFactConflictError`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Notas                                           | `InvalidNoteIdError`, `InvalidNoteKindError`, `InvalidNoteTargetError`, `InvalidNoteTextError`, `InvalidNoteAttachmentError`, `InvalidNoteActorError`, `InvalidNoteInstantError`, `StaleNoteVersionError`, `NoteNotFoundError`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Clave del equipo                                | `InvalidSecretError`, `SecretNotFoundError`, `SecretCipherError`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Plantillas                                      | `InvalidTemplateIdError`, `InvalidTemplateNameError`, `InvalidTemplateLinesError`, `InvalidTemplateDurationError`, `InvalidTemplateActorError`, `InvalidTemplateInstantError`, `UnknownTemplateVersionError`, `InvalidTemplateLineIdsError`, `TemplateRetiredError`, `StaleTemplateVersionError`, `TemplateNotFoundError`                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Tiempo                                          | `InvalidTimeEntryIdError`, `InvalidTimeEntryError`, `InvalidTimePeriodError`, `InvalidTimeTransitionError`, `TimeEntryNotStoppedError`, `TimeCorrectionReasonError`, `InvalidStoredTimeEntryError`, `LineNotTimeableError`, `StaleTimeEntryVersionError`, `TimeEntryNotFoundError`                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Turnos                                          | `InvalidAppointmentIdError`, `InvalidAppointmentError`, `InvalidAppointmentPeriodError`, `AppointmentNotScheduledError`, `AppointmentReasonError`, `OverlappingAppointmentError`, `InvalidStoredAppointmentError`, `StaleAppointmentVersionError`, `AppointmentNotFoundError`                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Preventivo                                      | `InvalidPreventivePlanIdError`, `InvalidPreventivePlanNameError`, `InvalidPreventiveTriggerError`, `InvalidCalendarTriggerError`, `InvalidTimeZoneError`, `InvalidUsageTriggerError`, `InvalidPromiseDelayError`, `InvalidUsageReadingError`, `UsageReadingBelowLastError`, `UsageCountOutOfRangeError`, `UsageNotTrackedError`, `UsageUnitChangedError`, `InvalidPreventiveActorError`, `InvalidPreventiveInstantError`, `InactivePreventivePlanError`, `StalePreventivePlanVersionError`, `PreventiveOccurrenceTakenError`, `PreventivePlanNotFoundError`                                                                                                                                                               |
+| Idempotencia, outbox y páginas                  | `InvalidIdempotencyKeyError`, `IdempotencyKeyConflictError`, `IdempotencyInProgressError`, `IdempotencyRecordIncompleteError`, `InvalidOutboxPayloadError`, `InvalidOutboxRequestError`, `OutboxDuplicateMessageError`, `InvalidPageLimitError`, `InvalidPageCursorError`                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Adaptador PostgreSQL (`WorkOrderPostgresError`) | `CompanyScopeRequiredError`, `CompanyScopeMismatchError`, `InvalidStoredValueError`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
 `WorkOrderMigrationError` trae `code`: `MIGRATION_CHECKSUM_MISMATCH`, `MIGRATION_MISSING`,
 `MIGRATION_INVALID_FILE`, `MIGRATION_MISSING_UP`, `MIGRATION_MISSING_DOWN`.
@@ -160,13 +164,13 @@ Producer `workorder`, `payloadVersion: 1` (también dentro del payload), escrito
 transacción que el hecho. `aggregateId` es la orden; `messageId` e `idempotencyKey` son el mismo
 arreglo JSON determinista. El payload no lleva `companyId`.
 
-| Topic | Cuándo | Payload (además de `payloadVersion`) | Identidad |
-| --- | --- | --- | --- |
-| `workorder.execution-recorded` | Cada ejecución, parcial o final | `executionId`, `workOrderId`, `lineId`, `quantity`, `effectiveAt` | `["execution", executionId, "recorded"]` |
-| `workorder.material-fact-recorded` | Una vez por hecho: pendientes cuando la línea queda `done` o `cancelled`; posteriores, enseguida | `factId`, `workOrderId`, `lineId`, `kind`, `materialRef`, `unit`, `quantity`, `recordedAt`, `origin?` (`orderId`, `outputId`) | `["material-fact", factId, "recorded"]` |
-| `workorder.order-closed` | Cada cierre | `workOrderId`, `number`, `type`, `partyId?`, `outcome`, `closedAt`, `reason?`, `items[]` (`itemId`, `destination`), `outputs[]` (`outputId`, `destination`, `itemIds`) | `["order", orderId, "closed", n]` |
-| `workorder.order-handed-over` | Cada entrega | `workOrderId`, `handoverId`, `partyId?`, `things[]` (`kind`, `id`), `receivedBy`, `handedOverBy`, `handedOverAt` | `["order", orderId, "handover", handoverId]` |
-| `workorder.output-to-stock` | Al cerrar, una sola vez por salida enviada a stock | `workOrderId`, `outputId`, `kind`, `label`, `description`, `identifiers`, `attributes`, `itemIds` | `["output", orderId, outputId, "to-stock"]` |
+| Topic                              | Cuándo                                                                                           | Payload (además de `payloadVersion`)                                                                                                                                   | Identidad                                    |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| `workorder.execution-recorded`     | Cada ejecución, parcial o final                                                                  | `executionId`, `workOrderId`, `lineId`, `quantity`, `effectiveAt`                                                                                                      | `["execution", executionId, "recorded"]`     |
+| `workorder.material-fact-recorded` | Una vez por hecho: pendientes cuando la línea queda `done` o `cancelled`; posteriores, enseguida | `factId`, `workOrderId`, `lineId`, `kind`, `materialRef`, `unit`, `quantity`, `recordedAt`, `origin?` (`orderId`, `outputId`)                                          | `["material-fact", factId, "recorded"]`      |
+| `workorder.order-closed`           | Cada cierre                                                                                      | `workOrderId`, `number`, `type`, `partyId?`, `outcome`, `closedAt`, `reason?`, `items[]` (`itemId`, `destination`), `outputs[]` (`outputId`, `destination`, `itemIds`) | `["order", orderId, "closed", n]`            |
+| `workorder.order-handed-over`      | Cada entrega                                                                                     | `workOrderId`, `handoverId`, `partyId?`, `things[]` (`kind`, `id`), `receivedBy`, `handedOverBy`, `handedOverAt`                                                       | `["order", orderId, "handover", handoverId]` |
+| `workorder.output-to-stock`        | Al cerrar, una sola vez por salida enviada a stock                                               | `workOrderId`, `outputId`, `kind`, `label`, `description`, `identifiers`, `attributes`, `itemIds`                                                                      | `["output", orderId, outputId, "to-stock"]`  |
 
 Las cantidades viajan como texto decimal y los instantes como ISO 8601. WorkOrder solo produce: no
 tiene inbox.
@@ -177,15 +181,15 @@ tiene inbox.
 `workorder` (libro `workorder.schema_migrations`). `rollbackLastWorkOrderMigration` revierte la
 última, para desarrollo y tests.
 
-| Migración | Agrega | `down` |
-| --- | --- | --- |
-| `0001_init` | Contador, ingresos, órdenes y partes, notas, historial, idempotencia, RLS | Borra lo creado |
-| `0002_records_and_outbox` | Autorizaciones, ejecuciones, hechos materiales, outbox y rol `erp_outbox_coordinator` | Borra lo creado |
-| `0003_device_access` | Claves cifradas | Borra la tabla |
-| `0004_work_templates` | Plantillas y origen en las líneas | Se niega si hay plantillas o esos datos |
-| `0005_time_tracking` | Tiempo y correcciones | Se niega si hay tiempo |
-| `0006_appointments` | Turnos, `btree_gist` y exclusión por técnico | Se niega si hay turnos; no borra la extensión |
-| `0007_preventive_plans` | Planes, versiones, lecturas y ocurrencias | Se niega si hay planes |
+| Migración                 | Agrega                                                                                | `down`                                        |
+| ------------------------- | ------------------------------------------------------------------------------------- | --------------------------------------------- |
+| `0001_init`               | Contador, ingresos, órdenes y partes, notas, historial, idempotencia, RLS             | Borra lo creado                               |
+| `0002_records_and_outbox` | Autorizaciones, ejecuciones, hechos materiales, outbox y rol `erp_outbox_coordinator` | Borra lo creado                               |
+| `0003_device_access`      | Claves cifradas                                                                       | Borra la tabla                                |
+| `0004_work_templates`     | Plantillas y origen en las líneas                                                     | Se niega si hay plantillas o esos datos       |
+| `0005_time_tracking`      | Tiempo y correcciones                                                                 | Se niega si hay tiempo                        |
+| `0006_appointments`       | Turnos, `btree_gist` y exclusión por técnico                                          | Se niega si hay turnos; no borra la extensión |
+| `0007_preventive_plans`   | Planes, versiones, lecturas y ocurrencias                                             | Se niega si hay planes                        |
 
 El rol dueño que migra necesita crear el schema y la extensión `btree_gist`, y `CREATEROLE` si
 `erp_outbox_coordinator` todavía no existe.
@@ -196,12 +200,12 @@ Todas las tablas de negocio tienen `company_id` y RLS `ENABLE` + `FORCE` sobre `
 rol de aplicación lo crea el host: sin ownership ni `BYPASSRLS`, con `usage` sobre el schema. No
 necesita permisos sobre secuencias ni sobre `schema_migrations`.
 
-| Permisos del rol de aplicación | Tablas |
-| --- | --- |
-| `select, insert` | `intakes`, `order_handovers`, `order_deadline_changes`, `notes`, `note_versions`, `history`, `authorizations`, `executions`, `material_facts`, `outbox_message`, `work_template_versions`, `time_corrections`, `preventive_plan_versions`, `preventive_readings`, `preventive_occurrences` |
-| `select, insert, update` | `order_counters`, `orders`, `order_items`, `order_lines`, `order_outputs`, `order_closures`, `idempotency_keys`, `template_counters`, `work_templates`, `time_counters`, `time_entries`, `appointment_counters`, `appointments`, `preventive_counters`, `preventive_plans` |
-| `select, insert, update, delete` | `device_access` |
-| ninguno | `outbox_delivery` |
+| Permisos del rol de aplicación   | Tablas                                                                                                                                                                                                                                                                                     |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `select, insert`                 | `intakes`, `order_handovers`, `order_deadline_changes`, `notes`, `note_versions`, `history`, `authorizations`, `executions`, `material_facts`, `outbox_message`, `work_template_versions`, `time_corrections`, `preventive_plan_versions`, `preventive_readings`, `preventive_occurrences` |
+| `select, insert, update`         | `order_counters`, `orders`, `order_items`, `order_lines`, `order_outputs`, `order_closures`, `idempotency_keys`, `template_counters`, `work_templates`, `time_counters`, `time_entries`, `appointment_counters`, `appointments`, `preventive_counters`, `preventive_plans`                 |
+| `select, insert, update, delete` | `device_access`                                                                                                                                                                                                                                                                            |
+| ninguno                          | `outbox_delivery`                                                                                                                                                                                                                                                                          |
 
 El coordinador del outbox es un login miembro de `erp_outbox_coordinator`: la migración `0002` le da
 `usage` y `select, insert, update` sobre `outbox_message` y `outbox_delivery`, con una política que

@@ -54,24 +54,29 @@ anidada de la misma empresa se une a la exterior; de otra empresa, `CompanyScope
 
 ## Reglas de uso
 
-| Tema | Regla |
-| --- | --- |
-| Ámbito | Un `CompanyScope` por request; `companyId` nunca viene del cliente |
-| Idempotencia | La clave se compara por operación y empresa. Mismos datos repiten el resultado (`status: "replayed"`); datos distintos, `IdempotencyKeyConflictError` |
-| Concurrencia de órdenes | `expectedRevision`; ante `StaleOrderRevisionError`, releer y decidir |
-| Versiones propias | Notas, plantillas, planes, cargas de tiempo y turnos usan `expectedVersion` y no suben la revisión de la orden |
-| Ids de negocio | `executionId` y `factId` los pone el host y son permanentes: mismo id y datos repiten; datos distintos son conflicto, aun con otra clave |
-| Cantidades | `Decimal.fromDecimal("1.5")` de `@pazos-dev/money`; salen como texto |
-| Instantes | Entran como `Date`, salen como ISO. PostgreSQL guarda los años 1 a 9999 |
-| Ids de entradas, líneas, pasos y salidas | Los pone el host; únicos dentro de la orden |
-| Historial | Orden, ingreso, plantilla y plan: `history`, `intakeHistory`, `templateHistory`, `planHistory` |
-| `WorkOrder.rehydrate` | Solo para adaptadores: rechaza estado que el dominio no podría producir |
+| Tema                                     | Regla                                                                                                                                                 |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ámbito                                   | Un `CompanyScope` por request; `companyId` nunca viene del cliente                                                                                    |
+| Idempotencia                             | La clave se compara por operación y empresa. Mismos datos repiten el resultado (`status: "replayed"`); datos distintos, `IdempotencyKeyConflictError` |
+| Concurrencia de órdenes                  | `expectedRevision`; ante `StaleOrderRevisionError`, releer y decidir                                                                                  |
+| Versiones propias                        | Notas, plantillas, planes, cargas de tiempo y turnos usan `expectedVersion` y no suben la revisión de la orden                                        |
+| Ids de negocio                           | `executionId` y `factId` los pone el host y son permanentes: mismo id y datos repiten; datos distintos son conflicto, aun con otra clave              |
+| Cantidades                               | `Decimal.fromDecimal("1.5")` de `@pazos-dev/money`; salen como texto                                                                                  |
+| Instantes                                | Entran como `Date`, salen como ISO. PostgreSQL guarda los años 1 a 9999                                                                               |
+| Ids de entradas, líneas, pasos y salidas | Los pone el host; únicos dentro de la orden                                                                                                           |
+| Historial                                | Orden, ingreso, plantilla y plan: `history`, `intakeHistory`, `templateHistory`, `planHistory`                                                        |
+| `WorkOrder.rehydrate`                    | Solo para adaptadores: rechaza estado que el dominio no podría producir                                                                               |
 
 ## Clave del equipo
 
 ```js
 await SecretCommands.setSecret(db.unitOfWork, scope, input, cipher);
-const { secret } = await SecretCommands.readSecret(db.unitOfWork, scope, { orderId, itemId }, cipher);
+const { secret } = await SecretCommands.readSecret(
+  db.unitOfWork,
+  scope,
+  { orderId, itemId },
+  cipher,
+);
 ```
 
 - `encrypt` debe devolver texto no vacío, distinto del original y sin carácter nulo.
@@ -80,8 +85,8 @@ const { secret } = await SecretCommands.readSecret(db.unitOfWork, scope, { order
   de equipo repite el primer resultado y no la guarda. Para cambiarla se usa una clave idempotente
   nueva.
 - Cada `readSecret` queda en el historial y no se puede repetir desde la idempotencia.
-- Se borra al entregar la entrada y al cerrar si la entrada no vuelve al cliente (ver
-  [límites](readiness.md#límites-conocidos)).
+- Se borra al entregar la entrada, o una salida que la tenga de origen, y al cerrar si la entrada no
+  vuelve al cliente (ver [límites](readiness.md#límites-conocidos)).
 
 ## Preventivo
 

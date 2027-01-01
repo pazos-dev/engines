@@ -212,10 +212,10 @@ export class WorkOrder {
 
   /**
    * Entradas que ya salieron del taller: con la orden cerrada, las que no vuelven al cliente y las
-   * entregadas en este cierre.
+   * entregadas en este cierre, ellas mismas o en una salida que las tiene de origen.
    */
   departedItemIds(): readonly string[] {
-    return this.closed ? departedItemIds(this.items, this.handovers, this.closures.length) : [];
+    return this.closed ? departedItemIds(this, this.handovers, this.closures.length) : [];
   }
 
   addItem(dto: CreateItemDto): WorkOrder {

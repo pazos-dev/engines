@@ -1,6 +1,7 @@
 import { Decimal } from "@pazos-dev/money";
 import { Authorization, CompanyScope, OrderError, OrderId } from "../../domain/index.js";
 import type { WorkOrder } from "../../domain/index.js";
+import { stopFinishedTimers } from "../time/stop-finished.js";
 import { canonicalJson, sha256Hex } from "../shared/idempotency/index.js";
 import { IdempotencyError } from "../shared/index.js";
 import type { OutboxMessage } from "../shared/index.js";
@@ -147,13 +148,15 @@ export interface OrderChange {
 
 /**
  * Unico guardado de una orden existente: compara la revision, borra las claves de las entradas que
- * ya salieron del taller (R7) y publica los hechos materiales de las lineas done o cancelled (R5).
+ * ya salieron del taller (R7), corta los cronometros de las lineas que terminaron (R8) y publica los
+ * hechos materiales de las lineas done o cancelled (R5).
  */
 export async function saveOrder(
   tx: WorkOrderTransaction,
   companyId: string,
   changed: WorkOrder,
   current: WorkOrder,
+  actorId: string,
 ): Promise<WorkOrder> {
   const { order, facts } = changed.releaseMaterialFacts();
   if (!(await tx.orders.update(order, current.revision))) {
@@ -161,6 +164,7 @@ export async function saveOrder(
   }
   // En la misma transaccion que la entrega o el cierre.
   for (const itemId of order.departedItemIds()) await tx.secrets.delete(order.id, itemId);
+  await stopFinishedTimers(tx, order, current, actorId);
   for (const fact of facts) await tx.outbox.enqueue(materialFactMessage(companyId, fact));
   return order;
 }
@@ -194,7 +198,7 @@ export async function changeOrder(
       current.requireRevision(expectedRevision);
       const newId = () => tx.idGenerator.newId();
       const changed = await change(current, actorId, at, newId, tx);
-      const next = await saveOrder(tx, companyId, changed.order, current);
+      const next = await saveOrder(tx, companyId, changed.order, current, actorId);
       for (const message of changed.messages?.(next) ?? []) await tx.outbox.enqueue(message);
       const recorded = await appendAuthorization(
         tx,

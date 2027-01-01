@@ -169,36 +169,32 @@ test("a timer start waits for a line cancellation in progress and then is reject
   });
 });
 
-test("closing waits for a stop in progress and then succeeds", async () => {
+test("a line cancellation waits for a stop in progress and does not stop it again", async () => {
   await withDatabase(async ({ app }) => {
     const env = postgresEnvironment(app);
     const kit = timing(env);
-    let order = await env.open({
-      type: "internal",
-      customer: undefined,
-      items: [],
-      description: "d",
-      place: "p",
-    });
+    const order = await env.open();
     const entry = await kit.start(order);
-    order = await env.run("cancelLine", order, { lineId: "l1", reason: "no" });
-    await assert.rejects(kit.close(order), { name: "OpenTimersError" });
     const { held, done, release } = holding(env.unitOfWork);
     const stopping = TimeCommands.stopTimer(held, scope, {
       idempotencyKey: "held",
       entryId: entry.id,
       expectedVersion: entry.version,
     });
-    let closing;
+    let cancelling;
     try {
       await done;
-      closing = kit.close(order);
-      assert.equal(await isWaiting(closing), true);
+      cancelling = env.run("cancelLine", order, { lineId: "l1", reason: "no" });
+      assert.equal(await isWaiting(cancelling), true);
     } finally {
       release();
     }
     await stopping;
-    assert.equal((await closing).order.closed, true);
+    await cancelling;
+    const [stopped] = (await kit.list({})).items;
+    assert.deepEqual([stopped.status, stopped.version], ["stopped", 2]);
+    const history = await WorkOrderQueries.history(env.unitOfWork, scope, order.id);
+    assert.equal(history.filter((record) => record.operation === "stop-timer").length, 1);
   });
 });
 
