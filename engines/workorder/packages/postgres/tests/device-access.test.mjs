@@ -153,6 +153,7 @@ async function closedWithOutput(env) {
         label: "Placa",
         description: "Reparada",
         itemIds: ["i1"],
+        replacesItem: true,
         plannedDestination: "returned_repaired",
       },
     ],

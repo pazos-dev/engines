@@ -5,9 +5,14 @@ import { changeOrder } from "../orders/command-support.js";
 import type { OrderChangeResult } from "../orders/dto.js";
 import { handoverMessage, orderClosedMessage, outputToStockMessage } from "../orders/events.js";
 import type { WorkOrderUnitOfWork } from "../orders/ports.js";
-import type { CloseOrderInput, RecordHandoverInput, ReopenOrderInput } from "./dto.js";
+import type {
+  CloseOrderInput,
+  RecordHandoverInput,
+  RecordReentryInput,
+  ReopenOrderInput,
+} from "./dto.js";
 
-/** Cierre, entrega y reapertura: hechos aparte del estado tecnico (R1). */
+/** Cierre, entrega, reingreso y reapertura: hechos aparte del estado tecnico (R1). */
 export class ClosingCommands {
   private constructor() {}
 
@@ -72,6 +77,30 @@ export class ClosingCommands {
             saved.handovers
               .filter((handover) => handover.id === id)
               .map((handover) => handoverMessage(companyId, saved, handover)),
+        };
+      },
+    );
+  }
+
+  /** No publica eventos: el host es quien lo informa (S35). */
+  static recordReentry(
+    unitOfWork: WorkOrderUnitOfWork,
+    scope: CompanyScope,
+    input: RecordReentryInput,
+  ): Promise<OrderChangeResult> {
+    input = capture.recordReentry(input);
+    const { things, broughtBy } = input;
+    return changeOrder(
+      unitOfWork,
+      scope,
+      "record-reentry",
+      input,
+      { things, broughtBy },
+      (order, actorId, at, newId) => {
+        const id = newId();
+        return {
+          order: order.recordReentry({ id, things, broughtBy, at, actorId }),
+          details: { reentryId: id },
         };
       },
     );

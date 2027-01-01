@@ -21,7 +21,7 @@ import { timeEntryToDto } from "./mappers.js";
 export class TimeCommands {
   private constructor() {}
 
-  /** Exige la orden abierta y la linea ni done ni cancelled. */
+  /** Exige la orden abierta, la linea ni done ni cancelled y sus entradas en el taller. */
   static startTimer(
     unitOfWork: WorkOrderUnitOfWork,
     scope: CompanyScope,
@@ -120,6 +120,7 @@ export class TimeCommands {
 function requireTimeable(order: WorkOrder, lineId: string): void {
   const { status } = order.line(lineId);
   if (status === "done" || status === "cancelled") throw TimeEntryError.lineNotTimeable();
+  order.requireInShop(lineId);
 }
 
 async function lockOrder(tx: WorkOrderTransaction, orderId: string): Promise<WorkOrder> {

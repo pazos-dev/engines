@@ -10,6 +10,8 @@ export const output = (id = "out1", extra = {}) => ({
   description: "Placa reparada",
   itemIds: ["i1"],
   plannedDestination: "returned_repaired",
+  // Por defecto es el equipo; una salida sin origen no reemplaza nada.
+  ...(extra.itemIds?.length === 0 ? {} : { replacesItem: true }),
   ...extra,
 });
 export const thing = (id = "i1", kind = "item") => ({ kind, id });
@@ -46,6 +48,8 @@ export function closing() {
     send("ClosingCommands", "recordHandover", order, { things, receivedBy });
   const reopen = (order, reason = "falla de nuevo") =>
     send("ClosingCommands", "reopenOrder", order, { reason });
+  const reenter = (order, things, broughtBy = "Juan") =>
+    send("ClosingCommands", "recordReentry", order, { things, broughtBy });
   const finish = async (order, lineId = "l1") => {
     let next = await e.authorizeIfCustomer(order, lineId);
     next = await e.run("startLine", next, { lineId });
@@ -90,6 +94,7 @@ export function closing() {
     close,
     handOver,
     reopen,
+    reenter,
     finish,
     closable,
     rejects,

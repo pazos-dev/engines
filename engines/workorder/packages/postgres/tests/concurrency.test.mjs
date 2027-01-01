@@ -40,6 +40,7 @@ test("concurrent claims of one output leave a single winner", async () => {
             label: "Placa",
             description: "Reparada",
             itemIds: ["i1"],
+            replacesItem: true,
             plannedDestination: "to_stock",
           },
         })

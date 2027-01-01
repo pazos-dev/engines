@@ -309,6 +309,8 @@ test("secrets: reopening keeps what was not erased and allows a new one for what
   order = await e.handOver(order, [thing("i1")]);
   order = await e.reopen(order);
   assert.equal(await e.read(order, "i2"), NEXT_PIN);
+  await assert.rejects(e.set(order, NEXT_PIN, "i1"), { name: "ThingNotReenteredError" });
+  order = await e.reenter(order, [thing("i1")]);
   order = await e.set(order, NEXT_PIN, "i1");
   order = await e.close(order);
   // La entrega del cierre anterior no borra la clave guardada despues.

@@ -19,6 +19,7 @@ test("R3: outputs keep a stable id, description, identifiers, attributes and pro
       identifiers: [{ type: "serial", value: "S1" }],
       attributes: { color: "verde" },
       itemIds: ["i1"],
+      replacesItem: true,
       plannedDestination: "returned_repaired",
     },
   ]);

@@ -247,6 +247,7 @@ test("parity: an output enters as a thing only once", async () => {
       label: "Placa",
       description: "Reparada",
       itemIds: ["i1"],
+      replacesItem: true,
       plannedDestination: "to_stock",
     };
     const source = await env.open({ outputs: [output, { ...output, id: "out2" }] });

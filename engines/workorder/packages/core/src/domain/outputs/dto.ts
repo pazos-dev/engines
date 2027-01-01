@@ -24,5 +24,10 @@ export interface CreateOutputDto {
   readonly attributes?: Readonly<Record<string, string>>;
   /** Entradas de las que proviene; ninguna si es algo nuevo. */
   readonly itemIds?: readonly string[];
+  /**
+   * true si la salida ES el equipo de sus entradas, false si es una parte o un subproducto (S35).
+   * Obligatorio con entradas de origen; sin ellas no puede reemplazar nada.
+   */
+  readonly replacesItem?: boolean;
   readonly plannedDestination: Destination;
 }

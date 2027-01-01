@@ -117,6 +117,7 @@ test("parity: the full lifecycle from opening to rework and an internal order", 
         identifiers: [{ type: "serial", value: "SN-9" }],
         attributes: { grado: "A" },
         itemIds: ["i2"],
+        replacesItem: false,
         plannedDestination: "to_stock",
       },
     });
@@ -132,6 +133,10 @@ test("parity: the full lifecycle from opening to rework and an internal order", 
     results.push(order);
     at(hour(4));
     order = await d.apply(ClosingCommands, "reopenOrder", order, { reason: "volvio" });
+    order = await d.apply(ClosingCommands, "recordReentry", order, {
+      things: [{ kind: "item", id: "i1" }],
+      broughtBy: "Juan",
+    });
     order = await run("addLine", order, { line: line("l3", { itemIds: ["i1"] }) });
     order = await d.authorize(order, "l3");
     order = await run("startLine", order, { lineId: "l3" });

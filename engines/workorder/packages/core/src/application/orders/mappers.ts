@@ -48,6 +48,7 @@ export function outputToDto(output: Output): OutputDto {
     identifiers,
     attributes,
     itemIds: output.itemIds.map((id) => id.value),
+    replacesItem: output.replacesItem,
     plannedDestination,
     ...(destination === undefined ? {} : { destination: destinationToDto(destination) }),
   };
@@ -108,6 +109,7 @@ export function orderToDto(order: WorkOrder): OrderDto {
       ...(reopened === undefined ? {} : { reopened: { ...reopened, at: iso(reopened.at) } }),
     })),
     handovers: order.handovers.map((handover) => ({ ...handover, at: iso(handover.at) })),
+    reentries: order.reentries.map((reentry) => ({ ...reentry, at: iso(reentry.at) })),
     openedAt: order.openedAt.toISOString(),
     openedBy: order.openedBy,
     promisedAt: order.promisedAt.toISOString(),

@@ -5,6 +5,7 @@ import { Output } from "../outputs/output.js";
 import { DestinationRules } from "../outputs/rules.js";
 import type { Destination } from "../outputs/rules.js";
 import { TextRules } from "../shared/rules/text.js";
+import { replacedKeys, thingKey } from "./custody.js";
 import { OrderError } from "./errors.js";
 import type { OrderType } from "./rules.js";
 import type { Handover, ThingRef } from "./value-objects/closure.js";
@@ -126,7 +127,7 @@ export function departedItemIds(
   const delivered = new Set([
     ...handed("item"),
     ...outputs
-      .filter((output) => handedOutputs.has(output.id.value))
+      .filter((output) => output.replacesItem && handedOutputs.has(output.id.value))
       .flatMap((output) => output.itemIds.map((id) => id.value)),
   ]);
   return items
@@ -137,33 +138,40 @@ export function departedItemIds(
     .map((item) => item.id.value);
 }
 
-/** Cosas de una entrega: cada una devuelta al cliente y no entregada en este mismo cierre. */
+/** Cosas de una entrega: devueltas al cliente y que no esten ya afuera (S35). */
 export function requireHandoverThings(
   things: readonly ThingRef[],
   owned: Things,
   delivered: readonly Handover[],
   closure: number,
+  out: ReadonlySet<string>,
 ): readonly ThingRef[] {
   const invalid = () => OrderError.invalidHandover();
   if (!Array.isArray(things) || things.length === 0) throw invalid();
-  const key = (thing: ThingRef) => JSON.stringify([thing.kind, thing.id]);
   const previous = new Set(
     delivered
       .filter((entry) => entry.closure === closure)
-      .flatMap((entry) => entry.things.map(key)),
+      .flatMap((entry) => entry.things.map(thingKey)),
   );
   const seen = new Set<string>();
   // Array.from convierte los huecos en undefined, que map saltearia.
   const parsed = Array.from(things as readonly ThingRef[]).map((entry) => {
     if (entry?.kind !== "item" && entry?.kind !== "output") throw invalid();
     const ref = Object.freeze({ kind: entry.kind, id: TextRules.requireText(entry.id, invalid) });
-    const { destination } = findThing(owned, ref);
+    const thing = findThing(owned, ref);
+    const { destination } = thing;
     if (destination === undefined || !DestinationRules.isReturned(destination.kind)) {
       throw OrderError.notReturnable();
     }
-    if (seen.has(key(ref))) throw invalid();
-    if (previous.has(key(ref))) throw OrderError.alreadyHandedOver();
-    seen.add(key(ref));
+    if (seen.has(thingKey(ref))) throw invalid();
+    if (out.has(thingKey(ref))) {
+      throw previous.has(thingKey(ref)) ? OrderError.alreadyHandedOver() : OrderError.thingOut();
+    }
+    // Un reemplazo de algo que esta afuera es entregar el mismo equipo otra vez.
+    if (thing instanceof Output && replacedKeys(thing).some((key) => out.has(key))) {
+      throw OrderError.thingOut();
+    }
+    seen.add(thingKey(ref));
     return ref;
   });
   return Object.freeze(parsed);

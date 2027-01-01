@@ -28,6 +28,7 @@ const stored = (extra = {}) => ({
       label: "Repuesto",
       description: "Sobrante",
       itemIds: ["i1"],
+      replacesItem: false,
       plannedDestination: "to_stock",
       stocked: true,
     },
@@ -121,8 +122,17 @@ test("rehydration restores every stored field of the aggregate", () => {
     { from: at(3), to: undefined },
   ]);
   assert.ok(Object.isFrozen(order) && Object.isFrozen(line) && Object.isFrozen(line.holds[0]));
-  // La orden restaurada sigue cumpliendo las reglas de siempre.
-  assert.equal(order.updateLine("l1", (entry) => entry.resume(hour(4))).revision, 10);
+  // La orden restaurada sigue cumpliendo las reglas de siempre: lo entregado tiene que volver.
+  const resume = (current) => current.updateLine("l1", (entry) => entry.resume(hour(4)));
+  assert.throws(() => resume(order), { name: "ThingNotReenteredError" });
+  const back = order.recordReentry({
+    id: "r1",
+    things: [{ kind: "item", id: "i1" }],
+    broughtBy: "Juan",
+    at: hour(4),
+    actorId: "ana",
+  });
+  assert.equal(resume(back).revision, 11);
 });
 
 test("rehydration rejects stored state the domain could never have produced", () => {
@@ -136,6 +146,18 @@ test("rehydration rejects stored state the domain could never have produced", ()
   rejects({ number: 999 }, "InvalidOrderNumberError");
   rejects({ promisedAt: hour(100) });
   rejects({ handovers: [{ ...stored().handovers[0], closure: 2 }] });
+  const back = {
+    id: "r1",
+    things: [{ kind: "item", id: "i1" }],
+    broughtBy: "Juan",
+    receivedBy: "ana",
+    at: at(9),
+    afterHandovers: 1,
+  };
+  assert.equal(WorkOrder.rehydrate(stored({ reentries: [back] })).reentries.length, 1);
+  rejects({ reentries: [{ ...back, afterHandovers: 2 }] });
+  rejects({ reentries: [{ ...back, afterHandovers: 0 }] });
+  rejects({ reentries: [{ ...back, things: [] }] });
   rejects({ closures: [{ at: at(6), actorId: "ana" }, stored().closures[0]] });
   line({ status: "paused" });
   line({ status: "done", reason: undefined, heldFrom: undefined, holds: [] });

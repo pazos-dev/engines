@@ -30,7 +30,7 @@ const LINES = `'id', c.id, 'description', c.description, 'quantity', c.quantity:
 
 const OUTPUTS = `'id', c.id, 'kind', c.kind, 'label', c.label, 'description', c.description,
   'identifiers', c.identifiers, 'attributes', c.attributes, 'itemIds', c.item_ids,
-  'plannedDestination', c.planned_destination, 'destination', c.destination, 'stocked', c.stocked`;
+  'replacesItem', c.replaces_item, 'plannedDestination', c.planned_destination, 'destination', c.destination, 'stocked', c.stocked`;
 
 const CLOSURES = `'at', ${epochMs("c.at")}, 'actorId', c.actor_id, 'reason', c.reason,
   'reopened', case when c.reopened_at is not null then jsonb_build_object(
@@ -38,6 +38,9 @@ const CLOSURES = `'at', ${epochMs("c.at")}, 'actorId', c.actor_id, 'reason', c.r
 
 const HANDOVERS = `'id', c.id, 'things', c.things, 'receivedBy', c.received_by,
   'handedOverBy', c.handed_over_by, 'at', ${epochMs("c.at")}, 'closure', c.closure`;
+
+const REENTRIES = `'id', c.id, 'things', c.things, 'broughtBy', c.brought_by,
+  'receivedBy', c.received_by, 'at', ${epochMs("c.at")}, 'afterHandovers', c.after_handovers`;
 
 const DEADLINES = `'previousPromisedAt', ${epochMs("c.previous_promised_at")},
   'promisedAt', ${epochMs("c.promised_at")}, 'at', ${epochMs("c.at")}, 'reason', c.reason,
@@ -55,6 +58,7 @@ const SELECT_ORDER = `select jsonb_strip_nulls(jsonb_build_object(
     'outputs', ${children("order_outputs", OUTPUTS)},
     'closures', ${children("order_closures", CLOSURES)},
     'handovers', ${children("order_handovers", HANDOVERS)},
+    'reentries', ${children("order_reentries", REENTRIES)},
     'deadlineChanges', ${children("order_deadline_changes", DEADLINES)}) as stored
   from workorder.orders o`;
 

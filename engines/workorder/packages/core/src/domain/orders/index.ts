@@ -3,6 +3,7 @@ export type {
   CreateWorkOrderDto,
   HandoverDto,
   PlanDestinationDto,
+  ReentryDto,
   RecordDestinationDto,
   ReopenDto,
   RescheduleDto,
@@ -20,7 +21,7 @@ export type {
 export { WorkOrder } from "./order.js";
 export { ORDER_TYPES, TECHNICAL_STATUSES } from "./rules.js";
 export type { OrderType, TechnicalStatus } from "./rules.js";
-export type { Closure, Handover, Reopening, ThingRef } from "./value-objects/index.js";
+export type { Closure, Handover, Reentry, Reopening, ThingRef } from "./value-objects/index.js";
 export type { DeadlineChange } from "./value-objects/index.js";
 export { OrderId } from "./value-objects/index.js";
 export { OrderNumber } from "./value-objects/index.js";

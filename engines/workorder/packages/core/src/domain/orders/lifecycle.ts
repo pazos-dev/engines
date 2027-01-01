@@ -67,11 +67,12 @@ export function handoverOf(
   things: Things,
   delivered: readonly Handover[],
   closure: number,
+  out: ReadonlySet<string>,
 ): Handover {
   const invalid = () => OrderError.invalidHandover();
   return Object.freeze({
     id: TextRules.requireText(dto.id, invalid),
-    things: requireHandoverThings(dto.things, things, delivered, closure),
+    things: requireHandoverThings(dto.things, things, delivered, closure, out),
     receivedBy: TextRules.requireText(dto.receivedBy, invalid),
     handedOverBy: actor(dto.actorId),
     at: time(dto.at),
