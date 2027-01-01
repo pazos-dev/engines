@@ -103,13 +103,6 @@ export function decidedLines(
   return decided;
 }
 
-/** Los hechos materiales se publican cuando la linea queda done o cancelled (R5). */
-export function hasDueFacts(line: Line): boolean {
-  return (
-    (line.status === "done" || line.status === "cancelled") && line.unpublishedFacts.length > 0
-  );
-}
-
 export function bornOutputs(
   type: OrderType,
   dtos: readonly CreateOutputDto[] = [],

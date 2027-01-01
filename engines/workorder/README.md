@@ -90,6 +90,8 @@ línea que trabaja sobre la cosa no terminó. Una salida enviada a stock ya no c
   compensa con `returned` solo si el material volvió, o se rechaza una vez publicado.
 - `returned` sí vale sobre un consumo sin publicar: las dos cosas pasaron. Al publicar la línea salen
   ambos, primero el consumo, y el neto en stock es el correcto; omitirlos borraría hechos reales.
+- La compensación de un consumo ya publicado sale enseguida, aunque la línea se haya reabierto y no
+  haya vuelto a terminar; lo demás espera a que quede `done` o `cancelled`.
 - Lo devuelto más lo rechazado contra un consumo nunca lo supera (`ReturnExceedsConsumptionError`),
   tampoco bajo concurrencia: la orden se bloquea y exige `expectedRevision`.
 - Las devoluciones guardadas antes de la migración `0010` no tienen referencia. No cuentan contra un
@@ -113,11 +115,16 @@ es `false`).
 - Entregar una parte no saca sus entradas ni borra claves.
 - Un reemplazo no se entrega mientras alguna de sus entradas esté afuera (`ThingNotReenteredError`),
   aunque sea una salida recién agregada.
+- Una entrega nombra cada unidad física una sola vez: una entrada junto con su reemplazo, o dos
+  reemplazos de la misma entrada, fallan con `InvalidHandoverError`.
 
 Con una cosa afuera, fallan con `ThingNotReenteredError`:
 
 - Entregarla de nuevo (en el mismo cierre, la misma cosa sigue dando `AlreadyHandedOverError`).
 - `setSecret` sobre una entrada afuera.
+- `recordDestination` con un destino nuevo dentro del taller (`to_stock`, `turned_into_parts`,
+  `scrap`, `retained_*`) sobre la cosa afuera, o sobre una salida que reemplaza a una entrada afuera.
+  Registrar una devolución, o repetir el destino que ya tiene, no lo exige.
 - Trabajar en una línea cuyos `itemIds` incluyan una entrada afuera: `startLine`, `resumeLine` (si
   vuelve a `in_progress`), `recordExecution`, `completeLine`, `startTimer`, `resumeTimer`.
 - Con la orden abierta, un hecho material `used` o `discarded` en esas líneas.
@@ -126,7 +133,7 @@ Con una cosa afuera, fallan con `ThingNotReenteredError`:
   una salida sin origen que no se entregó, sí.
 
 No lo exigen: agregar, autorizar, cancelar, poner en espera o cambiar líneas (alcance, entradas,
-responsables, pasos y su marca), destinos y salidas, notas, turnos, `pauseTimer`, `stopTimer`,
+responsables, pasos y su marca), destinos previstos y salidas, notas, turnos, `pauseTimer`, `stopTimer`,
 `addManualTime`, `correctTime`, la reversión de material (`returned`, `rejected`), los consumos que llegan tarde
 con la orden **cerrada** (R5) ni `removeSecret`.
 
@@ -142,6 +149,9 @@ desde un hecho material.
   sigue dentro de esa orden, que le registra un destino, y la cadena continúa solo por sus salidas
   (agregar una con la entrada de origen).
 - **Como material se repite**: las cantidades las controla Inventory.
+- **La disponibilidad es del host.** El motor no comprueba que la orden de origen esté cerrada ni que
+  la cosa siga en el taller (sin entregar, o reingresada): eso lo verifica el host antes de encadenar,
+  como cosa o como material ([contrato](docs/host-adapter.md#responsabilidades-del-host)).
 
 ## Estados de una línea
 
@@ -235,7 +245,7 @@ arreglo JSON determinista. El payload no lleva `companyId`.
 | Topic                              | Cuándo                                                                                           | Payload (además de `payloadVersion`)                                                                                                                                   | Identidad                                    |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
 | `workorder.execution-recorded`     | Cada ejecución, parcial o final                                                                  | `executionId`, `workOrderId`, `lineId`, `quantity`, `effectiveAt`, `lineRevision`, `authorizationId`                                                                   | `["execution", executionId, "recorded"]`     |
-| `workorder.material-fact-recorded` | Una vez por hecho: pendientes cuando la línea queda `done` o `cancelled`; posteriores, enseguida | `factId`, `workOrderId`, `lineId`, `kind`, `materialRef`, `unit`, `quantity`, `recordedAt`, `reversesFactId?` (en `returned` y `rejected`), `origin?` (`orderId`, `outputId`)                                                            | `["material-fact", factId, "recorded"]`      |
+| `workorder.material-fact-recorded` | Una vez por hecho: al quedar la línea `done` o `cancelled`; `returned` y `rejected` de un consumo ya publicado, enseguida (también con la línea reabierta) | `factId`, `workOrderId`, `lineId`, `kind`, `materialRef`, `unit`, `quantity`, `recordedAt`, `reversesFactId?` (en `returned` y `rejected`), `origin?` (`orderId`, `outputId`)                                                            | `["material-fact", factId, "recorded"]`      |
 | `workorder.order-closed`           | Cada cierre                                                                                      | `workOrderId`, `number`, `type`, `partyId?`, `outcome`, `closedAt`, `reason?`, `items[]` (`itemId`, `destination`), `outputs[]` (`outputId`, `destination`, `itemIds`, `replacesItem`) | `["order", orderId, "closed", n]`            |
 | `workorder.order-handed-over`      | Cada entrega                                                                                     | `workOrderId`, `handoverId`, `partyId?`, `things[]` (`kind`, `id`), `receivedBy`, `handedOverBy`, `handedOverAt`                                                       | `["order", orderId, "handover", handoverId]` |
 | `workorder.output-to-stock`        | Al cerrar, una sola vez por salida enviada a stock                                               | `workOrderId`, `outputId`, `kind`, `label`, `description`, `identifiers`, `attributes`, `itemIds`, `replacesItem`                                                      | `["output", orderId, outputId, "to-stock"]`  |

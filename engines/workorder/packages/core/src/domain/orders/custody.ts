@@ -4,7 +4,9 @@
  */
 import type { Item } from "../items/item.js";
 import type { Line } from "../lines/line.js";
-import type { Output } from "../outputs/output.js";
+import { Output } from "../outputs/output.js";
+import { DestinationRules } from "../outputs/rules.js";
+import type { Destination } from "../outputs/rules.js";
 import { TextRules } from "../shared/rules/text.js";
 import { OrderError } from "./errors.js";
 import { findThing } from "./things.js";
@@ -60,6 +62,22 @@ export function requireInShop(custody: Custody, { itemIds }: Line): void {
             isOut("output", output.id.value) || replacedKeys(output).some((key) => out.has(key)),
         );
   if (blocked) throw OrderError.thingOut();
+}
+
+/**
+ * Con la cosa afuera, o lo que la representa, solo vale registrar que vuelve al cliente: un destino
+ * nuevo dentro del taller exige su reingreso. Repetir el que ya tiene no mueve nada (S35).
+ */
+export function requireDestinationInShop(
+  custody: Custody,
+  target: ThingRef,
+  kind: Destination,
+): void {
+  const thing = findThing(custody, target);
+  if (DestinationRules.isReturned(kind) || thing.destination?.kind === kind) return;
+  const out = outThingKeys(custody);
+  const units = [thingKey(target), ...(thing instanceof Output ? replacedKeys(thing) : [])];
+  if (units.some((key) => out.has(key))) throw OrderError.thingOut();
 }
 
 /** Empezar, reanudar, avanzar o completar; ninguna otra operacion es trabajar sobre la cosa. */

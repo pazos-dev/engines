@@ -30,10 +30,16 @@ import {
   requireConsistentContent,
   requireExternalItem,
   decidedLines,
-  hasDueFacts,
   originalIdOf,
 } from "./content.js";
-import { outThingKeys, reentryOf, requireInShop, startsWork, thingKey } from "./custody.js";
+import {
+  outThingKeys,
+  reentryOf,
+  requireDestinationInShop,
+  requireInShop,
+  startsWork,
+  thingKey,
+} from "./custody.js";
 import { OrderError } from "./errors.js";
 import type { StoredOrderDto } from "./rehydration-dto.js";
 import { restoredOrderState } from "./rehydration.js";
@@ -262,6 +268,7 @@ export class WorkOrder {
   recordDestination(dto: RecordDestinationDto): WorkOrder {
     this.requireOpen();
     const record = destinationRecord(this.type, this.lines, this, dto);
+    requireDestinationInShop(this, dto.target, record.kind);
     return this.changeThing(dto.target, (thing) => thing.withDestination(record));
   }
 
@@ -334,16 +341,16 @@ export class WorkOrder {
   }
 
   /**
-   * Entrega los hechos materiales que ya corresponde publicar, los de lineas done o cancelled, y la
-   * orden sin ellos pendientes, con la misma revision: cada hecho sale una sola vez (R5).
+   * Entrega los hechos materiales que ya corresponde publicar y la orden sin ellos pendientes, con
+   * la misma revision: cada hecho sale una sola vez (R5).
    */
   releaseMaterialFacts(): {
     readonly order: WorkOrder;
     readonly facts: readonly MaterialFact[];
   } {
-    const facts = this.lines.filter(hasDueFacts).flatMap((line) => line.unpublishedFacts);
+    const facts = this.lines.flatMap((line) => line.dueFacts);
     if (facts.length === 0) return { order: this, facts };
-    const lines = this.lines.map((line) => (hasDueFacts(line) ? line.published() : line));
+    const lines = this.lines.map((line) => line.published());
     return { order: this.copy({ lines }), facts };
   }
 
