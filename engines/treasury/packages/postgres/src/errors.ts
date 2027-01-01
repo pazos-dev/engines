@@ -23,6 +23,17 @@ export class TreasuryPostgresError extends Error {
     this.name = name;
   }
 
+  static transactionClosed(): TreasuryPostgresError {
+    return new TreasuryPostgresError("transaction is already closed", "TransactionClosedError");
+  }
+
+  static transactionModeConflict(open: string, requested: string): TreasuryPostgresError {
+    return new TreasuryPostgresError(
+      `cannot join a ${open} transaction as ${requested}`,
+      "TransactionModeConflictError",
+    );
+  }
+
   static invalidRow(message: string): TreasuryPostgresError {
     return new TreasuryPostgresError(message, "InvalidTreasuryRowError");
   }

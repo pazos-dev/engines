@@ -10,9 +10,12 @@ de otro motor.
 `TreasuryDb.connect(config, options)` / `TreasuryDb.fromSession(session, options)` exponen:
 
 - `session`: `PgSession` con transacciones acotadas por `CompanyScope` (`app.company_id`
-  transaccional con `set_config(..., true)`). Las transacciones anidadas con la misma empresa se unen
-  a la exterior; cambiar de empresa por dentro falla con `CompanyScopeMismatchError`. Una conexión
-  reutilizada del pool no conserva el ámbito después de commit o rollback.
+  transaccional con `set_config(..., true)`). Las transacciones anidadas con la misma empresa y el
+  mismo modo se unen a la exterior; cambiar de empresa por dentro falla con
+  `CompanyScopeMismatchError` y cruzar lectura (`readTransaction`/`runRead`) y escritura
+  (`transaction`/`run`) falla con `TransactionModeConflictError`. Una conexión reutilizada del pool no
+  conserva el ámbito después de commit o rollback, y una tarea asíncrona que sobrevive a su
+  transacción recibe `TransactionClosedError` al consultar o abrir otra desde ese contexto.
 - `unitOfWork`: `PgUnitOfWork` que implementa `SettlementUnitOfWork` y entrega una
   `SettlementTransaction` con repositorios de cuentas, pagos, cobros, imputaciones, anulaciones,
   conciliaciones, claves idempotentes, outbox, `clock` e `idGenerator`. El host puede pasar reloj y
