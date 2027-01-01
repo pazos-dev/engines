@@ -1,3 +1,12 @@
-// Barril minimo de @pazos-dev/workorder-postgres en T9.1: sin migraciones, SQL ni stores todavia.
-// El adaptador y su superficie publica se construyen en las tasks de persistencia de WorkOrder.
-export type WorkOrderPostgresSurface = never;
+// Superficie publica de @pazos-dev/workorder-postgres.
+export { WorkOrderDb } from "./workorder-db.js";
+export type { WorkOrderDbOptions } from "./workorder-db.js";
+export { WorkOrderMigrationError, WorkOrderPostgresError } from "./errors.js";
+export type { WorkOrderMigrationErrorCode } from "./errors.js";
+export {
+  loadWorkOrderMigrations,
+  rollbackLastWorkOrderMigration,
+  runWorkOrderMigrations,
+  type WorkOrderMigration,
+} from "./migrations.js";
+export { PgSession, PgUnitOfWork } from "./pg/index.js";

@@ -20,9 +20,12 @@ export class DeadlineChange {
     previousPromisedAt: Date,
     openedAt: Date,
     holds: readonly HoldPeriod[],
+    /** Solo al reconstruir: las esperas posteriores ya no permiten volver a calcularlo. */
+    storedWaitedMs?: number,
   ) {
     const invalid = () => OrderError.invalidInstant();
-    this.#previousPromisedAt = previousPromisedAt;
+    // Copia: al reconstruir, la fecha llega de quien guardo la orden.
+    this.#previousPromisedAt = InstantRules.requireInstant(previousPromisedAt, invalid);
     this.#promisedAt = InstantRules.requireInstant(dto.promisedAt, invalid);
     this.#at = InstantRules.requireInstant(dto.at, invalid);
     this.reason = TextRules.requireText(dto.reason, () => OrderError.reasonRequired());
@@ -33,7 +36,13 @@ export class DeadlineChange {
     if (this.#promisedAt < openedAt) {
       throw OrderError.promisedBeforeOpening();
     }
-    this.waitedMs = OrderRules.waitedOnHoldMs(holds, this.#at.getTime());
+    if (
+      storedWaitedMs !== undefined &&
+      !(Number.isSafeInteger(storedWaitedMs) && storedWaitedMs >= 0)
+    ) {
+      throw invalid();
+    }
+    this.waitedMs = storedWaitedMs ?? OrderRules.waitedOnHoldMs(holds, this.#at.getTime());
     Object.freeze(this);
   }
 
