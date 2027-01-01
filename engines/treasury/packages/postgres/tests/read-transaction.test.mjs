@@ -84,10 +84,7 @@ test("runRead: writes inside the read-only transaction fail and leave no state",
       environment.unitOfWork.runRead(environment.scope, () =>
         environment.commands.registerAccount(accountDto({ idempotencyKey: "read-only-command" })),
       ),
-      (error) => {
-        assert.equal(error.code, "25006");
-        return true;
-      },
+      { name: "TransactionModeConflictError" },
     );
 
     const counts = await admin.query(
