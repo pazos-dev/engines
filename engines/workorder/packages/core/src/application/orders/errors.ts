@@ -29,6 +29,10 @@ export class WorkOrderApplicationError extends ApplicationError {
     return new WorkOrderApplicationError("the template does not exist", "TemplateNotFoundError");
   }
 
+  static timeEntryNotFound(): WorkOrderApplicationError {
+    return new WorkOrderApplicationError("the time entry does not exist", "TimeEntryNotFoundError");
+  }
+
   static executionConflict(): WorkOrderApplicationError {
     return new WorkOrderApplicationError(
       "the execution id was already used with different data",

@@ -37,13 +37,14 @@ export function destinationRecord(
   });
 }
 
-/** Los cronometros y turnos abiertos todavia no existen (T9.11, T9.12). */
+/** Los turnos todavia no existen (T9.12). */
 export function closureOf(dto: CloseOrderDto, lineCount: number, status: TechnicalStatus): Closure {
   if (lineCount === 0) {
     reasonText(dto.reason, "closing an order without lines needs a reason");
   } else if (status !== "done" && status !== "cancelled") {
     throw OrderError.notFinished();
   }
+  if ((dto.openTimers ?? 0) > 0) throw OrderError.openTimers();
   return Object.freeze({
     at: time(dto.at),
     actorId: actor(dto.actorId),

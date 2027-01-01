@@ -55,7 +55,7 @@ import type { ReadSecretInput, RemoveSecretInput, SetSecretInput } from "../devi
 type Fields<T> = { readonly [K in keyof Required<T>]: T[K & keyof T] | undefined };
 
 /** Lo que no es objeto pasa tal cual para que lo rechace el dominio; los ausentes no se copian. */
-function object<T>(value: T, read: (source: T) => Fields<T>): T {
+export function object<T>(value: T, read: (source: T) => Fields<T>): T {
   if (typeof value !== "object" || value === null) return value;
   const present = Object.entries(read(value)).filter(([, field]) => field !== undefined);
   return Object.fromEntries(present) as T;
@@ -73,7 +73,7 @@ function record<T>(value: T): T {
   return typeof value === "object" && value !== null ? { ...value } : value;
 }
 
-function date(value: Date): Date {
+export function date(value: Date): Date {
   return value instanceof Date ? new Date(value.getTime()) : value;
 }
 

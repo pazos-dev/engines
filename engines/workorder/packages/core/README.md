@@ -38,8 +38,8 @@ framework, I/O, reloj ni base de datos.
   `scrap`, `retained_sale`, `retained_abandonment`. El motivo es obligatorio si difiere de lo previsto,
   vuelve sin reparar o alguna línea que trabaja sobre la cosa no terminó. Las órdenes internas no
   devuelven ni retienen.
-- `ClosingCommands`: `closeOrder` exige finalización `done` o `cancelled` (sin líneas, un motivo), todas
-  las entradas y salidas con destino y, para lo que queda en el taller (`to_stock`,
+- `ClosingCommands`: `closeOrder` exige finalización `done` o `cancelled` (sin líneas, un motivo), los
+  cronómetros cortados, todas las entradas y salidas con destino y, para lo que queda en el taller (`to_stock`,
   `turned_into_parts`, `retained_*`), una salida que lo tenga como origen. Si después de registrar un
   destino queda trabajo sin terminar sobre la cosa (una línea agregada y cancelada), hay que registrarlo
   de nuevo con motivo, salvo en una salida ya enviada a stock. `recordHandover` entrega por
@@ -66,6 +66,22 @@ framework, I/O, reloj ni base de datos.
   copia el contenido, con los pasos sin hacer, y no cambia si la plantilla cambia; cada línea copiada
   informa `template: { templateId, version }` y su `estimatedMinutes`. En órdenes de cliente nacen
   `pending`; en internas, autorizadas. `addLine` no admite declarar ese origen.
+- `TimeCommands` / `TimeQueries` (S26): tiempo por técnico (`technicianId` opaco) y línea.
+  `startTimer`, `pauseTimer`, `resumeTimer` y `stopTimer` miden con el reloj del backend; un
+  cronómetro cortado no se reanuda. `addManualTime` carga un período ya trabajado (`from` < `to`, no
+  futuro). `correctTime` (con motivo, solo cargas cortadas) agrega un ajuste con sus períodos, que
+  reemplazan a lo que cuenta sin borrar lo medido; una lista vacía anula la carga. Un técnico puede
+  tener varios cronómetros a la vez, incluso sobre la misma línea, y las horas se superponen.
+  - No son cambios de la orden: no piden ni suben su revisión. Cambiar una carga exige su
+    `expectedVersion`. El hecho queda en el historial de la orden.
+  - Una línea `done` o `cancelled` no inicia ni reanuda cronómetros; los que ya tenía siguen
+    abiertos hasta pausarlos y cortarlos. Cambiar el estado de una línea no los toca. Se les puede
+    cargar tiempo a mano.
+  - `closeOrder` rechaza (`OpenTimersError`) cronómetros corriendo o en pausa. Cerrada, la orden solo
+    admite correcciones; al reabrirla los cortados siguen cortados y se pueden iniciar nuevos.
+  - Totales: `orderTime` (orden, por línea y por técnico) y `technicianTime` (todas las órdenes),
+    contando lo que corre. `getTimeEntry` y `listTimeEntries` (cursor; filtros `orderId`, `lineId`,
+    `technicianId`, `open`).
 - `WorkOrderQueries`: orden por id o número, listado con filtros y cursor, historial de orden e ingreso
   y tiempo esperado.
 - Cada comando exige `idempotencyKey` y el `actorId` del `CompanyScope` que arma el host; toda mutación

@@ -54,6 +54,8 @@ export interface RecordDestinationDto {
 export interface CloseOrderDto {
   /** Obligatorio en una orden sin lineas. */
   readonly reason?: string;
+  /** Cronometros sin cortar de la orden, que viven fuera del agregado (R8). */
+  readonly openTimers?: number;
   readonly at: Date;
   readonly actorId: string;
 }
