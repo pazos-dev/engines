@@ -1,5 +1,6 @@
 import type { StoredOutboxMessage } from "../../application/index.js";
 import type {
+  Appointment,
   Authorization,
   Execution,
   Intake,
@@ -26,6 +27,8 @@ export interface MemoryCompanyState {
   readonly templates: Map<string, WorkTemplate>;
   /** Como en templates, la posicion del cursor es el orden de insercion. */
   readonly timeEntries: Map<string, TimeEntry>;
+  /** Como en templates, la posicion del cursor es el orden de insercion. */
+  readonly appointments: Map<string, Appointment>;
   /** Entradas serializadas: nada de lo devuelto puede alterar lo guardado. */
   readonly history: string[];
   readonly idempotency: Map<string, MemoryIdempotencyRecord>;
@@ -44,6 +47,7 @@ export function emptyCompanyState(): MemoryCompanyState {
     secrets: new Map(),
     templates: new Map(),
     timeEntries: new Map(),
+    appointments: new Map(),
     history: [],
     idempotency: new Map(),
     lastNumber: 999,
@@ -62,6 +66,7 @@ export function cloneCompanyState(state: MemoryCompanyState): MemoryCompanyState
     secrets: new Map(state.secrets),
     templates: new Map(state.templates),
     timeEntries: new Map(state.timeEntries),
+    appointments: new Map(state.appointments),
     history: [...state.history],
     idempotency: new Map(state.idempotency),
     lastNumber: state.lastNumber,

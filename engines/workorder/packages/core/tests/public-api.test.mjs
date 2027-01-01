@@ -80,6 +80,12 @@ test("API: the package root exposes the order domain, application and memory sto
       "TimeEntryError",
       "TimeEntryId",
       "TimeQueries",
+      "APPOINTMENT_STATUSES",
+      "Appointment",
+      "AppointmentCommands",
+      "AppointmentError",
+      "AppointmentId",
+      "AppointmentQueries",
     ].toSorted(),
   );
 });

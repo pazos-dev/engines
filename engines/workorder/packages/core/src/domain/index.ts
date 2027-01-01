@@ -1,3 +1,4 @@
+export * from "./appointments/index.js";
 export * from "./authorizations/index.js";
 export * from "./executions/index.js";
 export * from "./intakes/index.js";

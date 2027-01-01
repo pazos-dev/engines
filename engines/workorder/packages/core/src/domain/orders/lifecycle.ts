@@ -37,7 +37,6 @@ export function destinationRecord(
   });
 }
 
-/** Los turnos todavia no existen (T9.12). */
 export function closureOf(dto: CloseOrderDto, lineCount: number, status: TechnicalStatus): Closure {
   if (lineCount === 0) {
     reasonText(dto.reason, "closing an order without lines needs a reason");

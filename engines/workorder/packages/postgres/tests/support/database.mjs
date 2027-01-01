@@ -46,6 +46,8 @@ export const MUTABLE_TABLES = [
   "workorder.template_counters",
   "workorder.time_entries",
   "workorder.time_counters",
+  "workorder.appointments",
+  "workorder.appointment_counters",
 ];
 export const BUSINESS_TABLES = [...MUTABLE_TABLES, ...APPEND_ONLY_TABLES];
 

@@ -45,7 +45,7 @@ framework, I/O, reloj ni base de datos.
   de nuevo con motivo, salvo en una salida ya enviada a stock. `recordHandover` entrega por
   cosa lo devuelto de una orden de cliente cerrada (`receivedBy`; entrega el actor), una vez por cierre.
   `reopenOrder` exige motivo y conserva todo; la garantía y el permiso los controla el host. Cerrada, la
-  orden solo admite hechos de material (correcciones) y notas. Reabierta, una línea `done` puede cambiar
+  orden solo admite hechos de material (correcciones), notas y lo que indican tiempo y agenda. Reabierta, una línea `done` puede cambiar
   de alcance.
 - Retrabajo (S31): `originalOrderId` al abrir liga la orden nueva, de forma inmutable, a una orden
   cerrada de la empresa (si es de cliente, del mismo `partyId`); se filtra por él. La garantía la
@@ -82,6 +82,22 @@ framework, I/O, reloj ni base de datos.
   - Totales: `orderTime` (orden, por línea y por técnico) y `technicianTime` (todas las órdenes),
     contando lo que corre. `getTimeEntry` y `listTimeEntries` (cursor; filtros `orderId`, `lineId`,
     `technicianId`, `open`).
+- `AppointmentCommands` / `AppointmentQueries` (S27): turnos con técnico (`technicianId` opaco),
+  `[from, to)` con `from` < `to`, lugar y orden (o una línea suya). `scheduleAppointment`,
+  `rescheduleAppointment` (período y, opcional, lugar), `completeAppointment` y `cancelAppointment`
+  (con motivo). Realizado y cancelado son finales.
+  - Dos turnos no cancelados del mismo técnico no se pisan, en toda la empresa y también bajo
+    concurrencia (`OverlappingAppointmentError`); uno termina justo cuando empieza el otro sí se
+    admite. Un realizado sigue bloqueando.
+  - No son cambios de la orden: no piden ni suben su revisión; cambiar un turno exige su
+    `expectedVersion`. El hecho queda en el historial de la orden.
+  - `closeOrder` cancela en la misma transacción los turnos programados que todavía no empezaron
+    (motivo `the order was closed`). Los ya empezados o pasados quedan programados y, aun con la
+    orden cerrada, se pueden marcar realizados o cancelar; no se programan ni reprograman. Reabrir
+    no revive los cancelados.
+  - Programar no rechaza fechas pasadas y no calcula horarios laborales, feriados ni huecos libres.
+  - `getAppointment` y `listAppointments` (cursor, en orden de creación; filtros `orderId`, `lineId`,
+    `technicianId`, `status` y el rango `from`/`to`, que incluye los turnos que lo pisan).
 - `WorkOrderQueries`: orden por id o número, listado con filtros y cursor, historial de orden e ingreso
   y tiempo esperado.
 - Cada comando exige `idempotencyKey` y el `actorId` del `CompanyScope` que arma el host; toda mutación
