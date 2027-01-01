@@ -62,7 +62,7 @@ export async function recordLineFact<F extends { sameFact(other: F): boolean }, 
       await command.validate?.(tx);
       const next = command.apply(current, fact);
       if (!(await command.insert(tx, fact))) throw WorkOrderApplicationError.idTaken();
-      const saved = await saveOrder(tx, companyId, next, current);
+      const saved = await saveOrder(tx, companyId, next, current, actorId);
       for (const message of command.messages?.(fact, companyId) ?? []) {
         await tx.outbox.enqueue(message);
       }

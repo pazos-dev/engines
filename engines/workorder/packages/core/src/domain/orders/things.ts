@@ -113,17 +113,22 @@ export function requireDisposedThings(lines: readonly Line[], things: Things): v
 }
 
 export function departedItemIds(
-  items: readonly Item[],
+  { items, outputs }: Things,
   handovers: readonly Handover[],
   closure: number,
 ): readonly string[] {
-  const delivered = new Set(
-    handovers
-      .filter((entry) => entry.closure === closure)
-      .flatMap((entry) => entry.things)
-      .filter((thing) => thing.kind === "item")
-      .map((thing) => thing.id),
-  );
+  const things = handovers
+    .filter((entry) => entry.closure === closure)
+    .flatMap((entry) => entry.things);
+  const handed = (kind: ThingRef["kind"]) =>
+    new Set(things.filter((thing) => thing.kind === kind).map((thing) => thing.id));
+  const handedOutputs = handed("output");
+  const delivered = new Set([
+    ...handed("item"),
+    ...outputs
+      .filter((output) => handedOutputs.has(output.id.value))
+      .flatMap((output) => output.itemIds.map((id) => id.value)),
+  ]);
   return items
     .filter(({ id, destination }) => {
       if (destination === undefined) return false;

@@ -261,15 +261,21 @@ test("secrets: handing over an item erases its secret and only its secret", asyn
   assert.equal(await e.read(delivered, "i2"), NEXT_PIN);
 });
 
-test("secrets: handing over an output keeps the secret of the item", async () => {
+test("secrets: handing over an output erases the secret of the items it derives from", async () => {
   const e = setup();
-  let order = await e.set(await e.open({ lines: [line()] }));
+  let order = await e.open({ items: [item("i1"), item("i2")], lines: [line()] });
+  order = await e.set(order, PIN, "i1");
+  order = await e.set(order, NEXT_PIN, "i2");
   order = await e.finish(order);
   order = await e.addOutput(order, output());
-  order = await e.dispose(order, thing(), "returned_repaired");
-  order = await e.dispose(order, thing("out1", "output"), "returned_repaired");
-  order = await e.handOver(await e.close(order), [thing("out1", "output")]);
-  assert.equal(await e.read(order), PIN);
+  for (const target of [thing("i1"), thing("i2"), thing("out1", "output")]) {
+    order = await e.dispose(order, target, "returned_repaired");
+  }
+  order = await e.close(order);
+  assert.equal(await e.read(order, "i1"), PIN);
+  order = await e.handOver(order, [thing("out1", "output")]);
+  await e.missing(order, "i1");
+  assert.equal(await e.read(order, "i2"), NEXT_PIN);
 });
 
 test("secrets: closing erases what leaves without being returned", async () => {

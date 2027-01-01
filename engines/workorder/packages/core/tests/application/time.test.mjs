@@ -261,16 +261,15 @@ test("R1: closing is rejected while a timer is running or paused", async () => {
   const t = timing();
   let order = await t.open({ lines: [line()] });
   let running = await t.start(order);
+  await t.refuses(order, () => t.close(order), "OrderNotFinishedError");
+  running = await t.pause(running);
   order = await t.finish(order);
   order = await t.dispose(order, { kind: "item", id: "i1" }, "returned_repaired");
-  await t.refuses(order, () => t.close(order), "OpenTimersError");
-  running = await t.pause(running);
-  await t.refuses(order, () => t.close(order), "OpenTimersError");
-  await t.stop(running);
   await t.close(order);
+  assert.equal((await t.entry(running.id)).status, "stopped");
 });
 
-test("R1: a done or cancelled line takes no new running time but lets timers stop", async () => {
+test("R1: a done or cancelled line takes no new running time", async () => {
   const t = timing();
   let order = await t.opened();
   const onDone = await t.start(order, "tec", "l1");
@@ -281,9 +280,12 @@ test("R1: a done or cancelled line takes no new running time but lets timers sto
   for (const lineId of ["l1", "l2"]) {
     await t.refuses(order, () => t.start(order, "tec", lineId), "LineNotTimeableError");
   }
-  await t.refuses(order, () => t.resume(onCancelled), "LineNotTimeableError");
-  assert.equal((await t.stop(await t.pause(onDone))).status, "stopped");
-  assert.equal((await t.stop(onCancelled)).status, "stopped");
+  // Ya quedaron cortados: no hay nada que reanudar ni cortar.
+  for (const id of [onDone.id, onCancelled.id]) {
+    const stopped = await t.entry(id);
+    assert.equal(stopped.status, "stopped");
+    await t.refuses(order, () => t.resume(stopped), "InvalidTimeTransitionError");
+  }
   // Cargar despues lo ya trabajado sigue siendo posible.
   t.at(hour(5));
   await t.manual(order, hour(1), hour(2), "tec", "l1");

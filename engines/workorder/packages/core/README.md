@@ -74,9 +74,12 @@ framework, I/O, reloj ni base de datos.
   tener varios cronómetros a la vez, incluso sobre la misma línea, y las horas se superponen.
   - No son cambios de la orden: no piden ni suben su revisión. Cambiar una carga exige su
     `expectedVersion`. El hecho queda en el historial de la orden.
-  - Una línea `done` o `cancelled` no inicia ni reanuda cronómetros; los que ya tenía siguen
-    abiertos hasta pausarlos y cortarlos. Cambiar el estado de una línea no los toca. Se les puede
-    cargar tiempo a mano.
+  - Una línea `done` o `cancelled` no inicia ni reanuda cronómetros; se le puede cargar tiempo a
+    mano.
+  - Cuando una línea queda `done` o `cancelled` (`recordExecution`, `completeLine`, `cancelLine`,
+    `rejectLines`), sus cronómetros corriendo o en pausa se cortan en la misma transacción, con la
+    hora del backend y el actor. El historial registra `stop-timer` con `cause: "line-finished"`, y la
+    carga cortada se puede corregir. Pausar o poner en espera la línea no los toca.
   - `closeOrder` rechaza (`OpenTimersError`) cronómetros corriendo o en pausa. Cerrada, la orden solo
     admite correcciones; al reabrirla los cortados siguen cortados y se pueden iniciar nuevos.
   - Totales: `orderTime` (orden, por línea y por técnico) y `technicianTime` (todas las órdenes),
