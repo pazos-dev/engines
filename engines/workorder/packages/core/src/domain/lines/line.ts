@@ -131,6 +131,12 @@ export class Line {
     return this.moveTo("cancelled", LineRules.requireReason(reason), this.closeHold(at));
   }
 
+  /** Rechazo del cliente: solo sobre una linea sin decidir (R2). */
+  reject(reason: string, at: Date): Line {
+    this.requireStatus("reject", "pending");
+    return this.cancel(reason, at);
+  }
+
   /** Sube la revision y devuelve la linea a pending: lo nuevo hay que autorizarlo (R2). */
   changeScope(scope: LineScopeDto, at: Date): Line {
     // Pasar de done a pending exige una orden reabierta (R1), que todavia no existe.

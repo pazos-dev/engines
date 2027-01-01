@@ -8,6 +8,7 @@ import type {
   TechnicalStatus,
   WorkOrder,
 } from "../../domain/index.js";
+import type { AuthorizationRepository } from "../authorizations/ports.js";
 import type { NoteRepository } from "../notes/ports.js";
 import type { Clock, IdempotencyStore, IdGenerator } from "../shared/index.js";
 
@@ -76,6 +77,7 @@ export interface WorkOrderTransaction {
   readonly orders: OrderRepository;
   readonly intakes: IntakeRepository;
   readonly notes: NoteRepository;
+  readonly authorizations: AuthorizationRepository;
   readonly numbers: OrderNumberSequence;
   readonly history: HistoryRepository;
   readonly idempotency: IdempotencyStore;

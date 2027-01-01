@@ -26,6 +26,7 @@ import type {
   SetLineItemsInput,
   SetLineStepsInput,
 } from "./dto.js";
+import type { AuthorizeLinesInput, RejectLinesInput } from "../authorizations/dto.js";
 import type { AddNoteInput, CorrectNoteInput } from "../notes/dto.js";
 
 /** Obliga a nombrar todos los campos del DTO. */
@@ -111,7 +112,20 @@ const change = (input: OrderChangeInput) => ({
 
 const lineChange = (input: LineInput) => ({ ...change(input), lineId: input.lineId });
 
+const decision = (input: AuthorizeLinesInput) => ({
+  ...change(input),
+  decidedBy: input.decidedBy,
+  channel: input.channel,
+  lines: list(input.lines, (entry) =>
+    object(entry, (e) => ({ lineId: e.lineId, revision: e.revision })),
+  ),
+  quoteRef: input.quoteRef,
+});
+
 export const capture = {
+  authorizeLines: (input: AuthorizeLinesInput) => object(input, decision),
+  rejectLines: (input: RejectLinesInput) =>
+    object(input, (i) => ({ ...decision(i), reason: i.reason })),
   addNote: (input: AddNoteInput) =>
     object(input, (i) => ({
       idempotencyKey: i.idempotencyKey,

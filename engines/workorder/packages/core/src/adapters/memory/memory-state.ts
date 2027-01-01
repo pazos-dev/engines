@@ -1,4 +1,4 @@
-import type { Intake, Note, WorkOrder } from "../../domain/index.js";
+import type { Authorization, Intake, Note, WorkOrder } from "../../domain/index.js";
 import type { MemoryIdempotencyRecord } from "./memory-idempotency.js";
 
 /** Datos de una empresa. Las entidades son inmutables, asi que copiar los mapas alcanza. */
@@ -6,6 +6,7 @@ export interface MemoryCompanyState {
   readonly orders: Map<string, WorkOrder>;
   readonly intakes: Map<string, Intake>;
   readonly notes: Map<string, Note>;
+  readonly authorizations: Map<string, Authorization>;
   /** Entradas serializadas: nada de lo devuelto puede alterar lo guardado. */
   readonly history: string[];
   readonly idempotency: Map<string, MemoryIdempotencyRecord>;
@@ -17,6 +18,7 @@ export function emptyCompanyState(): MemoryCompanyState {
     orders: new Map(),
     intakes: new Map(),
     notes: new Map(),
+    authorizations: new Map(),
     history: [],
     idempotency: new Map(),
     lastNumber: 999,
@@ -28,6 +30,7 @@ export function cloneCompanyState(state: MemoryCompanyState): MemoryCompanyState
     orders: new Map(state.orders),
     intakes: new Map(state.intakes),
     notes: new Map(state.notes),
+    authorizations: new Map(state.authorizations),
     history: [...state.history],
     idempotency: new Map(state.idempotency),
     lastNumber: state.lastNumber,

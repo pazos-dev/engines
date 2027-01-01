@@ -1,3 +1,5 @@
+import type { Authorization } from "../authorizations/authorization.js";
+import { AuthorizationError } from "../authorizations/errors.js";
 import type { IntakeId } from "../intakes/index.js";
 import { Item } from "../items/item.js";
 import type { CreateItemDto } from "../items/index.js";
@@ -101,7 +103,7 @@ export class WorkOrder {
           : TextRules.requireText(dto.description, invalidText),
       place: dto.place === undefined ? undefined : TextRules.requireText(dto.place, invalidText),
       items: (dto.items ?? []).map((item) => Item.create(item)),
-      lines: (dto.lines ?? []).map((line) => Line.create(line)),
+      lines: (dto.lines ?? []).map((line) => bornLine(dto.type, Line.create(line))),
       openedAt: InstantRules.requireInstant(dto.openedAt, invalidInstant),
       openedBy: TextRules.requireText(dto.openedBy, () => OrderError.invalidActor()),
       promisedAt: InstantRules.requireInstant(dto.promisedAt, invalidInstant),
@@ -156,7 +158,7 @@ export class WorkOrder {
   }
 
   addLine(dto: CreateLineDto): WorkOrder {
-    return this.next({ lines: [...this.lines, Line.create(dto)] });
+    return this.next({ lines: [...this.lines, bornLine(this.type, Line.create(dto))] });
   }
 
   /** Aplica una operacion de la linea, que conserva sus propias reglas. */
@@ -166,7 +168,28 @@ export class WorkOrder {
     if (!(updated instanceof Line) || !updated.id.equals(current.id)) {
       throw OrderError.invalidLine();
     }
-    return this.next({ lines: this.lines.map((line) => (line === current ? updated : line)) });
+    const next = updated.revision === current.revision ? updated : bornLine(this.type, updated);
+    return this.next({ lines: this.lines.map((line) => (line === current ? next : line)) });
+  }
+
+  /** Aplica una decision del cliente a todas sus lineas, o a ninguna (S22, R2). */
+  applyDecision(authorization: Authorization): WorkOrder {
+    if (this.type === "internal") throw AuthorizationError.internalOrder();
+    if (authorization.source !== "customer") throw AuthorizationError.invalid();
+    if (!authorization.orderId.equals(this.id)) throw AuthorizationError.orderMismatch();
+    const { decision, reason = "", at } = authorization;
+    const decided = new Map<string, Line>();
+    for (const { lineId, revision } of authorization.lines) {
+      const current = this.line(lineId.value);
+      if (current.revision !== revision) {
+        throw AuthorizationError.staleLineRevision(revision, current.revision);
+      }
+      decided.set(
+        lineId.value,
+        decision === "approved" ? current.authorize() : current.reject(reason, at),
+      );
+    }
+    return this.next({ lines: this.lines.map((line) => decided.get(line.id.value) ?? line) });
   }
 
   reschedule(dto: RescheduleDto): WorkOrder {
@@ -191,6 +214,11 @@ export class WorkOrder {
       revision: this.revision + 1,
     });
   }
+}
+
+/** En una orden interna cada revision nace autorizada (R2). */
+function bornLine(type: OrderType, line: Line): Line {
+  return type === "internal" && line.status === "pending" ? line.authorize() : line;
 }
 
 function requireConsistentContent(state: OrderState): void {

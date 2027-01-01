@@ -19,6 +19,6 @@ export function lineCommand(
     operation,
     input,
     { lineId, ...payload },
-    (order, _actorId, at) => order.updateLine(lineId, (line) => change(line, at)),
+    (order, _actorId, at) => ({ order: order.updateLine(lineId, (line) => change(line, at)) }),
   );
 }
