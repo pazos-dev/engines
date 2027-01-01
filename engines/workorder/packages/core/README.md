@@ -21,7 +21,7 @@ framework, I/O, reloj ni base de datos.
 - Outbox (producer `workorder`, `payloadVersion: 1`), en la misma unidad de trabajo:
   `workorder.execution-recorded` en cada ejecución (`executionId`, `workOrderId`, `lineId`, `quantity`,
   `effectiveAt`) y `workorder.material-fact-recorded` (`factId`, `workOrderId`, `lineId`, `kind`,
-  `materialRef`, `unit`, `quantity`, `recordedAt`) una sola vez por hecho: al quedar la línea `done` o
+  `materialRef`, `unit`, `quantity`, `recordedAt` y `origin` si lo tiene) una sola vez por hecho: al quedar la línea `done` o
   `cancelled` los pendientes, y enseguida los posteriores. Además `workorder.order-closed` (uno por
   cierre, con el destino de cada cosa), `workorder.order-handed-over` (uno por entrega) y
   `workorder.output-to-stock` (una sola vez por salida enviada a stock; después no cambia de destino).
@@ -128,14 +128,15 @@ framework, I/O, reloj ni base de datos.
 - Cada comando exige `idempotencyKey` y el `actorId` del `CompanyScope` que arma el host; toda mutación
   de una orden exige `expectedRevision`. Estado, historial y clave quedan en una sola unidad de trabajo.
 - El host inyecta el reloj único del backend. `createMemoryWorkOrderStore({ clock })` es el adaptador
-  en memoria; PostgreSQL llega en su propio paquete.
+  en memoria; PostgreSQL está en `@pazos-dev/workorder-postgres`.
 - Dependencia autorizada: `@pazos-dev/money` para las cantidades exactas (`Decimal`). El motor no guarda
   dinero.
-- La superficie se amplía por task según [`odd/tasks/workorder.md`](../../odd/tasks/workorder.md).
+- Estados, errores y eventos están en el [README del motor](../../README.md); el plan, en
+  [`odd/tasks/workorder.md`](../../odd/tasks/workorder.md).
 
 ## Tests
 
-`node:test` sobre `dist/` (`tests/public-api.test.mjs`). Construir antes de probar:
+`node:test` sobre `dist/` (`tests/`). Construir antes de probar:
 
 ```bash
 pnpm --filter @pazos-dev/workorder-core run build
