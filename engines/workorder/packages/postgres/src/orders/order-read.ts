@@ -17,7 +17,7 @@ const ITEMS = `'id', c.id, 'kind', c.kind, 'label', c.label, 'identifiers', c.id
   'attributes', c.attributes,
   'origin', case when c.origin_order_id is not null then
     jsonb_build_object('orderId', c.origin_order_id, 'outputId', c.origin_output_id) end,
-  'plannedDestination', c.planned_destination, 'destination', c.destination`;
+  'plannedDestination', c.planned_destination, 'destination', c.destination, 'stocked', c.stocked`;
 
 const LINES = `'id', c.id, 'description', c.description, 'quantity', c.quantity::text,
   'service', c.service, 'itemIds', c.item_ids, 'steps', c.steps, 'assignees', c.assignees,

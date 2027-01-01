@@ -15,6 +15,7 @@ interface ItemState {
   readonly origin: OutputRef | undefined;
   readonly plannedDestination: Destination;
   readonly destination: DestinationRecord | undefined;
+  readonly stocked: boolean;
 }
 
 /** Entrada de la orden. No tiene campos propios de un rubro: van en identificadores y atributos. */
@@ -29,6 +30,8 @@ export class Item {
   readonly plannedDestination: Destination;
   /** Disposicion real de la entrada, aunque no quede nada fisico (R3). */
   readonly destination: DestinationRecord | undefined;
+  /** Fue a stock en un cierre: sigue alla aunque la orden se reabra (S35). */
+  readonly stocked: boolean;
 
   private constructor(state: ItemState) {
     this.id = state.id;
@@ -39,6 +42,7 @@ export class Item {
     this.origin = state.origin;
     this.plannedDestination = state.plannedDestination;
     this.destination = state.destination;
+    this.stocked = state.stocked;
     Object.freeze(this);
   }
 
@@ -63,6 +67,7 @@ export class Item {
       origin: dto.origin === undefined ? undefined : requireOutputRef(dto.origin),
       plannedDestination: DestinationRules.require(dto.plannedDestination),
       destination: undefined,
+      stocked: false,
     });
   }
 
@@ -72,5 +77,9 @@ export class Item {
 
   withDestination(destination: DestinationRecord): Item {
     return new Item({ ...this, destination: Object.freeze({ ...destination }) });
+  }
+
+  markStocked(): Item {
+    return new Item({ ...this, stocked: true });
   }
 }

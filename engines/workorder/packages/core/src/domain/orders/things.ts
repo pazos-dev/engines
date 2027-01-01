@@ -8,6 +8,7 @@ import { TextRules } from "../shared/rules/text.js";
 import { replacedKeys, thingKey } from "./custody.js";
 import { OrderError } from "./errors.js";
 import type { OrderType } from "./rules.js";
+import { requireOnePlacePerUnit } from "./units.js";
 import type { Handover, ThingRef } from "./value-objects/closure.js";
 
 export interface Things {
@@ -99,11 +100,12 @@ export function requireDisposedThings(lines: readonly Line[], things: Things): v
       !outputs.some((output) => output.itemIds.some((id) => id.equals(item.id))),
   );
   if (withoutOutput) throw OrderError.missingOutput();
+  requireOnePlacePerUnit(things);
   // Pudo quedar trabajo sin terminar despues de registrar el destino. Lo que ya salio a stock no se
   // puede registrar de nuevo, asi que no se vuelve a exigir.
   const unfinished = [...items, ...outputs].some((thing) => {
     if (thing.destination === undefined || thing.destination.reason !== undefined) return false;
-    if (thing instanceof Output && thing.stocked) return false;
+    if (thing.stocked) return false;
     const kind = thing instanceof Output ? "output" : "item";
     const target = { kind, id: thing.id.value } as const;
     return needsReason(lines, target, things, thing.destination.kind);
@@ -153,7 +155,8 @@ export function requireHandoverThings(
       .filter((entry) => entry.closure === closure)
       .flatMap((entry) => entry.things.map(thingKey)),
   );
-  const seen = new Set<string>();
+  // Unidades fisicas ya nombradas: la cosa y las entradas que reemplaza.
+  const taken = new Set<string>();
   // Array.from convierte los huecos en undefined, que map saltearia.
   const parsed = Array.from(things as readonly ThingRef[]).map((entry) => {
     if (entry?.kind !== "item" && entry?.kind !== "output") throw invalid();
@@ -163,15 +166,15 @@ export function requireHandoverThings(
     if (destination === undefined || !DestinationRules.isReturned(destination.kind)) {
       throw OrderError.notReturnable();
     }
-    if (seen.has(thingKey(ref))) throw invalid();
+    const replaced = thing instanceof Output ? replacedKeys(thing) : [];
+    const units = [thingKey(ref), ...replaced];
+    if (units.some((key) => taken.has(key))) throw invalid();
     if (out.has(thingKey(ref))) {
       throw previous.has(thingKey(ref)) ? OrderError.alreadyHandedOver() : OrderError.thingOut();
     }
     // Un reemplazo de algo que esta afuera es entregar el mismo equipo otra vez.
-    if (thing instanceof Output && replacedKeys(thing).some((key) => out.has(key))) {
-      throw OrderError.thingOut();
-    }
-    seen.add(thingKey(ref));
+    if (replaced.some((key) => out.has(key))) throw OrderError.thingOut();
+    for (const key of units) taken.add(key);
     return ref;
   });
   return Object.freeze(parsed);

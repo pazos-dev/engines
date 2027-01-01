@@ -41,6 +41,15 @@ Con S36 (trazabilidad, migración `0010`): `build`, `typecheck` y `test` de los 
 `p/migrations.test.mjs`. La devolución en Inventory y Valuation es un mapeo del host sin prueba de
 punta a punta, con los [límites documentados](host-adapter.md#stock-inventory-y-costo-valuation).
 
+Con las correcciones de la revisión externa (unidad física en una entrega, destinos de lo entregado,
+compensaciones en líneas reabiertas; sin migración): `build`, `typecheck` y `test` de los dos paquetes
+(core 304/304, PostgreSQL 91/91), `pnpm lint` y `pnpm format:check` con exit 0. Evidencia:
+`c/review-findings.test.mjs`, `p/review-findings.test.mjs`.
+
+Con «una unidad, un lugar» (S35, migración `0011`): `build`, `typecheck` y `test` de los dos paquetes
+(core 310/310, PostgreSQL 93/93), `pnpm lint` y `pnpm format:check` con exit 0. Evidencia:
+`c/units.test.mjs`, `p/review-findings.test.mjs`, `p/migrations.test.mjs`.
+
 ## Cobertura S17–S33
 
 Rutas relativas a `packages/`; el número es la línea de la prueba. `c/` = `core/tests/application/`,
@@ -85,6 +94,7 @@ RLS (`p/rls.test.mjs:28,56`), migraciones (`p/migrations.test.mjs:34,71`), parid
 | Claves idempotentes                     | Vencen a los 30 días pero nadie las borra                                                                                                        | Responsabilidad del host               |
 | Adaptador en memoria                    | Para tests: no persiste ni restringe escrituras en `runRead`                                                                                     | Por diseño                             |
 | Rendimiento                             | No hay benchmarks ni pruebas de carga                                                                                                            | Sin medir                              |
+| Disponibilidad de una salida de origen  | El motor no comprueba que la orden de origen esté cerrada ni que la cosa siga en el taller (sin entregar, o reingresada): lo controla el host antes de encadenar | Decidido por el dueño: del host |
 | Integraciones                           | Warranty, Inventory, Billing y Catalog son contratos documentados, sin prueba de punta a punta                                                   | Del host                               |
 
 ## Pendientes
@@ -107,6 +117,7 @@ RLS (`p/rls.test.mjs:28,56`), migraciones (`p/migrations.test.mjs:34,71`), parid
 
 1. Autorizar cada comando y armar el `CompanyScope`; controlar garantía y permiso antes de reabrir.
    Registrar el reingreso de lo entregado que vuelve (`recordReentry`).
+   Antes de encadenar, comprobar que la orden de origen esté cerrada y la cosa siga en el taller.
 2. Inyectar el reloj único y un `SecretCipher` real.
 3. Migrar con el rol dueño y correr la aplicación con los permisos mínimos, sin `BYPASSRLS`.
 4. Consumir el outbox con inbox durable: stock, Warranty, facturación y avisos.

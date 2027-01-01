@@ -185,6 +185,7 @@ T6 · Abiertos: ninguno. Plan acordado y aprobado; reglas R1–R8 en el plan.
 - [x] **T9.17** · `feat(workorder): require re-entry before working on delivered things` — hecho 2027-01-01 · PR #146 · revisión Codex · tras la revisión externa
 - [x] **T9.18** · `feat(workorder): link returns to consumption and executions to scope` — hecho 2027-01-01 · PR #147 · revisión Codex · tras la revisión externa
 - [x] **T9.19** · `test(workorder): measure order writes with large orders` — hecho 2027-01-01 · PR PR de T9.19 · revisión Codex · tras la revisión externa
+- [x] **T9.20** · `fix(workorder): keep each physical unit in one place` — hecho 2027-01-01 · segunda revisión externa · revisión Codex · gates raíz exit 0
 
 ## T10 · Warranty — `engines/warranty`
 

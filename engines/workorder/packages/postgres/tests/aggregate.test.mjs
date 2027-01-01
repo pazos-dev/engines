@@ -31,7 +31,7 @@ test("parity: the whole aggregate round-trips at every stage of its life", async
           label: "Placa",
           description: "Origen",
           itemIds: ["i1"],
-          replacesItem: true,
+          replacesItem: false,
           plannedDestination: "to_stock",
         },
       ],

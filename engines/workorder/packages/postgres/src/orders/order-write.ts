@@ -114,6 +114,7 @@ export async function writeParts(
         origin_output_id: item.origin?.outputId ?? null,
         planned_destination: item.plannedDestination,
         destination: item.destination ?? null,
+        stocked: item.stocked,
       })),
     ),
   );

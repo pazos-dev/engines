@@ -64,7 +64,7 @@ export class Line {
   readonly executedQuantity: Decimal;
   /** Consumo neto registrado por material y unidad. */
   readonly consumption: readonly MaterialQuantity[];
-  /** Hechos materiales que esperan a que la linea quede done o cancelled (R5). */
+  /** Hechos materiales todavia sin publicar (R5). */
   readonly unpublishedFacts: readonly MaterialFact[];
   /** Origen de una linea copiada de una plantilla; no cambia con el alcance (S25). */
   readonly template: TemplateRef | undefined;
@@ -201,9 +201,24 @@ export class Line {
     });
   }
 
-  /** La linea sin hechos pendientes; la orden la usa al publicarlos. */
+  /**
+   * Lo que ya corresponde publicar: todo al quedar done o cancelled; antes, solo lo que compensa un
+   * consumo ya publicado, aunque la linea se haya reabierto (R5).
+   */
+  get dueFacts(): readonly MaterialFact[] {
+    if (this.status === "done" || this.status === "cancelled") return this.unpublishedFacts;
+    const pending = new Set(this.unpublishedFacts.map((fact) => fact.id.value));
+    return this.unpublishedFacts.filter(
+      ({ reversesFactId }) => reversesFactId !== undefined && !pending.has(reversesFactId),
+    );
+  }
+
+  /** La linea sin lo que ya corresponde publicar; la orden la usa al publicarlo. */
   published(): Line {
-    return new Line({ ...this.state(), unpublishedFacts: Object.freeze([]) });
+    const due = new Set(this.dueFacts);
+    if (due.size === 0) return this;
+    const pending = this.unpublishedFacts.filter((fact) => !due.has(fact));
+    return new Line({ ...this.state(), unpublishedFacts: Object.freeze(pending) });
   }
 
   hold(reason: string, at: Date): Line {
