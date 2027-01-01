@@ -53,7 +53,11 @@ framework, I/O, reloj ni base de datos.
 - Plazo (S33): una orden cerrada no está vencida ni tiene `remainingMs`, y los filtros `overdue` y
   `maxRemainingMs` la dejan afuera; al reabrirla el plazo vuelve a contar.
 - Encadenado: `origin: { orderId, outputId }` en una entrada o en un hecho material, apuntando a una
-  salida existente de otra orden de la empresa.
+  salida existente de otra orden de la empresa. Como **cosa**, una salida entra una sola vez (S34):
+  usarla de nuevo en una entrada, de la misma orden o de otra, falla con `OriginAlreadyUsedError`,
+  también bajo concurrencia. El reclamo es permanente, aun si la orden que la recibió se cancela: la
+  cosa sigue en esa orden y la cadena continúa solo por sus salidas. Como origen de material se repite;
+  las cantidades las controla Inventory.
 - `TemplateCommands` / `TemplateQueries` (S25): plantillas de trabajo por empresa con nombre y líneas
   (descripción, cantidad, servicio opcional, pasos, materiales previstos y `estimatedMinutes` por
   línea), sin importes. `createTemplate`; `reviseTemplate` (contenido completo, exige

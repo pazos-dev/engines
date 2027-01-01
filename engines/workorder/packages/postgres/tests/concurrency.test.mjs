@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   NoteCommands,
   OrderNumber,
+  OutputCommands,
   WorkOrderCommands,
   WorkOrderQueries,
 } from "@pazos-dev/workorder-core";
@@ -11,6 +12,7 @@ import { withDatabase } from "./support/database.mjs";
 import {
   customer,
   hour,
+  item,
   line,
   open,
   other,
@@ -20,6 +22,50 @@ import {
 
 const outcome = (results) =>
   results.map((result) => (result.status === "fulfilled" ? "ok" : result.reason.name)).toSorted();
+
+test("concurrent claims of one output leave a single winner", async () => {
+  await withDatabase(async ({ app }) => {
+    const env = postgresEnvironment(app);
+    let source = await env.open();
+    const rounds = 5;
+    for (let round = 0; round < rounds; round += 1) {
+      source = (
+        await OutputCommands.addOutput(env.unitOfWork, scope, {
+          idempotencyKey: env.key(),
+          orderId: source.id,
+          expectedRevision: source.revision,
+          output: {
+            id: `out${round}`,
+            kind: "board",
+            label: "Placa",
+            description: "Reparada",
+            itemIds: ["i1"],
+            plannedDestination: "to_stock",
+          },
+        })
+      ).order;
+    }
+    const targets = [await env.open(), await env.open()];
+    for (let round = 0; round < rounds; round += 1) {
+      const origin = { orderId: source.id, outputId: `out${round}` };
+      const results = await Promise.allSettled(
+        targets.map((order) =>
+          env.run("addItem", order, { item: { ...item(`n${round}`), origin } }),
+        ),
+      );
+      assert.deepEqual(outcome(results), ["OriginAlreadyUsedError", "ok"]);
+      for (const [index, result] of results.entries()) {
+        if (result.status === "fulfilled") targets[index] = result.value;
+      }
+    }
+    for (const target of targets) {
+      const saved = await WorkOrderQueries.getOrder(env.unitOfWork, scope, target.id);
+      assert.equal(saved.revision, target.revision);
+      const history = await WorkOrderQueries.history(env.unitOfWork, scope, target.id);
+      assert.equal(history.length, saved.revision);
+    }
+  });
+});
 
 test("concurrent openings get distinct correlative numbers per company", async () => {
   await withDatabase(async ({ app }) => {

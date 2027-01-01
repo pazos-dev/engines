@@ -2,6 +2,7 @@
  * Guarda las partes de la orden. El dominio nunca quita ninguna, asi que alcanza con insertar o
  * actualizar; entregas y reprogramaciones, que no cambian, solo se agregan.
  */
+import { WorkOrderApplicationError } from "@pazos-dev/workorder-core";
 import type { MaterialFact, WorkOrder } from "@pazos-dev/workorder-core";
 
 import type { PgSession } from "../pg/index.js";
@@ -31,6 +32,19 @@ async function upsert(
      do ${appendOnly ? "nothing" : `update set ${changes.join(", ")}`}`,
     [JSON.stringify(rows)],
   );
+}
+
+/** El indice unico de 0008 decide, tambien bajo concurrencia, quien recibe una salida (S34). */
+async function claimingOrigins(write: Promise<void>): Promise<void> {
+  try {
+    await write;
+  } catch (error) {
+    const { code, constraint } = error as { code?: string; constraint?: string };
+    if (code === "23505" && constraint === "order_items_origin_unique") {
+      throw WorkOrderApplicationError.originAlreadyUsed();
+    }
+    throw error;
+  }
 }
 
 const optionalInstant = (value: number | undefined) =>
@@ -81,23 +95,25 @@ export async function writeParts(
       stocked: output.stocked,
     })),
   );
-  await upsert(
-    session,
-    "order_items",
-    ["id"],
-    order.items.map((item, index) => ({
-      ...owner,
-      id: item.id.value,
-      position: index + 1,
-      kind: item.kind,
-      label: item.label,
-      identifiers: item.identifiers,
-      attributes: item.attributes,
-      origin_order_id: item.origin?.orderId ?? null,
-      origin_output_id: item.origin?.outputId ?? null,
-      planned_destination: item.plannedDestination,
-      destination: item.destination ?? null,
-    })),
+  await claimingOrigins(
+    upsert(
+      session,
+      "order_items",
+      ["id"],
+      order.items.map((item, index) => ({
+        ...owner,
+        id: item.id.value,
+        position: index + 1,
+        kind: item.kind,
+        label: item.label,
+        identifiers: item.identifiers,
+        attributes: item.attributes,
+        origin_order_id: item.origin?.orderId ?? null,
+        origin_output_id: item.origin?.outputId ?? null,
+        planned_destination: item.plannedDestination,
+        destination: item.destination ?? null,
+      })),
+    ),
   );
   await upsert(
     session,

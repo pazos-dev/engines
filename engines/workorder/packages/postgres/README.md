@@ -58,6 +58,9 @@ de la base. WorkOrder solo produce: no tiene inbox.
   `preventive_readings` y `preventive_occurrences` (migración 0007). Cada vencimiento o umbral es
   único por empresa y plan, y los de una misma generación comparten la orden: repetir una generación no duplica la orden aunque las claves idempotentes
   hayan vencido. El `down` de 0007 se niega si hay planes.
+- Un índice único parcial sobre el origen de `order_items` hace que una salida entre como cosa una
+  sola vez (migración 0008, S34). El `up` se niega si ya hay salidas recibidas más de una vez; el
+  encabezado del archivo dice cómo ubicarlas. El `down` solo quita el índice.
 - El estado técnico no se guarda: el filtro lo deriva de las líneas (R1).
 - Los instantes se guardan entre los años 1 y 9999; fuera de ese rango falla la escritura.
 

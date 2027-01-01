@@ -75,6 +75,14 @@ export class WorkOrderApplicationError extends ApplicationError {
     );
   }
 
+  /** Una salida entra como cosa una sola vez (S34). */
+  static originAlreadyUsed(): WorkOrderApplicationError {
+    return new WorkOrderApplicationError(
+      "the output already entered an order as a thing",
+      "OriginAlreadyUsedError",
+    );
+  }
+
   static invalidSecret(): WorkOrderApplicationError {
     return new WorkOrderApplicationError(
       "a secret must be a non-empty string",
