@@ -25,7 +25,11 @@ test("S18: a customer order keeps the party id and its own snapshot copy", () =>
 });
 
 test("S18: the order type fixes whether there is a customer", () => {
-  const internal = open({ type: "internal", customer: undefined });
+  const internal = open({
+    type: "internal",
+    customer: undefined,
+    items: [item("i1", "scrap")],
+  });
   assert.equal(internal.type, "internal");
   assert.equal(internal.customer, undefined);
   assert.throws(() => open({ type: "internal" }), named("InvalidOrderCustomerError"));

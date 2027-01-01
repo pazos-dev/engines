@@ -1,0 +1,123 @@
+/** Invariantes del contenido de una orden y como nace cada parte. */
+import type { Authorization } from "../authorizations/authorization.js";
+import { AuthorizationError } from "../authorizations/errors.js";
+import type { Item } from "../items/item.js";
+import type { Customer } from "../shared/value-objects/customer.js";
+import type { Line } from "../lines/line.js";
+import type { CreateOutputDto } from "../outputs/dto.js";
+import { OutputError } from "../outputs/errors.js";
+import { Output } from "../outputs/output.js";
+import { OrderError } from "./errors.js";
+import type { OrderType } from "./rules.js";
+import type { OrderId } from "./value-objects/order-id.js";
+import { requireAllowedDestination } from "./things.js";
+
+interface Content {
+  readonly items: readonly Item[];
+  readonly lines: readonly Line[];
+  readonly outputs: readonly Output[];
+  readonly description: string | undefined;
+  readonly place: string | undefined;
+}
+
+/** Una salida nace solo con un destino que su tipo de orden admite. */
+function bornOutput(type: OrderType, output: Output): Output {
+  requireAllowedDestination(type, output.plannedDestination);
+  return output;
+}
+
+export function requireExternalItem(
+  order: { readonly id: { readonly value: string }; readonly type: OrderType },
+  item: Item,
+): void {
+  if (item.origin?.orderId === order.id.value) throw OrderError.selfOrigin();
+  requireAllowedDestination(order.type, item.plannedDestination);
+}
+
+/** En una orden interna cada revision nace autorizada (R2). */
+export function bornLine(type: OrderType, line: Line): Line {
+  return type === "internal" && line.status === "pending" ? line.authorize() : line;
+}
+
+export function requireConsistentContent(state: Content): void {
+  const itemIds = new Set(state.items.map((item) => item.id.value));
+  if (itemIds.size !== state.items.length) {
+    throw OrderError.duplicateItem();
+  }
+  if (itemIds.size === 0 && (state.description === undefined || state.place === undefined)) {
+    throw OrderError.withoutItems();
+  }
+  if (new Set(state.lines.map((line) => line.id.value)).size !== state.lines.length) {
+    throw OrderError.duplicateLine();
+  }
+  if (new Set(state.outputs.map((output) => output.id.value)).size !== state.outputs.length) {
+    throw OrderError.duplicateOutput();
+  }
+  if (
+    [...state.lines, ...state.outputs].some((e) => e.itemIds.some((id) => !itemIds.has(id.value)))
+  ) {
+    throw OrderError.unknownItem();
+  }
+}
+
+/** Las lineas ya decididas; falla si alguna cambio de revision (S22, R2). */
+export function decidedLines(
+  order: {
+    readonly id: OrderId;
+    readonly type: OrderType;
+    readonly closed: boolean;
+    line(lineId: string): Line;
+  },
+  authorization: Authorization,
+): ReadonlyMap<string, Line> {
+  if (order.type === "internal") throw AuthorizationError.internalOrder();
+  if (order.closed) throw OrderError.closed();
+  if (authorization.source !== "customer") throw AuthorizationError.invalid();
+  if (!authorization.orderId.equals(order.id)) throw AuthorizationError.orderMismatch();
+  const { decision, reason = "", at } = authorization;
+  const decided = new Map<string, Line>();
+  for (const { lineId, revision } of authorization.lines) {
+    const current = order.line(lineId.value);
+    if (current.revision !== revision) {
+      throw AuthorizationError.staleLineRevision(revision, current.revision);
+    }
+    decided.set(
+      lineId.value,
+      decision === "approved" ? current.authorize() : current.reject(reason, at),
+    );
+  }
+  return decided;
+}
+
+/** Los hechos materiales se publican cuando la linea queda done o cancelled (R5). */
+export function hasDueFacts(line: Line): boolean {
+  return (
+    (line.status === "done" || line.status === "cancelled") && line.unpublishedFacts.length > 0
+  );
+}
+
+export function bornOutputs(
+  type: OrderType,
+  dtos: readonly CreateOutputDto[] = [],
+): readonly Output[] {
+  if (!Array.isArray(dtos)) throw OutputError.invalid();
+  // Array.from convierte los huecos en undefined, que map saltearia.
+  return Array.from(dtos as readonly CreateOutputDto[]).map((dto) =>
+    bornOutput(type, Output.create(dto)),
+  );
+}
+
+/** El retrabajo liga a una orden cerrada y, si es de cliente, del mismo cliente (S31). */
+export function originalIdOf(
+  original:
+    | { readonly id: OrderId; readonly closed: boolean; readonly customer: Customer | undefined }
+    | undefined,
+  customer: Customer | undefined,
+): OrderId | undefined {
+  if (original === undefined) return undefined;
+  if (!original.closed) throw OrderError.originalNotClosed();
+  if (customer !== undefined && original.customer?.partyId !== customer.partyId) {
+    throw OrderError.originalMismatch();
+  }
+  return original.id;
+}

@@ -234,3 +234,4 @@ con PostgreSQL trae su migración `up`/`down`, RLS, paridad y las verificaciones
 - **L11** — T9.3: revisión nativa aprobada (`review-3a35db37bf54390a`); el verificador halló que el puerto permitía reescribir versiones, corregido en `50da54d9`. PRs apiladas #125 (plan), #126 (T9.1), #127 (T9.2) y la de T9.3.
 - **L12** — T9.4: revisión nativa aprobada (`review-06dbb83854273181`) y verificador con todo cumplido; cierre en `871ce339`.
 - **L13** — T9.5: revisión nativa aprobada (`review-bab7cf0bdbda74dd`); el verificador halló 4 fallos en outbox y materiales, corregidos en `f49b99f4`. Eventos de ejecución en cada avance, parciales incluidos; los de material al quedar la línea terminada o cancelada.
+- **L14** — T9.6: revisión nativa aprobada (`review-2291bc28f68eac82`); el verificador halló 3 incumplimientos, corregidos en `331be8f1`. El dueño pidió seguir sin parar: PostgreSQL y el resto, una PR por tarea.

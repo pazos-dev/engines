@@ -5,10 +5,13 @@
 import type {
   CreateItemDto,
   CreateLineDto,
+  CreateOutputDto,
   CustomerDto,
   ItemIdentifier,
   LineScopeDto,
   MaterialQuantity,
+  OutputRef,
+  ThingRef,
   ServiceRef,
   StepDto,
 } from "../../domain/index.js";
@@ -31,6 +34,12 @@ import type { AuthorizeLinesInput, RejectLinesInput } from "../authorizations/dt
 import type { AddNoteInput, CorrectNoteInput } from "../notes/dto.js";
 import type { RecordExecutionInput } from "../executions/dto.js";
 import type { RecordMaterialFactInput } from "../materials/dto.js";
+import type {
+  AddOutputInput,
+  ChangePlannedDestinationInput,
+  RecordDestinationInput,
+} from "../outputs/dto.js";
+import type { CloseOrderInput, RecordHandoverInput, ReopenOrderInput } from "../closing/dto.js";
 
 /** Obliga a nombrar todos los campos del DTO. */
 type Fields<T> = { readonly [K in keyof Required<T>]: T[K & keyof T] | undefined };
@@ -67,6 +76,25 @@ const customer = (value: CustomerDto) =>
 const identifier = (value: ItemIdentifier) =>
   object(value, (i) => ({ type: i.type, value: i.value }));
 
+const origin = (value: OutputRef | undefined) =>
+  value === undefined
+    ? undefined
+    : object(value, (o) => ({ orderId: o.orderId, outputId: o.outputId }));
+
+const thingRef = (value: ThingRef) => object(value, (t) => ({ kind: t.kind, id: t.id }));
+
+const output = (value: CreateOutputDto) =>
+  object(value, (o) => ({
+    id: o.id,
+    kind: o.kind,
+    label: o.label,
+    description: o.description,
+    identifiers: list(o.identifiers, identifier),
+    attributes: record(o.attributes),
+    itemIds: list(o.itemIds),
+    plannedDestination: o.plannedDestination,
+  }));
+
 const item = (value: CreateItemDto) =>
   object(value, (i) => ({
     id: i.id,
@@ -74,6 +102,8 @@ const item = (value: CreateItemDto) =>
     label: i.label,
     identifiers: list(i.identifiers, identifier),
     attributes: record(i.attributes),
+    origin: origin(i.origin),
+    plannedDestination: i.plannedDestination,
   }));
 
 const service = <T extends ServiceRef | null | undefined>(value: T) =>
@@ -146,6 +176,7 @@ export const capture = {
       materialRef: i.materialRef,
       quantity: i.quantity,
       unit: i.unit,
+      origin: origin(i.origin),
     })),
   authorizeLines: (input: AuthorizeLinesInput) => object(input, decision),
   rejectLines: (input: RejectLinesInput) =>
@@ -169,6 +200,32 @@ export const capture = {
       text: i.text,
       attachmentIds: list(i.attachmentIds),
     })),
+  addOutput: (input: AddOutputInput) =>
+    object(input, (i) => ({ ...change(i), output: output(i.output) })),
+  changePlannedDestination: (input: ChangePlannedDestinationInput) =>
+    object(input, (i) => ({
+      ...change(i),
+      target: thingRef(i.target),
+      destination: i.destination,
+      reason: i.reason,
+    })),
+  recordDestination: (input: RecordDestinationInput) =>
+    object(input, (i) => ({
+      ...change(i),
+      target: thingRef(i.target),
+      destination: i.destination,
+      reason: i.reason,
+    })),
+  closeOrder: (input: CloseOrderInput) =>
+    object(input, (i) => ({ ...change(i), reason: i.reason })),
+  recordHandover: (input: RecordHandoverInput) =>
+    object(input, (i) => ({
+      ...change(i),
+      things: list(i.things, thingRef),
+      receivedBy: i.receivedBy,
+    })),
+  reopenOrder: (input: ReopenOrderInput) =>
+    object(input, (i) => ({ ...change(i), reason: i.reason })),
   openIntake: (input: OpenIntakeInput) =>
     object(input, (i) => ({
       idempotencyKey: i.idempotencyKey,
@@ -182,10 +239,12 @@ export const capture = {
         type: i.type,
         customer: party === undefined ? undefined : customer(party),
         intakeId: i.intakeId,
+        originalOrderId: i.originalOrderId,
         description: i.description,
         place: i.place,
         items: list(i.items, item),
         lines: list(i.lines, line),
+        outputs: list(i.outputs, output),
         promisedAt: date(i.promisedAt),
       };
     }),

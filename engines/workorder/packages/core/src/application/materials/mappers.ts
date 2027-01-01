@@ -12,5 +12,6 @@ export function materialFactToDto(fact: MaterialFact): MaterialFactDto {
     unit: fact.unit,
     actorId: fact.actorId,
     recordedAt: fact.recordedAt.toISOString(),
+    ...(fact.origin === undefined ? {} : { origin: fact.origin }),
   };
 }

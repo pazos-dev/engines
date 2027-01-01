@@ -19,6 +19,9 @@ export interface OrderListCriteria {
   readonly type?: OrderType;
   readonly partyId?: string;
   readonly intakeId?: string;
+  readonly originalOrderId?: string;
+  /** false deja afuera las cerradas, que no tienen plazo (S33). */
+  readonly closed?: boolean;
   readonly technicalStatus?: TechnicalStatus;
   readonly promisedBefore?: Date;
   readonly promisedAtOrAfter?: Date;

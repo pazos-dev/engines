@@ -28,6 +28,7 @@ import type {
 import { WorkOrderApplicationError } from "./errors.js";
 import { lineCommand } from "./line-command.js";
 import { intakeToDto, orderToDto } from "./mappers.js";
+import { requireOrigin, requireOriginal } from "./origin.js";
 import type { WorkOrderUnitOfWork } from "./ports.js";
 
 /**
@@ -67,8 +68,11 @@ export class WorkOrderCommands {
     input: OpenOrderInput,
   ): Promise<OrderChangeResult> {
     input = capture.openOrder(input);
-    const { type, customer, intakeId, description, place, items, lines, promisedAt } = input;
-    const business = { type, customer, intakeId, description, place, items, lines, promisedAt };
+    const { type, customer, intakeId, description, place, items, lines, outputs, promisedAt } =
+      input;
+    const { originalOrderId } = input;
+    const content = { type, customer, intakeId, description, place, items, lines, outputs };
+    const business = { ...content, originalOrderId, promisedAt };
     const { status, value } = await runCommand<OrderDto>(
       unitOfWork,
       scope,
@@ -81,16 +85,20 @@ export class WorkOrderCommands {
           intake = await tx.intakes.findById(new IntakeId(intakeId));
           if (intake === null) throw WorkOrderApplicationError.intakeNotFound();
         }
+        const original = await requireOriginal(tx, originalOrderId);
+        for (const item of items ?? []) await requireOrigin(tx, item?.origin);
         const order = WorkOrder.create({
           id: tx.idGenerator.newId(),
           number: await tx.numbers.next(),
           type,
           ...(customer === undefined ? {} : { customer }),
           ...(intake === null ? {} : { intake }),
+          ...(original === undefined ? {} : { original }),
           ...(description === undefined ? {} : { description }),
           ...(place === undefined ? {} : { place }),
           ...(items === undefined ? {} : { items }),
           ...(lines === undefined ? {} : { lines }),
+          ...(outputs === undefined ? {} : { outputs }),
           openedAt: at,
           openedBy: actorId,
           promisedAt,
@@ -119,9 +127,17 @@ export class WorkOrderCommands {
   ): Promise<OrderChangeResult> {
     input = capture.addItem(input);
     const { item } = input;
-    return changeOrder(unitOfWork, scope, "add-item", input, { item }, (order) => ({
-      order: order.addItem(item),
-    }));
+    return changeOrder(
+      unitOfWork,
+      scope,
+      "add-item",
+      input,
+      { item },
+      async (order, _actorId, _at, _newId, tx) => {
+        await requireOrigin(tx, item?.origin, order.id.value);
+        return { order: order.addItem(item) };
+      },
+    );
   }
 
   static addLine(
@@ -227,7 +243,7 @@ export class WorkOrderCommands {
       "change-line-scope",
       input,
       { scope: changes },
-      (line, at) => line.changeScope(changes, at),
+      (line, at, order) => line.changeScope(changes, at, { reopened: order.reopened }),
     );
   }
 

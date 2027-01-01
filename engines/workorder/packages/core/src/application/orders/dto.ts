@@ -3,7 +3,10 @@ import type {
   CreateLineDto,
   CreateWorkOrderDto,
   CustomerDto,
+  Destination,
   ItemIdentifier,
+  OutputRef,
+  ThingRef,
   LineScopeDto,
   LineStatus,
   LineStep,
@@ -20,10 +23,12 @@ export interface OpenIntakeInput {
 
 export type OpenOrderInput = Pick<
   CreateWorkOrderDto,
-  "type" | "customer" | "description" | "place" | "items" | "lines" | "promisedAt"
+  "type" | "customer" | "description" | "place" | "items" | "lines" | "outputs" | "promisedAt"
 > & {
   readonly idempotencyKey: string;
   readonly intakeId?: string;
+  /** Orden cerrada de la que esta es retrabajo. */
+  readonly originalOrderId?: string;
 };
 
 export interface OrderChangeInput {
@@ -67,6 +72,44 @@ export interface ItemDto {
   readonly label: string;
   readonly identifiers: readonly ItemIdentifier[];
   readonly attributes: Readonly<Record<string, string>>;
+  readonly origin?: OutputRef;
+  readonly plannedDestination: Destination;
+  readonly destination?: DestinationDto;
+}
+
+export interface DestinationDto {
+  readonly kind: Destination;
+  readonly reason?: string;
+  readonly at: string;
+  readonly actorId: string;
+}
+
+export interface OutputDto {
+  readonly id: string;
+  readonly kind: string;
+  readonly label: string;
+  readonly description: string;
+  readonly identifiers: readonly ItemIdentifier[];
+  readonly attributes: Readonly<Record<string, string>>;
+  readonly itemIds: readonly string[];
+  readonly plannedDestination: Destination;
+  readonly destination?: DestinationDto;
+}
+
+export interface ClosureDto {
+  readonly at: string;
+  readonly actorId: string;
+  readonly reason?: string;
+  readonly reopened?: { readonly at: string; readonly actorId: string; readonly reason: string };
+}
+
+export interface HandoverRecordDto {
+  readonly id: string;
+  readonly things: readonly ThingRef[];
+  readonly receivedBy: string;
+  readonly handedOverBy: string;
+  readonly at: string;
+  readonly closure: number;
 }
 
 export interface PlannedMaterialDto {
@@ -108,10 +151,15 @@ export interface OrderDto {
   readonly type: OrderType;
   readonly customer?: CustomerViewDto;
   readonly intakeId?: string;
+  readonly originalOrderId?: string;
   readonly description?: string;
   readonly place?: string;
   readonly items: readonly ItemDto[];
   readonly lines: readonly LineDto[];
+  readonly outputs: readonly OutputDto[];
+  readonly closed: boolean;
+  readonly closures: readonly ClosureDto[];
+  readonly handovers: readonly HandoverRecordDto[];
   readonly openedAt: string;
   readonly openedBy: string;
   readonly promisedAt: string;
@@ -122,8 +170,8 @@ export interface OrderDto {
 
 /** Lectura de una orden con su plazo calculado contra el reloj (S33). */
 export interface OrderViewDto extends OrderDto {
-  /** Milisegundos hasta la entrega prometida; negativo si esta vencida. */
-  readonly remainingMs: number;
+  /** Milisegundos hasta la entrega prometida; negativo si esta vencida. Ausente si esta cerrada. */
+  readonly remainingMs?: number;
   readonly overdue: boolean;
 }
 
@@ -131,6 +179,8 @@ export interface OrderListFilter {
   readonly type?: OrderType;
   readonly partyId?: string;
   readonly intakeId?: string;
+  /** Retrabajos de esa orden. */
+  readonly originalOrderId?: string;
   readonly technicalStatus?: TechnicalStatus;
   readonly overdue?: boolean;
   /** Solo ordenes a las que les queda como maximo este tiempo, vencidas incluidas. */

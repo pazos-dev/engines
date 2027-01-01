@@ -12,12 +12,14 @@ import { WorkOrderApplicationError } from "../../application/index.js";
 import type { MemoryCompanyState } from "./memory-state.js";
 
 function matches(order: WorkOrder, criteria: OrderListCriteria): boolean {
-  const { type, partyId, intakeId, technicalStatus } = criteria;
+  const { type, partyId, intakeId, originalOrderId, technicalStatus, closed } = criteria;
   const { promisedBefore, promisedAtOrAfter, promisedAtOrBefore } = criteria;
   return (
     (type === undefined || order.type === type) &&
     (partyId === undefined || order.customer?.partyId === partyId) &&
     (intakeId === undefined || order.intakeId?.value === intakeId) &&
+    (originalOrderId === undefined || order.originalOrderId?.value === originalOrderId) &&
+    (closed === undefined || order.closed === closed) &&
     (technicalStatus === undefined || order.technicalStatus === technicalStatus) &&
     (promisedBefore === undefined || order.promisedAt < promisedBefore) &&
     (promisedAtOrAfter === undefined || order.promisedAt >= promisedAtOrAfter) &&

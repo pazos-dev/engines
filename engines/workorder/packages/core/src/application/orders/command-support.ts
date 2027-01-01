@@ -3,6 +3,7 @@ import { Authorization, CompanyScope, OrderError, OrderId } from "../../domain/i
 import type { WorkOrder } from "../../domain/index.js";
 import { canonicalJson, sha256Hex } from "../shared/idempotency/index.js";
 import { IdempotencyError } from "../shared/index.js";
+import type { OutboxMessage } from "../shared/index.js";
 import type { OrderChangeInput, OrderChangeResult, OrderDto } from "./dto.js";
 import { WorkOrderApplicationError } from "./errors.js";
 import { materialFactMessage } from "./events.js";
@@ -134,6 +135,8 @@ export interface OrderChange {
   /** Decision externa a registrar junto con la orden. */
   readonly authorization?: Authorization;
   readonly details?: Details;
+  /** Hechos a publicar en la misma transaccion, segun la orden ya guardada. */
+  readonly messages?: (saved: WorkOrder) => readonly OutboxMessage[];
 }
 
 /**
@@ -161,7 +164,13 @@ export async function changeOrder(
   operation: string,
   input: OrderChangeInput,
   payload: Details,
-  change: (order: WorkOrder, actorId: string, at: Date, newId: () => string) => OrderChange,
+  change: (
+    order: WorkOrder,
+    actorId: string,
+    at: Date,
+    newId: () => string,
+    tx: WorkOrderTransaction,
+  ) => OrderChange | Promise<OrderChange>,
 ): Promise<OrderChangeResult> {
   const { orderId, expectedRevision } = input;
   const { companyId } = CompanyScope.from(scope);
@@ -176,8 +185,9 @@ export async function changeOrder(
       if (current === null) throw WorkOrderApplicationError.orderNotFound();
       current.requireRevision(expectedRevision);
       const newId = () => tx.idGenerator.newId();
-      const changed = change(current, actorId, at, newId);
+      const changed = await change(current, actorId, at, newId, tx);
       const next = await saveOrder(tx, companyId, changed.order, current);
+      for (const message of changed.messages?.(next) ?? []) await tx.outbox.enqueue(message);
       const recorded = await appendAuthorization(
         tx,
         changed.authorization ?? internalAuthorization(current, next, actorId, at, newId),

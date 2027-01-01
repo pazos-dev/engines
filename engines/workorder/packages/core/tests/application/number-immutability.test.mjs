@@ -13,11 +13,11 @@ for (const number of [1000, 1009]) {
       id: original.id,
       number: new OrderNumber(number),
       type: "internal",
-      items: [item()],
+      items: [item("i1", "scrap")],
       openedAt: OPENED,
       openedBy: scope.actorId,
       promisedAt: PROMISED,
-    }).addItem(item("second-item"));
+    }).addItem(item("second-item", "scrap"));
 
     await assert.rejects(
       unitOfWork.run(scope, (tx) => tx.orders.update(replacement, original.revision)),

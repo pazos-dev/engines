@@ -1,5 +1,5 @@
 import type { Decimal } from "@pazos-dev/money";
-import type { MaterialFactKind } from "../../domain/index.js";
+import type { MaterialFactKind, OutputRef } from "../../domain/index.js";
 import type { LineInput, OrderChangeResult } from "../orders/dto.js";
 
 export type RecordMaterialFactInput = LineInput & {
@@ -8,6 +8,7 @@ export type RecordMaterialFactInput = LineInput & {
   readonly materialRef: string;
   readonly quantity: Decimal;
   readonly unit: string;
+  readonly origin?: OutputRef;
 };
 
 export interface MaterialFactDto {
@@ -20,6 +21,7 @@ export interface MaterialFactDto {
   readonly unit: string;
   readonly actorId: string;
   readonly recordedAt: string;
+  readonly origin?: OutputRef;
 }
 
 /** En un replay por `factId`, `order` es la orden vigente. */

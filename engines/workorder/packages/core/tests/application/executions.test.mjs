@@ -182,7 +182,7 @@ test("S24: every execution publishes the data Warranty needs", async () => {
   const [message, ...rest] = e.messages();
   assert.equal(rest.length, 0);
   assert.equal(message.producer, "workorder");
-  assert.equal(message.messageId, "execution:x1:recorded");
+  assert.equal(message.messageId, '["execution","x1","recorded"]');
   assert.equal(message.idempotencyKey, message.messageId);
   assert.equal(message.topic, "workorder.execution-recorded");
   assert.equal(message.companyId, "c1");

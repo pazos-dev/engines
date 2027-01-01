@@ -3,6 +3,7 @@ import type { CompanyScope } from "../../domain/index.js";
 import { capture } from "../orders/capture.js";
 import { WorkOrderApplicationError } from "../orders/errors.js";
 import { recordLineFact } from "../orders/line-fact-command.js";
+import { requireOrigin } from "../orders/origin.js";
 import type { WorkOrderUnitOfWork } from "../orders/ports.js";
 import type { MaterialFactResult, RecordMaterialFactInput } from "./dto.js";
 import { materialFactToDto } from "./mappers.js";
@@ -17,11 +18,11 @@ export class MaterialCommands {
     input: RecordMaterialFactInput,
   ): Promise<MaterialFactResult> {
     input = capture.recordMaterialFact(input);
-    const { orderId, lineId, factId, kind, materialRef, quantity, unit } = input;
+    const { orderId, lineId, factId, kind, materialRef, quantity, unit, origin } = input;
     const { status, order, fact } = await recordLineFact(unitOfWork, scope, {
       operation: "record-material-fact",
       input,
-      payload: { lineId, factId, kind, materialRef, quantity, unit },
+      payload: { lineId, factId, kind, materialRef, quantity, unit, origin },
       create: (actorId, at) =>
         MaterialFact.create({
           id: factId,
@@ -33,12 +34,14 @@ export class MaterialCommands {
           unit,
           actorId,
           recordedAt: at,
+          ...(origin === undefined ? {} : { origin }),
         }),
       find: (tx) => tx.materialFacts.findById(new MaterialFactId(factId)),
       conflict: () => WorkOrderApplicationError.materialFactConflict(),
       insert: (tx, created) => tx.materialFacts.insert(created),
       // La publicacion la decide el guardado de la orden, segun el estado de la linea.
-      apply: (line, created) => line.recordMaterial(created),
+      validate: (tx) => requireOrigin(tx, origin, orderId),
+      apply: (current, created) => current.recordMaterial(lineId, created),
       toDto: materialFactToDto,
     });
     return { status, order, fact };

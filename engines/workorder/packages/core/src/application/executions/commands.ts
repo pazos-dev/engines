@@ -36,7 +36,8 @@ export class ExecutionCommands {
       find: (tx) => tx.executions.findById(new ExecutionId(executionId)),
       conflict: () => WorkOrderApplicationError.executionConflict(),
       insert: (tx, execution) => tx.executions.insert(execution),
-      apply: (line, execution) => line.execute(execution.quantity),
+      apply: (current, execution) =>
+        current.updateLine(lineId, (line) => line.execute(execution.quantity)),
       messages: (execution, companyId) => [executionMessage(companyId, execution)],
       toDto: executionToDto,
     });
