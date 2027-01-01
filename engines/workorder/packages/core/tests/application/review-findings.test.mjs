@@ -65,13 +65,15 @@ test("S35: a delivered thing takes no destination that keeps it in the shop", as
   order = await e.reenter(order, [thing("i1")]);
   await e.rejects(order, () => e.dispose(order, out("out1"), "to_stock", "queda"), OUT);
   order = await e.reenter(order, [out("out1"), thing("i2")]);
-  order = await e.dispose(order, out("out1"), "to_stock", "queda");
+  // La unidad entera va al mismo lugar.
+  order = await e.dispose(order, thing("i1"), "scrap", "rota");
+  order = await e.dispose(order, out("out1"), "scrap", "rota");
   order = await e.dispose(order, out("late"), "scrap", "rota");
   order = await e.dispose(order, thing("i2"), "scrap", "rota");
   await e.close(order);
   assert.deepEqual(
     e.published("workorder.output-to-stock").map((payload) => payload.outputId),
-    ["out1", "part"],
+    ["part"],
   );
 });
 

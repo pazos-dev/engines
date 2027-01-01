@@ -92,3 +92,54 @@ test("parity: handover units, delivered destinations and late compensations", as
     return results;
   });
 });
+
+test("parity: a unit sent to stock stays there after reopening", async () => {
+  await parity(async (env) => {
+    const { unitOfWork, at } = env;
+    const results = [];
+    const send = async (api, command, order, extra) =>
+      (
+        await api[command](unitOfWork, scope, {
+          idempotencyKey: env.key(),
+          orderId: order.id,
+          expectedRevision: order.revision,
+          ...extra,
+        })
+      ).order;
+    const dispose = (order, target, destination) =>
+      send(OutputCommands, "recordDestination", order, { target, destination, reason: "motivo" });
+    const replacement = (id, itemIds) => ({
+      id,
+      kind: "board",
+      label: "Placa",
+      description: "Reparada",
+      itemIds,
+      replacesItem: true,
+      plannedDestination: "to_stock",
+    });
+
+    let order = await env.open({ items: [item("i1"), item("i2")], lines: [], outputs: [] });
+    at(hour(1));
+    order = await send(OutputCommands, "addOutput", order, {
+      output: { ...replacement("p1", ["i1"]), replacesItem: false },
+    });
+    order = await dispose(order, thing("i1"), "to_stock");
+    order = await dispose(order, thing("i2"), "returned_repaired");
+    order = await dispose(order, thing("p1", "output"), "to_stock");
+    order = await send(ClosingCommands, "closeOrder", order, { reason: "listo" });
+    order = await send(ClosingCommands, "reopenOrder", order, { reason: "volvio" });
+    results.push(
+      await failure(
+        send(OutputCommands, "addOutput", order, { output: replacement("r1", ["i1"]) }),
+      ),
+    );
+    results.push(await failure(dispose(order, thing("i1"), "returned_repaired")));
+    order = await send(OutputCommands, "addOutput", order, {
+      output: replacement("r2", ["i2"]),
+    });
+    order = await dispose(order, thing("r2", "output"), "to_stock");
+    results.push(await failure(send(ClosingCommands, "closeOrder", order, { reason: "listo" })));
+    results.push(order, await env.messages());
+    return results;
+  });
+});

@@ -8,6 +8,7 @@ import { TextRules } from "../shared/rules/text.js";
 import { replacedKeys, thingKey } from "./custody.js";
 import { OrderError } from "./errors.js";
 import type { OrderType } from "./rules.js";
+import { requireOnePlacePerUnit } from "./units.js";
 import type { Handover, ThingRef } from "./value-objects/closure.js";
 
 export interface Things {
@@ -99,11 +100,12 @@ export function requireDisposedThings(lines: readonly Line[], things: Things): v
       !outputs.some((output) => output.itemIds.some((id) => id.equals(item.id))),
   );
   if (withoutOutput) throw OrderError.missingOutput();
+  requireOnePlacePerUnit(things);
   // Pudo quedar trabajo sin terminar despues de registrar el destino. Lo que ya salio a stock no se
   // puede registrar de nuevo, asi que no se vuelve a exigir.
   const unfinished = [...items, ...outputs].some((thing) => {
     if (thing.destination === undefined || thing.destination.reason !== undefined) return false;
-    if (thing instanceof Output && thing.stocked) return false;
+    if (thing.stocked) return false;
     const kind = thing instanceof Output ? "output" : "item";
     const target = { kind, id: thing.id.value } as const;
     return needsReason(lines, target, things, thing.destination.kind);

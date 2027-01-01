@@ -42,6 +42,7 @@ de la base. WorkOrder solo produce: no tiene inbox.
   `order_handovers`, `order_reentries` (migración 0009, S35, que agrega además `order_outputs.replaces_item`), `order_deadline_changes`. Pasos, responsables, esperas, materiales, consumo y
   hechos pendientes de publicar van como `jsonb` dentro de la línea.
 - `intakes`, `notes`, `note_versions`, `history`, `order_counters`, `idempotency_keys`.
+- Migración `0011` (S35): `order_items.stocked`, la entrada que ya fue a stock.
 - Migración `0010` (S36): `executions.line_revision` / `authorization_id` y
   `material_facts.reverses_fact_id` ([backfill y `down`](../../README.md#postgresql)).
 - `authorizations`, `executions`, `material_facts` (solo agregan) y `outbox_message`,

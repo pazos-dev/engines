@@ -75,7 +75,8 @@ Cerrada, la orden rechaza cambios de trabajo. Sigue admitiendo hechos materiales
 reapertura y `recordReentry`. Una orden cerrada no está vencida ni tiene `remainingMs`.
 
 El motivo de un destino es obligatorio si difiere de lo previsto, si vuelve sin reparar o si alguna
-línea que trabaja sobre la cosa no terminó. Una salida enviada a stock ya no cambia de destino.
+línea que trabaja sobre la cosa no terminó. Una unidad que fue a stock ya no cambia de
+destino ([una unidad, un lugar](#una-unidad-un-lugar-s35)).
 
 ## Trazabilidad (S36)
 
@@ -136,6 +137,25 @@ No lo exigen: agregar, autorizar, cancelar, poner en espera o cambiar líneas (a
 responsables, pasos y su marca), destinos previstos y salidas, notas, turnos, `pauseTimer`, `stopTimer`,
 `addManualTime`, `correctTime`, la reversión de material (`returned`, `rejected`), los consumos que llegan tarde
 con la orden **cerrada** (R5) ni `removeSecret`.
+
+## Una unidad, un lugar (S35)
+
+Una **unidad física** son las entradas y las salidas que las reemplazan (`replacesItem: true`); una
+salida que reemplaza varias entradas las une en una sola unidad. Cada **parte** o salida sin origen es
+otra unidad. Los lugares son: el cliente (`returned_*`), el taller (`to_stock`, `retained_*`),
+repuestos (`turned_into_parts`) y descarte (`scrap`).
+
+| Camino                       | Regla                                                                                                                                                                               |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cierre                       | Todas las representaciones en el mismo lugar (`PendingDestinationError`) y a lo sumo una salida de la unidad a stock (`OutputAlreadyStockedError`). Se rechaza antes de publicar nada |
+| Fue a stock                  | Una salida publicada, o una entrada destinada a stock en un cierre. Desde ahí la unidad no cambia de destino ni de plan, ni recibe otro reemplazo (`OutputAlreadyStockedError`), aun reabierta |
+| Entrega                      | Solo cosas devueltas, así que lo que fue a stock no sale por ninguna representación (`NotReturnableError`). Una unidad física, una vez por entrega (`InvalidHandoverError`)          |
+| Reingreso                    | Solo de lo entregado: de lo que fue a stock no hay nada afuera (`ThingNotOutError`)                                                                                                 |
+| `turned_into_parts`, `scrap` | Lugares propios: nada del reemplazo puede ir a stock ni volver al cliente en el mismo cierre. Sin publicación, se corrigen reabriendo. Lo aprovechado se declara como parte            |
+| `retained_*`                 | Queda en el taller: compatible con `to_stock`, no con devolver, repuestos ni descarte. Mientras no vaya a stock, se corrige reabriendo                                              |
+| Origen en otra orden         | Una salida entra como cosa una sola vez (S34). Dónde está la cosa de otra orden lo controla el host                                                                                 |
+
+Las salidas no se quitan: con dos reemplazos de una misma unidad, esa unidad ya no puede ir a stock.
 
 ## Encadenado
 
@@ -248,7 +268,7 @@ arreglo JSON determinista. El payload no lleva `companyId`.
 | `workorder.material-fact-recorded` | Una vez por hecho: al quedar la línea `done` o `cancelled`; `returned` y `rejected` de un consumo ya publicado, enseguida (también con la línea reabierta) | `factId`, `workOrderId`, `lineId`, `kind`, `materialRef`, `unit`, `quantity`, `recordedAt`, `reversesFactId?` (en `returned` y `rejected`), `origin?` (`orderId`, `outputId`)                                                            | `["material-fact", factId, "recorded"]`      |
 | `workorder.order-closed`           | Cada cierre                                                                                      | `workOrderId`, `number`, `type`, `partyId?`, `outcome`, `closedAt`, `reason?`, `items[]` (`itemId`, `destination`), `outputs[]` (`outputId`, `destination`, `itemIds`, `replacesItem`) | `["order", orderId, "closed", n]`            |
 | `workorder.order-handed-over`      | Cada entrega                                                                                     | `workOrderId`, `handoverId`, `partyId?`, `things[]` (`kind`, `id`), `receivedBy`, `handedOverBy`, `handedOverAt`                                                       | `["order", orderId, "handover", handoverId]` |
-| `workorder.output-to-stock`        | Al cerrar, una sola vez por salida enviada a stock                                               | `workOrderId`, `outputId`, `kind`, `label`, `description`, `identifiers`, `attributes`, `itemIds`, `replacesItem`                                                      | `["output", orderId, outputId, "to-stock"]`  |
+| `workorder.output-to-stock`        | Al cerrar, una sola vez por salida enviada a stock, y una por unidad                             | `workOrderId`, `outputId`, `kind`, `label`, `description`, `identifiers`, `attributes`, `itemIds`, `replacesItem`                                                      | `["output", orderId, outputId, "to-stock"]`  |
 
 Las cantidades viajan como texto decimal y los instantes como ISO 8601. WorkOrder solo produce: no
 tiene inbox.
@@ -271,6 +291,7 @@ tiene inbox.
 | `0008_unique_item_origin` | Índice único: una salida entra como cosa una vez (el `up` se niega si ya hay repetidas) | Borra el índice                               |
 | `0009_order_reentries`    | Reingresos y `order_outputs.replaces_item` (las anteriores con origen: `true`)                                                                | Se niega si hay reingresos o partes declaradas |
 | `0010_traceability`       | `reverses_fact_id`, kind `rejected` y cobertura de las ejecuciones (ver abajo)        | Se niega si hay rechazos o referencias        |
+| `0011_stocked_items`      | `order_items.stocked`; marca las entradas con destino `to_stock` registrado antes de un cierre        | Borra la columna; volver a aplicar la repone  |
 
 `0010` completa la cobertura de las ejecuciones anteriores desde el historial (la aprobación anotada
 en la revisión de orden previa, sin usar el reloj) y se niega, sin cambiar nada, si alguna no se puede

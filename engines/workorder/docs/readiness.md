@@ -46,6 +46,10 @@ compensaciones en líneas reabiertas; sin migración): `build`, `typecheck` y `t
 (core 304/304, PostgreSQL 91/91), `pnpm lint` y `pnpm format:check` con exit 0. Evidencia:
 `c/review-findings.test.mjs`, `p/review-findings.test.mjs`.
 
+Con «una unidad, un lugar» (S35, migración `0011`): `build`, `typecheck` y `test` de los dos paquetes
+(core 310/310, PostgreSQL 93/93), `pnpm lint` y `pnpm format:check` con exit 0. Evidencia:
+`c/units.test.mjs`, `p/review-findings.test.mjs`, `p/migrations.test.mjs`.
+
 ## Cobertura S17–S33
 
 Rutas relativas a `packages/`; el número es la línea de la prueba. `c/` = `core/tests/application/`,

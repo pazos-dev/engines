@@ -46,7 +46,11 @@ export function restoredOrderState(stored: StoredOrderDto): OrderState {
   const items = stored.items.map((entry) => {
     const item = Item.create(entry);
     requireAllowedDestination(type, item.plannedDestination);
-    return entry.destination === undefined ? item : item.withDestination(record(entry.destination));
+    const disposed =
+      entry.destination === undefined ? item : item.withDestination(record(entry.destination));
+    if (!entry.stocked) return disposed;
+    if (disposed.destination?.kind !== "to_stock") throw invalid("a stocked item not in stock");
+    return disposed.markStocked();
   });
   const outputs = stored.outputs.map((entry) => {
     const born = Output.create(entry);

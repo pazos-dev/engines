@@ -24,9 +24,10 @@ framework, I/O, reloj ni base de datos.
   `workorder.execution-recorded` en cada ejecución (`executionId`, `workOrderId`, `lineId`, `quantity`,
   `effectiveAt`, `lineRevision`, `authorizationId`) y `workorder.material-fact-recorded` (`factId`, `workOrderId`, `lineId`, `kind`,
   `materialRef`, `unit`, `quantity`, `recordedAt`, y `reversesFactId` y `origin` si los tiene) una sola vez por hecho: al quedar la línea `done` o
-  `cancelled` los pendientes, y enseguida los posteriores. Además `workorder.order-closed` (uno por
+  `cancelled` los pendientes, y enseguida la compensación de un consumo ya publicado. Además `workorder.order-closed` (uno por
   cierre, con el destino de cada cosa), `workorder.order-handed-over` (uno por entrega) y
-  `workorder.output-to-stock` (una sola vez por salida enviada a stock; después no cambia de destino).
+  `workorder.output-to-stock` (una sola vez por salida enviada a stock, y una por unidad física; después la unidad no cambia de
+  destino).
 - `NoteCommands` / `NoteQueries`: notas y diagnósticos versionados de una orden, con adjuntos opacos y
   destino opcional (una línea o una cosa). Viven fuera del agregado: no cambian la orden ni su revisión.
   `correctNote` exige `expectedVersion` y crea una versión nueva con el contenido completo (omitir
@@ -44,7 +45,8 @@ framework, I/O, reloj ni base de datos.
   cronómetros cortados, todas las entradas y salidas con destino y, para lo que queda en el taller (`to_stock`,
   `turned_into_parts`, `retained_*`), una salida que lo tenga como origen. Si después de registrar un
   destino queda trabajo sin terminar sobre la cosa (una línea agregada y cancelada), hay que registrarlo
-  de nuevo con motivo, salvo en una salida ya enviada a stock. `recordHandover` entrega por
+  de nuevo con motivo, salvo en lo que ya fue a stock. Las entradas y sus reemplazos cierran en el mismo lugar
+  ([reglas](../../README.md#una-unidad-un-lugar-s35)). `recordHandover` entrega por
   cosa lo devuelto de una orden de cliente cerrada (`receivedBy`; entrega el actor), una vez por cierre.
   Una salida con `itemIds` declara `replacesItem`: solo un reemplazo saca sus entradas y borra sus
   claves; una parte no. Lo entregado queda afuera hasta `recordReentry` (`things`, `broughtBy`; recibe el actor): sin eso no

@@ -11,7 +11,10 @@ test("S19: outputs carry kind and label in DTOs, queries, history and the stock 
   const e = closing();
   const extra = { kind: "board", label: "Placa A", itemIds: [], plannedDestination: "to_stock" };
   let order = await e.open({ lines: [], outputs: [output("out1", extra)] });
-  order = await e.addOutput(order, output("out2", { kind: "part", label: "Parlante" }));
+  order = await e.addOutput(
+    order,
+    output("out2", { kind: "part", label: "Parlante", replacesItem: false }),
+  );
   const carried = (outputs) => outputs.map(({ kind, label }) => [kind, label]);
   const expected = [
     ["board", "Placa A"],

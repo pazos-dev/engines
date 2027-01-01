@@ -293,7 +293,11 @@ test("secrets: closing erases what leaves without being returned", async () => {
     if (destination !== "scrap") {
       order = await e.addOutput(
         order,
-        output("out1", { itemIds: ["i2"], plannedDestination: "scrap" }),
+        output("out1", {
+          itemIds: ["i2"],
+          plannedDestination: "scrap",
+          replacesItem: false,
+        }),
       );
       order = await e.dispose(order, thing("out1", "output"), "scrap");
     }

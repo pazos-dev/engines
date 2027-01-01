@@ -45,7 +45,9 @@ test("S18/S24: what the shop keeps must leave as an output", async () => {
     let order = await e.finish(await e.open({ lines: [line()] }));
     order = await e.dispose(order, thing(), kind, "acordado");
     await e.rejects(order, () => e.close(order), "MissingOutputError");
-    order = await e.addOutput(order, output("out1", { plannedDestination: "to_stock" }));
+    // En repuestos, lo que sale es una parte; lo retenido sigue siendo el equipo.
+    const made = { plannedDestination: "to_stock", replacesItem: kind !== "turned_into_parts" };
+    order = await e.addOutput(order, output("out1", made));
     order = await e.dispose(order, thing("out1", "output"), "to_stock");
     assert.equal((await e.close(order)).closed, true);
   }
@@ -321,7 +323,8 @@ test("S20: unfinished work added after a destination needs its reason to close",
 
 test("S20/S31: an output already in stock does not block closing again", async () => {
   const e = closing();
-  let order = await e.closable({ outputs: [output("out1", { plannedDestination: "to_stock" })] });
+  const made = output("out1", { plannedDestination: "to_stock", replacesItem: false });
+  let order = await e.closable({ outputs: [made] });
   order = await e.dispose(order, thing("out1", "output"), "to_stock");
   order = await e.reopen(await e.close(order));
   order = await e.run("addLine", order, { line: line("l2") });

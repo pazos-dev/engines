@@ -8,7 +8,7 @@ import type { CopiedLineDto, CreateLineDto } from "../lines/index.js";
 import type { MaterialFact } from "../materials/material-fact.js";
 import { MaterialRules } from "../materials/rules.js";
 import type { CreateOutputDto } from "../outputs/dto.js";
-import { Output } from "../outputs/output.js";
+import type { Output } from "../outputs/output.js";
 import { DestinationRules } from "../outputs/rules.js";
 import { Customer } from "../shared/value-objects/customer.js";
 import { InstantRules } from "../shared/rules/instant.js";
@@ -54,6 +54,7 @@ import {
   requireAllowedDestination,
   requireDisposedThings,
 } from "./things.js";
+import { requireNotStocked } from "./units.js";
 import type { Closure, Handover, Reentry, ThingRef } from "./value-objects/closure.js";
 import { DeadlineChange } from "./value-objects/deadline-change.js";
 import { OrderId } from "./value-objects/order-id.js";
@@ -253,7 +254,12 @@ export class WorkOrder {
   }
 
   addOutput(dto: CreateOutputDto): WorkOrder {
-    return this.next({ outputs: [...this.outputs, ...bornOutputs(this.type, [dto])] });
+    const born = bornOutputs(this.type, [dto]);
+    const replaced = born.flatMap((output) => (output.replacesItem ? output.itemIds : []));
+    for (const item of this.items.filter((entry) => replaced.some((id) => id.equals(entry.id)))) {
+      requireNotStocked(this, item);
+    }
+    return this.next({ outputs: [...this.outputs, ...born] });
   }
 
   /** El destino previsto solo cambia con un motivo, que queda en el historial (S20). */
@@ -273,8 +279,8 @@ export class WorkOrder {
   }
 
   /**
-   * Cierre como hecho guardado (R1). Las salidas a stock quedan marcadas como publicadas. Los
-   * turnos viven fuera del agregado: los futuros los cancela el comando de cierre.
+   * Cierre como hecho guardado (R1). Lo que va a stock queda marcado, y las salidas, ademas,
+   * publicadas. Los turnos viven fuera del agregado: los futuros los cancela el comando de cierre.
    */
   close(dto: CloseOrderDto): WorkOrder {
     this.requireOpen();
@@ -283,7 +289,10 @@ export class WorkOrder {
     const outputs = this.outputs.map((output) =>
       output.destination?.kind === "to_stock" ? output.markStocked() : output,
     );
-    return this.next({ closures: [...this.closures, closure], outputs });
+    const items = this.items.map((item) =>
+      item.destination?.kind === "to_stock" ? item.markStocked() : item,
+    );
+    return this.next({ closures: [...this.closures, closure], items, outputs });
   }
 
   /** Entrega parcial por cosa de una orden de cliente cerrada; no sabe de pagos (S30). */
@@ -376,7 +385,7 @@ export class WorkOrder {
     change: (thing: Item | Output) => Item | Output,
   ): WorkOrder {
     const current = findThing(this, target);
-    if (current instanceof Output && current.stocked) throw OrderError.outputAlreadyStocked();
+    requireNotStocked(this, current);
     return this.next(replaceThing(this, current, change(current)));
   }
 

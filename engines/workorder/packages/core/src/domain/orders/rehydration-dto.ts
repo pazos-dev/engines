@@ -42,7 +42,10 @@ export interface StoredLineDto {
   readonly estimatedMinutes?: number;
 }
 
-export type StoredItemDto = CreateItemDto & { readonly destination?: DestinationRecord };
+export type StoredItemDto = CreateItemDto & {
+  readonly destination?: DestinationRecord;
+  readonly stocked?: boolean;
+};
 
 export type StoredOutputDto = CreateOutputDto & {
   readonly destination?: DestinationRecord;

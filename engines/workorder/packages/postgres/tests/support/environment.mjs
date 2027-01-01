@@ -160,7 +160,7 @@ export function aggregateStages(original, intake) {
         identifiers: [{ type: "serial", value: "SN-2" }],
         attributes: { grado: "A" },
         itemIds: ["i1"],
-        replacesItem: true,
+        replacesItem: false,
         plannedDestination: "to_stock",
       },
     ],
