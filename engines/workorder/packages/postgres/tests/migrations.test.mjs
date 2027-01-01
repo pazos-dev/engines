@@ -516,6 +516,42 @@ test("an invalid migration file is rejected", () => {
   }
 });
 
+test("0009 keeps old outputs of items as replacements and does not drop declared parts", async () => {
+  await withAdmin(async (admin) => {
+    await runWorkOrderMigrations(admin);
+    assert.equal(await rollbackLastWorkOrderMigration(admin), "0009");
+    await admin.query(
+      `insert into workorder.orders (company_id, id, number, type, description, place, opened_at,
+         opened_by, promised_at, revision)
+       values ('c1', 'o1', 1000, 'internal', 'd', 'p', now(), 'ana', now(), 1)`,
+    );
+    await admin.query(
+      `insert into workorder.order_outputs (company_id, order_id, id, position, kind, label,
+         description, identifiers, attributes, item_ids, planned_destination, stocked)
+       values ('c1', 'o1', 'derived', 1, 'k', 'l', 'd', '[]', '{}', '["i1"]', 'scrap', false),
+              ('c1', 'o1', 'new', 2, 'k', 'l', 'd', '[]', '{}', '[]', 'scrap', false)`,
+    );
+    assert.deepEqual((await runWorkOrderMigrations(admin)).applied, ["0009"]);
+    const { rows } = await admin.query(
+      "select id, replaces_item from workorder.order_outputs order by position",
+    );
+    assert.deepEqual(rows, [
+      { id: "derived", replaces_item: true },
+      { id: "new", replaces_item: false },
+    ]);
+    await assert.rejects(
+      admin.query("update workorder.order_outputs set replaces_item = true where id = 'new'"),
+      /order_outputs_replaces_item_check/,
+    );
+    await admin.query("update workorder.order_outputs set replaces_item = false");
+    await assert.rejects(rollbackLastWorkOrderMigration(admin), /partes declaradas/);
+    await admin.query(
+      "update workorder.order_outputs set replaces_item = true where id = 'derived'",
+    );
+    assert.equal(await rollbackLastWorkOrderMigration(admin), "0009");
+  });
+});
+
 test("0009 refuses to revert while there are re-entries, even for an owner under forced RLS", async () => {
   await withAdmin(async (admin) => {
     await runWorkOrderMigrations(admin);

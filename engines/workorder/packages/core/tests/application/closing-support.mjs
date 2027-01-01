@@ -10,6 +10,8 @@ export const output = (id = "out1", extra = {}) => ({
   description: "Placa reparada",
   itemIds: ["i1"],
   plannedDestination: "returned_repaired",
+  // Por defecto es el equipo; una salida sin origen no reemplaza nada.
+  ...(extra.itemIds?.length === 0 ? {} : { replacesItem: true }),
   ...extra,
 });
 export const thing = (id = "i1", kind = "item") => ({ kind, id });

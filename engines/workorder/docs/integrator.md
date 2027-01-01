@@ -68,6 +68,7 @@ transacción ya terminada falla con `CompanyScopeRequiredError`.
 | Instantes                                | Entran como `Date`, salen como ISO. PostgreSQL guarda los años 1 a 9999                                                                               |
 | Ids de entradas, líneas, pasos y salidas | Los pone el host; únicos dentro de la orden                                                                                                           |
 | Historial                                | Orden, ingreso, plantilla y plan: `history`, `intakeHistory`, `templateHistory`, `planHistory`                                                        |
+| Salidas | Con `itemIds`, `replacesItem` es obligatorio: `true` si es el equipo, `false` si es una parte |
 | Origen de una entrada                    | Una salida entra como cosa una sola vez (`OriginAlreadyUsedError`), aun si la orden que la recibió se cancela; como origen de material se repite ([encadenado](../README.md#encadenado)) |
 | Reingreso | Tras reabrir, `ThingNotReenteredError` pide `ClosingCommands.recordReentry({ idempotencyKey, orderId, expectedRevision, things, broughtBy })` ([reglas](../README.md#reingreso-s35)). Las entregas anteriores a la migración `0009` también cuentan |
 | `WorkOrder.rehydrate`                    | Solo para adaptadores: rechaza estado que el dominio no podría producir                                                                               |
@@ -90,7 +91,8 @@ const { secret } = await SecretCommands.readSecret(
   de equipo repite el primer resultado y no la guarda. Para cambiarla se usa una clave idempotente
   nueva.
 - Cada `readSecret` queda en el historial y no se puede repetir desde la idempotencia.
-- Se borra al entregar la entrada, o una salida que la tenga de origen, y al cerrar si la entrada no
+- Se borra al entregar la entrada, o una salida que la reemplace (`replacesItem: true`; entregar una
+  parte no la borra), y al cerrar si la entrada no
   vuelve al cliente (ver [límites](readiness.md#límites-conocidos)).
 
 ## Preventivo

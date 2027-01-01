@@ -103,6 +103,7 @@ export interface OutputDto {
   readonly identifiers: readonly ItemIdentifier[];
   readonly attributes: Readonly<Record<string, string>>;
   readonly itemIds: readonly string[];
+  readonly replacesItem: boolean;
   readonly plannedDestination: Destination;
   readonly destination?: DestinationDto;
 }

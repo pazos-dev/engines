@@ -11,6 +11,7 @@ importa otros motores, no habla con un broker ni trae workers. El catálogo de e
 | Identidad y permisos | Autentica, arma `CompanyScope(companyId, actorId)` y autoriza cada comando. En particular: `reopenOrder`, `readSecret`, `closeOrder`, `authorizeLines` / `rejectLines`, `correctTime` |
 | Garantía antes de reabrir | Si la orden tiene garantía vigente no se reabre: el reclamo va a Warranty y el retrabajo es una orden nueva con `originalOrderId` (S31). El motor no lo puede saber |
 | Reingreso | Registra `recordReentry` cuando lo entregado vuelve, con quién lo trajo, antes de trabajar sobre ello, guardar su clave o entregarlo de nuevo. El motor no puede saber si volvió: el host comprueba la recepción física y el permiso |
+| Reemplazo o parte | Declara `replacesItem` en cada salida con entradas de origen: si es el equipo o una parte. De eso dependen el reingreso y el borrado de la clave |
 | Reloj | Inyecta un único `Clock` para todo el backend |
 | Cifrado | Implementa `SecretCipher`, custodia las claves y puede autenticar el contexto `{ companyId, orderId, itemId }` |
 | Ids opacos | Valida `partyId`, `actorId`, `technicianId`, `serviceId`, `materialRef`, `attachmentIds`, `quoteRef`; copia los snapshots |

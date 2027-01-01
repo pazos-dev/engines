@@ -30,7 +30,7 @@ const LINES = `'id', c.id, 'description', c.description, 'quantity', c.quantity:
 
 const OUTPUTS = `'id', c.id, 'kind', c.kind, 'label', c.label, 'description', c.description,
   'identifiers', c.identifiers, 'attributes', c.attributes, 'itemIds', c.item_ids,
-  'plannedDestination', c.planned_destination, 'destination', c.destination, 'stocked', c.stocked`;
+  'replacesItem', c.replaces_item, 'plannedDestination', c.planned_destination, 'destination', c.destination, 'stocked', c.stocked`;
 
 const CLOSURES = `'at', ${epochMs("c.at")}, 'actorId', c.actor_id, 'reason', c.reason,
   'reopened', case when c.reopened_at is not null then jsonb_build_object(

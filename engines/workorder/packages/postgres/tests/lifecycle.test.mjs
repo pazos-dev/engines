@@ -117,6 +117,7 @@ test("parity: the full lifecycle from opening to rework and an internal order", 
         identifiers: [{ type: "serial", value: "SN-9" }],
         attributes: { grado: "A" },
         itemIds: ["i2"],
+        replacesItem: false,
         plannedDestination: "to_stock",
       },
     });

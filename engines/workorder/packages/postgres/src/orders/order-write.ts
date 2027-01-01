@@ -90,6 +90,7 @@ export async function writeParts(
       identifiers: output.identifiers,
       attributes: output.attributes,
       item_ids: output.itemIds.map((id) => id.value),
+      replaces_item: output.replacesItem,
       planned_destination: output.plannedDestination,
       destination: output.destination ?? null,
       stocked: output.stocked,

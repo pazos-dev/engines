@@ -48,6 +48,7 @@ export function outputToDto(output: Output): OutputDto {
     identifiers,
     attributes,
     itemIds: output.itemIds.map((id) => id.value),
+    replacesItem: output.replacesItem,
     plannedDestination,
     ...(destination === undefined ? {} : { destination: destinationToDto(destination) }),
   };

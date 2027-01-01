@@ -105,6 +105,7 @@ export function orderClosedMessage(companyId: string, order: WorkOrder): OutboxM
         outputId: output.id.value,
         destination: output.destination?.kind,
         itemIds: output.itemIds.map((id) => id.value),
+        replacesItem: output.replacesItem,
       })),
     },
   );
@@ -154,6 +155,7 @@ export function outputToStockMessage(
       identifiers: output.identifiers,
       attributes: output.attributes,
       itemIds: output.itemIds.map((id) => id.value),
+      replacesItem: output.replacesItem,
     },
   );
 }

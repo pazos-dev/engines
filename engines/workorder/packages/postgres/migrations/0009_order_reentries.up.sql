@@ -1,4 +1,10 @@
--- 0009 · Reingreso (S35): lo entregado que volvio al taller. Solo se agrega. `after_handovers` es la
+-- 0009 · Reingreso (S35): lo entregado que volvio al taller. Solo se agrega. Cada salida declara ademas
+-- si es el equipo de sus entradas (`replaces_item`) o una parte.
+--
+-- Las salidas anteriores con entradas de origen quedan como reemplazo, que es como se trataban:
+-- entregarlas sacaba las entradas y borraba sus claves. Las que no tienen origen, como parte.
+--
+-- Reingresos: solo se agregan. `after_handovers` es la
 -- cantidad de entregas de la orden hasta ese momento: ordena reingresos y entregas sin usar el reloj.
 --
 -- Las entregas anteriores a esta migracion cuentan igual: sobre esas cosas hay que registrar el
@@ -28,3 +34,15 @@ alter table workorder.order_reentries force row level security;
 create policy tenant_isolation on workorder.order_reentries for all
   using (company_id = current_setting('app.company_id', true))
   with check (company_id = current_setting('app.company_id', true));
+
+alter table workorder.order_outputs add column replaces_item boolean not null default false;
+
+-- Sin FORCE el dueno ve las filas de todas las empresas; la transaccion lo restituye si algo falla.
+alter table workorder.order_outputs no force row level security;
+update workorder.order_outputs set replaces_item = true where jsonb_array_length(item_ids) > 0;
+alter table workorder.order_outputs force row level security;
+
+-- Sin default: quien escribe una salida lo declara.
+alter table workorder.order_outputs alter column replaces_item drop default;
+alter table workorder.order_outputs add constraint order_outputs_replaces_item_check
+  check (not replaces_item or jsonb_array_length(item_ids) > 0);

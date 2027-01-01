@@ -33,7 +33,7 @@ adaptador, del core y de `pg`.
 | Autorización       | Decisión sobre pares (línea, revisión), sin importes. En internas nace sola                                                                                                                 |
 | Ejecución          | Avance inmutable de una línea (`executionId`, cantidad, fecha efectiva, autor)                                                                                                              |
 | Hecho material     | `used`, `discarded` o `returned`, inmutable (`factId`); `returned` no supera el consumo neto                                                                                                |
-| Salida (output)    | Resultado: `kind`, `label`, descripción, identificadores, atributos, entradas de origen, destino                                                                                            |
+| Salida (output)    | Resultado: `kind`, `label`, descripción, identificadores, atributos, entradas de origen, destino y `replacesItem` (es el equipo o es una parte)                                              |
 | Destino            | `returned_repaired`, `returned_unrepaired`, `to_stock`, `turned_into_parts`, `scrap`, `retained_sale`, `retained_abandonment`. Las internas no devuelven ni retienen                        |
 | Reingreso          | Lo entregado que volvió: cosas, quién las trajo (`broughtBy`), quién las recibió (actor) e instante. Inmutable                                                                             |
 | Nota / diagnóstico | Versionados; corregir crea una versión; adjuntos por id opaco                                                                                                                               |
@@ -80,9 +80,17 @@ línea que trabaja sobre la cosa no terminó. Una salida enviada a stock ya no c
 ## Reingreso (S35)
 
 Reabrir sirve para correcciones. Una cosa está **afuera** desde que se entrega hasta que se registra
-su reingreso; entregar una salida deja afuera también las entradas de las que proviene. Reingresar una
-salida devuelve además esas entradas; reingresar una entrada no devuelve la salida. El ciclo se puede
-repetir y no se borra ninguna entrega.
+su reingreso. El ciclo se puede repetir y no se borra ninguna entrega.
+
+Toda salida con entradas de origen declara `replacesItem`: `true` si **es el equipo** (lo reemplaza),
+`false` si es una **parte o subproducto**. Sin entradas de origen no puede reemplazar nada (se omite o
+es `false`).
+
+- Entregar un reemplazo deja afuera también sus entradas y borra sus claves. Reingresarlo las
+  devuelve; reingresar una entrada no devuelve la salida.
+- Entregar una parte no saca sus entradas ni borra claves.
+- Un reemplazo no se entrega mientras alguna de sus entradas esté afuera (`ThingNotReenteredError`),
+  aunque sea una salida recién agregada.
 
 Con una cosa afuera, fallan con `ThingNotReenteredError`:
 
@@ -91,8 +99,9 @@ Con una cosa afuera, fallan con `ThingNotReenteredError`:
 - Trabajar en una línea cuyos `itemIds` incluyan una entrada afuera: `startLine`, `resumeLine` (si
   vuelve a `in_progress`), `recordExecution`, `completeLine`, `startTimer`, `resumeTimer`.
 - Con la orden abierta, un hecho material `used` o `discarded` en esas líneas.
-- En una línea sin `itemIds`, lo mismo, pero solo si **todas** las entradas y salidas de la orden
-  están afuera.
+- En una línea sin `itemIds`, lo mismo, pero solo si **nada** queda en el taller: todas las entradas
+  y salidas están afuera. Un reemplazo de una entrada afuera tampoco cuenta como presente; una parte o
+  una salida sin origen que no se entregó, sí.
 
 No lo exigen: agregar, autorizar, cancelar, poner en espera o cambiar líneas (alcance, entradas,
 responsables, pasos y su marca), destinos y salidas, notas, turnos, `pauseTimer`, `stopTimer`,
@@ -205,9 +214,9 @@ arreglo JSON determinista. El payload no lleva `companyId`.
 | ---------------------------------- | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
 | `workorder.execution-recorded`     | Cada ejecución, parcial o final                                                                  | `executionId`, `workOrderId`, `lineId`, `quantity`, `effectiveAt`                                                                                                      | `["execution", executionId, "recorded"]`     |
 | `workorder.material-fact-recorded` | Una vez por hecho: pendientes cuando la línea queda `done` o `cancelled`; posteriores, enseguida | `factId`, `workOrderId`, `lineId`, `kind`, `materialRef`, `unit`, `quantity`, `recordedAt`, `origin?` (`orderId`, `outputId`)                                          | `["material-fact", factId, "recorded"]`      |
-| `workorder.order-closed`           | Cada cierre                                                                                      | `workOrderId`, `number`, `type`, `partyId?`, `outcome`, `closedAt`, `reason?`, `items[]` (`itemId`, `destination`), `outputs[]` (`outputId`, `destination`, `itemIds`) | `["order", orderId, "closed", n]`            |
+| `workorder.order-closed`           | Cada cierre                                                                                      | `workOrderId`, `number`, `type`, `partyId?`, `outcome`, `closedAt`, `reason?`, `items[]` (`itemId`, `destination`), `outputs[]` (`outputId`, `destination`, `itemIds`, `replacesItem`) | `["order", orderId, "closed", n]`            |
 | `workorder.order-handed-over`      | Cada entrega                                                                                     | `workOrderId`, `handoverId`, `partyId?`, `things[]` (`kind`, `id`), `receivedBy`, `handedOverBy`, `handedOverAt`                                                       | `["order", orderId, "handover", handoverId]` |
-| `workorder.output-to-stock`        | Al cerrar, una sola vez por salida enviada a stock                                               | `workOrderId`, `outputId`, `kind`, `label`, `description`, `identifiers`, `attributes`, `itemIds`                                                                      | `["output", orderId, outputId, "to-stock"]`  |
+| `workorder.output-to-stock`        | Al cerrar, una sola vez por salida enviada a stock                                               | `workOrderId`, `outputId`, `kind`, `label`, `description`, `identifiers`, `attributes`, `itemIds`, `replacesItem`                                                      | `["output", orderId, outputId, "to-stock"]`  |
 
 Las cantidades viajan como texto decimal y los instantes como ISO 8601. WorkOrder solo produce: no
 tiene inbox.
@@ -228,7 +237,7 @@ tiene inbox.
 | `0006_appointments`       | Turnos, `btree_gist` y exclusión por técnico                                          | Se niega si hay turnos; no borra la extensión |
 | `0007_preventive_plans`   | Planes, versiones, lecturas y ocurrencias                                             | Se niega si hay planes                        |
 | `0008_unique_item_origin` | Índice único: una salida entra como cosa una vez (el `up` se niega si ya hay repetidas) | Borra el índice                               |
-| `0009_order_reentries`    | Reingresos, solo agregar                                                                | Se niega si hay reingresos                    |
+| `0009_order_reentries`    | Reingresos y `order_outputs.replaces_item` (las anteriores con origen: `true`)                                                                | Se niega si hay reingresos o partes declaradas |
 
 El rol dueño que migra necesita crear el schema y la extensión `btree_gist`, y `CREATEROLE` si
 `erp_outbox_coordinator` todavía no existe.

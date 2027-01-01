@@ -1,6 +1,6 @@
 /**
- * Que cosas estan afuera (S35): lo entregado y no reingresado. Mover una salida mueve tambien las
- * entradas de las que proviene. Puras, sin estado.
+ * Que cosas estan afuera (S35): lo entregado y no reingresado. Mover una salida que reemplaza a sus
+ * entradas las mueve tambien; una parte se mueve sola. Puras, sin estado.
  */
 import type { Item } from "../items/item.js";
 import type { Line } from "../lines/line.js";
@@ -19,12 +19,16 @@ interface Custody {
 
 export const thingKey = ({ kind, id }: ThingRef) => JSON.stringify([kind, id]);
 
+/** Claves de las entradas que la salida es; ninguna si es una parte o algo nuevo. */
+export function replacedKeys({ replacesItem, itemIds }: Output): readonly string[] {
+  return replacesItem ? itemIds.map(({ value }) => thingKey({ kind: "item", id: value })) : [];
+}
+
 function moved(things: readonly ThingRef[], outputs: readonly Output[]): readonly string[] {
   return things.flatMap((thing) => {
     const output =
       thing.kind === "output" ? outputs.find((entry) => entry.id.value === thing.id) : undefined;
-    const sources = output?.itemIds.map(({ value }) => thingKey({ kind: "item", id: value })) ?? [];
-    return [thingKey(thing), ...sources];
+    return [thingKey(thing), ...(output === undefined ? [] : replacedKeys(output))];
   });
 }
 
@@ -39,7 +43,10 @@ export function outThingKeys({ outputs, handovers, reentries }: Custody): Readon
   return out;
 }
 
-/** Sin entradas, la linea abarca toda la orden: se detiene solo si todas sus cosas salieron. */
+/**
+ * Sin entradas, la linea abarca toda la orden: se detiene solo si nada queda en el taller. Una salida
+ * que es un equipo ausente tampoco esta.
+ */
 export function requireInShop(custody: Custody, { itemIds }: Line): void {
   const out = outThingKeys(custody);
   const isOut = (kind: ThingRef["kind"], id: string) => out.has(thingKey({ kind, id }));
@@ -48,7 +55,10 @@ export function requireInShop(custody: Custody, { itemIds }: Line): void {
       ? itemIds.some(({ value }) => isOut("item", value))
       : out.size > 0 &&
         custody.items.every(({ id }) => isOut("item", id.value)) &&
-        custody.outputs.every(({ id }) => isOut("output", id.value));
+        custody.outputs.every(
+          (output) =>
+            isOut("output", output.id.value) || replacedKeys(output).some((key) => out.has(key)),
+        );
   if (blocked) throw OrderError.thingOut();
 }
 

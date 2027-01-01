@@ -15,6 +15,7 @@ interface OutputState {
   readonly identifiers: readonly ItemIdentifier[];
   readonly attributes: Readonly<Record<string, string>>;
   readonly itemIds: readonly ItemId[];
+  readonly replacesItem: boolean;
   readonly plannedDestination: Destination;
   readonly destination: DestinationRecord | undefined;
   readonly stocked: boolean;
@@ -29,6 +30,8 @@ export class Output {
   readonly identifiers: readonly ItemIdentifier[];
   readonly attributes: Readonly<Record<string, string>>;
   readonly itemIds: readonly ItemId[];
+  /** Es el equipo de sus entradas: entregarla las saca del taller (S35). */
+  readonly replacesItem: boolean;
   readonly plannedDestination: Destination;
   readonly destination: DestinationRecord | undefined;
   /** Ya se publico su paso a stock: no se publica de nuevo ni cambia de destino. */
@@ -42,6 +45,7 @@ export class Output {
     this.identifiers = state.identifiers;
     this.attributes = state.attributes;
     this.itemIds = state.itemIds;
+    this.replacesItem = state.replacesItem;
     this.plannedDestination = state.plannedDestination;
     this.destination = state.destination;
     this.stocked = state.stocked;
@@ -54,6 +58,10 @@ export class Output {
     const itemIds = dto.itemIds ?? [];
     const identifiers = dto.identifiers ?? [];
     if (!Array.isArray(itemIds) || !Array.isArray(identifiers)) throw invalid();
+    const replacesItem = itemIds.length === 0 ? (dto.replacesItem ?? false) : dto.replacesItem;
+    if (typeof replacesItem !== "boolean" || (replacesItem && itemIds.length === 0)) {
+      throw invalid();
+    }
     // Array.from convierte los huecos en undefined, que map saltearia.
     return new Output({
       id: new OutputId(dto.id),
@@ -74,6 +82,7 @@ export class Output {
           (id) => new ItemId(TextRules.requireText(id, invalid)),
         ),
       ),
+      replacesItem,
       plannedDestination: DestinationRules.require(dto.plannedDestination),
       destination: undefined,
       stocked: false,

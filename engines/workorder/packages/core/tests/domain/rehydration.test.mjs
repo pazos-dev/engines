@@ -28,6 +28,7 @@ const stored = (extra = {}) => ({
       label: "Repuesto",
       description: "Sobrante",
       itemIds: ["i1"],
+      replacesItem: false,
       plannedDestination: "to_stock",
       stocked: true,
     },

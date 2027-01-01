@@ -79,8 +79,8 @@ test("S20: closing is a stored fact with history and publishes what the host nee
       closedAt: hour(4).toISOString(),
       items: [{ itemId: "i1", destination: "returned_repaired" }],
       outputs: [
-        { outputId: "out1", destination: "returned_repaired", itemIds: ["i1"] },
-        { outputId: "out2", destination: "to_stock", itemIds: [] },
+        { outputId: "out1", destination: "returned_repaired", itemIds: ["i1"], replacesItem: true },
+        { outputId: "out2", destination: "to_stock", itemIds: [], replacesItem: false },
       ],
     },
   ]);
@@ -95,6 +95,7 @@ test("S20: closing is a stored fact with history and publishes what the host nee
       identifiers: [],
       attributes: { a: "b" },
       itemIds: [],
+      replacesItem: false,
     },
   ]);
 });

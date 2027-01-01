@@ -107,6 +107,7 @@ const output = (value: CreateOutputDto) =>
     identifiers: list(o.identifiers, identifier),
     attributes: record(o.attributes),
     itemIds: list(o.itemIds),
+    replacesItem: o.replacesItem,
     plannedDestination: o.plannedDestination,
   }));
 

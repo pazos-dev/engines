@@ -310,3 +310,105 @@ test("S35: a re-entry is idempotent, audited, publishes nothing and is also acce
   );
   assert.equal(first.order.handovers.length, 1);
 });
+
+const part = (id = "part1", extra = {}) => output(id, { replacesItem: false, ...extra });
+
+test("S35: an output with source items declares whether it replaces them", async () => {
+  const e = reentry();
+  const order = await e.open();
+  for (const replacesItem of [undefined, "yes", 1, null]) {
+    await e.rejects(
+      order,
+      () => e.addOutput(order, output("x", { replacesItem })),
+      "InvalidOutputError",
+    );
+  }
+  await e.rejects(
+    order,
+    () => e.addOutput(order, output("x", { itemIds: [], replacesItem: true })),
+    "InvalidOutputError",
+  );
+  let next = await e.addOutput(order, output("whole"));
+  next = await e.addOutput(next, part());
+  next = await e.addOutput(next, output("new", { itemIds: [] }));
+  next = await e.addOutput(next, output("other", { itemIds: [], replacesItem: false }));
+  assert.deepEqual(
+    next.outputs.map((entry) => entry.replacesItem),
+    [true, false, false, false],
+  );
+  const added = (await e.history(order.id)).filter((entry) => entry.operation === "add-output");
+  assert.deepEqual(
+    added.map((entry) => entry.details.output.replacesItem),
+    [true, false, undefined, false],
+  );
+});
+
+test("S35: handing over a part takes nothing out and keeps the device secret", async () => {
+  const e = reentry();
+  let order = await e.open({ lines: [line("l1", { itemIds: ["i1"] })], outputs: [part()] });
+  order = await e.setSecret(order);
+  order = await e.finish(order);
+  order = await e.dispose(order, thing(), "returned_repaired");
+  order = await e.dispose(order, thing("part1", "output"), "returned_repaired");
+  order = await e.handOver(await e.close(order), [thing("part1", "output")]);
+  const read = () =>
+    core.SecretCommands.readSecret(
+      e.unitOfWork,
+      scope,
+      { orderId: order.id, itemId: "i1" },
+      fakeCipher(),
+    );
+  assert.equal((await read()).secret, "1234");
+  await e.rejects(
+    order,
+    () => e.reenter(order, [thing("part1", "output")].concat(thing())),
+    "ThingNotOutError",
+  );
+  let open = await e.reopen(order);
+  open = await e.run("addLine", open, { line: line("l2", { itemIds: ["i1"] }) });
+  open = await e.authorize(open.id, "l2");
+  open = await e.run("startLine", open, { lineId: "l2" });
+  open = await e.execute(open, "l2");
+  open = await e.setSecret(open);
+  open = await e.handOver(await e.close(open), [thing()]);
+  await assert.rejects(read(), { name: "SecretNotFoundError" });
+  assert.deepEqual(
+    e
+      .published("workorder.order-closed")
+      .at(-1)
+      .outputs.map((entry) => entry.replacesItem),
+    [false],
+  );
+});
+
+test("S35: a replacement of a delivered item is not handed over until the item re-enters", async () => {
+  for (const reopenedFirst of [true, false]) {
+    const e = reentry();
+    let order = await e.closable({ outputs: reopenedFirst ? [] : [output()] });
+    if (!reopenedFirst) {
+      order = await e.dispose(order, thing("out1", "output"), "returned_repaired");
+    }
+    order = await e.handOver(await e.close(order), [thing()]);
+    if (reopenedFirst) {
+      order = await e.addOutput(await e.reopen(order), output());
+      order = await e.dispose(order, thing("out1", "output"), "returned_repaired");
+      order = await e.close(order);
+    }
+    await e.rejects(order, () => e.handOver(order, [thing("out1", "output")]), OUT);
+    order = await e.reenter(order);
+    order = await e.handOver(order, [thing("out1", "output")]);
+    // Ya salio otra vez, como reemplazo: en el mismo cierre cuenta como ya entregada.
+    const again = reopenedFirst ? OUT : "AlreadyHandedOverError";
+    await e.rejects(order, () => e.handOver(order, [thing()]), again);
+  }
+});
+
+test("S35: outputs of an absent equipment do not count as present, independent ones do", async () => {
+  const e = reentry();
+  let order = await e.withLines(await e.delivered([thing("i1"), thing("i2")]));
+  order = await e.addOutput(order, output("whole"));
+  await e.rejects(order, () => e.run("startLine", order, { lineId: "any" }), OUT);
+  await e.rejects(order, () => e.material(order, "any", "used"), OUT);
+  order = await e.addOutput(order, output("cable", { itemIds: [] }));
+  await e.run("startLine", order, { lineId: "any" });
+});

@@ -5,7 +5,7 @@ import { Output } from "../outputs/output.js";
 import { DestinationRules } from "../outputs/rules.js";
 import type { Destination } from "../outputs/rules.js";
 import { TextRules } from "../shared/rules/text.js";
-import { thingKey } from "./custody.js";
+import { replacedKeys, thingKey } from "./custody.js";
 import { OrderError } from "./errors.js";
 import type { OrderType } from "./rules.js";
 import type { Handover, ThingRef } from "./value-objects/closure.js";
@@ -127,7 +127,7 @@ export function departedItemIds(
   const delivered = new Set([
     ...handed("item"),
     ...outputs
-      .filter((output) => handedOutputs.has(output.id.value))
+      .filter((output) => output.replacesItem && handedOutputs.has(output.id.value))
       .flatMap((output) => output.itemIds.map((id) => id.value)),
   ]);
   return items
@@ -158,13 +158,18 @@ export function requireHandoverThings(
   const parsed = Array.from(things as readonly ThingRef[]).map((entry) => {
     if (entry?.kind !== "item" && entry?.kind !== "output") throw invalid();
     const ref = Object.freeze({ kind: entry.kind, id: TextRules.requireText(entry.id, invalid) });
-    const { destination } = findThing(owned, ref);
+    const thing = findThing(owned, ref);
+    const { destination } = thing;
     if (destination === undefined || !DestinationRules.isReturned(destination.kind)) {
       throw OrderError.notReturnable();
     }
     if (seen.has(thingKey(ref))) throw invalid();
     if (out.has(thingKey(ref))) {
       throw previous.has(thingKey(ref)) ? OrderError.alreadyHandedOver() : OrderError.thingOut();
+    }
+    // Un reemplazo de algo que esta afuera es entregar el mismo equipo otra vez.
+    if (thing instanceof Output && replacedKeys(thing).some((key) => out.has(key))) {
+      throw OrderError.thingOut();
     }
     seen.add(thingKey(ref));
     return ref;

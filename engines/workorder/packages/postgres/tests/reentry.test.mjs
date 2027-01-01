@@ -56,6 +56,16 @@ test("parity: re-entry of delivered things, its rejections and its replay", asyn
           label: "Placa",
           description: "Reparada",
           itemIds: ["i1"],
+          replacesItem: true,
+          plannedDestination: "returned_repaired",
+        },
+        {
+          id: "part1",
+          kind: "part",
+          label: "Bateria",
+          description: "Retirada",
+          itemIds: ["i2"],
+          replacesItem: false,
           plannedDestination: "returned_repaired",
         },
       ],
@@ -64,9 +74,10 @@ test("parity: re-entry of delivered things, its rejections and its replay", asyn
     order = await dispose(order, thing("i1"));
     order = await dispose(order, thing("i2"));
     order = await dispose(order, thing("out1", "output"));
+    order = await dispose(order, thing("part1", "output"));
     order = await send(ClosingCommands, "closeOrder", order, { reason: "nada que hacer" });
     order = await send(ClosingCommands, "recordHandover", order, {
-      things: [thing("out1", "output")],
+      things: [thing("out1", "output"), thing("part1", "output")],
       receivedBy: "Juan",
     });
     order = await send(ClosingCommands, "reopenOrder", order, { reason: "volvio" });
@@ -90,7 +101,12 @@ test("parity: re-entry of delivered things, its rejections and its replay", asyn
     order = await run("setLineItems", order, { lineId: "l3", itemIds: ["i2"] });
     order = await run("cancelLine", order, { lineId: "l3", reason: "no" });
     results.push(await failure(timer(order)));
-    for (const target of [thing("i1"), thing("i2"), thing("out1", "output")]) {
+    for (const target of [
+      thing("i1"),
+      thing("i2"),
+      thing("out1", "output"),
+      thing("part1", "output"),
+    ]) {
       order = await dispose(order, target);
     }
     order = await send(ClosingCommands, "closeOrder", order, { reason: "listo" });
