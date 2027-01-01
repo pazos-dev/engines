@@ -706,14 +706,14 @@ integrationTest(
         olderId,
         "sha256:" + "2".repeat(64),
         "pending",
-        "2027-01-01T00:00:00Z",
+        "2999-01-01T00:00:00Z",
         "2026-01-01T00:00:00Z",
       );
       await insertInvitation(
         newerId,
         "sha256:" + "3".repeat(64),
         "pending",
-        "2027-01-01T00:00:00Z",
+        "2999-01-01T00:00:00Z",
         "2026-01-02T00:00:00Z",
       );
 
