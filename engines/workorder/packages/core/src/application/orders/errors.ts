@@ -33,6 +33,13 @@ export class WorkOrderApplicationError extends ApplicationError {
     return new WorkOrderApplicationError("the time entry does not exist", "TimeEntryNotFoundError");
   }
 
+  static appointmentNotFound(): WorkOrderApplicationError {
+    return new WorkOrderApplicationError(
+      "the appointment does not exist",
+      "AppointmentNotFoundError",
+    );
+  }
+
   static executionConflict(): WorkOrderApplicationError {
     return new WorkOrderApplicationError(
       "the execution id was already used with different data",

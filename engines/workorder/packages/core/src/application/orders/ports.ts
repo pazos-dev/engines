@@ -8,6 +8,7 @@ import type {
   TechnicalStatus,
   WorkOrder,
 } from "../../domain/index.js";
+import type { AppointmentRepository } from "../appointments/ports.js";
 import type { AuthorizationRepository } from "../authorizations/ports.js";
 import type { ExecutionRepository } from "../executions/ports.js";
 import type { MaterialFactRepository } from "../materials/ports.js";
@@ -94,6 +95,7 @@ export interface WorkOrderTransaction {
   readonly secrets: SecretRepository;
   readonly templates: TemplateRepository;
   readonly timeEntries: TimeEntryRepository;
+  readonly appointments: AppointmentRepository;
   readonly numbers: OrderNumberSequence;
   readonly history: HistoryRepository;
   readonly idempotency: IdempotencyStore;

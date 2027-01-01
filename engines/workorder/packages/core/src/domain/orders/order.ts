@@ -254,7 +254,7 @@ export class WorkOrder {
 
   /**
    * Cierre como hecho guardado (R1). Las salidas a stock quedan marcadas como publicadas. Los
-   * turnos todavia no existen (T9.12).
+   * turnos viven fuera del agregado: los futuros los cancela el comando de cierre.
    */
   close(dto: CloseOrderDto): WorkOrder {
     this.requireOpen();

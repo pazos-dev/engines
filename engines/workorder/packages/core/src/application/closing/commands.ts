@@ -1,4 +1,5 @@
 import { CompanyScope } from "../../domain/index.js";
+import { cancelUpcomingAppointments } from "../appointments/commands.js";
 import { capture } from "../orders/capture.js";
 import { changeOrder } from "../orders/command-support.js";
 import type { OrderChangeResult } from "../orders/dto.js";
@@ -30,8 +31,11 @@ export class ClosingCommands {
         const locked = await tx.orders.findForUpdate(order.id);
         locked?.requireRevision(order.revision);
         const openTimers = await tx.timeEntries.count({ orderId: order.id.value, open: true });
+        const closed = order.close({ ...content, openTimers, at, actorId });
+        const cancelled = await cancelUpcomingAppointments(tx, order.id, actorId);
         return {
-          order: order.close({ ...content, openTimers, at, actorId }),
+          order: closed,
+          ...(cancelled.length === 0 ? {} : { details: { cancelledAppointmentIds: cancelled } }),
           messages: (saved) => [
             orderClosedMessage(companyId, saved),
             // Solo las que este cierre mando a stock: cada una sale una vez.
