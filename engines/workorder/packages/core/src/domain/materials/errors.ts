@@ -22,8 +22,14 @@ export class MaterialError extends DomainError {
     return new MaterialError(message, "InvalidMaterialFactError");
   }
 
+  static invalidReversal(
+    message = "a return or rejection references a used or discarded fact of the same line, material and unit; other facts reference none",
+  ): MaterialError {
+    return new MaterialError(message, "InvalidMaterialReversalError");
+  }
+
   static returnExceedsConsumption(
-    message = "a return cannot exceed the net recorded consumption",
+    message = "returns and rejections cannot exceed the consumption they reverse",
   ): MaterialError {
     return new MaterialError(message, "ReturnExceedsConsumptionError");
   }

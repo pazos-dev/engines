@@ -90,29 +90,23 @@ test("R5: returned reverses recorded consumption up to the net amount", async ()
   await e.rejects(
     order,
     () => e.fact(order, "f0", "returned", "1"),
-    "ReturnExceedsConsumptionError",
+    "InvalidMaterialReversalError",
   );
   order = (await e.fact(order, "f1", "used", "2")).order;
   order = (await e.fact(order, "f2", "discarded", "1")).order;
   for (const extra of [{ materialRef: "m2" }, { unit: "m" }]) {
     await e.rejects(
       order,
-      () => e.fact(order, "f3", "returned", "1", extra),
-      "ReturnExceedsConsumptionError",
+      () => e.fact(order, "f3", "returned", "1", { ...extra, reversesFactId: "f1" }),
+      "InvalidMaterialReversalError",
     );
   }
-  order = (await e.fact(order, "f3", "returned", "2.5")).order;
-  await e.rejects(
-    order,
-    () => e.fact(order, "f4", "returned", "0.6"),
-    "ReturnExceedsConsumptionError",
-  );
-  order = (await e.fact(order, "f4", "returned", "0.5")).order;
-  await e.rejects(
-    order,
-    () => e.fact(order, "f5", "returned", "1"),
-    "ReturnExceedsConsumptionError",
-  );
+  const back = (factId, quantity, reversesFactId) =>
+    e.fact(order, factId, "returned", quantity, { reversesFactId });
+  order = (await back("f3", "2", "f1")).order;
+  await e.rejects(order, () => back("f4", "1.1", "f2"), "ReturnExceedsConsumptionError");
+  order = (await back("f4", "1", "f2")).order;
+  await e.rejects(order, () => back("f5", "1", "f1"), "ReturnExceedsConsumptionError");
 });
 
 test("R6: same material fact id and data replays, different data conflicts", async () => {
@@ -149,7 +143,7 @@ test("R5: unpublished facts are published once when the line is done, later ones
   const e = setup();
   let order = await e.working("1");
   order = (await e.fact(order, "f1", "used", "2")).order;
-  order = (await e.fact(order, "f2", "returned", "1")).order;
+  order = (await e.fact(order, "f2", "returned", "1", { reversesFactId: "f1" })).order;
   assert.deepEqual(e.messages(), []);
   e.at(hour(3));
   order = (await e.execute(order, "x1", "1")).order;
@@ -184,7 +178,7 @@ test("R5: cancelling or rejecting a line publishes its pending facts", async () 
   order = (await e.fact(order, "f1", "used", "2")).order;
   order = await e.run("cancelLine", order, { lineId: "l1", reason: "no" });
   assert.deepEqual(e.materialIds(), ["f1"]);
-  await e.fact(order, "f2", "returned", "2");
+  await e.fact(order, "f2", "returned", "2", { reversesFactId: "f1" });
   assert.deepEqual(e.materialIds(), ["f1", "f2"]);
 
   let next = await e.working("2");

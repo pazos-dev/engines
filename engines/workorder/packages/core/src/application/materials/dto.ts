@@ -8,6 +8,8 @@ export type RecordMaterialFactInput = LineInput & {
   readonly materialRef: string;
   readonly quantity: Decimal;
   readonly unit: string;
+  /** Obligatorio en `returned` y `rejected`: el consumo que revierten (S36). */
+  readonly reversesFactId?: string;
   readonly origin?: OutputRef;
 };
 
@@ -21,6 +23,7 @@ export interface MaterialFactDto {
   readonly unit: string;
   readonly actorId: string;
   readonly recordedAt: string;
+  readonly reversesFactId?: string;
   readonly origin?: OutputRef;
 }
 

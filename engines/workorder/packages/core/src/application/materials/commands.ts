@@ -19,10 +19,11 @@ export class MaterialCommands {
   ): Promise<MaterialFactResult> {
     input = capture.recordMaterialFact(input);
     const { orderId, lineId, factId, kind, materialRef, quantity, unit, origin } = input;
+    const { reversesFactId } = input;
     const { status, order, fact } = await recordLineFact(unitOfWork, scope, {
       operation: "record-material-fact",
       input,
-      payload: { lineId, factId, kind, materialRef, quantity, unit, origin },
+      payload: { lineId, factId, kind, materialRef, quantity, unit, reversesFactId, origin },
       create: (actorId, at) =>
         MaterialFact.create({
           id: factId,
@@ -34,13 +35,18 @@ export class MaterialCommands {
           unit,
           actorId,
           recordedAt: at,
+          ...(reversesFactId === undefined ? {} : { reversesFactId }),
           ...(origin === undefined ? {} : { origin }),
         }),
       find: (tx) => tx.materialFacts.findById(new MaterialFactId(factId)),
       conflict: () => WorkOrderApplicationError.materialFactConflict(),
       insert: (tx, created) => tx.materialFacts.insert(created),
       // La publicacion la decide el guardado de la orden, segun el estado de la linea.
-      validate: (tx) => requireOrigin(tx, origin, orderId),
+      // El bloqueo de la orden serializa las reversiones de un mismo consumo.
+      validate: async (tx, created) => {
+        await requireOrigin(tx, origin, orderId);
+        created.requireReversible(await tx.materialFacts.listByOrder(created.orderId));
+      },
       apply: (current, created) => current.recordMaterial(lineId, created),
       toDto: materialFactToDto,
     });

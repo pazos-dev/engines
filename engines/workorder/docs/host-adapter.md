@@ -21,19 +21,37 @@ importa otros motores, no habla con un broker ni trae workers. El catálogo de e
 | Idempotencia | Purga las claves vencidas (`expires_at`, 30 días) con un rol que pueda borrar bajo RLS; el motor no las purga |
 | Avisos y calendario laboral | Notificaciones, horarios, feriados y huecos libres |
 
-## Stock (Inventory)
+## Stock (Inventory) y costo (Valuation)
 
-El motor no mueve stock.
+El motor no mueve stock ni guarda costos. El host traduce cada hecho, una vez por `factId` (usarlo
+como id del movimiento y como `SourceReference`):
 
-| Evento | Acción del host |
-| --- | --- |
-| `material-fact-recorded` `used` / `discarded` | Consumir en Inventory, una vez por `factId` |
-| `material-fact-recorded` `returned` | Revertir ese consumo |
-| `output-to-stock` | Dar ingreso a la salida, una vez por `(workOrderId, outputId)` |
-| `order-closed` (`turned_into_parts`, `retained_*`) | Registrar lo que corresponda a la salida que lo tiene de origen |
+| Evento | Inventory | Valuation |
+| --- | --- | --- |
+| `material-fact-recorded` `used` | Salida, motivo `repair` | `recordServiceConsumption` |
+| `material-fact-recorded` `discarded` | Salida, motivo `writeOff` | `recordLoss` |
+| `material-fact-recorded` `returned` | Entrada, motivo `return`, con los lotes del movimiento `reversesFactId` | `recordCustomerReturn` con el costo que calcula el host (ver límites) |
+| `material-fact-recorded` `rejected` | **Nada**: el consumo nunca se aplicó | **Nada** |
+| `output-to-stock` | Ingreso de la salida, una vez por `(workOrderId, outputId)` | `recordEntry` con el costo del host |
+| `order-closed` (`turned_into_parts`, `retained_*`) | Lo que corresponda a la salida que lo tiene de origen | — |
 
-Si Inventory rechaza un consumo definitivamente, el host registra el hecho compensatorio con
-`recordMaterialFact` (vale también con la orden cerrada). Los materiales previstos no generan hechos.
+Si Inventory rechaza un consumo definitivamente, el host registra `recordMaterialFact` con
+`kind: "rejected"` y `reversesFactId` (vale con la orden cerrada). Los materiales previstos no generan
+hechos.
+
+Lo que esos motores **todavía no pueden hacer**, y queda a cargo del host:
+
+- Inventory no enlaza una entrada con la salida que revierte ni limita la devolución contra ella: la
+  referencia es opaca y el reparto por lotes de la salida lo lee y repite el host.
+- Valuation no tiene una operación que revierta un consumo. `recordCustomerReturn` crea una entrada
+  nueva con costo explícito: el host toma el costo del consumo original (proporcional si la devolución
+  es parcial, con su redondeo), la capa FIFO queda con la fecha de la devolución y el consumo de
+  servicio original no se netea en los reportes. Nombre y reporte la tratan como devolución de cliente.
+- Valuation tampoco puede anular un costo ya registrado: registrar el consumo recién cuando Inventory
+  lo aceptó, para que `rejected` no deje nada que deshacer.
+- Si un consumo rechazado ya tenía un `returned`, esa devolución no se debe ingresar a stock (no salió
+  nada). El límite del motor deja compensar con `rejected` solo el resto; el host lo detecta por
+  `reversesFactId`.
 
 ## Facturación (Billing / Treasury)
 
@@ -61,6 +79,8 @@ mapeo **del host**.
 | `expectedVersion` | Versión vigente del reclamo (`getClaim`) al armar el primer envío |
 | `idempotencyKey` | Estable por ejecución, por ejemplo `workorder:<executionId>` |
 
+- El evento trae además `lineRevision` y `authorizationId` (qué alcance autorizado se ejecutó);
+  `confirmExecution` no los pide.
 - Antes de **crear** trabajo desde `warranty.claim-approved` o `warranty.resolution-revised`, el host
   reconcilia revisión y `pendingQuantity`; `0` no genera trabajo.
 - Nunca usar `workOrderId + línea + cantidad` como identidad: dos parciales iguales son dos

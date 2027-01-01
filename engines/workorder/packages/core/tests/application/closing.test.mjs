@@ -147,7 +147,7 @@ test("R1: a closed order rejects work changes", async () => {
 test("R5: a closed order still records material corrections and notes, which are append-only", async () => {
   const e = closing();
   let order = await e.close(await e.closable());
-  const record = (factId, kind) =>
+  const record = (factId, kind, extra = {}) =>
     e.send("MaterialCommands", "recordMaterialFact", order, {
       lineId: "l1",
       factId,
@@ -155,9 +155,10 @@ test("R5: a closed order still records material corrections and notes, which are
       materialRef: "m1",
       quantity: qty("1"),
       unit: "un",
+      ...extra,
     });
   order = await record("f1", "used");
-  order = await record("f2", "returned");
+  order = await record("f2", "returned", { reversesFactId: "f1" });
   assert.equal(order.closed, true);
   assert.deepEqual(
     e.published("workorder.material-fact-recorded").map((payload) => payload.factId),

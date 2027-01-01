@@ -185,7 +185,10 @@ export function aggregateStages(original, intake) {
     .recordMaterial("l1", fact("f1", "l1", "used", "1.50"))
     .recordMaterial(
       "l1",
-      fact("f2", "l1", "returned", "1.5", { origin: { orderId: "o", outputId: "p" } }),
+      fact("f2", "l1", "returned", "1.5", {
+        reversesFactId: "f1",
+        origin: { orderId: "o", outputId: "p" },
+      }),
     )
     .updateLine("l1", (entry) => entry.hold("sin repuesto", hour(1)))
     .updateLine("l1", (entry) => entry.resume(hour(2)))

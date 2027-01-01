@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Execution, MaterialFact, WorkOrder } from "../../dist/index.js";
-import { OPENED, PROMISED, customer, hour, named } from "./fixtures.mjs";
+import { OPENED, PROMISED, customer, hour, named, qty } from "./fixtures.mjs";
 
 const at = (n) => hour(n).getTime();
 
@@ -172,7 +172,22 @@ test("rehydration rejects stored state the domain could never have produced", ()
 
 test("stored executions and material facts are rebuilt from exact decimal text", () => {
   const owner = { id: "x1", orderId: "o1", lineId: "l1", actorId: "tec", recordedAt: hour(2) };
-  const execution = Execution.rehydrate({ ...owner, quantity: "1.250", effectiveAt: hour(1) });
+  const covered = { ...owner, lineRevision: 2, authorizationId: "a1" };
+  const execution = Execution.rehydrate({ ...covered, quantity: "1.250", effectiveAt: hour(1) });
+  assert.deepEqual([execution.lineRevision, execution.authorizationId], [2, "a1"]);
+  for (const missing of [{ lineRevision: 0 }, { authorizationId: " " }]) {
+    assert.throws(
+      () => Execution.rehydrate({ ...covered, ...missing, quantity: "1", effectiveAt: hour(1) }),
+      named("InvalidExecutionError"),
+    );
+  }
+  // Una devolucion guardada antes de exigir la referencia se reconstruye sin ella.
+  const legacy = { ...owner, kind: "returned", materialRef: "flux", unit: "ml", quantity: "1" };
+  assert.equal(MaterialFact.rehydrate(legacy).reversesFactId, undefined);
+  assert.throws(
+    () => MaterialFact.create({ ...legacy, quantity: qty("1") }),
+    named("InvalidMaterialReversalError"),
+  );
   const fact = MaterialFact.rehydrate({
     ...owner,
     kind: "used",
@@ -184,7 +199,7 @@ test("stored executions and material facts are rebuilt from exact decimal text",
   assert.equal(fact.quantity.toDecimal(), "0.000000000001");
   assert.ok(Object.isFrozen(execution) && Object.isFrozen(fact));
   assert.throws(
-    () => Execution.rehydrate({ ...owner, quantity: "0", effectiveAt: hour(1) }),
+    () => Execution.rehydrate({ ...covered, quantity: "0", effectiveAt: hour(1) }),
     named("InvalidExecutionError"),
   );
   assert.throws(

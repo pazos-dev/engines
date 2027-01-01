@@ -6,6 +6,7 @@ import { Line } from "../lines/line.js";
 import { LineError } from "../lines/errors.js";
 import type { CopiedLineDto, CreateLineDto } from "../lines/index.js";
 import type { MaterialFact } from "../materials/material-fact.js";
+import { MaterialRules } from "../materials/rules.js";
 import type { CreateOutputDto } from "../outputs/dto.js";
 import { Output } from "../outputs/output.js";
 import { DestinationRules } from "../outputs/rules.js";
@@ -305,7 +306,7 @@ export class WorkOrder {
   recordMaterial(lineId: string, fact: MaterialFact): WorkOrder {
     const current = this.line(lineId);
     // Cerrada solo llega lo que ya paso; una devolucion compensa un consumo (R5, S35).
-    if (!this.closed && fact.kind !== "returned") requireInShop(this, current);
+    if (!this.closed && !MaterialRules.isReversal(fact.kind)) requireInShop(this, current);
     const updated = current.recordMaterial(fact);
     return this.record({ lines: this.lines.map((line) => (line === current ? updated : line)) });
   }

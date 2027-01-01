@@ -3,12 +3,24 @@ import { TextRules } from "../shared/rules/text.js";
 import type { MaterialQuantity } from "./dto.js";
 import { MaterialError } from "./errors.js";
 
-/** `returned` revierte un consumo registrado; `used` y `discarded` consumen (R5). */
-export const MATERIAL_FACT_KINDS = Object.freeze(["used", "discarded", "returned"] as const);
+/**
+ * `used` y `discarded` consumen. `returned` (el material volvio) y `rejected` (Inventory rechazo el
+ * consumo: nunca ocurrio fisicamente) revierten un consumo registrado (R5, S36).
+ */
+export const MATERIAL_FACT_KINDS = Object.freeze([
+  "used",
+  "discarded",
+  "returned",
+  "rejected",
+] as const);
 export type MaterialFactKind = (typeof MATERIAL_FACT_KINDS)[number];
 
 export class MaterialRules {
   private constructor() {}
+
+  static isReversal(kind: MaterialFactKind): boolean {
+    return kind === "returned" || kind === "rejected";
+  }
 
   static requireQuantity(value: unknown, error: () => Error): Decimal {
     if (!(value instanceof Decimal) || value.coefficient <= 0n) throw error();
@@ -39,7 +51,7 @@ export class MaterialRules {
     const key = materialKey(fact);
     const current = consumption.find((entry) => materialKey(entry) === key);
     const before = current?.quantity ?? Decimal.fromDecimal("0");
-    const net = kind === "returned" ? before.subtract(quantity) : before.add(quantity);
+    const net = MaterialRules.isReversal(kind) ? before.subtract(quantity) : before.add(quantity);
     if (net.coefficient < 0n) throw MaterialError.returnExceedsConsumption();
     return Object.freeze([
       ...consumption.filter((entry) => entry !== current),

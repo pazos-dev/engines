@@ -50,7 +50,7 @@ function reentry() {
       quantity: qty("1"),
       effectiveAt: hour(1),
     });
-  const material = (order, lineId, kind) =>
+  const material = (order, lineId, kind, extra = {}) =>
     e.send("MaterialCommands", "recordMaterialFact", order, {
       lineId,
       factId: `f-${e.key()}`,
@@ -58,6 +58,7 @@ function reentry() {
       materialRef: "flux",
       quantity: qty("1"),
       unit: "ml",
+      ...extra,
     });
   /** Dos entradas entregadas y la orden reabierta. */
   const delivered = async (things = [thing("i1")], extra = {}) => {
@@ -197,14 +198,14 @@ test("S35: notes, time corrections and material compensations do not need a re-e
   order = await e.authorize(order.id, "l1");
   order = await e.run("startLine", order, { lineId: "l1" });
   const timer = await e.startTimer(order, "l1");
-  order = await e.material(order, "l1", "used");
+  order = await e.material(order, "l1", "used", { factId: "u1" });
   order = await e.execute(order, "l1");
   order = await e.dispose(order, thing(), "returned_repaired");
   order = await e.handOver(await e.close(order), [thing()]);
   // Un consumo que llega tarde con la orden cerrada se sigue registrando (R5).
   order = await e.material(order, "l1", "used");
   order = await e.reopen(order);
-  order = await e.material(order, "l1", "returned");
+  order = await e.material(order, "l1", "returned", { reversesFactId: "u1" });
   e.at(hour(5));
   await core.NoteCommands.addNote(e.unitOfWork, scope, {
     idempotencyKey: e.key(),

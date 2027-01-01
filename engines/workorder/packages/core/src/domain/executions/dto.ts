@@ -8,4 +8,7 @@ export interface CreateExecutionDto {
   readonly effectiveAt: Date;
   readonly actorId: string;
   readonly recordedAt: Date;
+  /** Revision de alcance de la linea y autorizacion que la cubria (S36). */
+  readonly lineRevision: number;
+  readonly authorizationId: string;
 }

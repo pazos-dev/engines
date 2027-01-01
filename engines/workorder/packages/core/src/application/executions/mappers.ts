@@ -10,5 +10,7 @@ export function executionToDto(execution: Execution): ExecutionDto {
     effectiveAt: execution.effectiveAt.toISOString(),
     actorId: execution.actorId,
     recordedAt: execution.recordedAt.toISOString(),
+    lineRevision: execution.lineRevision,
+    authorizationId: execution.authorizationId,
   };
 }

@@ -18,6 +18,8 @@ test("R4: an execution is an immutable fact with line, quantity, date and actor"
     effectiveAt: hour(1).toISOString(),
     actorId: "ana",
     recordedAt: hour(4).toISOString(),
+    lineRevision: 1,
+    authorizationId: result.execution.authorizationId,
   };
   assert.equal(result.status, "applied");
   assert.deepEqual(result.execution, expected);
@@ -195,6 +197,8 @@ test("S24: every execution publishes the data Warranty needs", async () => {
     lineId: "l1",
     quantity: "1.5",
     effectiveAt: hour(1).toISOString(),
+    lineRevision: 1,
+    authorizationId: (await e.getExecution("x1")).authorizationId,
   });
   assert.equal(message.status, "pending");
   assert.deepEqual(e.messages(other), []);

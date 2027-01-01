@@ -50,6 +50,8 @@ export function executionMessage(companyId: string, execution: Execution): Outbo
       lineId: lineId.value,
       quantity: quantity.toDecimal(),
       effectiveAt: execution.effectiveAt.toISOString(),
+      lineRevision: execution.lineRevision,
+      authorizationId: execution.authorizationId,
     },
   );
 }
@@ -70,6 +72,7 @@ export function materialFactMessage(companyId: string, fact: MaterialFact): Outb
       unit,
       quantity: quantity.toDecimal(),
       recordedAt: fact.recordedAt.toISOString(),
+      ...(fact.reversesFactId === undefined ? {} : { reversesFactId: fact.reversesFactId }),
       ...(fact.origin === undefined ? {} : { origin: fact.origin }),
     },
   );

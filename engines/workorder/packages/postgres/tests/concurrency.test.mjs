@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  MaterialCommands,
+  MaterialQueries,
   NoteCommands,
   OrderNumber,
   OutputCommands,
@@ -17,6 +19,7 @@ import {
   open,
   other,
   postgresEnvironment,
+  qty,
   scope,
 } from "./support/environment.mjs";
 
@@ -200,5 +203,34 @@ test("concurrent corrections of the same note version keep a single new version"
       ),
     );
     assert.deepEqual(outcome(results), ["StaleNoteVersionError", "ok"]);
+  });
+});
+
+test("concurrent reversals of one consumption never exceed it", async () => {
+  await withDatabase(async ({ app }) => {
+    const env = postgresEnvironment(app);
+    let order = await env.open();
+    const record = (current, factId, kind, quantity, extra = {}) =>
+      MaterialCommands.recordMaterialFact(env.unitOfWork, scope, {
+        idempotencyKey: env.key(),
+        orderId: current.id,
+        expectedRevision: current.revision,
+        lineId: "l1",
+        factId,
+        kind,
+        materialRef: "flux",
+        unit: "ml",
+        quantity: qty(quantity),
+        ...extra,
+      });
+    order = (await record(order, "f0", "used", "1")).order;
+    const reversal = (current, id) =>
+      record(current, id, "returned", "1", { reversesFactId: "f0" });
+    const results = await Promise.allSettled(["a", "b"].map((id) => reversal(order, id)));
+    assert.deepEqual(outcome(results), ["StaleOrderRevisionError", "ok"]);
+    const winner = results.find((result) => result.status === "fulfilled").value;
+    await assert.rejects(reversal(winner.order, "c"), { name: "ReturnExceedsConsumptionError" });
+    const facts = await MaterialQueries.listMaterialFacts(env.unitOfWork, scope, order.id);
+    assert.equal(facts.length, 2);
   });
 });
