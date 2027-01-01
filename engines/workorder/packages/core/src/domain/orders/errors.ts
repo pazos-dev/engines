@@ -125,6 +125,10 @@ export class OrderError extends DomainError {
     return new OrderError(message, "OrderNotFinishedError");
   }
 
+  static openTimers(message = "every timer must be stopped before closing"): OrderError {
+    return new OrderError(message, "OpenTimersError");
+  }
+
   static pendingDestination(
     message = "every item and output needs a destination before closing",
   ): OrderError {

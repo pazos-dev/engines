@@ -14,6 +14,7 @@ import type { MaterialFactRepository } from "../materials/ports.js";
 import type { SecretRepository } from "../device-access/ports.js";
 import type { NoteRepository } from "../notes/ports.js";
 import type { TemplateRepository } from "../templates/ports.js";
+import type { TimeEntryRepository } from "../time/ports.js";
 import type { Clock, IdempotencyStore, IdGenerator, OutboxStore } from "../shared/index.js";
 
 /** Criterios del listado, siempre ordenado por numero ascendente. */
@@ -92,6 +93,7 @@ export interface WorkOrderTransaction {
   readonly outbox: OutboxStore;
   readonly secrets: SecretRepository;
   readonly templates: TemplateRepository;
+  readonly timeEntries: TimeEntryRepository;
   readonly numbers: OrderNumberSequence;
   readonly history: HistoryRepository;
   readonly idempotency: IdempotencyStore;

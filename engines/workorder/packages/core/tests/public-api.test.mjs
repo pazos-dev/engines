@@ -75,6 +75,11 @@ test("API: the package root exposes the order domain, application and memory sto
       "TemplateId",
       "TemplateQueries",
       "WorkTemplate",
+      "TimeCommands",
+      "TimeEntry",
+      "TimeEntryError",
+      "TimeEntryId",
+      "TimeQueries",
     ].toSorted(),
   );
 });

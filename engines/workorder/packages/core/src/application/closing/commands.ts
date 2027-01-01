@@ -19,17 +19,32 @@ export class ClosingCommands {
     const { reason } = input;
     const content = reason === undefined ? {} : { reason };
     const { companyId } = CompanyScope.from(scope);
-    return changeOrder(unitOfWork, scope, "close-order", input, content, (order, actorId, at) => ({
-      order: order.close({ ...content, at, actorId }),
-      messages: (saved) => [
-        orderClosedMessage(companyId, saved),
-        // Solo las que este cierre mando a stock: cada una sale una vez.
-        ...saved.outputs
-          .filter((output) => output.stocked)
-          .filter((output) => order.outputs.some((old) => old.id.equals(output.id) && !old.stocked))
-          .map((output) => outputToStockMessage(companyId, saved, output)),
-      ],
-    }));
+    return changeOrder(
+      unitOfWork,
+      scope,
+      "close-order",
+      input,
+      content,
+      async (order, actorId, at, _newId, tx) => {
+        // Bloquea la orden: un cronometro que arranca confirma antes o ya la ve cerrada (R8).
+        const locked = await tx.orders.findForUpdate(order.id);
+        locked?.requireRevision(order.revision);
+        const openTimers = await tx.timeEntries.count({ orderId: order.id.value, open: true });
+        return {
+          order: order.close({ ...content, openTimers, at, actorId }),
+          messages: (saved) => [
+            orderClosedMessage(companyId, saved),
+            // Solo las que este cierre mando a stock: cada una sale una vez.
+            ...saved.outputs
+              .filter((output) => output.stocked)
+              .filter((output) =>
+                order.outputs.some((old) => old.id.equals(output.id) && !old.stocked),
+              )
+              .map((output) => outputToStockMessage(companyId, saved, output)),
+          ],
+        };
+      },
+    );
   }
 
   static recordHandover(

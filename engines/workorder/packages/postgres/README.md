@@ -2,7 +2,7 @@
 
 Adaptador PostgreSQL del motor de órdenes de trabajo WorkOrder. Implementa la unidad de trabajo de
 `@pazos-dev/workorder-core` para órdenes, ingresos, notas, historial, numeración, idempotencia,
-autorizaciones, ejecuciones, hechos materiales, plantillas y outbox.
+autorizaciones, ejecuciones, hechos materiales, plantillas, tiempo trabajado y outbox.
 
 ```js
 import { Pool } from "pg";
@@ -46,6 +46,8 @@ de la base. WorkOrder solo produce: no tiene inbox.
 - `work_templates`, `work_template_versions` (solo agrega) y `template_counters` (posición del
   listado por empresa, en orden de confirmación), más el origen de las líneas copiadas en
   `order_lines` (migración 0004). El `down` de 0004 se niega si hay plantillas o esos datos.
+- `time_entries`, `time_corrections` (solo agrega) y `time_counters` (migración 0005). Lo medido de
+  una carga cortada no cambia y ninguna se borra. El `down` de 0005 se niega si hay tiempo cargado.
 - El estado técnico no se guarda: el filtro lo deriva de las líneas (R1).
 - Los instantes se guardan entre los años 1 y 9999; fuera de ese rango falla la escritura.
 
@@ -54,8 +56,8 @@ de la base. WorkOrder solo produce: no tiene inbox.
 Todas las tablas tienen `ENABLE` + `FORCE ROW LEVEL SECURITY` sobre `app.company_id`, que el
 adaptador fija en cada transacción. Las migraciones corren con el rol dueño; el host crea el rol de
 la aplicación (ni dueño ni `BYPASSRLS`) y le otorga `usage` sobre el schema, `select, insert, update,
-delete` sobre las tablas (`work_templates` no necesita `delete`: un trigger lo rechaza), y solo `select, insert` sobre `notes`, `note_versions`, `history`,
-`authorizations`, `executions`, `material_facts`, `work_template_versions` y `outbox_message` (no necesita `outbox_delivery`).
+delete` sobre las tablas (`work_templates` y `time_entries` no necesitan `delete`: un trigger lo rechaza), y solo `select, insert` sobre `notes`, `note_versions`, `history`,
+`authorizations`, `executions`, `material_facts`, `work_template_versions`, `time_corrections` y `outbox_message` (no necesita `outbox_delivery`).
 
 `runRead` abre `REPEATABLE READ READ ONLY`. Las claves idempotentes vencen a los 30 días
 (`expires_at`); su limpieza periódica queda a cargo del host.

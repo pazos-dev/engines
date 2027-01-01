@@ -21,6 +21,7 @@ import {
 import { createMemoryNoteRepository } from "./memory-note-repository.js";
 import { createMemorySecretRepository } from "./memory-device-access-repository.js";
 import { createMemoryTemplateRepository } from "./memory-template-repository.js";
+import { createMemoryTimeEntryRepository } from "./memory-time-repository.js";
 import { copyOutboxMessage, createMemoryOutboxStore } from "./memory-outbox.js";
 import { cloneCompanyState, emptyCompanyState } from "./memory-state.js";
 
@@ -61,6 +62,7 @@ export function createMemoryWorkOrderStore(
         outbox: createMemoryOutboxStore(draft, CompanyScope.from(scope), clock),
         secrets: createMemorySecretRepository(draft),
         templates: createMemoryTemplateRepository(draft),
+        timeEntries: createMemoryTimeEntryRepository(draft),
         numbers: createMemoryNumberSequence(draft),
         history: createMemoryHistoryRepository(draft),
         idempotency: createMemoryIdempotencyStore(

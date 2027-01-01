@@ -5,6 +5,7 @@ import type {
   Intake,
   MaterialFact,
   Note,
+  TimeEntry,
   WorkOrder,
   WorkTemplate,
 } from "../../domain/index.js";
@@ -23,6 +24,8 @@ export interface MemoryCompanyState {
   readonly secrets: Map<string, string>;
   /** El orden de insercion es la posicion del cursor: nunca se borran. */
   readonly templates: Map<string, WorkTemplate>;
+  /** Como en templates, la posicion del cursor es el orden de insercion. */
+  readonly timeEntries: Map<string, TimeEntry>;
   /** Entradas serializadas: nada de lo devuelto puede alterar lo guardado. */
   readonly history: string[];
   readonly idempotency: Map<string, MemoryIdempotencyRecord>;
@@ -40,6 +43,7 @@ export function emptyCompanyState(): MemoryCompanyState {
     outbox: new Map(),
     secrets: new Map(),
     templates: new Map(),
+    timeEntries: new Map(),
     history: [],
     idempotency: new Map(),
     lastNumber: 999,
@@ -57,6 +61,7 @@ export function cloneCompanyState(state: MemoryCompanyState): MemoryCompanyState
     outbox: new Map(state.outbox),
     secrets: new Map(state.secrets),
     templates: new Map(state.templates),
+    timeEntries: new Map(state.timeEntries),
     history: [...state.history],
     idempotency: new Map(state.idempotency),
     lastNumber: state.lastNumber,
