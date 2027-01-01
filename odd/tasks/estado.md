@@ -31,6 +31,7 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` hecho · `[!]` bloqueado.
 
 ## Próximo paso
 
+- **T9** · WorkOrder — `engines/workorder/odd/tasks/workorder.md` · Issue [#65](https://github.com/pazos-dev/engines/issues/65): en curso en `feat/workorder-engine`, arrancando T9.1 (2026-12-31).
 - **T7** · Valuation — `engines/valuation/odd/tasks/valuation.md` · Issue [#63](https://github.com/pazos-dev/engines/issues/63) (Fase 4).
   **T7 completa y mergeada en `main`** (2026-12-31): T7.1–T7.6 hechas y documentadas; PRs #113 → #114 → #115 → #116 → #117 → #123 mergeadas en orden (merge commits `33c32f07`, `d625640e`, `82d66688`, `257c59e5`, `c36c7e13`, `441d7447`); revisión del dueño aplicada en `3f6fa00b` (dominio), `a737f536` (aplicación), `f21db177` (PostgreSQL) y `23911501` (docs). Evidencia en las líneas T7 y en `engines/valuation/odd/tasks/valuation.md` (Log L1–L11); gates de la cabeza mergeada: `pnpm check` raíz exit 0, valuation-core 97/97, valuation-postgres 54/54, lint 0 errores, format verde, CI verde (PR #116 relanzado tras flake de identity-node). Issue #63 cerrado con `estado:hecho`. Después siguen **T8 Treasury** (issue #64), **T9 WorkOrder** (issue #65) y, fuera de este monorepo, **T11/T12** (host, issues #67/#68).
 - **T8** · Treasury — `engines/treasury/odd/tasks/treasury.md` · Issue [#64](https://github.com/pazos-dev/engines/issues/64) (Fase 4).
@@ -161,14 +162,23 @@ Decisiones DT1–DT6 aprobadas (2026-12-30); todos los abiertos cerrados; T8 com
 
 ## T9 · WorkOrder — `engines/workorder`
 
-Plan: `engines/workorder/odd/tasks/workorder.md` · Issue: [#65](https://github.com/pazos-dev/engines/issues/65) · Fase 5 · Spec S17 · depende de: T2, T3 (opcional) y
-T6 · Abiertos: 6.
+Plan: `engines/workorder/odd/tasks/workorder.md` · Issue: [#65](https://github.com/pazos-dev/engines/issues/65) · Fase 5 · Specs S17–S33 · depende de: T2, T3 (opcional) y
+T6 · Abiertos: ninguno. Plan acordado y aprobado; reglas R1–R8 en el plan.
 
-- [ ] **T9.1** · `feat(workorder): scaffold workorder engine packages` — `AGENTS.md`, `README.md`, `packages/core` y `packages/postgres`, tsconfigs, barriles y test de API pública.
-- [ ] **T9.2** · `feat(workorder): add work order aggregate and snapshots` — orden, estados/transiciones, cliente y equipo snapshot, tareas, líneas de servicio/repuestos con ids opacos, errores y tests.
-- [ ] **T9.3** · `feat(workorder): add commands, queries and memory adapter` — alta, asignación de técnico, diagnóstico, cambio de estado, consumo de repuestos, consultas con cursor; tests de contrato.
-- [ ] **T9.4** · `feat(workorder): persist workorders in postgres with rls` — schema, migraciones, RLS, índices; tests de integración, paridad y aislamiento.
-- [ ] **T9.5** · `docs(workorder): document model, ports and warranty/billing links` — README con modelo, transiciones, puertos, errores y contratos opacos con Warranty/Billing/Documents; verificación final de gates.
+- [~] **T9.1** · `feat(workorder): scaffold workorder engine packages` — en curso 2026-12-31
+- [ ] **T9.2** · `feat(workorder): add orders, intakes, items and lines`
+- [ ] **T9.3** · `feat(workorder): add diagnosis and versioned notes`
+- [ ] **T9.4** · `feat(workorder): add scope authorizations`
+- [ ] **T9.5** · `feat(workorder): add executions, materials and outbox events`
+- [ ] **T9.6** · `feat(workorder): add outputs, closing, handover and reopening`
+- [ ] **T9.7** · `feat(workorder): persist orders and history in postgres`
+- [ ] **T9.8** · `feat(workorder): persist authorizations, executions and outputs`
+- [ ] **T9.9** · `feat(workorder): add encrypted device access secrets` (memoria y PostgreSQL)
+- [ ] **T9.10** · `feat(workorder): add work templates` (memoria y PostgreSQL)
+- [ ] **T9.11** · `feat(workorder): add time tracking` (memoria y PostgreSQL)
+- [ ] **T9.12** · `feat(workorder): add appointments without technician overlap` (ídem)
+- [ ] **T9.13** · `feat(workorder): add preventive maintenance plans` (ídem)
+- [ ] **T9.14** · `docs(workorder): document model, contracts and readiness`
 
 ## T10 · Warranty — `engines/warranty`
 
