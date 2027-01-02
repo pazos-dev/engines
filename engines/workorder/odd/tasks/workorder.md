@@ -4,6 +4,8 @@ Plan de la tarea T9 (`odd/tasks/erp-modular.md`): `engines/workorder` con `@pazo
 `@pazos-dev/workorder-postgres`. Estado: **aprobado, en implementación**. El motor sale
 completo: no hay una versión reducida.
 
+> La evolución del dominio posterior a T9 está en [workorder-evolution.md](workorder-evolution.md).
+
 ## Cómo retomar
 
 - Spec **S17** y S18–S33 · Fase 5 · depende de T2 (convenciones), T3 (Party opaco) y T6 (Inventory).

@@ -31,6 +31,7 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` hecho · `[!]` bloqueado.
 
 ## Próximo paso
 
+- **T14** · WorkOrder, evolución del dominio — `engines/workorder/odd/tasks/workorder-evolution.md`: plan en PR, esperando aprobación del dueño (2027-01-01).
 - **T9** · WorkOrder — `engines/workorder/odd/tasks/workorder.md` · Issue [#65](https://github.com/pazos-dev/engines/issues/65): en curso en `feat/workorder-engine`, T9 completa (T9.1–T9.20) y mergeada en `main` (`1317fad1`, CI verde); PRs apiladas desde #125.
 - **T7** · Valuation — `engines/valuation/odd/tasks/valuation.md` · Issue [#63](https://github.com/pazos-dev/engines/issues/63) (Fase 4).
   **T7 completa y mergeada en `main`** (2026-12-31): T7.1–T7.6 hechas y documentadas; PRs #113 → #114 → #115 → #116 → #117 → #123 mergeadas en orden (merge commits `33c32f07`, `d625640e`, `82d66688`, `257c59e5`, `c36c7e13`, `441d7447`); revisión del dueño aplicada en `3f6fa00b` (dominio), `a737f536` (aplicación), `f21db177` (PostgreSQL) y `23911501` (docs). Evidencia en las líneas T7 y en `engines/valuation/odd/tasks/valuation.md` (Log L1–L11); gates de la cabeza mergeada: `pnpm check` raíz exit 0, valuation-core 97/97, valuation-postgres 54/54, lint 0 errores, format verde, CI verde (PR #116 relanzado tras flake de identity-node). Issue #63 cerrado con `estado:hecho`. Después siguen **T8 Treasury** (issue #64), **T9 WorkOrder** (issue #65) y, fuera de este monorepo, **T11/T12** (host, issues #67/#68).
@@ -237,3 +238,21 @@ Plan: `engines/contability/odd/tasks/money-kernel-adoption.md` · Issue: [#69](h
 depende de: T1 · Abiertos: 2.
 
 - [x] **T13.1** · `refactor(contability): use the shared money kernel` — dependencia `@pazos-dev/money`, re-exports/adaptadores en `core/domain/shared/money/`, `MoneyFactor` con `INVALID_FACTOR`, eliminación de la copia duplicada, tests de paridad y gates completos. — hecho 2026-12-17 · commit 05be784
+
+## T14 · WorkOrder — evolución del dominio — `engines/workorder`
+
+Plan: `engines/workorder/odd/tasks/workorder-evolution.md` · depende de: T9 (hecha) · **plan en revisión**; no se implementa sin aprobación.
+
+- [ ] **T14.1** · `feat(workorder): separate rejected from cancelled lines`
+- [ ] **T14.2** · `feat(workorder): add wait codes, priority and order responsible`
+- [ ] **T14.3** · `feat(workorder): add line kinds and order dimensions`
+- [ ] **T14.4** · `feat(workorder): track quote references`
+- [ ] **T14.5** · `feat(workorder): add typed notes and structured diagnosis`
+- [ ] **T14.11** · `feat(workorder): add device inspections`
+- [ ] **T14.6** · `feat(workorder): add quality control results`
+- [ ] **T14.7** · `feat(workorder): add template workflows and requirements`
+- [ ] **T14.8** · `feat(workorder): add device access type`
+- [ ] **T14.9** · `feat(workorder): add order summaries`
+- [ ] **T14.10** · `test(workorder): verify evolution scenarios and upgrade`
+
+---
