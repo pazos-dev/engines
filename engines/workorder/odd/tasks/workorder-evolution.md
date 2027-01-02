@@ -163,7 +163,9 @@ siendo `authorizeLines` / `rejectLines`, que puede citar la propuesta.
 - Ambos cortan cronómetros, publican lo pendiente y quedan fuera de la finalización.
 - Cambiar las entradas de una línea es un cambio de alcance: sube la revisión, vuelve a `pending` y
   exige autorización; no se permite con trabajo ya ejecutado o consumos (se agrega otra línea). Los
-  requisitos del flujo se comprueban al iniciar, reanudar y ejecutar. Corregido en `main` antes de T14.
+  requisitos del flujo se comprueban al iniciar, reanudar y ejecutar. Al agregar un equipo, las líneas
+  «para toda la orden» ya comprometidas quedan fijadas a los que cubrían (decisión del dueño). Se
+  corrige en `main` en PR aparte, antes de T14.
 - `kind` se fija al crear la línea. Cada tipo exige autorización como hoy (R2), salvo que el flujo
   permita diagnosticar sin ella (R13).
 
