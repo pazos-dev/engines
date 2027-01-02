@@ -211,7 +211,10 @@ vigente.
 
 **Informe obligatorio.** Con diagnóstico `required`, una línea `diagnosis` no pasa a `done` sin un
 informe **final** (nota `diagnosis` con `outcome`, marcada como final) ligado a esa línea y a sus
-entradas; vale la última versión. **Cualquier resultado** permite seguir (decisión del dueño): qué
+entradas; vale la última versión. Registrar la ejecución que alcanza la cantidad **no** la completa si
+falta el informe: la línea queda `in_progress` y pasa a `done` al finalizarlo (excepción a R14 y a la
+finalización automática, solo cuando el flujo exige diagnóstico). Sin ese requisito, `Line.execute` no
+cambia. **Cualquier resultado** permite seguir (decisión del dueño): qué
 hacer con `not_repairable`, `no_fault_found` o `needs_more_tests` lo decide el negocio.
 
 **Cobertura.** El diagnóstico se exige **por entrada**: una línea `work` solo inicia si cada entrada
@@ -242,7 +245,7 @@ ejecuciones de cada línea cubierta.
 
 - Una línea de control **no se completa por ejecución**: no admite `recordExecution` y queda
   **exceptuada de R4** (cantidad objetivo): pasa a `done` solo con un `passed` vigente. `Line.execute`
-  y R4 no cambian para `work` ni `diagnosis`.
+  y R4 no cambian para `work` ni `diagnosis`, salvo el diagnóstico obligatorio sin informe (R13).
 - `failed` la deja `in_progress`. El retrabajo es una línea `work` nueva, que el control pasa a
   cubrir; después se registra otro resultado.
 - Si cambia o se ejecuta trabajo cubierto después de un `passed`, el resultado queda **sin vigencia** y
@@ -363,6 +366,7 @@ usuarios y permisos · integración real con los otros motores.
 - **L2** — Revisión con Codex: primera pasada NO ACORDADO con 8 hallazgos y segunda con 4; aceptados.
 - **L3** — Selecciones del dueño: «Comando explícito», «Entidad propia», «Los pasa la app», «Lo define la plantilla».
 - **L4** — Revisión externa de #151 (P1–P7 y orden de tareas), aplicada. Selecciones: diagnóstico obligatorio admite «Cualquier resultado»; cancelada recuperable «Sí, con comando»; el cambio de equipo sin nueva revisión, ya en `main`, se corrige «Ahora, en PR aparte».
+- **L5** — Revisión externa: precisar R13/R14 con diagnóstico obligatorio (aplicado). En #152, tiempo trabajado y pasos marcados cuentan como trabajo al cambiar equipos.
 - **L1** — Pedido del dueño, textual:
 
 ````text
