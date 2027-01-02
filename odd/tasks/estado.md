@@ -247,7 +247,8 @@ Plan: `engines/workorder/odd/tasks/workorder-evolution.md` · depende de: T9 (he
 - [ ] **T14.2** · `feat(workorder): add wait codes, priority and order responsible`
 - [ ] **T14.3** · `feat(workorder): add line kinds and order dimensions`
 - [ ] **T14.4** · `feat(workorder): track quote references`
-- [ ] **T14.5** · `feat(workorder): add typed notes, diagnosis and inspections`
+- [ ] **T14.5** · `feat(workorder): add typed notes and structured diagnosis`
+- [ ] **T14.11** · `feat(workorder): add device inspections`
 - [ ] **T14.6** · `feat(workorder): add quality control results`
 - [ ] **T14.7** · `feat(workorder): add template workflows and requirements`
 - [ ] **T14.8** · `feat(workorder): add device access type`

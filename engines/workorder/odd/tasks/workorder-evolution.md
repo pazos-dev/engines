@@ -53,8 +53,8 @@ Estado: **plan en revisión, sin código**. Implementar recién con la PR del pl
 - **S42** — Flujo configurable por plantilla, con requisitos, excepciones justificadas y versión
   congelada. > "No construir un motor BPMN ni un diseñador genérico de workflows."
 - **S43** — Inspección de recepción y de entrega por dispositivo, sin sobrescribir evidencia.
-- **S44** — Tipos de nota: general, falla reportada, inspección de recepción, diagnóstico, control de
-  calidad, inspección de entrega.
+- **S44** — Registros tipados: notas generales, de falla reportada, de diagnóstico y de control de
+  calidad; las inspecciones de recepción y de entrega son la entidad `Inspection` (R12).
 - **S45** — Adjuntos por id opaco en notas, diagnósticos, inspecciones y controles.
 - **S46** — Tipo de acceso: PIN, contraseña, patrón, otro.
 - **S47** — Responsable general con historial, motivo, autor y fecha.
@@ -95,7 +95,8 @@ Finalización técnica (`completed`) y **posibilidad de cierre** son cosas disti
 exigiendo además destinos, cronómetros cortados y requisitos del flujo. Un trabajo adicional
 `pending` saca a la orden de `completed` (fila 8).
 
-**Autorización**, sobre las líneas no canceladas y su revisión vigente. Las órdenes internas son
+**Autorización**, sobre las líneas no canceladas y su revisión vigente, sin contar las autorizadas por
+el flujo (R13). Las órdenes internas son
 `not_required`. Primera fila que se cumple:
 
 | Condición | Estado |
@@ -146,27 +147,38 @@ manda el registro no retirado más reciente. Cambiar el alcance lo deja sin efec
 - El rechazo se acepta desde `pending, authorized, in_progress, on_hold`. La línea conserva
   ejecuciones, consumos, autorizaciones y tiempos, y registra `afterStart`.
 - Ambos cortan cronómetros, publican lo pendiente y quedan fuera de la finalización.
-- `kind` se fija al crear la línea. Cada tipo exige autorización como hoy (R2): un diagnóstico
-  gratuito se autoriza al recibir el equipo.
+- `kind` se fija al crear la línea. Cada tipo exige autorización como hoy (R2), salvo que el flujo
+  permita diagnosticar sin ella (R13).
 
 ### R12 — Notas, diagnóstico e inspección
 
-Se reutiliza `Note` (versionada, inmutable, con adjuntos); **no** hay entidad `Inspection`.
+**Notas** (`Note`, versionada, inmutable, con adjuntos): `note` (general), `reported_fault`,
+`diagnosis`, `quality_control`. `diagnosis` admite un bloque opcional con `outcome`,
+`measurements[{label, value, unit}]`, `conclusions` y `recommendedWork`.
 
-- Tipos: `note` (general), `reported_fault`, `intake_inspection`, `diagnosis`, `quality_control`,
-  `delivery_inspection`.
-- `diagnosis`: bloque opcional con `outcome`, `measurements[{label, value, unit}]`, `conclusions` y
-  `recommendedWork`.
-- Inspecciones: bloque con `condition`, `accessories`, `damages` y `checklist[{id, label, result,
-  remark}]`. `intake_inspection` es sobre una entrada; `delivery_inspection`, sobre una entrada **o
-  una salida**. Autor y fecha son los de la versión.
-- Los identificadores del equipo siguen en la entrada.
+**Inspección**, entidad propia (decisión del dueño): `Inspection` con etapa `intake | delivery`,
+objetivo (recepción: una entrada; entrega: una entrada o una salida), `condition`, `accessories`,
+`damages`, `observations`, `checklist[{id, label, result, remark}]` copiado del flujo, adjuntos,
+inspector y fecha. Es versionada: corregir agrega una versión y nada se borra. Comandos
+`recordInspection` y `correctInspection`; consultas `getInspection` y `listInspections`. Cubre los
+tipos de nota «inspección de recepción» y «de entrega» del pedido, que no se duplican como notas. Los
+identificadores del equipo siguen en la entrada.
 
 ### R13 — Flujo configurable
 
 La plantilla suma `workflow`: `workType` (texto) y requisitos `required | optional` para
 `intakeInspection`, `diagnosis`, `qualityControl` y `deliveryInspection`. La orden **copia** el bloque
 con `templateId` y versión (uno por orden, fijado al abrir o antes de iniciar una línea).
+
+El flujo suma `diagnosisWithoutAuthorization` (por defecto `false`, decisión del dueño). Con `true`,
+las líneas `diagnosis` de la orden nacen autorizadas por el flujo: queda un registro de autorización
+de origen `workflow` con plantilla y versión, así se mantiene R2 y la trazabilidad de la ejecución.
+No cuenta como aprobación del cliente en la dimensión de autorización, y las condiciones de cobro que
+el cliente deba aceptar las maneja el host.
+Mientras el flujo lo permita, **cada revisión** de una línea `diagnosis` recibe su autorización de
+origen `workflow`: al crearla, al cambiar su alcance y al aplicar el flujo sobre diagnósticos
+`pending` ya existentes. Las autorizaciones de revisiones anteriores se conservan y no valen para la
+vigente.
 
 | Requisito | Bloquea |
 | --- | --- |
@@ -240,7 +252,7 @@ listado (T9.19: 685 ms para 20 órdenes de 500 líneas).
 | S21: las etapas del negocio son etiquetas del host | Los requisitos de etapa son del motor (R13); las etiquetas libres siguen siendo del host |
 | R1: estados `open … cancelled`, derivación única | Cuatro dimensiones (R9) |
 | R2 y L16: el rechazo deja la línea `cancelled` | Queda `rejected` |
-| S23: notas y diagnósticos | Seis tipos y bloques estructurados |
+| S23: notas y diagnósticos | Cuatro tipos de nota, bloque de diagnóstico y entidad `Inspection` |
 | S25: la plantilla copia líneas | También copia el flujo |
 | S26, S32, S33 | Suman responsable, tipo de acceso, prioridad y códigos de espera |
 
@@ -272,10 +284,10 @@ ligar una devolución a su movimiento.
 
 | Concepto | Nuevo o cambiado |
 | --- | --- |
-| Entidades | `Line` (kind, estados, esperas), `WorkOrder` (flujo, presupuestos, responsable, prioridad, excepciones), `Note` (tipos y bloques), `WorkTemplate` (flujo), `QualityResult` (nueva) |
-| Objetos de valor | `LineKind, LineStatus, WaitCode, Priority, WorkflowRequirements, QuoteReference, DiagnosisReport, InspectionReport, SecretKind, OrderDimensions` |
-| Comandos | `cancelOrder, recordQuote, updateQuote, cancelLine` (motivo), `holdLine` (código), `applyWorkflow, waiveRequirement, recordQualityResult, assignResponsible, changePriority, setSecret` (tipo); cambian `addLine, assignLine, addNote, correctNote, createTemplate, reviseTemplate` |
-| Consultas | `listOrderSummaries`; `getOrder` y `listOrders` suman dimensiones y urgencia; `listQualityResults` |
+| Entidades | `Line` (kind, estados, esperas), `WorkOrder` (flujo, presupuestos, responsable, prioridad, excepciones), `Note` (tipos y bloques), `WorkTemplate` (flujo), `QualityResult` e `Inspection` (nuevas) |
+| Objetos de valor | `LineKind, LineStatus, WaitCode, Priority, WorkflowRequirements, QuoteReference, DiagnosisReport, SecretKind, OrderDimensions` |
+| Comandos | `cancelOrder, recordQuote, updateQuote, cancelLine` (motivo), `holdLine` (código), `applyWorkflow, waiveRequirement, recordQualityResult, recordInspection, correctInspection, assignResponsible, changePriority, setSecret` (tipo); cambian `addLine, assignLine, addNote, correctNote, createTemplate, reviseTemplate` |
+| Consultas | `listOrderSummaries`; `getOrder` y `listOrders` suman dimensiones y urgencia; `listQualityResults`, `getInspection`, `listInspections` |
 | Eventos | `workorder.line-closed` |
 
 ## Tasks
@@ -289,16 +301,17 @@ propia cuando persiste y documentación. Una PR por task, revisada con Codex.
 | **T14.2** · S48, R15 | `feat(workorder): add wait codes, priority and order responsible` | — | Periodos con motivo; reasignación con historial; urgencia por umbrales |
 | **T14.3** · S37, S40, R9 | `feat(workorder): add line kinds and order dimensions` | T14.1 | Las tablas de R9 caso por caso; `lineKind` en la ejecución |
 | **T14.4** · S38, R10 | `feat(workorder): track quote references` | T14.3 | Presupuestar no autoriza; cambio de alcance; trabajo adicional pendiente |
-| **T14.5** · S41, S44, S45, R12 | `feat(workorder): add typed notes, diagnosis and inspections` | T14.3 | Varios diagnósticos por dispositivo; versiones y evidencias intactas |
+| **T14.5** · S41, S44, S45, R12 | `feat(workorder): add typed notes and structured diagnosis` | T14.3 | Varios diagnósticos por dispositivo; versiones y evidencias intactas |
+| **T14.11** · S43, S45, R12 | `feat(workorder): add device inspections` | T14.3 | Recepción y entrega, incluida una salida; versiones; checklist copiado; RLS |
 | **T14.6** · S49, R14 | `feat(workorder): add quality control results` | T14.3, T14.5 | Aprobado, fallido, retrabajo, resultado sin vigencia |
-| **T14.7** · S42, R13 | `feat(workorder): add template workflows and requirements` | T14.5, T14.6 | Obligatorio y opcional; excepción auditada; plantilla cambiada no altera órdenes |
+| **T14.7** · S42, R13 | `feat(workorder): add template workflows and requirements` | T14.5, T14.6, T14.11 | Obligatorio y opcional; excepción auditada; plantilla cambiada no altera órdenes |
 | **T14.8** · S46, R16 | `feat(workorder): add device access type` | — | Ningún secreto fuera de la lectura |
 | **T14.9** · S50 | `feat(workorder): add order summaries` | T14.3 | Mismos datos en ambos modos; medido con el bench |
 | **T14.10** · S51 | `test(workorder): verify evolution scenarios and upgrade` | Todas | Escenarios de §14 de punta a punta y migración desde `0011` con datos; concurrencia y aislamiento |
 
 Escenarios de §14: diagnóstico gratuito y facturable, reparación rechazada y aprobación parcial
 (T14.1, T14.3, T14.4); cancelación interna y trabajo interno (T14.1, T14.3); diagnósticos,
-varios dispositivos e inspecciones (T14.5); flujo obligatorio u opcional (T14.7); calidad (T14.6);
+varios dispositivos e inspecciones (T14.5, T14.11); flujo obligatorio u opcional (T14.7); calidad (T14.6);
 técnicos, prioridad y secretos (T14.2, T14.8); entregas, reaperturas, migración, idempotencia y
 aislamiento (T14.10).
 
@@ -307,18 +320,18 @@ aislamiento (T14.10).
 Frontend · BPMN o diseñador de flujos · precios, impuestos y cobros · almacenamiento de archivos ·
 usuarios y permisos · integración real con los otros motores.
 
-## A confirmar
-
-Propuestas del agente, no decididas por el dueño:
+## Decisiones del dueño sobre las propuestas
 
 - **A1** La cancelación de la orden es un comando explícito; nunca se deduce (R9).
-- **A2** Inspección como nota tipada, sin entidad propia (R12).
-- **A3** Umbrales de urgencia pasados por el host en la consulta (R15).
-- **A4** El diagnóstico también requiere autorización (R11).
+- **A2** La inspección es una **entidad propia**, no una nota (R12).
+- **A3** Los umbrales de urgencia los pasa el host en la consulta (R15).
+- **A4** **La plantilla define** si el diagnóstico puede empezar sin autorización (R13).
+
 
 ## Log
 
 - **L2** — Revisión con Codex: primera pasada NO ACORDADO con 8 hallazgos y segunda con 4; aceptados.
+- **L3** — Selecciones del dueño: «Comando explícito», «Entidad propia», «Los pasa la app», «Lo define la plantilla».
 - **L1** — Pedido del dueño, textual:
 
 ````text
