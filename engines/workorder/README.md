@@ -192,6 +192,13 @@ desde un hecho material.
 - Una línea con cantidad ejecutada o consumo neto de material no cambia de cosas
   (`InvalidLineTransitionError`): el trabajo sobre otra cosa es una línea nueva. Una línea `done` fuera
   de una orden reabierta da `LineRequiresReopeningError`; reabierta tampoco, porque ya se ejecutó.
+- Una línea sin cosas abarca toda la orden. Al agregar una cosa (`addItem`), la que ya está
+  `authorized`, `on_hold`, `in_progress` o `done`, o tiene ejecución o consumo neto, queda atada a las
+  cosas que había, sin cambiar de estado ni de revisión: la autorización cubre lo mismo que antes y la
+  cosa nueva necesita su propia línea. Una `pending` o `cancelled` sin trabajo sigue abarcando todo.
+- Si la orden no tenía cosas (trabajo en el lugar), no hay a qué atar: la primera cosa es alcance
+  nuevo. Las líneas sin trabajo suben de revisión y vuelven a `pending` (las `cancelled` no cambian);
+  con ejecución o consumo neto en alguna, se rechaza con `InvalidLineTransitionError`.
 - En órdenes internas cada revisión nace `authorized`.
 - `done` exige que las ejecuciones alcancen la cantidad; nunca la superan.
 - Al quedar `done` o `cancelled` (`recordExecution`, `completeLine`, `cancelLine`, `rejectLines`), sus

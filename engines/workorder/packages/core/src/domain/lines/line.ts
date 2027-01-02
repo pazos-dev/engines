@@ -289,13 +289,25 @@ export class Line {
     const current = new Set(this.itemIds.map(({ value }) => value));
     if (next.length === current.size && next.every(({ value }) => current.has(value))) return this;
     this.requireScopeChange("change the items of", reopened);
-    if (
-      this.executedQuantity.coefficient > 0n ||
-      this.consumption.some(({ quantity }) => quantity.coefficient > 0n)
-    ) {
-      throw LineError.invalidTransition(this.status, "move the work or consumption recorded on");
-    }
+    this.requireUnworked();
     return this.rescoped({ itemIds: next }, at);
+  }
+
+  /**
+   * La orden suma una cosa y `had` son las que tenia. Una linea sin cosas abarca toda la orden: lo ya
+   * decidido o trabajado queda atado a las de antes, sin revision nueva (R2). Si no habia ninguna no
+   * hay a que atarlo: es alcance nuevo, que lo trabajado no admite.
+   */
+  beforeItemAdded(had: readonly ItemId[], at: Date): Line {
+    if (this.itemIds.length > 0) return this;
+    if (had.length === 0) {
+      this.requireUnworked();
+      // Una linea cancelada es terminal: no hay nada que volver a decidir.
+      return this.status === "cancelled" ? this : this.rescoped({}, at);
+    }
+    const undecided = this.status === "pending" || this.status === "cancelled";
+    if (undecided && !this.hasRecordedWork) return this;
+    return new Line({ ...this.state(), itemIds: Object.freeze([...had]) });
   }
 
   assign(actorIds: readonly string[]): Line {
@@ -316,6 +328,21 @@ export class Line {
     return this.withSteps(
       this.steps.map((step) => (step.id === stepId ? { ...step, done } : step)),
     );
+  }
+
+  /** Lo ejecutado o consumido neto; lo devuelto por completo ya no cuenta. */
+  private get hasRecordedWork(): boolean {
+    return (
+      this.executedQuantity.coefficient > 0n ||
+      this.consumption.some(({ quantity }) => quantity.coefficient > 0n)
+    );
+  }
+
+  /** Lo trabajado no pasa a otra cosa: ese trabajo es una linea nueva (R2). */
+  private requireUnworked(): void {
+    if (this.hasRecordedWork) {
+      throw LineError.invalidTransition(this.status, "move the work or consumption recorded on");
+    }
   }
 
   /** Pasar de done a pending exige una orden reabierta (R1). */

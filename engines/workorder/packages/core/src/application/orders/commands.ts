@@ -136,9 +136,9 @@ export class WorkOrderCommands {
       "add-item",
       input,
       { item },
-      async (order, _actorId, _at, _newId, tx) => {
+      async (order, _actorId, at, _newId, tx) => {
         await requireOrigin(tx, item?.origin, order.id.value);
-        return { order: order.addItem(item) };
+        return { order: order.addItem(item, at) };
       },
     );
   }
