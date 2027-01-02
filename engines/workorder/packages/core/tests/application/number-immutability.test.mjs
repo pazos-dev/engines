@@ -17,7 +17,7 @@ for (const number of [1000, 1009]) {
       openedAt: OPENED,
       openedBy: scope.actorId,
       promisedAt: PROMISED,
-    }).addItem(item("second-item", "scrap"), hour(1));
+    }).addItem(item("second-item", "scrap"), hour(1), new Set());
 
     await assert.rejects(
       unitOfWork.run(scope, (tx) => tx.orders.update(replacement, original.revision)),

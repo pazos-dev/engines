@@ -57,10 +57,11 @@ export function bornLine(type: OrderType, line: Line): Line {
 export function linesBeforeItemAdded(
   { type, items, lines }: { readonly type: OrderType } & Pick<Content, "items" | "lines">,
   at: Date,
+  timedLineIds: ReadonlySet<string>,
 ): readonly Line[] {
   const had = items.map((item) => item.id);
   return lines.map((line) => {
-    const next = line.beforeItemAdded(had, at);
+    const next = line.beforeItemAdded(had, at, timedLineIds.has(line.id.value));
     return next.revision === line.revision ? next : bornLine(type, next);
   });
 }

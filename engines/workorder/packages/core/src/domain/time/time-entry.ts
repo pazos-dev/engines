@@ -113,6 +113,14 @@ export class TimeEntry {
     return this.corrections.at(-1)?.periods ?? this.periods;
   }
 
+  /** Abierta, o con tiempo que cuenta: una correccion que la deja en nada la saca (R2). */
+  get countsAsWork(): boolean {
+    return (
+      this.status !== "stopped" ||
+      this.effectivePeriods.some(({ from, to }) => to !== undefined && to > from)
+    );
+  }
+
   requireVersion(expected: number): void {
     if (expected !== this.version) {
       throw TimeEntryError.staleVersion(expected, this.version);

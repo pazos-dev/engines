@@ -149,9 +149,9 @@ test("line commands name the operation and apply the line rules", async () => {
       { id: "s2", label: "Limpiar" },
     ],
   });
-  order = await e.run("checkLineStep", order, { lineId: "l1", stepId: "s2", done: true });
   order = await e.run("assignLine", order, { lineId: "l1", assignees: ["tech-1"] });
   order = await e.run("setLineItems", order, { lineId: "l1", itemIds: ["i1"] });
+  order = await e.run("checkLineStep", order, { lineId: "l1", stepId: "s2", done: true });
   order = await e.run("changeLineScope", order, {
     lineId: "l1",
     scope: { description: "Cambiar pantalla" },

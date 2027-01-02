@@ -130,7 +130,12 @@ test("S35: a line moved to a thing that is out needs a new authorization and can
   order = await e.run("changeLineScope", order, { lineId: "l1", scope: { quantity: qty("2") } });
   order = await e.run("cancelLine", order, { lineId: "l1", reason: "no" });
   order = await e.run("cancelLine", order, { lineId: "on2", reason: "no" });
-  order = await e.run("setLineItems", order, { lineId: "on1", itemIds: ["i2"] });
+  // on1 tiene tiempo registrado: no cambia de cosa; la que se mueve a una cosa afuera es any.
+  await e.rejects(
+    order,
+    () => e.run("setLineItems", order, { lineId: "on1", itemIds: ["i2"] }),
+    "InvalidLineTransitionError",
+  );
   order = await e.run("setLineItems", order, { lineId: "any", itemIds: ["i1"] });
   assert.equal(order.lines.find((candidate) => candidate.id === "any").status, "pending");
   await time("stopTimer", 2);
@@ -150,26 +155,13 @@ test("S35: a line moved to a thing that is out needs a new authorization and can
   order = await e.run("setLineItems", order, { lineId: "l9", itemIds: ["i2"] });
   order = await e.authorize(order.id, "l9");
   order = await e.run("startLine", order, { lineId: "l9" });
-  const running = await e.startTimer(order, "l9");
-  order = await e.run("setLineItems", order, { lineId: "l9", itemIds: ["i1"] });
-  await core.TimeCommands.pauseTimer(e.unitOfWork, scope, {
-    idempotencyKey: e.key(),
-    entryId: running.entry.id,
-    expectedVersion: 1,
-  });
+  // Con tiempo registrado la linea ya no cambia de cosas.
+  await e.startTimer(order, "l9");
   await e.rejects(
     order,
-    () =>
-      core.TimeCommands.resumeTimer(e.unitOfWork, scope, {
-        idempotencyKey: e.key(),
-        entryId: running.entry.id,
-        expectedVersion: 2,
-      }),
-    OUT,
+    () => e.run("setLineItems", order, { lineId: "l9", itemIds: ["i1"] }),
+    "InvalidLineTransitionError",
   );
-  order = await e.run("setLineItems", order, { lineId: "l9", itemIds: ["i2", "i1"] });
-  order = await e.authorize(order.id, "l9");
-  await e.rejects(order, () => e.run("startLine", order, { lineId: "l9" }), OUT);
 });
 
 test("S35: a line without items stops only when every thing of the order is out", async () => {

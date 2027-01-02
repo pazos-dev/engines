@@ -283,13 +283,13 @@ export class Line {
    * Las cosas son parte del alcance (R2); repetir las mismas no cambia nada. Lo ya trabajado o
    * consumido no se muda: el trabajo sobre otra cosa es una linea nueva.
    */
-  workOn(itemIds: readonly string[], at: Date, { reopened = false } = {}): Line {
+  workOn(itemIds: readonly string[], at: Date, { reopened = false, timed = false } = {}): Line {
     this.requireNotCancelled("change the items of");
     const next = parseItemIds(itemIds);
     const current = new Set(this.itemIds.map(({ value }) => value));
     if (next.length === current.size && next.every(({ value }) => current.has(value))) return this;
     this.requireScopeChange("change the items of", reopened);
-    this.requireUnworked();
+    this.requireUnworked(timed);
     return this.rescoped({ itemIds: next }, at);
   }
 
@@ -298,15 +298,15 @@ export class Line {
    * decidido o trabajado queda atado a las de antes, sin revision nueva (R2). Si no habia ninguna no
    * hay a que atarlo: es alcance nuevo, que lo trabajado no admite.
    */
-  beforeItemAdded(had: readonly ItemId[], at: Date): Line {
+  beforeItemAdded(had: readonly ItemId[], at: Date, timed: boolean): Line {
     if (this.itemIds.length > 0) return this;
     if (had.length === 0) {
-      this.requireUnworked();
+      this.requireUnworked(timed);
       // Una linea cancelada es terminal: no hay nada que volver a decidir.
       return this.status === "cancelled" ? this : this.rescoped({}, at);
     }
     const undecided = this.status === "pending" || this.status === "cancelled";
-    if (undecided && !this.hasRecordedWork) return this;
+    if (undecided && !this.hasRecordedWork(timed)) return this;
     return new Line({ ...this.state(), itemIds: Object.freeze([...had]) });
   }
 
@@ -330,17 +330,22 @@ export class Line {
     );
   }
 
-  /** Lo ejecutado o consumido neto; lo devuelto por completo ya no cuenta. */
-  private get hasRecordedWork(): boolean {
+  /**
+   * Tiempo registrado (vive fuera de la linea, por eso llega dado), un paso marcado, o lo ejecutado
+   * o consumido neto; lo devuelto por completo ya no cuenta.
+   */
+  private hasRecordedWork(timed: boolean): boolean {
     return (
+      timed ||
+      this.steps.some((step) => step.done) ||
       this.executedQuantity.coefficient > 0n ||
       this.consumption.some(({ quantity }) => quantity.coefficient > 0n)
     );
   }
 
   /** Lo trabajado no pasa a otra cosa: ese trabajo es una linea nueva (R2). */
-  private requireUnworked(): void {
-    if (this.hasRecordedWork) {
+  private requireUnworked(timed: boolean): void {
+    if (this.hasRecordedWork(timed)) {
       throw LineError.invalidTransition(this.status, "move the work or consumption recorded on");
     }
   }
