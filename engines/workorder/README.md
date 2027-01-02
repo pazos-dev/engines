@@ -178,14 +178,32 @@ desde un hecho material.
 | Estado        | Pasa a (comando)                                                                                  |
 | ------------- | ------------------------------------------------------------------------------------------------- |
 | `pending`     | `authorized` (`authorizeLines`), `cancelled` (`cancelLine`, `rejectLines`)                        |
-| `authorized`  | `in_progress` (`startLine`), `on_hold` (`holdLine`), `pending` (`changeLineScope`), `cancelled`   |
+| `authorized`  | `in_progress` (`startLine`), `on_hold` (`holdLine`), `pending` (cambio de alcance), `cancelled`   |
 | `in_progress` | `done` (`recordExecution`, `completeLine`), `on_hold`, `pending` (cambio de alcance), `cancelled` |
 | `on_hold`     | el estado del que salió (`resumeLine`), `pending`, `cancelled`                                    |
 | `done`        | `pending` (`changeLineScope`), solo en una orden reabierta                                        |
 | `cancelled`   | ninguno                                                                                           |
 
-- El alcance es servicio, descripción, cantidad y materiales previstos; cambiarlo sube la revisión de
-  la línea. Responsables, pasos y consumos no la cambian.
+- El alcance es servicio, descripción, cantidad, materiales previstos (`changeLineScope`) y las cosas
+  sobre las que trabaja (`setLineItems`); cambiarlo sube la revisión de la línea y la devuelve a
+  `pending`. Responsables, pasos y consumos no la cambian.
+- Las cosas de una línea se comparan como conjunto: repetir las mismas, en cualquier orden, no cambia
+  la línea ni su revisión. Agregar, quitar o asignar las primeras sí.
+- **Trabajo registrado** en una línea es cualquiera de: cantidad ejecutada, consumo neto de material,
+  un paso del checklist marcado, o tiempo: un cronómetro corriendo o en pausa, o una carga cortada
+  (cronómetro o manual) que cuente tiempo. Una carga corregida a ningún período no cuenta.
+- Una línea con trabajo registrado no cambia de cosas (`InvalidLineTransitionError`): el trabajo sobre
+  otra cosa es una línea nueva. Las salidas explícitas quedan auditadas: desmarcar el paso
+  (`checkLineStep`), corregir el tiempo cargado por error (`correctTime`, sobre una carga cortada) o
+  devolver el consumo. Lo ejecutado no se deshace. Una línea `done` fuera de una orden reabierta da
+  `LineRequiresReopeningError`; reabierta tampoco, porque ya se ejecutó.
+- Una línea sin cosas abarca toda la orden. Al agregar una cosa (`addItem`), la que ya está
+  `authorized`, `on_hold`, `in_progress` o `done`, o tiene trabajo registrado, queda atada a las cosas
+  que había, sin cambiar de estado ni de revisión: la autorización cubre lo mismo que antes y la cosa
+  nueva necesita su propia línea. Una `pending` o `cancelled` sin trabajo sigue abarcando todo.
+- Si la orden no tenía cosas (trabajo en el lugar), no hay a qué atar: la primera cosa es alcance
+  nuevo. Las líneas sin trabajo suben de revisión y vuelven a `pending` (las `cancelled` no cambian);
+  con trabajo registrado en alguna, se rechaza con `InvalidLineTransitionError`.
 - En órdenes internas cada revisión nace `authorized`.
 - `done` exige que las ejecuciones alcancen la cantidad; nunca la superan.
 - Al quedar `done` o `cancelled` (`recordExecution`, `completeLine`, `cancelLine`, `rejectLines`), sus

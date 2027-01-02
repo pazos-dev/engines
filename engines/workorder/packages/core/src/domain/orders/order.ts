@@ -30,6 +30,7 @@ import {
   requireConsistentContent,
   requireExternalItem,
   decidedLines,
+  linesBeforeItemAdded,
   originalIdOf,
 } from "./content.js";
 import {
@@ -238,10 +239,13 @@ export class WorkOrder {
     requireInShop(this, this.line(lineId));
   }
 
-  addItem(dto: CreateItemDto): WorkOrder {
+  addItem(dto: CreateItemDto, at: Date, timedLineIds: ReadonlySet<string>): WorkOrder {
     const item = Item.create(dto);
     requireExternalItem(this, item);
-    return this.next({ items: [...this.items, item] });
+    // Cerrada se informa como tal, antes que cualquier rechazo de una linea.
+    this.requireOpen();
+    const lines = linesBeforeItemAdded(this, at, timedLineIds);
+    return this.next({ items: [...this.items, item], lines });
   }
 
   addLine(dto: CreateLineDto): WorkOrder {

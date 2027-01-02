@@ -109,7 +109,8 @@ test("R2: only scope changes raise the line revision", () => {
   assert.equal(changed.changeScope({ service: null }, hour(1)).service, undefined);
   assert.equal(changed.assign(["a"]).revision, 2);
   assert.equal(changed.withSteps([{ id: "p", label: "Medir" }]).revision, 2);
-  assert.equal(changed.workOn([]).revision, 2);
+  assert.equal(changed.workOn([], hour(1)).revision, 2);
+  assert.equal(changed.workOn(["i1"], hour(1)).revision, 3);
   assert.equal(changed.authorize().revision, 2);
   assert.throws(() => original.changeScope({}, hour(1)), named("InvalidLineScopeError"));
   assert.throws(
@@ -176,7 +177,7 @@ test("R1: a cancelled line accepts no other change either", () => {
   const current = states.cancelled();
   assert.throws(() => current.assign(["a"]), named("InvalidLineTransitionError"));
   assert.throws(() => current.withSteps([]), named("InvalidLineTransitionError"));
-  assert.throws(() => current.workOn([]), named("InvalidLineTransitionError"));
+  assert.throws(() => current.workOn([], hour(1)), named("InvalidLineTransitionError"));
   assert.throws(() => current.checkStep("p", true), named("InvalidLineTransitionError"));
 });
 

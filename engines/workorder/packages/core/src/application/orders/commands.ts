@@ -1,6 +1,7 @@
 import { Intake, IntakeId, WorkOrder } from "../../domain/index.js";
 import type { CompanyScope } from "../../domain/index.js";
 import { copyFromTemplate } from "../templates/copy.js";
+import { timedLineIds } from "../time/timed-lines.js";
 import { capture } from "./capture.js";
 import {
   appendAuthorization,
@@ -136,9 +137,9 @@ export class WorkOrderCommands {
       "add-item",
       input,
       { item },
-      async (order, _actorId, _at, _newId, tx) => {
+      async (order, _actorId, at, _newId, tx) => {
         await requireOrigin(tx, item?.origin, order.id.value);
-        return { order: order.addItem(item) };
+        return { order: order.addItem(item, at, await timedLineIds(tx, order.id)) };
       },
     );
   }
@@ -256,9 +257,18 @@ export class WorkOrderCommands {
     input: SetLineItemsInput,
   ): Promise<OrderChangeResult> {
     input = capture.setLineItems(input);
-    const { itemIds } = input;
-    return lineCommand(unitOfWork, scope, "set-line-items", input, { itemIds }, (line) =>
-      line.workOn(itemIds),
+    const { lineId, itemIds } = input;
+    return changeOrder(
+      unitOfWork,
+      scope,
+      "set-line-items",
+      input,
+      { lineId, itemIds },
+      async (order, _actorId, at, _newId, tx) => {
+        const timed = (await timedLineIds(tx, order.id)).has(lineId);
+        const options = { reopened: order.reopened, timed };
+        return { order: order.updateLine(lineId, (line) => line.workOn(itemIds, at, options)) };
+      },
     );
   }
 

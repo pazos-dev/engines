@@ -53,6 +53,19 @@ export function bornLine(type: OrderType, line: Line): Line {
   return type === "internal" && line.status === "pending" ? line.authorize() : line;
 }
 
+/** Las lineas ante una cosa nueva; lo que cambia de revision nace como cualquier alcance (R2). */
+export function linesBeforeItemAdded(
+  { type, items, lines }: { readonly type: OrderType } & Pick<Content, "items" | "lines">,
+  at: Date,
+  timedLineIds: ReadonlySet<string>,
+): readonly Line[] {
+  const had = items.map((item) => item.id);
+  return lines.map((line) => {
+    const next = line.beforeItemAdded(had, at, timedLineIds.has(line.id.value));
+    return next.revision === line.revision ? next : bornLine(type, next);
+  });
+}
+
 export function requireConsistentContent(state: Content): void {
   const itemIds = new Set(state.items.map((item) => item.id.value));
   if (itemIds.size !== state.items.length) {

@@ -110,7 +110,7 @@ test("S35: work on a thing that is out needs its re-entry, other work goes on", 
   assert.equal(order.lines.find((entry) => entry.id === "on1").status, "done");
 });
 
-test("S35: execution, completion, resume and timers of a running line stop at a thing that is out", async () => {
+test("S35: a line moved to a thing that is out needs a new authorization and cannot start", async () => {
   const e = reentry();
   let order = await e.withLines(await e.delivered([thing("i1")]));
   order = await e.reenter(order);
@@ -130,9 +130,14 @@ test("S35: execution, completion, resume and timers of a running line stop at a 
   order = await e.run("changeLineScope", order, { lineId: "l1", scope: { quantity: qty("2") } });
   order = await e.run("cancelLine", order, { lineId: "l1", reason: "no" });
   order = await e.run("cancelLine", order, { lineId: "on2", reason: "no" });
-  order = await e.run("setLineItems", order, { lineId: "on1", itemIds: ["i2"] });
+  // on1 tiene tiempo registrado: no cambia de cosa; la que se mueve a una cosa afuera es any.
+  await e.rejects(
+    order,
+    () => e.run("setLineItems", order, { lineId: "on1", itemIds: ["i2"] }),
+    "InvalidLineTransitionError",
+  );
   order = await e.run("setLineItems", order, { lineId: "any", itemIds: ["i1"] });
-  assert.equal(order.lines.find((candidate) => candidate.id === "any").status, "on_hold");
+  assert.equal(order.lines.find((candidate) => candidate.id === "any").status, "pending");
   await time("stopTimer", 2);
   order = await e.run("cancelLine", order, { lineId: "on1", reason: "no" });
   order = await e.run("cancelLine", order, { lineId: "any", reason: "no" });
@@ -145,40 +150,18 @@ test("S35: execution, completion, resume and timers of a running line stop at a 
   order = await e.run("startLine", order, { lineId: "l9" });
   order = await e.run("holdLine", order, { lineId: "l9", reason: "r" });
   order = await e.run("setLineItems", order, { lineId: "l9", itemIds: ["i1"] });
-  await e.rejects(order, () => e.run("resumeLine", order, { lineId: "l9" }), OUT);
-  order = await e.run("setLineItems", order, { lineId: "l9", itemIds: ["i2"] });
-  order = await e.run("resumeLine", order, { lineId: "l9" });
-  const running = await e.startTimer(order, "l9");
-  order = await e.run("setLineItems", order, { lineId: "l9", itemIds: ["i1"] });
-  await e.rejects(order, () => e.execute(order, "l9"), OUT);
-  await core.TimeCommands.pauseTimer(e.unitOfWork, scope, {
-    idempotencyKey: e.key(),
-    entryId: running.entry.id,
-    expectedVersion: 1,
-  });
-  await e.rejects(
-    order,
-    () =>
-      core.TimeCommands.resumeTimer(e.unitOfWork, scope, {
-        idempotencyKey: e.key(),
-        entryId: running.entry.id,
-        expectedVersion: 2,
-      }),
-    OUT,
-  );
-  order = await e.run("setLineItems", order, { lineId: "l9", itemIds: ["i2"] });
-  order = await e.run("changeLineScope", order, { lineId: "l9", scope: { quantity: qty("2") } });
   order = await e.authorize(order.id, "l9");
-  order = await e.run("startLine", order, { lineId: "l9" });
-  order = await e.execute(order, "l9");
-  order = await e.run("changeLineScope", order, { lineId: "l9", scope: { quantity: qty("1") } });
-  order = await e.authorize(order.id, "l9");
-  order = await e.run("setLineItems", order, { lineId: "l9", itemIds: ["i2", "i1"] });
   await e.rejects(order, () => e.run("startLine", order, { lineId: "l9" }), OUT);
   order = await e.run("setLineItems", order, { lineId: "l9", itemIds: ["i2"] });
+  order = await e.authorize(order.id, "l9");
   order = await e.run("startLine", order, { lineId: "l9" });
-  order = await e.run("setLineItems", order, { lineId: "l9", itemIds: ["i1"] });
-  await e.rejects(order, () => e.run("completeLine", order, { lineId: "l9" }), OUT);
+  // Con tiempo registrado la linea ya no cambia de cosas.
+  await e.startTimer(order, "l9");
+  await e.rejects(
+    order,
+    () => e.run("setLineItems", order, { lineId: "l9", itemIds: ["i1"] }),
+    "InvalidLineTransitionError",
+  );
 });
 
 test("S35: a line without items stops only when every thing of the order is out", async () => {

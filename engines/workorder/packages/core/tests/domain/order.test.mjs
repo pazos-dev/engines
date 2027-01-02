@@ -87,7 +87,7 @@ test("R3: item and line ids are unique inside the order and lines use known item
     ["i1"],
   );
   assert.throws(
-    () => order.updateLine("l1", (current) => current.workOn(["nope"])),
+    () => order.updateLine("l1", (current) => current.workOn(["nope"], hour(1))),
     named("UnknownOrderItemError"),
   );
   assert.throws(() => order.line("l9"), named("UnknownOrderLineError"));
@@ -214,7 +214,7 @@ test("S33: the promised delivery is never earlier than the opening", () => {
 
 test("R6: each mutation returns the next revision and a stale expectation fails", () => {
   const order = open();
-  const next = order.addLine(line()).addItem(item("i2"));
+  const next = order.addLine(line()).addItem(item("i2"), hour(1), new Set());
   assert.equal(order.revision, 1);
   assert.equal(order.lines.length, 0);
   assert.equal(order.items.length, 1);
@@ -224,7 +224,7 @@ test("R6: each mutation returns the next revision and a stale expectation fails"
   next.requireRevision(3);
   assert.throws(() => next.requireRevision(2), named("StaleOrderRevisionError"));
   assert.throws(() => next.addLine(line()), named("DuplicateOrderLineError"));
-  assert.throws(() => next.addItem(item()), named("DuplicateOrderItemError"));
+  assert.throws(() => next.addItem(item(), hour(1), new Set()), named("DuplicateOrderItemError"));
 });
 
 test("R3: a thing copies and freezes its destination record", () => {

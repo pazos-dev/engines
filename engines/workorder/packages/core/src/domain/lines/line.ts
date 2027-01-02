@@ -252,18 +252,7 @@ export class Line {
 
   /** Sube la revision y devuelve la linea a pending: lo nuevo hay que autorizarlo (R2). */
   changeScope(scope: LineScopeDto, at: Date, { reopened = false } = {}): Line {
-    // Pasar de done a pending exige una orden reabierta (R1).
-    if (this.status === "done" && !reopened) {
-      throw LineError.requiresReopening();
-    }
-    this.requireStatus(
-      "change the scope of",
-      "pending",
-      "authorized",
-      "in_progress",
-      "on_hold",
-      "done",
-    );
+    this.requireScopeChange("change the scope of", reopened);
     const { description, quantity, service, materials } = scope;
     if ([description, quantity, service, materials].every((entry) => entry === undefined)) {
       throw LineError.invalidScope();
@@ -273,28 +262,52 @@ export class Line {
       description === undefined ? this.description : LineRules.requireDescription(description);
     const target = quantity === undefined ? this.quantity : LineRules.requireQuantity(quantity);
     if (target.compare(this.executedQuantity) < 0) throw LineError.targetBelowExecuted();
-    return new Line({
-      ...this.state(),
-      description: nextDescription,
-      quantity: target,
-      materials: materials === undefined ? this.materials : MaterialRules.requirePlanned(materials),
-      service:
-        service === undefined
-          ? this.service
-          : service === null
-            ? undefined
-            : LineRules.requireService(service),
-      status: "pending",
-      revision: this.revision + 1,
-      reason: undefined,
-      heldFrom: undefined,
-      holds: this.closeHold(at),
-    });
+    return this.rescoped(
+      {
+        description: nextDescription,
+        quantity: target,
+        materials:
+          materials === undefined ? this.materials : MaterialRules.requirePlanned(materials),
+        service:
+          service === undefined
+            ? this.service
+            : service === null
+              ? undefined
+              : LineRules.requireService(service),
+      },
+      at,
+    );
   }
 
-  workOn(itemIds: readonly string[]): Line {
+  /**
+   * Las cosas son parte del alcance (R2); repetir las mismas no cambia nada. Lo ya trabajado o
+   * consumido no se muda: el trabajo sobre otra cosa es una linea nueva.
+   */
+  workOn(itemIds: readonly string[], at: Date, { reopened = false, timed = false } = {}): Line {
     this.requireNotCancelled("change the items of");
-    return new Line({ ...this.state(), itemIds: parseItemIds(itemIds) });
+    const next = parseItemIds(itemIds);
+    const current = new Set(this.itemIds.map(({ value }) => value));
+    if (next.length === current.size && next.every(({ value }) => current.has(value))) return this;
+    this.requireScopeChange("change the items of", reopened);
+    this.requireUnworked(timed);
+    return this.rescoped({ itemIds: next }, at);
+  }
+
+  /**
+   * La orden suma una cosa y `had` son las que tenia. Una linea sin cosas abarca toda la orden: lo ya
+   * decidido o trabajado queda atado a las de antes, sin revision nueva (R2). Si no habia ninguna no
+   * hay a que atarlo: es alcance nuevo, que lo trabajado no admite.
+   */
+  beforeItemAdded(had: readonly ItemId[], at: Date, timed: boolean): Line {
+    if (this.itemIds.length > 0) return this;
+    if (had.length === 0) {
+      this.requireUnworked(timed);
+      // Una linea cancelada es terminal: no hay nada que volver a decidir.
+      return this.status === "cancelled" ? this : this.rescoped({}, at);
+    }
+    const undecided = this.status === "pending" || this.status === "cancelled";
+    if (undecided && !this.hasRecordedWork(timed)) return this;
+    return new Line({ ...this.state(), itemIds: Object.freeze([...had]) });
   }
 
   assign(actorIds: readonly string[]): Line {
@@ -315,6 +328,47 @@ export class Line {
     return this.withSteps(
       this.steps.map((step) => (step.id === stepId ? { ...step, done } : step)),
     );
+  }
+
+  /**
+   * Tiempo registrado (vive fuera de la linea, por eso llega dado), un paso marcado, o lo ejecutado
+   * o consumido neto; lo devuelto por completo ya no cuenta.
+   */
+  private hasRecordedWork(timed: boolean): boolean {
+    return (
+      timed ||
+      this.steps.some((step) => step.done) ||
+      this.executedQuantity.coefficient > 0n ||
+      this.consumption.some(({ quantity }) => quantity.coefficient > 0n)
+    );
+  }
+
+  /** Lo trabajado no pasa a otra cosa: ese trabajo es una linea nueva (R2). */
+  private requireUnworked(timed: boolean): void {
+    if (this.hasRecordedWork(timed)) {
+      throw LineError.invalidTransition(this.status, "move the work or consumption recorded on");
+    }
+  }
+
+  /** Pasar de done a pending exige una orden reabierta (R1). */
+  private requireScopeChange(action: string, reopened: boolean): void {
+    if (this.status === "done" && !reopened) {
+      throw LineError.requiresReopening();
+    }
+    this.requireStatus(action, "pending", "authorized", "in_progress", "on_hold", "done");
+  }
+
+  /** Alcance nuevo: sube la revision y la linea vuelve a pending, sin espera en curso (R2). */
+  private rescoped(changes: Partial<LineState>, at: Date): Line {
+    return new Line({
+      ...this.state(),
+      ...changes,
+      status: "pending",
+      revision: this.revision + 1,
+      reason: undefined,
+      heldFrom: undefined,
+      holds: this.closeHold(at),
+    });
   }
 
   private requireStatus(action: string, ...from: readonly LineStatus[]): void {

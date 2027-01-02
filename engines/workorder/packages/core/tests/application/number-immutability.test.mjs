@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { OrderNumber, WorkOrder } from "../../dist/index.js";
-import { OPENED, PROMISED, engine, item, scope } from "./support.mjs";
+import { OPENED, PROMISED, engine, hour, item, scope } from "./support.mjs";
 
 for (const number of [1000, 1009]) {
   test(`S29/R6: a repository update cannot renumber an order to ${number}`, async () => {
@@ -17,7 +17,7 @@ for (const number of [1000, 1009]) {
       openedAt: OPENED,
       openedBy: scope.actorId,
       promisedAt: PROMISED,
-    }).addItem(item("second-item", "scrap"));
+    }).addItem(item("second-item", "scrap"), hour(1), new Set());
 
     await assert.rejects(
       unitOfWork.run(scope, (tx) => tx.orders.update(replacement, original.revision)),
