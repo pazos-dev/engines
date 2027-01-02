@@ -163,7 +163,7 @@ test("line commands name the operation and apply the line rules", async () => {
   );
   assert.deepEqual(changed.assignees, ["tech-1"]);
   assert.deepEqual(changed.itemIds, ["i1"]);
-  assert.deepEqual([changed.description, changed.revision], ["Cambiar pantalla", 2]);
+  assert.deepEqual([changed.description, changed.revision], ["Cambiar pantalla", 3]);
 
   await assert.rejects(
     e.run("startLine", order, { lineId: "l1" }),

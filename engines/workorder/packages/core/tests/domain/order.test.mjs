@@ -87,7 +87,7 @@ test("R3: item and line ids are unique inside the order and lines use known item
     ["i1"],
   );
   assert.throws(
-    () => order.updateLine("l1", (current) => current.workOn(["nope"])),
+    () => order.updateLine("l1", (current) => current.workOn(["nope"], hour(1))),
     named("UnknownOrderItemError"),
   );
   assert.throws(() => order.line("l9"), named("UnknownOrderLineError"));

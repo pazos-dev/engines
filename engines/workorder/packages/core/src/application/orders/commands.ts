@@ -257,8 +257,8 @@ export class WorkOrderCommands {
   ): Promise<OrderChangeResult> {
     input = capture.setLineItems(input);
     const { itemIds } = input;
-    return lineCommand(unitOfWork, scope, "set-line-items", input, { itemIds }, (line) =>
-      line.workOn(itemIds),
+    return lineCommand(unitOfWork, scope, "set-line-items", input, { itemIds }, (line, at, order) =>
+      line.workOn(itemIds, at, { reopened: order.reopened }),
     );
   }
 

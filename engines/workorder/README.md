@@ -178,14 +178,20 @@ desde un hecho material.
 | Estado        | Pasa a (comando)                                                                                  |
 | ------------- | ------------------------------------------------------------------------------------------------- |
 | `pending`     | `authorized` (`authorizeLines`), `cancelled` (`cancelLine`, `rejectLines`)                        |
-| `authorized`  | `in_progress` (`startLine`), `on_hold` (`holdLine`), `pending` (`changeLineScope`), `cancelled`   |
+| `authorized`  | `in_progress` (`startLine`), `on_hold` (`holdLine`), `pending` (cambio de alcance), `cancelled`   |
 | `in_progress` | `done` (`recordExecution`, `completeLine`), `on_hold`, `pending` (cambio de alcance), `cancelled` |
 | `on_hold`     | el estado del que salió (`resumeLine`), `pending`, `cancelled`                                    |
 | `done`        | `pending` (`changeLineScope`), solo en una orden reabierta                                        |
 | `cancelled`   | ninguno                                                                                           |
 
-- El alcance es servicio, descripción, cantidad y materiales previstos; cambiarlo sube la revisión de
-  la línea. Responsables, pasos y consumos no la cambian.
+- El alcance es servicio, descripción, cantidad, materiales previstos (`changeLineScope`) y las cosas
+  sobre las que trabaja (`setLineItems`); cambiarlo sube la revisión de la línea y la devuelve a
+  `pending`. Responsables, pasos y consumos no la cambian.
+- Las cosas de una línea se comparan como conjunto: repetir las mismas, en cualquier orden, no cambia
+  la línea ni su revisión. Agregar, quitar o asignar las primeras sí.
+- Una línea con cantidad ejecutada o consumo neto de material no cambia de cosas
+  (`InvalidLineTransitionError`): el trabajo sobre otra cosa es una línea nueva. Una línea `done` fuera
+  de una orden reabierta da `LineRequiresReopeningError`; reabierta tampoco, porque ya se ejecutó.
 - En órdenes internas cada revisión nace `authorized`.
 - `done` exige que las ejecuciones alcancen la cantidad; nunca la superan.
 - Al quedar `done` o `cancelled` (`recordExecution`, `completeLine`, `cancelLine`, `rejectLines`), sus
