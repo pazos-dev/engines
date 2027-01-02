@@ -95,7 +95,9 @@ Finalización técnica (`completed`) y **posibilidad de cierre** son cosas disti
 exigiendo además destinos, cronómetros cortados y requisitos del flujo. Un trabajo adicional
 `pending` saca a la orden de `completed` (fila 8).
 
-**Autorización**, sobre las líneas no canceladas y su revisión vigente, sin contar las autorizadas por
+**Autorización.** `not_required`: ninguna línea requiere aprobación comercial (orden interna o solo
+líneas autorizadas por el flujo). `unquoted`: la orden está vacía o hay trabajo que requiere
+presupuesto y no lo tiene. Se calcula sobre las líneas no canceladas y su revisión vigente, sin contar las autorizadas por
 el flujo (R13). Las órdenes internas son
 `not_required`. Primera fila que se cumple:
 
@@ -131,14 +133,26 @@ Estado principal, primera condición: administrativa `cancelled` y custodia dist
 `ready_for_delivery`; cerrada → `closed` (destinos internos); `awaiting_approval` → ídem; resto → la
 técnica. Se devuelve junto a las cuatro dimensiones.
 
+Con la orden cancelada y sin cerrar:
+
+| Operación | |
+| --- | --- |
+| Agregar o cambiar líneas, iniciar o ejecutar trabajo, presupuestar, autorizar | Prohibida |
+| Registrar destinos, cerrar, entregar, reingresar, cortar o corregir tiempos, compensar materiales | Permitida |
+
+`reactivateOrder`, con motivo y autor, la devuelve a abierta (decisión del dueño). Las líneas
+canceladas no reviven: se agregan nuevas.
+
 ### R10 — Presupuestos
 
 Comando `recordQuote`: `quoteRef` opaco, `quoteRevision` (la del sistema comercial, porque Billing
-conserva el mismo `Quote.id` al revisar) y pares (línea, revisión), sin importes. La identidad es
-(`quoteRef`, `quoteRevision`). Estados: `prepared → sent → withdrawn`. Para cada (línea, revisión)
-manda el registro no retirado más reciente. Cambiar el alcance lo deja sin efecto para esa línea.
-**Anular un presupuesto no revoca una autorización ya registrada.** La decisión sigue siendo
-`authorizeLines` / `rejectLines`, que puede citar la propuesta.
+conserva el mismo `Quote.id` al revisar), pares (línea, revisión) sin importes y, si corresponde,
+`supersedes`: las propuestas que reemplaza. La identidad es (`quoteRef`, `quoteRevision`). Estados:
+`prepared → sent`, y `withdrawn` desde cualquiera de los dos. Para cada (línea, revisión) vale la
+propuesta no retirada y **no reemplazada** más reciente. Una propuesta reemplazada no recupera
+vigencia aunque se retire la que la reemplazó. Cambiar el alcance deja sin efecto el presupuesto de
+esa línea. **Retirar un presupuesto no revoca una autorización ya registrada.** La decisión sigue
+siendo `authorizeLines` / `rejectLines`, que puede citar la propuesta.
 
 ### R11 — Estados y tipos de línea
 
@@ -147,6 +161,9 @@ manda el registro no retirado más reciente. Cambiar el alcance lo deja sin efec
 - El rechazo se acepta desde `pending, authorized, in_progress, on_hold`. La línea conserva
   ejecuciones, consumos, autorizaciones y tiempos, y registra `afterStart`.
 - Ambos cortan cronómetros, publican lo pendiente y quedan fuera de la finalización.
+- Cambiar las entradas de una línea es un cambio de alcance: sube la revisión, vuelve a `pending` y
+  exige autorización; no se permite con trabajo ya ejecutado o consumos (se agrega otra línea). Los
+  requisitos del flujo se comprueban al iniciar, reanudar y ejecutar. Corregido en `main` antes de T14.
 - `kind` se fija al crear la línea. Cada tipo exige autorización como hoy (R2), salvo que el flujo
   permita diagnosticar sin ella (R13).
 
@@ -163,6 +180,9 @@ inspector y fecha. Es versionada: corregir agrega una versión y nada se borra. 
 `recordInspection` y `correctInspection`; consultas `getInspection` y `listInspections`. Cubre los
 tipos de nota «inspección de recepción» y «de entrega» del pedido, que no se duplican como notas. Los
 identificadores del equipo siguen en la entrada.
+
+Cada inspección guarda el **ciclo de custodia** que cubre (1 más los reingresos de esa unidad). Solo
+la del ciclo vigente satisface un requisito; las anteriores se conservan.
 
 ### R13 — Flujo configurable
 
@@ -183,17 +203,25 @@ vigente.
 | Requisito | Bloquea |
 | --- | --- |
 | Inspección de recepción | Iniciar cualquier línea |
-| Diagnóstico terminado | Iniciar una línea `work` |
+| Diagnóstico terminado y con informe final | Iniciar, reanudar o ejecutar una línea `work` |
 | Control aprobado y vigente | Cerrar |
 | Inspección de entrega | Registrar la entrega de esa cosa |
+
+**Informe obligatorio.** Con diagnóstico `required`, una línea `diagnosis` no pasa a `done` sin un
+informe **final** (nota `diagnosis` con `outcome`, marcada como final) ligado a esa línea y a sus
+entradas; vale la última versión. **Cualquier resultado** permite seguir (decisión del dueño): qué
+hacer con `not_repairable`, `no_fault_found` o `needs_more_tests` lo decide el negocio.
 
 **Cobertura.** El diagnóstico se exige **por entrada**: una línea `work` solo inicia si cada entrada
 sobre la que trabaja tiene un `diagnosis` terminado; sin entradas, basta uno de la orden. Agregar un
 equipo vuelve a exigirlo para él. La inspección de recepción es por entrada; la de entrega, por
 **cosa entregada** (entrada o salida). El control de calidad cubre el alcance que declara. Si la plantilla lo exige,
-cerrar pide resultados `passed` vigentes que **en conjunto** cubran todas las líneas `work` terminadas
-y las cosas que vuelven al cliente o van a stock; un control parcial satisface solo su parte, salvo
-excepción auditada.
+cerrar pide resultados `passed` vigentes que **en conjunto** cubran todas las líneas `work` con
+trabajo ejecutado y las cosas sobre las que se ejecutó y vuelven al cliente o van a stock; un control
+parcial satisface solo su parte, salvo excepción auditada. Lo devuelto **sin ningún trabajo ejecutado**
+(rechazado antes de empezar o sin trabajo) no exige control: le corresponde la inspección de entrega si
+el flujo la pide. Una reparación parcial rechazada después de empezar **sí** exige control sobre lo
+hecho.
 
 **Checklists.** El bloque `workflow` lleva listas configurables
 `checklists[{id, stage, itemKind?, items[{id, label}]}]`; se copian con la plantilla y la inspección o
@@ -286,7 +314,7 @@ ligar una devolución a su movimiento.
 | --- | --- |
 | Entidades | `Line` (kind, estados, esperas), `WorkOrder` (flujo, presupuestos, responsable, prioridad, excepciones), `Note` (tipos y bloques), `WorkTemplate` (flujo), `QualityResult` e `Inspection` (nuevas) |
 | Objetos de valor | `LineKind, LineStatus, WaitCode, Priority, WorkflowRequirements, QuoteReference, DiagnosisReport, SecretKind, OrderDimensions` |
-| Comandos | `cancelOrder, recordQuote, updateQuote, cancelLine` (motivo), `holdLine` (código), `applyWorkflow, waiveRequirement, recordQualityResult, recordInspection, correctInspection, assignResponsible, changePriority, setSecret` (tipo); cambian `addLine, assignLine, addNote, correctNote, createTemplate, reviseTemplate` |
+| Comandos | `cancelOrder, reactivateOrder, recordQuote, updateQuote, cancelLine` (motivo), `holdLine` (código), `applyWorkflow, waiveRequirement, recordQualityResult, recordInspection, correctInspection, assignResponsible, changePriority, setSecret` (tipo); cambian `addLine, assignLine, addNote, correctNote, createTemplate, reviseTemplate` |
 | Consultas | `listOrderSummaries`; `getOrder` y `listOrders` suman dimensiones y urgencia; `listQualityResults`, `getInspection`, `listInspections` |
 | Eventos | `workorder.line-closed` |
 
@@ -297,16 +325,16 @@ propia cuando persiste y documentación. Una PR por task, revisada con Codex.
 
 | Task | Commit | Depende de | Aceptación |
 | --- | --- | --- | --- |
-| **T14.1** · S39, R11 | `feat(workorder): separate rejected from cancelled lines` | — | Rechazo y cancelación distintos; `cancelOrder`; evento `line-closed`; migración recupera inicio del historial |
+| **T14.1** · S39, R11 | `feat(workorder): separate rejected from cancelled lines` | — | Rechazo y cancelación distintos; `cancelOrder` y `reactivateOrder` con su tabla; migración recupera inicio del historial |
 | **T14.2** · S48, R15 | `feat(workorder): add wait codes, priority and order responsible` | — | Periodos con motivo; reasignación con historial; urgencia por umbrales |
-| **T14.3** · S37, S40, R9 | `feat(workorder): add line kinds and order dimensions` | T14.1 | Las tablas de R9 caso por caso; `lineKind` en la ejecución |
-| **T14.4** · S38, R10 | `feat(workorder): track quote references` | T14.3 | Presupuestar no autoriza; cambio de alcance; trabajo adicional pendiente |
-| **T14.5** · S41, S44, S45, R12 | `feat(workorder): add typed notes and structured diagnosis` | T14.3 | Varios diagnósticos por dispositivo; versiones y evidencias intactas |
-| **T14.11** · S43, S45, R12 | `feat(workorder): add device inspections` | T14.3 | Recepción y entrega, incluida una salida; versiones; checklist copiado; RLS |
+| **T14.3** · S37, S40, R9, R16 | `feat(workorder): add line kinds and order dimensions` | T14.1 | Dimensiones técnica (sin requisitos de flujo), administrativa, custodia y autorización sin presupuestos; `lineKind` en la ejecución; evento `line-closed` |
+| **T14.4** · S38, R10 | `feat(workorder): track quote references` | T14.3 | Completa la autorización: preparado, enviado, reemplazo y retiro; presupuestar no autoriza |
+| **T14.5** · S41, S44, S45, R12 | `feat(workorder): add typed notes and structured diagnosis` | T14.3 | Varios diagnósticos por dispositivo; informe final; versiones y evidencias intactas |
+| **T14.11** · S43, S45, R12 | `feat(workorder): add device inspections` | T14.3 | Recepción y entrega, incluida una salida; ciclo de custodia; versiones; checklist libre; RLS |
 | **T14.6** · S49, R14 | `feat(workorder): add quality control results` | T14.3, T14.5 | Aprobado, fallido, retrabajo, resultado sin vigencia |
-| **T14.7** · S42, R13 | `feat(workorder): add template workflows and requirements` | T14.5, T14.6, T14.11 | Obligatorio y opcional; excepción auditada; plantilla cambiada no altera órdenes |
+| **T14.7** · S42, R13 | `feat(workorder): add template workflows and requirements` | T14.5, T14.6, T14.11 | Completa la dimensión técnica y las inspecciones con checklists del flujo; obligatorio y opcional; excepción auditada; plantilla cambiada no altera órdenes |
 | **T14.8** · S46, R16 | `feat(workorder): add device access type` | — | Ningún secreto fuera de la lectura |
-| **T14.9** · S50 | `feat(workorder): add order summaries` | T14.3 | Mismos datos en ambos modos; medido con el bench |
+| **T14.9** · S50 | `feat(workorder): add order summaries` | T14.2, T14.4, T14.7 | Mismos datos en ambos modos; medido con el bench |
 | **T14.10** · S51 | `test(workorder): verify evolution scenarios and upgrade` | Todas | Escenarios de §14 de punta a punta y migración desde `0011` con datos; concurrencia y aislamiento |
 
 Escenarios de §14: diagnóstico gratuito y facturable, reparación rechazada y aprobación parcial
@@ -332,6 +360,7 @@ usuarios y permisos · integración real con los otros motores.
 
 - **L2** — Revisión con Codex: primera pasada NO ACORDADO con 8 hallazgos y segunda con 4; aceptados.
 - **L3** — Selecciones del dueño: «Comando explícito», «Entidad propia», «Los pasa la app», «Lo define la plantilla».
+- **L4** — Revisión externa de #151 (P1–P7 y orden de tareas), aplicada. Selecciones: diagnóstico obligatorio admite «Cualquier resultado»; cancelada recuperable «Sí, con comando»; el cambio de equipo sin nueva revisión, ya en `main`, se corrige «Ahora, en PR aparte».
 - **L1** — Pedido del dueño, textual:
 
 ````text
